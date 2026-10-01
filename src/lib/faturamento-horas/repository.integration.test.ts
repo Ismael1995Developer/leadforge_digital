@@ -40,12 +40,17 @@ import {
   setMonthlyDraftSetting,
 } from "./repository";
 import { getHourlyReport } from "./reports";
+import {
+  loadBillingRunFinance,
+  loadClientStatement,
+} from "./statement-repository";
 import type { HourlyBillingScope } from "./types";
 import {
   GET as listRoute,
   POST as createRoute,
 } from "@/app/api/painel/financeiro/faturamento-horas/route";
 import { GET as reportRoute } from "@/app/api/painel/financeiro/faturamento-horas/relatorios/route";
+import { GET as detailRoute } from "@/app/api/painel/financeiro/faturamento-horas/[id]/route";
 import { GET as exportRoute } from "@/app/api/painel/financeiro/faturamento-horas/[id]/exportar/route";
 import { POST as invoiceRoute } from "@/app/api/painel/financeiro/faturamento-horas/[id]/cobranca/route";
 
@@ -570,6 +575,10 @@ describe("fatura: só por ação explícita", () => {
       runs.every((r) => r.status === "DRAFT" && r.origin === "MONTHLY_AUTO"),
     ).toBe(true);
     expect(await prisma.invoice.count({ where: { tenantId: TENANT } })).toBe(0);
+    // Nem relatório ao cliente: o envio é sempre ação humana.
+    expect(
+      await prisma.emailDeliveryQueue.count({ where: { tenantId: TENANT } }),
+    ).toBe(0);
   });
 });
 
@@ -597,7 +606,11 @@ describe("relatórios", () => {
 
     const a = r.byClient.find((c) => c.clientId === fx.clientA)!;
     const b = r.byClient.find((c) => c.clientId === fx.clientB)!;
-    expect(a.billedAmountCents).toBe(run!.totalAmountCents);
+    // Finalizado sem cobrança é "a faturar", nunca "faturado".
+    expect(a.finalizedAmountCents).toBe(run!.totalAmountCents);
+    expect(a.billedAmountCents).toBe(0);
+    expect(r.finance.finalizedAmountCents).toBe(run!.totalAmountCents);
+    expect(r.finance.billedAmountCents).toBe(0);
     expect(a.toBillAmountCents).toBe(0);
     expect(b.billedAmountCents).toBe(0);
     expect(b.toBillAmountCents).toBe(20000);
@@ -1127,5 +1140,144 @@ describe("autorização e exportação", () => {
       });
       await prisma.tenant.deleteMany({ where: { id: outro } });
     }
+  });
+});
+
+describe("relatório do cliente e situação financeira", () => {
+  it("relatório usa só as linhas congeladas, bate com o total e não vaza B nem dado interno", async () => {
+    const run = await createBillingRun(scope, sept(), actor);
+    await finalizeBillingRun(scope, run!.id, actor);
+    const { statement, html } = await loadClientStatement(
+      scope,
+      run!.id,
+      "DETALHADO",
+    );
+    expect(statement.issues).toEqual([]);
+    expect(statement.summary.totalCents).toBe(run!.totalAmountCents);
+    expect(statement.summary.ticketsCents).toBe(20000);
+    expect(statement.projects[0]).toMatchObject({
+      label: "Projeto A",
+      seconds: 2.5 * HOUR,
+      amountCents: 37500,
+    });
+    expect(statement.covered).toEqual([
+      expect.objectContaining({
+        seconds: 30 * 60,
+        reason: "Coberto pela garantia",
+      }),
+    ]);
+    const taskA = await prisma.task.findUniqueOrThrow({
+      where: { id: fx.taskProject },
+    });
+    const taskB = await prisma.task.findUniqueOrThrow({
+      where: { id: fx.taskTicketB },
+    });
+    expect(html).toContain(taskA.title);
+    expect(html).not.toContain(taskB.title);
+    expect(html).not.toContain(fx.clientBName);
+    expect(html).not.toContain("Executora");
+    expect(html).not.toMatch(/custo|margem/i);
+  });
+
+  it("fechamento cancelado não tem relatório; outro tenant não encontra", async () => {
+    const run = await createBillingRun(scope, sept(), actor);
+    await expect(
+      loadClientStatement(
+        { ...scope, tenantId: "outro-tenant" },
+        run!.id,
+        "RESUMIDO",
+      ),
+    ).rejects.toThrow(/não encontrado/);
+    await cancelBillingRun(scope, run!.id, actor);
+    await expect(
+      loadClientStatement(scope, run!.id, "RESUMIDO"),
+    ).rejects.toThrow(/cancelado/);
+  });
+
+  it("faturado, a receber e recebido seguem a Invoice; custo pela vigência da taxa", async () => {
+    const run = await createBillingRun(scope, sept(), actor);
+    const draft = await loadBillingRunFinance(
+      scope,
+      await getBillingRun(scope, run!.id),
+    );
+    expect(draft).toMatchObject({
+      expectedCents: run!.totalAmountCents,
+      toInvoiceCents: 0,
+      billedCents: 0,
+      receivableCents: 0,
+      receivedCents: 0,
+    });
+    // 2h30 de projeto + 1h de chamado + 30min de garantia a R$ 50/h.
+    expect(draft.cost?.laborCostCents).toBe(20000);
+    expect(
+      draft.cost?.breakdown.find((b) => b.category === "NON_BILLABLE"),
+    ).toMatchObject({ revenueCents: 0, costCents: 2500, marginCents: -2500 });
+
+    await finalizeBillingRun(scope, run!.id, actor);
+    const finalized = await loadBillingRunFinance(
+      { ...scope, canSeeCost: false },
+      await getBillingRun(scope, run!.id),
+    );
+    expect(finalized).toMatchObject({
+      expectedCents: 0,
+      toInvoiceCents: run!.totalAmountCents,
+      billedCents: 0,
+      receivableCents: 0,
+      receivedCents: 0,
+    });
+
+    const invoiced = await invoiceBillingRun(scope, run!.id, actor, {
+      dueDate: "2026-10-15",
+    });
+    const pending = await loadBillingRunFinance(
+      { ...scope, canSeeCost: false },
+      await getBillingRun(scope, run!.id),
+    );
+    expect(pending).toMatchObject({
+      toInvoiceCents: 0,
+      billedCents: run!.totalAmountCents,
+      receivableCents: run!.totalAmountCents,
+      receivedCents: 0,
+      cost: null,
+    });
+
+    await prisma.invoice.update({
+      where: { id: invoiced.invoiceId! },
+      data: { status: "PAID", paidAt: new Date("2026-10-10T12:00:00Z") },
+    });
+    const paid = await loadBillingRunFinance(
+      scope,
+      await getBillingRun(scope, run!.id),
+    );
+    expect(paid.receivableCents).toBe(0);
+    expect(paid.receivedCents).toBe(run!.totalAmountCents);
+    expect(paid.billedCents).toBe(run!.totalAmountCents);
+    expect(paid.invoice?.status).toBe("PAID");
+
+    // Período: o mesmo valor aparece uma vez em faturado (e como recebido),
+    // nunca somado ao fechamento E à fatura.
+    const report = await getHourlyReport(scope, {
+      startDate: "2026-09-01",
+      endDate: "2026-09-30",
+    });
+    expect(report.finance).toMatchObject({
+      draftAmountCents: 0,
+      finalizedAmountCents: 0,
+      billedAmountCents: run!.totalAmountCents,
+      receivableAmountCents: 0,
+      receivedAmountCents: run!.totalAmountCents,
+    });
+  });
+
+  it("detalhe pela rota: admin não vê custo, dono vê", async () => {
+    const run = await createBillingRun(scope, sept(), actor);
+    const params = { params: Promise.resolve({ id: run!.id }) };
+    await login("admin");
+    const admin = await (await detailRoute(url(`/${run!.id}`), params)).json();
+    expect(admin.finance.expectedCents).toBe(run!.totalAmountCents);
+    expect(admin.finance.cost).toBeNull();
+    await login("owner");
+    const owner = await (await detailRoute(url(`/${run!.id}`), params)).json();
+    expect(owner.finance.cost.laborCostCents).toBe(20000);
   });
 });

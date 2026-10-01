@@ -253,6 +253,7 @@ export interface HelpdeskFinanceCards {
   billableSeconds: number;
   nonBillableSeconds: number;
   toBillAmountCents: number;
+  finalizedAmountCents: number;
   billedAmountCents: number;
   /** `null` sem permissão sensível (owner/Master). */
   laborCostCents: number | null;
@@ -279,6 +280,7 @@ function financeCards(r: HourlyReport): HelpdeskFinanceCards {
     billableSeconds: r.hours.billableSeconds,
     nonBillableSeconds: r.hours.nonBillableSeconds,
     toBillAmountCents: r.finance.toBillAmountCents,
+    finalizedAmountCents: r.finance.finalizedAmountCents,
     billedAmountCents: r.finance.billedAmountCents,
     laborCostCents: r.canSeeCost ? r.finance.laborCostCents : null,
     marginCents: r.canSeeCost ? r.finance.marginCents : null,
@@ -515,6 +517,7 @@ export interface HelpdeskFinanceDTO {
     ticketSeconds: number;
     nonBillableSeconds: number;
     toBillAmountCents: number;
+    finalizedAmountCents: number;
     billedAmountCents: number;
   }>;
 }
@@ -543,6 +546,7 @@ export async function getHelpdeskFinance(
       ticketSeconds: c.ticketSeconds,
       nonBillableSeconds: c.nonBillableSeconds,
       toBillAmountCents: c.toBillAmountCents,
+      finalizedAmountCents: c.finalizedAmountCents,
       billedAmountCents: c.billedAmountCents,
     })),
   };
@@ -712,6 +716,7 @@ export interface HelpdeskClientRow {
   ratingAverage: number | null;
   /** Só com Financeiro/read. */
   toBillAmountCents?: number;
+  finalizedAmountCents?: number;
   billedAmountCents?: number;
 }
 
@@ -761,7 +766,11 @@ export async function getHelpdeskByClient(
         ratingCount: 0,
         ratingAverage: null,
         ...(access.finance
-          ? { toBillAmountCents: 0, billedAmountCents: 0 }
+          ? {
+              toBillAmountCents: 0,
+              finalizedAmountCents: 0,
+              billedAmountCents: 0,
+            }
           : {}),
       };
       rows.set(k, r);
@@ -798,6 +807,7 @@ export async function getHelpdeskByClient(
     for (const c of hourly.byClient) {
       const r = row(c.clientId);
       r.toBillAmountCents = c.toBillAmountCents;
+      r.finalizedAmountCents = c.finalizedAmountCents;
       r.billedAmountCents = c.billedAmountCents;
     }
   }

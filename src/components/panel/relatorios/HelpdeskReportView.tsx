@@ -263,8 +263,15 @@ export function HelpdeskReportView({
                     accent="text-navy-100/60"
                   />
                   <ReportKpi
-                    label="Valor a faturar"
+                    label="Sem fechamento"
                     value={fmtMoneyCents(shown.data.finance.toBillAmountCents)}
+                    icon={CircleDollarSign}
+                  />
+                  <ReportKpi
+                    label="A faturar (fechado)"
+                    value={fmtMoneyCents(
+                      shown.data.finance.finalizedAmountCents,
+                    )}
                     icon={CircleDollarSign}
                   />
                   <ReportKpi
@@ -401,8 +408,13 @@ export function HelpdeskReportView({
                 accent="text-navy-100/60"
               />
               <ReportKpi
-                label="Valor a faturar"
+                label="Sem fechamento"
                 value={fmtMoneyCents(shown.data.cards.toBillAmountCents)}
+                icon={CircleDollarSign}
+              />
+              <ReportKpi
+                label="A faturar (fechado)"
+                value={fmtMoneyCents(shown.data.cards.finalizedAmountCents)}
                 icon={CircleDollarSign}
               />
               <ReportKpi
@@ -658,6 +670,11 @@ export function HelpdeskReportView({
                       <th className={th}>Avaliação</th>
                       {shown.canSeeFinance && (
                         <th className="py-2 text-right font-medium">
+                          Sem fechamento
+                        </th>
+                      )}
+                      {shown.canSeeFinance && (
+                        <th className="py-2 text-right font-medium">
                           A faturar
                         </th>
                       )}
@@ -703,6 +720,11 @@ export function HelpdeskReportView({
                         {shown.canSeeFinance && (
                           <td className="py-2 text-right text-white">
                             {fmtMoneyCents(r.toBillAmountCents ?? 0)}
+                          </td>
+                        )}
+                        {shown.canSeeFinance && (
+                          <td className="py-2 text-right text-white">
+                            {fmtMoneyCents(r.finalizedAmountCents ?? 0)}
                           </td>
                         )}
                         {shown.canSeeFinance && (

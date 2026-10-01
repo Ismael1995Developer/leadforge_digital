@@ -119,6 +119,18 @@ describe("EMAIL_EVENTS metadata 4B", () => {
     );
   });
 
+  it("relatório mensal: FINANCE, SAFE_CC, sem override e no horário comercial", () => {
+    const m = EMAIL_EVENTS["billing.monthly_statement"];
+    expect(m.status).toBe("AVAILABLE");
+    expect(m.defaultSenderProfile).toBe("FINANCE");
+    expect(m.ccClass).toBe("SAFE_CC");
+    expect(m.templateCapability).toBe("SYSTEM_ONLY");
+    expect(isCcDispatchSupported("billing.monthly_statement")).toBe(true);
+    expect(resolveDeliveryPolicy("billing.monthly_statement")).toBe(
+      "BUSINESS_HOURS_ONLY",
+    );
+  });
+
   it("comerciais Etapa 7: profiles e NO_CC onde há poder de ação", () => {
     expect(EMAIL_EVENTS["proposal.sent"].defaultSenderProfile).toBe(
       "PROPOSALS",

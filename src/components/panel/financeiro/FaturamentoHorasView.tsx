@@ -35,6 +35,10 @@ import type {
   HourlyReport,
 } from "@/lib/faturamento-horas/reports";
 import type { ProjectBillingDTO } from "@/lib/faturamento-horas/billing-model";
+import type {
+  RunFinanceCategory,
+  RunFinanceDTO,
+} from "@/lib/faturamento-horas/run-finance";
 
 const API = "/api/painel/financeiro/faturamento-horas";
 
@@ -177,9 +181,14 @@ export function FaturamentoHorasView() {
           }
         />
         <Card
-          label="A faturar no mês"
+          label="Sem fechamento no mês"
           value={money(cards?.toBillAmountCents)}
           accent="text-amber-200"
+        />
+        <Card
+          label={`A faturar no mês (${cards?.finalizedAwaitingInvoice ?? "—"} fechados sem cobrança)`}
+          value={money(cards?.finalizedAmountCents)}
+          accent="text-cyan-300"
         />
         <Card
           label="Faturado no mês"
@@ -187,11 +196,6 @@ export function FaturamentoHorasView() {
           accent="text-emerald-300"
         />
         <Card label="Rascunhos" value={String(cards?.draftRuns ?? "—")} />
-        <Card
-          label="Finalizados sem cobrança"
-          value={String(cards?.finalizedAwaitingInvoice ?? "—")}
-          accent="text-cyan-300"
-        />
       </div>
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">
@@ -672,6 +676,120 @@ function Totals({ t }: { t: BillingPreviewDTO["totals"] }) {
   );
 }
 
+const FINANCE_CATEGORY_LABEL: Record<RunFinanceCategory, string> = {
+  PROJECT: "Projetos",
+  TICKET: "Chamados",
+  FEES: "Taxas fixas",
+  NON_BILLABLE: "Não faturável (garantia/cortesia)",
+};
+
+const INVOICE_STATUS_LABEL: Record<string, string> = {
+  PENDING: "a receber",
+  PAID: "paga",
+  CANCELLED: "cancelada",
+};
+
+/** Etapas nunca se somam: o mesmo valor está em no máximo uma delas. */
+function RunFinancePanel({ finance: f }: { finance: RunFinanceDTO }) {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+        <Mini label="Previsto (rascunho)" value={money(f.expectedCents)} />
+        <Mini label="A faturar (fechado)" value={money(f.toInvoiceCents)} />
+        <Mini label="Faturado (cobrança)" value={money(f.billedCents)} />
+        <Mini label="A receber (fatura)" value={money(f.receivableCents)} />
+        <Mini label="Recebido (caixa)" value={money(f.receivedCents)} />
+        {f.cost && (
+          <>
+            <Mini
+              label="Custo das horas"
+              value={
+                f.cost.laborCostCents == null
+                  ? "Não disponível"
+                  : money(f.cost.laborCostCents)
+              }
+            />
+            <Mini
+              label="Margem"
+              value={
+                f.cost.marginCents == null
+                  ? "Não disponível"
+                  : money(f.cost.marginCents)
+              }
+            />
+          </>
+        )}
+      </div>
+      {f.invoice && (
+        <p className="text-xs text-navy-100/60">
+          Fatura {INVOICE_STATUS_LABEL[f.invoice.status] ?? f.invoice.status}
+          {" · "}
+          {f.invoice.paidAt
+            ? `paga em ${brDate(f.invoice.paidAt)}`
+            : `vence em ${brDate(f.invoice.dueDate)}`}
+        </p>
+      )}
+      {f.cost && (
+        <div className="overflow-x-auto rounded-lg border border-white/10">
+          <table className="w-full min-w-[520px] text-xs">
+            <thead className="text-navy-100/50">
+              <tr className="text-left">
+                <th className="px-3 py-2 font-medium">Categoria</th>
+                <th className="px-3 py-2 text-right font-medium">Horas</th>
+                <th className="px-3 py-2 text-right font-medium">Receita</th>
+                <th className="px-3 py-2 text-right font-medium">Custo</th>
+                <th className="px-3 py-2 text-right font-medium">Margem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {f.cost.breakdown.map((b) => (
+                <tr key={b.category} className="border-t border-white/5">
+                  <td className="px-3 py-1.5 text-white">
+                    {FINANCE_CATEGORY_LABEL[b.category]}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {b.category === "FEES" ? "—" : hours(b.seconds)}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {money(b.revenueCents)}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {b.costCents == null
+                      ? "Não disponível"
+                      : money(b.costCents)}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {money(b.marginCents)}
+                  </td>
+                </tr>
+              ))}
+              <tr className="border-t border-white/10 font-semibold text-white">
+                <td className="px-3 py-1.5">Total</td>
+                <td />
+                <td />
+                <td className="px-3 py-1.5 text-right">
+                  {f.cost.laborCostCents == null
+                    ? "Custo não disponível"
+                    : money(f.cost.laborCostCents)}
+                </td>
+                <td className="px-3 py-1.5 text-right">
+                  {money(f.cost.marginCents)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          {f.cost.secondsWithoutCost > 0 && (
+            <p className="px-3 pb-2 text-xs text-amber-200">
+              {hours(f.cost.secondsWithoutCost)} sem custo/hora configurado para
+              o colaborador: custo e margem ficam indisponíveis.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Mini({
   label,
   value,
@@ -763,6 +881,7 @@ function RunDetail({
   onChange: () => void | Promise<void>;
 }) {
   const [run, setRun] = useState<BillingRunDetailDTO | null>(null);
+  const [finance, setFinance] = useState<RunFinanceDTO | null>(null);
   const [busy, setBusy] = useState(false);
   const [dueDate, setDueDate] = useState(() => {
     const d = new Date();
@@ -772,7 +891,11 @@ function RunDetail({
 
   const load = useCallback(async () => {
     const res = await fetch(`${API}/${id}`);
-    if (res.ok) setRun((await res.json()).run);
+    if (res.ok) {
+      const data = await res.json();
+      setRun(data.run);
+      setFinance(data.finance ?? null);
+    }
   }, [id]);
 
   useEffect(() => {
@@ -830,6 +953,7 @@ function RunDetail({
   return (
     <div className="space-y-3">
       <Totals t={run} />
+      {finance && <RunFinancePanel finance={finance} />}
       {run.cancelReason && (
         <p className="text-xs text-navy-100/50">
           Motivo do cancelamento: {run.cancelReason}
@@ -895,6 +1019,14 @@ function RunDetail({
             <XCircle className="h-4 w-4" />{" "}
             {run.status === "INVOICED" ? "Estornar" : "Cancelar"}
           </button>
+        )}
+        {run.status !== "CANCELLED" && (
+          <a
+            href={`/dashboard/financeiro/fechamentos/${id}/relatorio`}
+            className={`${btnCls} bg-white/5 text-navy-100/80 hover:bg-white/10`}
+          >
+            <Eye className="h-4 w-4" /> Relatório do cliente
+          </a>
         )}
         <a
           href={`${API}/${id}/exportar?formato=csv`}
@@ -1023,17 +1155,29 @@ function Relatorios({
               value={money(report.finance.billableAmountCents)}
             />
             <Mini
-              label="A faturar"
+              label="Sem fechamento"
               value={money(report.finance.toBillAmountCents)}
             />
             <Mini
-              label="Em rascunho"
+              label="Previsto (rascunho)"
               value={money(report.finance.draftAmountCents)}
             />
             <Mini
-              label="Faturado (finalizado)"
+              label="A faturar (fechado)"
+              value={money(report.finance.finalizedAmountCents)}
+            />
+            <Mini
+              label="Faturado (cobrança)"
               value={money(report.finance.billedAmountCents)}
               strong
+            />
+            <Mini
+              label="Do faturado: a receber"
+              value={money(report.finance.receivableAmountCents)}
+            />
+            <Mini
+              label="Do faturado: recebido"
+              value={money(report.finance.receivedAmountCents)}
             />
             {report.canSeeCost && (
               <>
@@ -1188,6 +1332,7 @@ function ReportTable({
         "Horas chamado",
         "Não faturáveis",
         "Faturável",
+        "Sem fechamento",
         "A faturar",
         "Faturado",
       ];
@@ -1198,6 +1343,7 @@ function ReportTable({
         hours(r.nonBillableSeconds),
         money(r.billableAmountCents),
         money(r.toBillAmountCents),
+        money(r.finalizedAmountCents),
         money(r.billedAmountCents),
       ]);
       break;

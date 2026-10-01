@@ -40,6 +40,8 @@ export const EMAIL_EVENT_KEYS = [
   "billing.charge_issued",
   /** Recibo após liquidação da fatura (sem link de pagamento). */
   "billing.payment_confirmed",
+  /** Relatório mensal do fechamento por horas (informativo, sem cobrança). */
+  "billing.monthly_statement",
   "crm.deal_manual",
   /** Cliente — 1ª ativação comercial (LEAD|NEGOTIATION → ACTIVE). */
   "client.welcome",
@@ -434,6 +436,21 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "SAFE_CC",
     previewSupported: true,
     templateCapability: "FULL_OVERRIDE_ALLOWED",
+  },
+  "billing.monthly_statement": {
+    status: "AVAILABLE",
+    module: "cobranca",
+    group: "Cobrança",
+    label: "Relatório financeiro mensal",
+    description:
+      "Resumo dos serviços do período (projetos, chamados e taxas) enviado ao cliente a partir de um fechamento finalizado. Informativo: não gera nem leva cobrança.",
+    toRole: "cliente",
+    toDescription:
+      "Destinatário financeiro funcional (FINANCE) ou e-mail cadastrado do Client",
+    replyToDescription: "Caixa EMAIL_FROM (legado — sem Reply-To explícito)",
+    defaultSenderProfile: "FINANCE",
+    ccClass: "SAFE_CC",
+    templateCapability: "SYSTEM_ONLY",
   },
   "crm.deal_manual": {
     status: "AVAILABLE",

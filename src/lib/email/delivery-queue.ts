@@ -44,7 +44,9 @@ export type EmailQueueRevalidate =
   /** Pedido de confirmação: só enquanto o ciclo ainda aguarda resposta. */
   | { kind: "ticket_closure_awaiting"; cycleId: string }
   /** Aviso de encerramento: só enquanto o chamado segue fechado por ESTE ciclo. */
-  | { kind: "ticket_closure_closed"; cycleId: string };
+  | { kind: "ticket_closure_closed"; cycleId: string }
+  /** Relatório mensal: só enquanto o fechamento segue finalizado ou cobrado. */
+  | { kind: "billing_run_sendable"; billingRunId: string };
 
 export type EmailQueuePayload = {
   subject: string;

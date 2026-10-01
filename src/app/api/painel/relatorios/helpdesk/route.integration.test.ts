@@ -572,7 +572,9 @@ describe("Financeiro", () => {
       secao: "financeiro",
       clientId: ids.clientA,
     });
-    expect(body?.data.cards.billedAmountCents).toBe(18000);
+    // Fechamento FINALIZED sem cobrança: a faturar, nunca faturado.
+    expect(body?.data.cards.finalizedAmountCents).toBe(18000);
+    expect(body?.data.cards.billedAmountCents).toBe(0);
     expect(body?.data.cards.laborCostCents).toBeNull();
     expect(body?.data.cards.marginCents).toBeNull();
     expect(body?.canSeeCost).toBe(false);
@@ -581,12 +583,14 @@ describe("Financeiro", () => {
   it("visão geral com Financeiro: cartões de valor; por Cliente ganha colunas", async () => {
     grantFinance(false);
     const geral = await report({ secao: "geral", clientId: ids.clientA });
-    expect(geral.body?.data.finance?.billedAmountCents).toBe(18000);
+    expect(geral.body?.data.finance?.finalizedAmountCents).toBe(18000);
+    expect(geral.body?.data.finance?.billedAmountCents).toBe(0);
     const clientes = await report({ secao: "clientes" });
     const a = (clientes.body?.data.rows as Array<Record<string, unknown>>).find(
       (r) => r.clientId === ids.clientA,
     );
-    expect(a?.billedAmountCents).toBe(18000);
+    expect(a?.finalizedAmountCents).toBe(18000);
+    expect(a?.billedAmountCents).toBe(0);
   });
 });
 

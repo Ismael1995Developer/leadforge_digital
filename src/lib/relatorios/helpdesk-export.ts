@@ -77,7 +77,11 @@ export function helpdeskTable(
           "Horas não faturáveis",
           hoursOf(d.finance.nonBillableSeconds),
         ]);
-        rows.push(["A faturar (R$)", reaisOf(d.finance.toBillAmountCents)]);
+        rows.push([
+          "Sem fechamento (R$)",
+          reaisOf(d.finance.toBillAmountCents),
+        ]);
+        rows.push(["A faturar (R$)", reaisOf(d.finance.finalizedAmountCents)]);
         rows.push(["Faturado (R$)", reaisOf(d.finance.billedAmountCents)]);
         if (opts.canSeeCost) {
           rows.push([
@@ -155,7 +159,8 @@ export function helpdeskTable(
         header,
         ["Horas faturáveis", hoursOf(d.cards.billableSeconds)],
         ["Horas não faturáveis", hoursOf(d.cards.nonBillableSeconds)],
-        ["A faturar (R$)", reaisOf(d.cards.toBillAmountCents)],
+        ["Sem fechamento (R$)", reaisOf(d.cards.toBillAmountCents)],
+        ["A faturar (R$)", reaisOf(d.cards.finalizedAmountCents)],
         ["Faturado (R$)", reaisOf(d.cards.billedAmountCents)],
       ];
       if (opts.canSeeCost && d.canSeeCost) {
@@ -256,7 +261,8 @@ export function helpdeskTable(
         "Avaliações",
         "Média",
       ];
-      if (withFinance) header.push("A faturar (R$)", "Faturado (R$)");
+      if (withFinance)
+        header.push("Sem fechamento (R$)", "A faturar (R$)", "Faturado (R$)");
       return [
         header,
         ...section.data.rows.map((r) => {
@@ -273,6 +279,7 @@ export function helpdeskTable(
           if (withFinance)
             row.push(
               reaisOf(r.toBillAmountCents),
+              reaisOf(r.finalizedAmountCents),
               reaisOf(r.billedAmountCents),
             );
           return row;

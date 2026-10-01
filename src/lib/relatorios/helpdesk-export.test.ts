@@ -33,6 +33,7 @@ const CARDS = {
   billableSeconds: 3600,
   nonBillableSeconds: 1800,
   toBillAmountCents: 15000,
+  finalizedAmountCents: 12000,
   billedAmountCents: 30000,
   laborCostCents: 9000,
   marginCents: 21000,
@@ -198,7 +199,14 @@ describe("helpdeskTable — valores e custo", () => {
           {
             secao: "clientes",
             data: {
-              rows: [{ ...row, toBillAmountCents: 100, billedAmountCents: 0 }],
+              rows: [
+                {
+                  ...row,
+                  toBillAmountCents: 100,
+                  finalizedAmountCents: 0,
+                  billedAmountCents: 0,
+                },
+              ],
             },
           },
           { canSeeCost: false },

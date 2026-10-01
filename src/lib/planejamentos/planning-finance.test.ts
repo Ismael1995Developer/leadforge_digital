@@ -3,6 +3,8 @@ import {
   buildPlanningEstimate,
   estimateExecutionValueCents,
   planningEstimateRows,
+  planningInvestmentRows,
+  requiresProjectRate,
   summarizePlanningFinance,
 } from "./planning-finance";
 
@@ -107,6 +109,55 @@ describe("buildPlanningEstimate — horas × Hora de Projeto + fees", () => {
     expect(e.estimatedExecutionValueCents).toBeNull();
     expect(e.estimatedTotalCents).toBeNull();
     expect(e.betaMonitoringFeeCents).toBe(10000);
+  });
+
+  it("sem horas e sem taxa: execução R$ 0 e total = só as fees", () => {
+    const e = buildPlanningEstimate({
+      ...base,
+      plannedMinutes: 0,
+      projectRate: null,
+      betaActive: true,
+      betaDays: 10,
+      betaMonitoringFeeCents: 10000,
+    });
+    expect(e.estimatedExecutionValueCents).toBe(0);
+    expect(e.estimatedTotalCents).toBe(10000);
+    expect(requiresProjectRate(e)).toBe(false);
+  });
+
+  it("horas > 0 exigem Hora de Projeto (padrão ou legado)", () => {
+    expect(requiresProjectRate(buildPlanningEstimate(base))).toBe(false);
+    expect(
+      requiresProjectRate(
+        buildPlanningEstimate({ ...base, projectRate: null }),
+      ),
+    ).toBe(true);
+    expect(
+      requiresProjectRate(
+        buildPlanningEstimate({
+          ...base,
+          projectRate: { cents: 5000, source: "SPACE" },
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("bloco de investimento (Client): R$ 30,00/h, 24 h → R$ 720, total R$ 820", () => {
+    const rows = planningInvestmentRows(
+      buildPlanningEstimate({
+        ...base,
+        betaActive: true,
+        betaDays: 10,
+        betaMonitoringFeeCents: 10000,
+      }),
+    );
+    expect(rows.map((r) => [r.label, norm(r.value), r.detail])).toEqual([
+      ["Hora de Projeto", "R$ 30,00/h", undefined],
+      ["Execução estimada", "R$ 720,00", "24 h"],
+      ["Monitoramento Beta", "R$ 100,00", undefined],
+      ["Garantia estendida", "R$ 0,00", undefined],
+      ["Valor total estimado", "R$ 820,00", undefined],
+    ]);
   });
 
   it("linhas exibidas: 24 h / R$ 30 / R$ 720 / R$ 100 / R$ 0 / R$ 820", () => {

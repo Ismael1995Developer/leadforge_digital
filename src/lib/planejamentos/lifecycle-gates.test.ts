@@ -6,8 +6,11 @@ import {
 } from "./backlog-gate";
 import { summarizePlanningFinance } from "./planning-finance";
 import {
+  approvalSnapshotClientMatches,
+  clientEmailIsValid,
   planningApprovalAllowsDevelopment,
   planningApprovalGateApplies,
+  planningAwaitsClientApproval,
 } from "./planning-approval-rules";
 
 describe("backlog-gate", () => {
@@ -114,6 +117,7 @@ describe("planning-approval-rules", () => {
         planningRevision: 2,
         approvalStatus: "APPROVED",
         approvedRevision: 2,
+        approvedByClient: true,
       }),
     ).toBe(true);
     expect(
@@ -122,7 +126,85 @@ describe("planning-approval-rules", () => {
         planningRevision: 3,
         approvalStatus: "APPROVED",
         approvedRevision: 2,
+        approvedByClient: true,
       }),
     ).toBe(false);
+  });
+
+  it("com Client, liberação interna não inicia o DEVELOPMENT", () => {
+    const base = {
+      planningRevision: 1,
+      approvalStatus: "APPROVED" as const,
+      approvedRevision: 1,
+      approvedByClient: false,
+    };
+    expect(
+      planningApprovalAllowsDevelopment({ ...base, hasClient: true }),
+    ).toBe(false);
+    expect(
+      planningApprovalAllowsDevelopment({ ...base, hasClient: false }),
+    ).toBe(true);
+  });
+
+  it("cliente do snapshot precisa ser o atual (snapshot antigo aceita)", () => {
+    expect(approvalSnapshotClientMatches({ clientId: "c1" }, "c1")).toBe(true);
+    expect(approvalSnapshotClientMatches({ clientId: "c1" }, "c2")).toBe(false);
+    expect(approvalSnapshotClientMatches({ clientId: null }, "c1")).toBe(false);
+    expect(approvalSnapshotClientMatches({}, "c1")).toBe(true);
+    expect(approvalSnapshotClientMatches(null, "c1")).toBe(true);
+  });
+
+  it("aguardando cliente: só PLANNING, com Client, ciclo novo, sem aprovação", () => {
+    const base = {
+      hasClient: true,
+      lifecycleGated: true,
+      currentStageCode: "PLANNING",
+      approvalStatus: "PENDING" as const,
+      approvedByClient: false,
+    };
+    expect(planningAwaitsClientApproval(base)).toBe(true);
+    expect(
+      planningAwaitsClientApproval({ ...base, approvalStatus: "DRAFT" }),
+    ).toBe(true);
+    expect(
+      planningAwaitsClientApproval({
+        ...base,
+        approvalStatus: "CHANGES_REQUESTED",
+      }),
+    ).toBe(true);
+    expect(
+      planningAwaitsClientApproval({
+        ...base,
+        approvalStatus: "APPROVED",
+        approvedByClient: true,
+      }),
+    ).toBe(false);
+    // Liberação interna antiga (projeto era interno) + Client vinculado depois.
+    expect(
+      planningAwaitsClientApproval({ ...base, approvalStatus: "APPROVED" }),
+    ).toBe(true);
+    expect(planningAwaitsClientApproval({ ...base, hasClient: false })).toBe(
+      false,
+    );
+    expect(
+      planningAwaitsClientApproval({ ...base, lifecycleGated: false }),
+    ).toBe(false);
+    expect(
+      planningAwaitsClientApproval({
+        ...base,
+        currentStageCode: "DEVELOPMENT",
+      }),
+    ).toBe(false);
+  });
+
+  it("e-mail do Client: ausente, vazio ou malformado não serve", () => {
+    expect(clientEmailIsValid("cliente@empresa.com.br")).toBe(true);
+    expect(clientEmailIsValid("  cliente@empresa.com  ")).toBe(true);
+    expect(clientEmailIsValid(null)).toBe(false);
+    expect(clientEmailIsValid(undefined)).toBe(false);
+    expect(clientEmailIsValid("")).toBe(false);
+    expect(clientEmailIsValid("   ")).toBe(false);
+    expect(clientEmailIsValid("cliente")).toBe(false);
+    expect(clientEmailIsValid("cliente@")).toBe(false);
   });
 });

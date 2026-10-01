@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       projectPlanId: result.projectPlanId,
       status: result.status,
+      currentStage: result.currentStage,
     });
   } catch (error) {
     return handleApiError(error);

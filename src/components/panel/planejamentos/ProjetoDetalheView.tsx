@@ -21,6 +21,7 @@ import type {
   ProjectWorkspaceDetailDTO,
   StageWorkloadDTO,
 } from "@/lib/planejamentos/workspace";
+import { planningAwaitsClientApproval } from "@/lib/planejamentos/planning-approval-rules";
 import type { ChecklistItem } from "@/lib/tarefas/types";
 import { fmtDuration } from "@/lib/tarefas/time";
 import {
@@ -350,6 +351,17 @@ export function ProjetoDetalheView({
   // (`stageGateBlockers` → `summarizeStageGate`, via resumo operacional):
   // a tela nunca tem uma régua própria de "pendente" (Rodada 4, §3).
   const pendingRequiredTitles = p.stageGate?.remaining?.titles ?? [];
+  const lc = detail.lifecycle;
+  const awaitingClientApproval = Boolean(
+    lc &&
+      planningAwaitsClientApproval({
+        hasClient: Boolean(p.client),
+        lifecycleGated: lc.warrantyDays != null || lc.betaDays != null,
+        currentStageCode: p.currentStage?.code,
+        approvalStatus: lc.planningApprovalStatus,
+        approvedByClient: lc.planningApprovedByClient,
+      }),
+  );
 
   return (
     <PanelPage className="space-y-4">
@@ -456,6 +468,7 @@ export function ProjetoDetalheView({
         project={p}
         stages={detail.stages}
         pendingRequiredTitles={pendingRequiredTitles}
+        awaitingClientApproval={awaitingClientApproval}
         isAdmin={isAdmin}
         onChanged={load}
       />

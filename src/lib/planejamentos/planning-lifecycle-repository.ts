@@ -21,6 +21,10 @@ import {
   type PlanningEstimate,
 } from "./planning-finance";
 import { resolveProjectDefaultRate } from "@/lib/faturamento-horas/project-rate";
+import {
+  approvalSnapshotClientMatches,
+  clientEmailIsValid,
+} from "./planning-approval-rules";
 
 async function scope() {
   const tenantId = await getCurrentTenantId();
@@ -376,6 +380,8 @@ export async function loadProjectLifecycle(
       planningRevision: true,
       planningApprovalStatus: true,
       projectConclusion: true,
+      clientId: true,
+      client: { select: { email: true } },
       risks: {
         where: { deletedAt: null },
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
@@ -412,6 +418,23 @@ export async function loadProjectLifecycle(
     plannedTaskMinutes,
   );
 
+  // Mesmo critério do gate PLANNING → DEVELOPMENT em
+  // `completeProjectPlanStageInTx`: a tela não pode liberar o que ele recusa.
+  const clientApproval = plan.clientId
+    ? await prisma.projectPlanningApproval.findFirst({
+        where: {
+          projectPlanId,
+          tenantId,
+          space: spaceId,
+          status: "APPROVED",
+          revision: plan.planningRevision,
+          internalRelease: false,
+        },
+        orderBy: { respondedAt: "desc" },
+        select: { snapshot: true },
+      })
+    : null;
+
   return {
     problemStatement: plan.problemStatement,
     objective: plan.objective,
@@ -431,6 +454,13 @@ export async function loadProjectLifecycle(
     extendedWarrantyFeeCents: plan.extendedWarrantyFeeCents,
     planningRevision: plan.planningRevision,
     planningApprovalStatus: plan.planningApprovalStatus,
+    planningApprovedByClient: Boolean(
+      clientApproval &&
+        approvalSnapshotClientMatches(clientApproval.snapshot, plan.clientId),
+    ),
+    clientEmailValid: plan.clientId
+      ? clientEmailIsValid(plan.client?.email)
+      : null,
     projectConclusion: plan.projectConclusion,
     risks: plan.risks,
     dependencies: plan.dependencies,

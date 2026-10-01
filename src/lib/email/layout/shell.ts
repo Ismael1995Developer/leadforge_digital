@@ -44,3 +44,28 @@ export function emailButton(href: string, label: string): string {
 export function emailInfoRow(label: string, value: string): string {
   return `<tr><td style="padding:10px 12px;font-weight:bold;color:#555;width:140px;">${label}</td><td style="padding:10px 12px;color:#111;">${value}</td></tr>`;
 }
+
+/** Tabela das linhas de `emailInfoRow`. */
+export function emailInfoTable(rows: string): string {
+  return `<table role="presentation" width="100%" style="width:100%;border-collapse:collapse;font-size:14px;background:#f8fafc;border-radius:8px;margin:0 0 16px;">${rows}</table>`;
+}
+
+/** Título de seção — texto real (h2), não depende de cor para ser lido. */
+export function emailSectionTitle(text: string): string {
+  return `<h2 style="margin:28px 0 10px;font-size:13px;line-height:1.4;letter-spacing:.06em;text-transform:uppercase;color:${NAVY};border-bottom:1px solid #e5e7eb;padding-bottom:6px;">${text}</h2>`;
+}
+
+/**
+ * Bloco com borda. `highlight` = destaque institucional (laranja), para o
+ * dado que o leitor precisa ver primeiro.
+ */
+export function emailCard(
+  inner: string,
+  tone: "neutral" | "highlight" = "neutral",
+): string {
+  const style =
+    tone === "highlight"
+      ? `border:2px solid ${ORANGE};background:#fff7f3;`
+      : "border:1px solid #e5e7eb;background:#f8fafc;";
+  return `<table role="presentation" width="100%" style="width:100%;border-collapse:separate;border-radius:10px;${style}margin:0 0 16px;"><tr><td style="padding:16px 18px;font-size:14px;line-height:1.55;color:#1f2937;">${inner}</td></tr></table>`;
+}

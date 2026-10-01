@@ -37,6 +37,7 @@ export function StageControl({
   project,
   stages,
   pendingRequiredTitles,
+  awaitingClientApproval = false,
   isAdmin,
   onChanged,
 }: {
@@ -44,6 +45,8 @@ export function StageControl({
   stages: StageWorkloadDTO[];
   /** Títulos das obrigatórias abertas da etapa atual (só exibição). */
   pendingRequiredTitles: string[];
+  /** PLANNING com Client: só a aprovação dele inicia o Desenvolvimento. */
+  awaitingClientApproval?: boolean;
   isAdmin: boolean;
   onChanged: () => void;
 }) {
@@ -51,7 +54,8 @@ export function StageControl({
   const moves = describeStageMoves(stages);
   const completed = project.overallStatus === "COMPLETED";
   const gate = project.stageGate;
-  const locked = Boolean(gate && gate.requiredOpen > 0);
+  const locked =
+    Boolean(gate && gate.requiredOpen > 0) || awaitingClientApproval;
 
   const done = () => {
     setDialog(null);
@@ -145,7 +149,13 @@ export function StageControl({
                 type="button"
                 onClick={() => setDialog("advance")}
                 disabled={!moves.advance || locked}
-                aria-describedby={locked ? "stage-gate-pending" : undefined}
+                aria-describedby={
+                  awaitingClientApproval
+                    ? "stage-client-approval"
+                    : locked
+                      ? "stage-gate-pending"
+                      : undefined
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Próxima etapa
@@ -160,7 +170,21 @@ export function StageControl({
         )}
       </div>
 
-      {!completed && locked && gate && (
+      {!completed && awaitingClientApproval && (
+        <div
+          id="stage-client-approval"
+          role="status"
+          className="mt-3 text-sm text-amber-100"
+        >
+          <p className="font-semibold">Aguardando aprovação do cliente.</p>
+          <p className="mt-0.5 text-xs text-amber-100/80">
+            O Desenvolvimento inicia automaticamente quando o cliente aprovar o
+            planejamento pelo link enviado.
+          </p>
+        </div>
+      )}
+
+      {!completed && gate && gate.requiredOpen > 0 && (
         <div id="stage-gate-pending" className="mt-3 text-sm text-amber-100">
           <p>
             {gate.remaining?.breakdown

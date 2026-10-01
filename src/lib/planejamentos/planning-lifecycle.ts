@@ -166,6 +166,10 @@ export type ProjectLifecycleDTO = {
   extendedWarrantyFeeCents: number | null;
   planningRevision: number;
   planningApprovalStatus: ProjectPlanningApprovalStatus;
+  /** Aprovação da revisão atual veio do link do Client atual (não liberação interna). */
+  planningApprovedByClient: boolean;
+  /** `null` = projeto sem Client. Sem e-mail válido não há como pedir aprovação. */
+  clientEmailValid: boolean | null;
   projectConclusion: string | null;
   risks: ProjectRiskDTO[];
   dependencies: ProjectDependencyDTO[];

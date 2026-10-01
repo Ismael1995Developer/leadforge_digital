@@ -104,9 +104,12 @@ export function buildPlanningEstimate(input: {
   extendedWarrantyFeeCents: number | null;
 }): PlanningEstimate {
   const minutes = Math.max(0, input.plannedMinutes);
+  // Sem horas, a execução é zero com ou sem taxa: o projeto vale só as fees.
   const execution = input.projectRate
     ? estimateExecutionValueCents(minutes, input.projectRate.cents)
-    : null;
+    : minutes === 0
+      ? 0
+      : null;
   const summary = summarizePlanningFinance({
     executionValueCents: execution ?? 0,
     plannedTaskMinutes: minutes,
@@ -134,15 +137,62 @@ export function buildPlanningEstimate(input: {
 export const PLANNING_ESTIMATE_NOTICE =
   "Estimativa comercial — não gera fatura automaticamente.";
 
+export const PROJECT_RATE_REQUIRED_MESSAGE =
+  "Configure o valor da Hora de Projeto antes de enviar este planejamento para aprovação.";
+
+/**
+ * Horas estimadas > 0 exigem Hora de Projeto resolvida (padrão ou legado).
+ * Sem horas, o projeto é só fees e não depende de taxa.
+ */
+export function requiresProjectRate(e: PlanningEstimate): boolean {
+  return e.plannedMinutes > 0 && e.projectHourlyRateCents == null;
+}
+
 export interface PlanningEstimateRow {
   label: string;
   value: string;
+  /** Complemento exibido junto do rótulo (ex.: "24 h"). */
+  detail?: string;
   total?: boolean;
 }
 
-function hoursLabel(minutes: number): string {
+export function hoursLabel(minutes: number): string {
   const h = Math.round((minutes / 60) * 10) / 10;
   return `${String(h).replace(".", ",")} h`;
+}
+
+const money = (cents: number | null) =>
+  cents == null ? "—" : brl.format(cents / 100);
+
+/**
+ * Bloco "Investimento estimado" do e-mail e da página pública (voltados ao
+ * Client). Dias de Beta/Garantia ficam no cronograma, não aqui.
+ */
+export function planningInvestmentRows(
+  e: PlanningEstimate,
+): PlanningEstimateRow[] {
+  return [
+    ...(e.projectHourlyRateCents != null
+      ? [
+          {
+            label: "Hora de Projeto",
+            value: `${money(e.projectHourlyRateCents)}/h`,
+          },
+        ]
+      : []),
+    {
+      label: "Execução estimada",
+      detail: hoursLabel(e.plannedMinutes),
+      value: money(e.estimatedExecutionValueCents),
+    },
+    { label: "Monitoramento Beta", value: money(e.betaMonitoringFeeCents) },
+    { label: "Garantia estendida", value: money(e.extendedWarrantyFeeCents) },
+    {
+      label: "Valor total estimado",
+      value: money(e.estimatedTotalCents),
+      total: true,
+    },
+  ];
 }
 
 /**
@@ -152,8 +202,6 @@ function hoursLabel(minutes: number): string {
 export function planningEstimateRows(
   e: PlanningEstimate,
 ): PlanningEstimateRow[] {
-  const money = (cents: number | null) =>
-    cents == null ? "—" : brl.format(cents / 100);
   return [
     { label: "Horas estimadas", value: hoursLabel(e.plannedMinutes) },
     {

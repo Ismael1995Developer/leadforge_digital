@@ -15,7 +15,7 @@ import { logWarn } from "@/lib/observability/logger";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { resolveOpeningRecipients } from "@/lib/tickets/notification-config";
 import type { EmailEventKey } from "@/lib/email/events";
-import type { ProjectPlanStageCode } from "@prisma/client";
+import type { ProjectComplexity, ProjectPlanStageCode } from "@prisma/client";
 import {
   isProjectStageNotifyCode,
   projectApprovedEmail,
@@ -316,6 +316,8 @@ export async function notifyProjectCreated(input: {
   projectPlanId: string;
   projectName: string;
   objective?: string | null;
+  complexity?: ProjectComplexity | null;
+  openedAt?: Date;
   clientId?: string | null;
 }): Promise<void> {
   if (!input.clientId) return;
@@ -327,7 +329,7 @@ export async function notifyProjectCreated(input: {
         space: input.space,
         deletedAt: null,
       },
-      select: { email: true },
+      select: { email: true, companyName: true },
     });
     const to = client?.email?.trim();
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return;
@@ -343,11 +345,14 @@ export async function notifyProjectCreated(input: {
 
     const space: SpaceId = isSpaceId(input.space) ? input.space : "marketing";
     const { projectCreatedEmail } = await import("./project-lifecycle-emails");
+    // Sem link para o painel: o Client não tem acesso a ele.
     const rendered = projectCreatedEmail({
       brandName: getSpace(space).name,
       projectName: input.projectName,
+      clientName: client?.companyName,
       objective: input.objective,
-      panelUrl: projectPanelUrl(input.projectPlanId),
+      complexity: input.complexity,
+      openedAt: input.openedAt ?? new Date(),
     });
     const outcome = await sendAutomaticEmail({
       eventKey: "project.created",

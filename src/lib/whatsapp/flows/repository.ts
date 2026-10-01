@@ -10,6 +10,7 @@
 import { prisma } from "@/lib/prisma";
 import type { WaFlow, WaFlowStep } from "@prisma/client";
 import { NotFoundError } from "@/lib/api";
+import { isGroupJid } from "../ui";
 import type { WaFlowDTO } from "./types";
 import type { CreateFlowInput, UpdateFlowInput } from "./validation";
 
@@ -169,6 +170,8 @@ export async function startInstanceIfNeeded(
   space: string,
   chatId: string,
 ): Promise<FlowSendJob | null> {
+  // Fluxo é conversa com UMA pessoa — num grupo, falaria com todo mundo.
+  if (isGroupJid(chatId)) return null;
   const flow = await prisma.waFlow.findFirst({
     where: { tenantId: TENANT_ID, space, active: true },
     include: { steps: { orderBy: { order: "asc" } } },

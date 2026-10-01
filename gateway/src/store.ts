@@ -19,6 +19,15 @@ function stripUndefined<T extends object>(value: T): T {
   return out as T;
 }
 
+/**
+ * Mensagem gravada sem conteúdo conhecido — tipicamente a que o WhatsApp
+ * entregou antes de conseguir decifrar. Ela ainda pode ganhar o conteúdo real
+ * (ver `replacePlaceholder`); qualquer outra mensagem é imutável no conteúdo.
+ */
+export function isPlaceholder(m: WaMessage): boolean {
+  return m.type === "other" && !m.text && !m.deleted;
+}
+
 interface Persisted {
   chats: WaChat[];
   contacts: WaContact[];
@@ -217,6 +226,41 @@ export class SessionStore {
     if (!msg) return undefined;
     if (msg.ackStatus !== undefined && status <= msg.ackStatus) return msg;
     msg.ackStatus = status;
+    this.scheduleSave();
+    return msg;
+  }
+
+  /**
+   * A mesma mensagem chegou de novo, agora com conteúdo, depois de ter sido
+   * gravada como placeholder (`type: "other"` sem texto) — é o que acontece
+   * quando o WhatsApp entrega antes de conseguir decifrar e reenvia em
+   * seguida com o mesmo id. Troca só o conteúdo; status de entrega, reações
+   * e autoria ficam. Devolve a mensagem atualizada, ou `undefined` se a
+   * existente não era placeholder (reentrega comum: nada muda).
+   */
+  replacePlaceholder(msg: WaMessage): WaMessage | undefined {
+    const existing = this.getMessageById(msg.chatId, msg.id);
+    if (!existing || !isPlaceholder(existing) || msg.type === "other") {
+      return undefined;
+    }
+    const { ackStatus, reactions } = existing;
+    Object.assign(existing, stripUndefined(msg), { ackStatus, reactions });
+    this.scheduleSave();
+    return existing;
+  }
+
+  /** Aplica a edição feita por quem enviou: novo texto/legenda e `editedAt`. */
+  editMessage(
+    jid: string,
+    id: string,
+    text: string,
+    editedAt: number,
+  ): WaMessage | undefined {
+    const msg = this.getMessageById(jid, id);
+    if (!msg || msg.deleted) return undefined;
+    if (msg.editedAt !== undefined && editedAt <= msg.editedAt) return msg;
+    msg.text = text;
+    msg.editedAt = editedAt;
     this.scheduleSave();
     return msg;
   }

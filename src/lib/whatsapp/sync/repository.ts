@@ -207,6 +207,9 @@ async function ingestMessages(
         waMessageId: true,
         ackStatus: true,
         deleted: true,
+        type: true,
+        text: true,
+        editedAt: true,
       },
     });
     const existingByKey = new Map(
@@ -229,19 +232,22 @@ async function ingestMessages(
         toCreate.push(messageCreateData(tenantId, space, chatRowId, m));
         continue;
       }
-      // Conteúdo nunca muda depois de criado — só ack/deleted/reactions
-      // são atualizáveis.
+      // ack/deleted/reactions são atualizáveis; o conteúdo só nas duas
+      // exceções de `contentUpdate` (placeholder decifrado e edição).
       const ackStatus = nextAckStatus(existing.ackStatus, m.ackStatus);
       const deleted = existing.deleted || (m.deleted ?? false);
+      const content = contentUpdate(existing, m);
       const unchanged =
         ackStatus === existing.ackStatus &&
         deleted === existing.deleted &&
-        m.reactions === undefined;
+        m.reactions === undefined &&
+        !content;
       if (unchanged) continue;
       toUpdate.push(
         prisma.waMessage.update({
           where: { id: existing.id },
           data: {
+            ...content,
             ackStatus,
             deleted,
             reactions: (m.reactions ?? undefined) as
@@ -325,6 +331,60 @@ async function ensureChatRows(
   }
 }
 
+/** Os campos de CONTEÚDO da mensagem — o que `contentUpdate` pode reescrever. */
+function messageContentData(m: WaMessage) {
+  return {
+    text: m.text,
+    type: m.type,
+    pushName: m.pushName ?? null,
+    mimetype: m.mimetype ?? null,
+    fileName: m.fileName ?? null,
+    quotedId: m.quotedId ?? null,
+    quotedText: m.quotedText ?? null,
+    quotedFromMe: m.quotedFromMe ?? null,
+    quotedType: m.quotedType ?? null,
+    editedAt: m.editedAt ? new Date(m.editedAt * 1000) : null,
+    linkPreview: (m.linkPreview ?? undefined) as
+      | Prisma.InputJsonValue
+      | undefined,
+    latitude: m.latitude ?? null,
+    longitude: m.longitude ?? null,
+    locationName: m.locationName ?? null,
+    locationAddress: m.locationAddress ?? null,
+    contactName: m.contactName ?? null,
+    contactPhone: m.contactPhone ?? null,
+    contactCount: m.contactCount ?? null,
+  };
+}
+
+/**
+ * Conteúdo que um reenvio do gateway pode reescrever numa linha que já
+ * existe. Em regra o conteúdo é imutável (e o de mensagem apagada fica
+ * guardado); as exceções são as mesmas do store do gateway:
+ * - placeholder (`other` sem texto) — o WhatsApp entregou antes de decifrar
+ *   e agora chegou o conteúdo de verdade: todos os campos de conteúdo;
+ * - edição feita por quem enviou (`editedAt` mais novo): texto e `editedAt`.
+ */
+export function contentUpdate(
+  existing: Pick<WaMessageRow, "type" | "text" | "deleted" | "editedAt">,
+  m: WaMessage,
+):
+  | ReturnType<typeof messageContentData>
+  | { text: string; editedAt: Date }
+  | null {
+  if (existing.deleted || m.deleted) return null;
+  if (existing.type === "other" && !existing.text && m.type !== "other") {
+    return messageContentData(m);
+  }
+  if (
+    m.editedAt !== undefined &&
+    (!existing.editedAt || m.editedAt * 1000 > existing.editedAt.getTime())
+  ) {
+    return { text: m.text, editedAt: new Date(m.editedAt * 1000) };
+  }
+  return null;
+}
+
 export function messageCreateData(
   tenantId: string,
   space: string,
@@ -339,28 +399,10 @@ export function messageCreateData(
     waMessageId: m.id,
     fromMe: m.fromMe,
     timestamp: new Date(m.timestamp * 1000),
-    text: m.text,
-    type: m.type,
-    pushName: m.pushName ?? null,
-    mimetype: m.mimetype ?? null,
-    fileName: m.fileName ?? null,
+    ...messageContentData(m),
     ackStatus: m.ackStatus ?? null,
-    quotedId: m.quotedId ?? null,
-    quotedText: m.quotedText ?? null,
-    quotedFromMe: m.quotedFromMe ?? null,
-    quotedType: m.quotedType ?? null,
     deleted: m.deleted ?? false,
     reactions: (m.reactions ?? undefined) as Prisma.InputJsonValue | undefined,
-    linkPreview: (m.linkPreview ?? undefined) as
-      | Prisma.InputJsonValue
-      | undefined,
-    latitude: m.latitude ?? null,
-    longitude: m.longitude ?? null,
-    locationName: m.locationName ?? null,
-    locationAddress: m.locationAddress ?? null,
-    contactName: m.contactName ?? null,
-    contactPhone: m.contactPhone ?? null,
-    contactCount: m.contactCount ?? null,
     senderUserId: m.senderUserId ?? null,
     senderName: m.senderName ?? null,
     senderType: m.senderType ?? null,
@@ -415,6 +457,9 @@ export function messageToWire(row: WaMessageRow): WaMessage {
     quotedFromMe: row.quotedFromMe ?? undefined,
     quotedType: (row.quotedType as WaMessageType | null) ?? undefined,
     deleted: row.deleted,
+    editedAt: row.editedAt
+      ? Math.floor(row.editedAt.getTime() / 1000)
+      : undefined,
     reactions: (row.reactions as unknown as WaReaction[] | null) ?? undefined,
     linkPreview:
       (row.linkPreview as unknown as WaLinkPreview | null) ?? undefined,

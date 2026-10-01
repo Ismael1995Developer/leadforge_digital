@@ -7,6 +7,7 @@ import type {
 import {
   chatToWire,
   contactToWire,
+  contentUpdate,
   messageCreateData,
   messageToWire,
   nextAckStatus,
@@ -91,6 +92,7 @@ function makeMessageRow(overrides: Partial<WaMessageRow> = {}): WaMessageRow {
     quotedFromMe: null,
     quotedType: null,
     deleted: false,
+    editedAt: null,
     reactions: null,
     linkPreview: null,
     latitude: null,
@@ -307,5 +309,87 @@ describe("messageCreateData", () => {
     expect(data.senderName).toBeNull();
     expect(data.senderType).toBeNull();
     expect(data.automationId).toBeNull();
+  });
+});
+
+describe("contentUpdate — quando um reenvio pode reescrever o conteúdo", () => {
+  const placeholder = {
+    type: "other",
+    text: "",
+    deleted: false,
+    editedAt: null,
+  };
+
+  it("placeholder recebe todo o conteúdo da versão decifrada", () => {
+    const patch = contentUpdate(
+      placeholder,
+      makeWireMessage({
+        type: "image",
+        text: "legenda",
+        mimetype: "image/jpeg",
+      }),
+    );
+    expect(patch).toMatchObject({
+      type: "image",
+      text: "legenda",
+      mimetype: "image/jpeg",
+    });
+  });
+
+  it("placeholder reentregue ainda como placeholder não muda nada", () => {
+    expect(
+      contentUpdate(placeholder, makeWireMessage({ type: "other", text: "" })),
+    ).toBeNull();
+  });
+
+  it("mensagem com conteúdo nunca é reescrita por reentrega", () => {
+    expect(
+      contentUpdate(
+        { type: "text", text: "original", deleted: false, editedAt: null },
+        makeWireMessage({ text: "outra coisa" }),
+      ),
+    ).toBeNull();
+  });
+
+  it("edição mais nova troca só o texto e o editedAt", () => {
+    expect(
+      contentUpdate(
+        { type: "text", text: "v1", deleted: false, editedAt: null },
+        makeWireMessage({ text: "v2", editedAt: 1_800_000_100 }),
+      ),
+    ).toEqual({ text: "v2", editedAt: new Date(1_800_000_100 * 1000) });
+  });
+
+  it("edição igual ou mais velha que a gravada é ignorada", () => {
+    const editedAt = new Date(1_800_000_100 * 1000);
+    expect(
+      contentUpdate(
+        { type: "text", text: "v2", deleted: false, editedAt },
+        makeWireMessage({ text: "v1", editedAt: 1_800_000_050 }),
+      ),
+    ).toBeNull();
+  });
+
+  it("mensagem apagada guarda o conteúdo — nem placeholder nem edição a reescrevem", () => {
+    expect(
+      contentUpdate(
+        { ...placeholder, deleted: true },
+        makeWireMessage({ type: "text", text: "x" }),
+      ),
+    ).toBeNull();
+    expect(
+      contentUpdate(
+        { type: "text", text: "segredo", deleted: false, editedAt: null },
+        makeWireMessage({ text: "", deleted: true, editedAt: 1_800_000_100 }),
+      ),
+    ).toBeNull();
+  });
+
+  it("messageToWire devolve editedAt em segundos", () => {
+    const wire = messageToWire(
+      makeMessageRow({ editedAt: new Date(1_800_000_100 * 1000) }),
+    );
+    expect(wire.editedAt).toBe(1_800_000_100);
+    expect(messageToWire(makeMessageRow()).editedAt).toBeUndefined();
   });
 });

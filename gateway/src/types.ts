@@ -125,6 +125,8 @@ export interface WaMessage {
   quotedType?: WaMessageType;
   /** `true` quando apagada (localmente ou revogada para todos) — texto/mídia zerados. */
   deleted?: boolean;
+  /** Quando quem enviou editou o texto (epoch em segundos) — a UI mostra "editada". */
+  editedAt?: number;
   reactions?: WaReaction[];
   linkPreview?: WaLinkPreview;
   /** Preenchidos só em `type: "location"`. */

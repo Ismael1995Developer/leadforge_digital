@@ -4242,15 +4242,15 @@ model WaChat {
 }
 
 model WaMessage {
-  id              String   @id @default(cuid())
-  tenantId        String   @default("leadforge")
+  id              String    @id @default(cuid())
+  tenantId        String    @default("leadforge")
   space           String // denormalizado (mesmo padrão de WaFlowInstance.space)
   chatRowId       String // FK real -> WaChat.id (relação interna ao módulo, não soft-FK)
   chatJid         String // denormalizado — bate com WaMessage.chatId do contrato do gateway
   waMessageId     String // Baileys key.id
   fromMe          Boolean
   timestamp       DateTime
-  text            String   @db.Text
+  text            String    @db.Text
   type            String // WaMessageType (src/lib/whatsapp/types.ts) como string — evolui sem migration
   pushName        String?
   mimetype        String?
@@ -4258,10 +4258,11 @@ model WaMessage {
   // 1=pendente 2=enviada 3=entregue 4=lida 5=voz ouvida — só avança, nunca regride
   ackStatus       Int?
   quotedId        String?
-  quotedText      String?  @db.Text
+  quotedText      String?   @db.Text
   quotedFromMe    Boolean?
   quotedType      String?
-  deleted         Boolean  @default(false) // apagada/revogada para todos — nunca desmarca
+  deleted         Boolean   @default(false) // apagada/revogada para todos — nunca desmarca
+  editedAt        DateTime? // quem enviou editou o texto (WhatsApp "editada") — só avança
   reactions       Json? // WaReaction[]
   linkPreview     Json? // WaLinkPreview
   // Localização recebida (type: "location") — nulos em mensagens antigas

@@ -176,6 +176,29 @@ function api(opts: { financial?: boolean; execFail?: boolean } = {}) {
     if (url.startsWith("/api/painel/relatorios/tickets")) {
       return json({ report: tickets(Boolean(opts.financial)) });
     }
+    if (url.startsWith("/api/painel/relatorios/helpdesk")) {
+      return json({
+        report: {
+          secao: "geral",
+          data: {
+            tickets: {
+              created: 1,
+              open: 1,
+              inProgress: 0,
+              resolved: 0,
+              closed: 0,
+              cancelled: 0,
+            },
+            outsideSla: 0,
+            humanSeconds: 0,
+            ratings: { count: 0, average: null },
+            finance: null,
+          },
+          canSeeFinance: Boolean(opts.financial),
+          canSeeCost: false,
+        },
+      });
+    }
     if (url === "/api/painel/relatorios/enviar" && init?.method === "POST") {
       return json({ ok: true, sent: 2 });
     }
@@ -215,7 +238,7 @@ afterEach(() => {
 });
 
 describe("RelatoriosView — abas e filtros globais", () => {
-  it("MyFamily: Executivo, Jornada, Tarefas, Projetos, Tickets/SLA e Reuniões", async () => {
+  it("MyFamily: Executivo, Jornada, Tarefas, Projetos, Help Desk e Reuniões", async () => {
     api();
     renderView();
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
@@ -224,7 +247,7 @@ describe("RelatoriosView — abas e filtros globais", () => {
       "Jornada",
       "Tarefas",
       "Projetos",
-      "Tickets/SLA",
+      "Help Desk",
       "Reuniões",
     ]);
     expect(await screen.findByText("58%")).toBeVisible();
@@ -244,7 +267,7 @@ describe("RelatoriosView — abas e filtros globais", () => {
       "Jornada",
       "Tarefas",
       "Projetos",
-      "Tickets/SLA",
+      "Help Desk",
       "Reuniões",
     ]);
     // A aba é OU Projetos OU Planejamentos — quem tem a área de Projetos não
@@ -264,7 +287,7 @@ describe("RelatoriosView — abas e filtros globais", () => {
     });
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
     expect(tabs).not.toContain("Projetos");
-    expect(tabs).not.toContain("Tickets/SLA");
+    expect(tabs).not.toContain("Help Desk");
     expect(tabs).toContain("Planejamentos");
   });
 
@@ -295,7 +318,7 @@ describe("RelatoriosView — abas e filtros globais", () => {
       ),
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: /Tickets\/SLA/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Help Desk" }));
     await screen.findByText("Erro no checkout");
     expect(urls("/api/painel/relatorios/tickets").at(-1)).toContain(
       `from=${ano.from}&to=${ano.to}&userId=u1&projectPlanId=p1`,
@@ -335,7 +358,7 @@ describe("RelatoriosView — estados e financeiro", () => {
   it("Tickets: valor estimado só quando o servidor manda (admin)", async () => {
     api({ financial: false });
     renderView("myfamily", false);
-    fireEvent.click(screen.getByRole("tab", { name: /Tickets\/SLA/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Help Desk" }));
     await screen.findByText("Erro no checkout");
     expect(screen.queryByText("Valor estimado")).toBeNull();
     expect(screen.queryByText(/R\$/)).toBeNull();
@@ -343,7 +366,7 @@ describe("RelatoriosView — estados e financeiro", () => {
 
     api({ financial: true });
     renderView("myfamily", true);
-    fireEvent.click(screen.getByRole("tab", { name: /Tickets\/SLA/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Help Desk" }));
     await screen.findByText("Erro no checkout");
     expect(screen.getAllByText("Valor estimado").length).toBeGreaterThan(0);
     expect(screen.getAllByText("R$ 150,00").length).toBeGreaterThan(0);

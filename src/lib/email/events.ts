@@ -32,7 +32,7 @@ export const EMAIL_EVENT_KEYS = [
   "ticket.sla_breached",
   /** 2D: aviso de encerramento (aceite, prazo vencido ou gestor) + avaliação. */
   "ticket.completed",
-  /** Reservado — sem consumidor. */
+  /** 2E: comunicação manual (templates fixos) da equipe ao solicitante. */
   "ticket.client_response",
   /** Comerciais — Etapa 7 (envios reais já existentes). */
   "proposal.sent",
@@ -40,6 +40,8 @@ export const EMAIL_EVENT_KEYS = [
   "billing.charge_issued",
   /** Recibo após liquidação da fatura (sem link de pagamento). */
   "billing.payment_confirmed",
+  /** Relatório mensal do fechamento por horas (informativo, sem cobrança). */
+  "billing.monthly_statement",
   "crm.deal_manual",
   /** Cliente — 1ª ativação comercial (LEAD|NEGOTIATION → ACTIVE). */
   "client.welcome",
@@ -358,16 +360,19 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     templateCapability: "SYSTEM_ONLY",
   },
   "ticket.client_response": {
-    status: "RESERVED",
+    status: "AVAILABLE",
     module: "tickets",
     group: "Tickets / OS",
-    label: "Retorno ao cliente",
-    description: "Aviso futuro de retorno ao cliente.",
+    label: "Comunicação manual ao solicitante",
+    description:
+      "Mensagem enviada por um administrador do Help Desk a partir de um dos modelos fixos do chamado, revisada antes do envio.",
     toRole: "solicitante",
-    toDescription: "Solicitante do chamado",
-    reservedNote: "Reservado para fluxo de encerramento futuro",
+    toDescription: "Solicitante do chamado (requesterEmail)",
     defaultSenderProfile: "UPDATES",
     ccClass: "NO_CC",
+    ccBlockedNote:
+      "CC não aplicado: a mensagem é individual e pode conter dados do atendimento destinados só ao solicitante.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "proposal.sent": {
     status: "AVAILABLE",
@@ -431,6 +436,21 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     ccClass: "SAFE_CC",
     previewSupported: true,
     templateCapability: "FULL_OVERRIDE_ALLOWED",
+  },
+  "billing.monthly_statement": {
+    status: "AVAILABLE",
+    module: "cobranca",
+    group: "Cobrança",
+    label: "Relatório financeiro mensal",
+    description:
+      "Resumo dos serviços do período (projetos, chamados e taxas) enviado ao cliente a partir de um fechamento finalizado. Informativo: não gera nem leva cobrança.",
+    toRole: "cliente",
+    toDescription:
+      "Destinatário financeiro funcional (FINANCE) ou e-mail cadastrado do Client",
+    replyToDescription: "Caixa EMAIL_FROM (legado — sem Reply-To explícito)",
+    defaultSenderProfile: "FINANCE",
+    ccClass: "SAFE_CC",
+    templateCapability: "SYSTEM_ONLY",
   },
   "crm.deal_manual": {
     status: "AVAILABLE",

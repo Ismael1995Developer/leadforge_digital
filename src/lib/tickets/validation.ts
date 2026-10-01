@@ -252,6 +252,36 @@ export const closureManagerDecisionSchema = z
   .strict();
 
 /**
+ * Comunicação manual ao solicitante (2E). Só o formato: modelo existente,
+ * variáveis da allowlist e limites ficam em `communication.ts`. Nenhum campo
+ * de destinatário, CC, remetente ou cabeçalho — `.strict()` recusa extras.
+ * `requestId` (UUID gerado pela tela) torna o envio idempotente.
+ */
+export const ticketCommunicationSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("preview"),
+      templateId: z.string().trim().min(1).max(40),
+      subject: z.string().max(400),
+      body: z.string().max(6000),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("send"),
+      templateId: z.string().trim().min(1).max(40),
+      subject: z.string().max(400),
+      body: z.string().max(6000),
+      requestId: z.string().uuid(),
+    })
+    .strict(),
+]);
+
+export type TicketCommunicationInput = z.infer<
+  typeof ticketCommunicationSchema
+>;
+
+/**
  * Metas de SLA da fila (D1) e capacidade de atendimento (D12) —
  * `TicketQueueSettings`, tabela isolada da Precifica de propósito (D21: não
  * ampliar `PricingSettings`). 1–30 dias úteis cobre de "no mesmo dia" a

@@ -43,13 +43,13 @@ import type {
   TicketsSlaDTO,
 } from "./types";
 
-interface TicketScope {
+export interface TicketScope {
   where: Prisma.TicketWhereInput;
   sql: Prisma.Sql;
 }
 
 /** Escopo único do relatório — o MESMO filtro vira `where` do Prisma e SQL. */
-async function ticketScope(
+export async function ticketScope(
   ctx: ReportContext,
   filters: ReportFilters,
 ): Promise<TicketScope> {
@@ -78,6 +78,7 @@ async function ticketScope(
     deletedAt: null,
     createdAt: bounds,
     ...(filters.projectPlanId ? { projectPlanId: filters.projectPlanId } : {}),
+    ...(filters.clientId ? { clientId: filters.clientId } : {}),
     ...(taskIds ? { taskId: { in: taskIds } } : {}),
   };
 
@@ -90,6 +91,9 @@ async function ticketScope(
   ];
   if (filters.projectPlanId) {
     parts.push(Prisma.sql`"projectPlanId" = ${filters.projectPlanId}`);
+  }
+  if (filters.clientId) {
+    parts.push(Prisma.sql`"clientId" = ${filters.clientId}`);
   }
   if (taskIds) {
     parts.push(
@@ -119,7 +123,10 @@ interface SlaRow {
 }
 
 /** Mesmas regras de `ticketSlaState`, agregadas no banco. */
-async function loadSla(scope: TicketScope, now: Date): Promise<TicketsSlaDTO> {
+export async function loadSla(
+  scope: TicketScope,
+  now: Date,
+): Promise<TicketsSlaDTO> {
   const [row] = await prisma.$queryRaw<SlaRow[]>(Prisma.sql`
     SELECT
       count(*) FILTER (WHERE "triageDueAt" IS NOT NULL AND "triagedAt" IS NOT NULL

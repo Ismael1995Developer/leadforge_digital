@@ -101,6 +101,18 @@ export async function canSeeFinanceSensitive(): Promise<boolean> {
   return access?.sensitive ?? false;
 }
 
+/**
+ * "Esta pessoa pode ver VALORES do Financeiro neste espaço?" — booleano, pelo
+ * mesmo motivo de `canSeeFinanceSensitive`: telas fora do guard (histórico do
+ * chamado) só precisam esconder valor, nunca montar um escopo financeiro.
+ *
+ * Falha fechada: sem sessão utilizável, `false`.
+ */
+export async function canReadFinance(): Promise<boolean> {
+  const access = await getFinanceAccess().catch(() => null);
+  return access ? permitido(access, "read") : false;
+}
+
 /** `true` quando o perfil pode operar o caixa (ler/escrever lançamento). */
 function podeOperar(access: FinanceAccess): boolean {
   // Administrador operacional mantém o Financeiro do dia a dia: é o trabalho

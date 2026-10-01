@@ -68,10 +68,12 @@ function fmtDate(iso: string) {
 
 export function TicketsReportView({
   filters,
+  clientId,
 }: {
   filters: ReportFiltersState;
+  clientId?: string;
 }) {
-  const query = reportFiltersQuery(filters);
+  const query = reportFiltersQuery(filters, { clientId });
   const [page, setPage] = usePageForQuery(query);
   const { data, loading, error, reload } = useReportData<TicketsReportDTO>(
     `/api/painel/relatorios/tickets?${query}&page=${page}&pageSize=20`,

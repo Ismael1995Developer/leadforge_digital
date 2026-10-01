@@ -30,6 +30,14 @@ export const invoiceBillingRunSchema = z.object({
   dueDate: localDate,
 });
 
+/** Envio do relatório ao Client: modo e id do pedido (duplo clique). */
+export const sendStatementSchema = z
+  .object({
+    mode: z.enum(["RESUMIDO", "DETALHADO"]),
+    requestId: z.string().uuid(),
+  })
+  .strict();
+
 export const billingRunListSchema = z.object({
   clientId: optId,
   status: z.preprocess(

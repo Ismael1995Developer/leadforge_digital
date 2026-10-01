@@ -99,6 +99,16 @@ export async function revalidateStillValid(
     );
     return revalidateClosureEmail(payload.revalidate);
   }
+  if (payload.revalidate.kind === "billing_run_sendable") {
+    const run = await prisma.billingRun.findFirst({
+      where: { id: payload.revalidate.billingRunId },
+      select: { status: true },
+    });
+    if (!run) return { ok: false, reason: "billing_run_missing" };
+    return run.status === "FINALIZED" || run.status === "INVOICED"
+      ? { ok: true }
+      : { ok: false, reason: `billing_run_${run.status.toLowerCase()}` };
+  }
   const inv = await prisma.invoice.findFirst({
     where: { id: payload.revalidate.invoiceId },
     select: { status: true, deletedAt: true },

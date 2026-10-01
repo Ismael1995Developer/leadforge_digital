@@ -316,4 +316,34 @@ describe("TicketDetailModal — reclassificação de prioridade", () => {
       screen.queryByRole("button", { name: "Salvar prioridade" }),
     ).toBeNull();
   });
+
+  it("aba Histórico carrega a timeline sob demanda e preserva a edição dos detalhes", async () => {
+    mockApi();
+    render(
+      <TicketDetailModal
+        ticket={ticket()}
+        isAdmin
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    const notas = await screen.findByPlaceholderText(/Diagnóstico/);
+    fireEvent.change(notas, { target: { value: "rascunho não salvo" } });
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).includes("/historico")),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Histórico" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/painel/tickets/t1/historico",
+      ),
+    );
+    expect(notas).not.toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Detalhes" }));
+    expect(screen.getByPlaceholderText(/Diagnóstico/)).toHaveValue(
+      "rascunho não salvo",
+    );
+  });
 });

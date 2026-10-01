@@ -71,3 +71,73 @@ describe("aggregateHours — projeto de preço fechado", () => {
     expect(finance.marginCents).toBeNull();
   });
 });
+
+describe("aggregateHours — previsto, a faturar, faturado, a receber e recebido", () => {
+  const line = (
+    amountCents: number,
+    runStatus: string,
+    invoiceStatus: string | null,
+  ) => ({
+    sourceType: "PROJECT_TIME",
+    sourceId: `s-${Math.random()}`,
+    clientId: "c1",
+    amountCents,
+    billable: true,
+    runStatus,
+    invoiceStatus,
+  });
+  const stagesOf = (lines: ReturnType<typeof line>[]) =>
+    aggregateHours({ canSeeCost: false, timeItems: [], feeItems: [], lines })
+      .finance;
+
+  it("cada fechamento cai em uma etapa; a receber e recebido subdividem o faturado", () => {
+    const finance = stagesOf([
+      line(1000, "DRAFT", null),
+      line(2000, "FINALIZED", null),
+      line(3000, "INVOICED", "PENDING"),
+      line(4000, "INVOICED", "PAID"),
+      line(5000, "INVOICED", "CANCELLED"),
+      line(6000, "CANCELLED", null),
+      { ...line(9999, "INVOICED", "PAID"), billable: false },
+    ]);
+    expect(finance.draftAmountCents).toBe(1000);
+    expect(finance.finalizedAmountCents).toBe(2000);
+    expect(finance.billedAmountCents).toBe(7000);
+    expect(finance.receivableAmountCents).toBe(3000);
+    expect(finance.receivedAmountCents).toBe(4000);
+  });
+
+  it("FINALIZED não entra em faturado, mesmo com fatura criada na reconciliação", () => {
+    const finance = stagesOf([line(2000, "FINALIZED", "PENDING")]);
+    expect(finance.finalizedAmountCents).toBe(2000);
+    expect(finance.billedAmountCents).toBe(0);
+    expect(finance.receivableAmountCents).toBe(0);
+  });
+
+  it("Invoice CANCELLED é ignorada em faturado, a receber e recebido", () => {
+    const finance = stagesOf([line(5000, "INVOICED", "CANCELLED")]);
+    expect(finance).toMatchObject({
+      draftAmountCents: 0,
+      finalizedAmountCents: 0,
+      billedAmountCents: 0,
+      receivableAmountCents: 0,
+      receivedAmountCents: 0,
+    });
+  });
+
+  it("nenhuma etapa duplica receita", () => {
+    const lines = [
+      line(1000, "DRAFT", null),
+      line(2000, "FINALIZED", null),
+      line(3000, "INVOICED", "PENDING"),
+      line(4000, "INVOICED", "PAID"),
+    ];
+    const f = stagesOf(lines);
+    expect(
+      f.draftAmountCents + f.finalizedAmountCents + f.billedAmountCents,
+    ).toBe(10000);
+    expect(f.receivableAmountCents + f.receivedAmountCents).toBe(
+      f.billedAmountCents,
+    );
+  });
+});

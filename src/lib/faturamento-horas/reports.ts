@@ -4,9 +4,11 @@
  * Mesma coleta do fechamento (`collect.ts`), então relatório e cobrança nunca
  * divergem sobre o que é hora faturável. Três números que não se confundem:
  * - REALIZADO: segundos de TaskTimeEntry HUMAN no período;
- * - A FATURAR: faturável que ainda não está em fechamento ativo;
- * - FATURADO: linhas CONGELADAS de fechamentos FINALIZED/INVOICED (o
- *   snapshot, não um recálculo com a taxa de hoje).
+ * - SEM FECHAMENTO (`toBill`): faturável que ainda não está em fechamento
+ *   ativo;
+ * - PREVISTO / A FATURAR / FATURADO: linhas CONGELADAS de fechamentos DRAFT /
+ *   FINALIZED / INVOICED com fatura viva (o snapshot, não um recálculo com a
+ *   taxa de hoje) — etapas de `revenueStageOf`, nunca somadas entre si.
  * ESTIMADO (Task/Ticket.estimatedMinutes) aparece só na comparação — nunca
  * é somado a hora trabalhada nem cobrado.
  *
@@ -24,6 +26,7 @@ import {
 } from "./collect";
 import { currentMonthPeriod, resolveBillingPeriod } from "./period";
 import { getBusinessHours } from "@/lib/empresa/repository";
+import { revenueStageOf } from "./run-finance";
 import type {
   CollectedFeeItem,
   CollectedTimeItem,
@@ -38,6 +41,12 @@ export interface ReportFilters {
   projectPlanId?: string;
   ticketId?: string;
   userId?: string;
+  /**
+   * "TICKETS": só horas de chamado (Help Desk). Mesma coleta e mesmo
+   * snapshot — o recorte acontece depois, nunca um segundo cálculo; taxas
+   * fixas (de projeto) ficam de fora.
+   */
+  source?: "TICKETS";
 }
 
 export interface HoursSummary {
@@ -65,8 +74,14 @@ export interface FinanceSummary {
   toBillAmountCents: number;
   /** Em rascunho (DRAFT) — ainda pode mudar. */
   draftAmountCents: number;
-  /** Snapshot de fechamentos FINALIZED/INVOICED. */
+  /** Fechado (FINALIZED), ainda sem cobrança gerada. */
+  finalizedAmountCents: number;
+  /** Fechamentos INVOICED com fatura viva (PENDING ou PAID). */
   billedAmountCents: number;
+  /** Parte do faturado cuja fatura está PENDING (conta a receber). */
+  receivableAmountCents: number;
+  /** Parte do faturado cuja fatura está PAID (entrou no caixa). */
+  receivedAmountCents: number;
   /** `null` sem permissão de custo. */
   laborCostCents: number | null;
   /** Horas sem custo/hora configurado — margem não é calculada se > 0. */
@@ -124,6 +139,7 @@ export interface ClientReportRow {
   nonBillableSeconds: number;
   billableAmountCents: number;
   toBillAmountCents: number;
+  finalizedAmountCents: number;
   billedAmountCents: number;
 }
 
@@ -160,6 +176,8 @@ interface SnapshotLine {
   amountCents: number;
   billable: boolean;
   runStatus: string;
+  /** Status da Invoice do fechamento, quando cobrado. */
+  invoiceStatus?: string | null;
 }
 
 /** Linhas ativas (não liberadas) cujo trabalho caiu no período. */
@@ -185,9 +203,24 @@ async function loadActiveLines(
       clientId: true,
       amountCents: true,
       billable: true,
-      billingRun: { select: { status: true } },
+      billingRun: { select: { status: true, invoiceId: true } },
     },
   });
+  const invoiceIds = [
+    ...new Set(rows.map((r) => r.billingRun.invoiceId).filter(Boolean)),
+  ] as string[];
+  const invoices = invoiceIds.length
+    ? await prisma.invoice.findMany({
+        where: {
+          id: { in: invoiceIds },
+          tenantId: scope.tenantId,
+          space: scope.space,
+          deletedAt: null,
+        },
+        select: { id: true, status: true },
+      })
+    : [];
+  const invoiceStatus = new Map(invoices.map((i) => [i.id, i.status]));
   return rows.map((r) => ({
     sourceType: r.sourceType,
     sourceId: r.sourceId,
@@ -195,6 +228,9 @@ async function loadActiveLines(
     amountCents: r.amountCents,
     billable: r.billable,
     runStatus: r.billingRun.status,
+    invoiceStatus: r.billingRun.invoiceId
+      ? (invoiceStatus.get(r.billingRun.invoiceId) ?? null)
+      : null,
   }));
 }
 
@@ -280,13 +316,21 @@ export function aggregateHours(input: AggregateInput): {
   }
 
   let draft = 0;
+  let finalized = 0;
   let billed = 0;
+  let receivable = 0;
+  let received = 0;
   for (const line of input.lines) {
     if (!line.billable) continue;
-    if (line.runStatus === "DRAFT") draft += line.amountCents;
-    else if (line.runStatus === "FINALIZED" || line.runStatus === "INVOICED") {
-      billed += line.amountCents;
-    }
+    const { stage, collection } = revenueStageOf(
+      line.runStatus,
+      line.invoiceStatus,
+    );
+    if (stage === "EXPECTED") draft += line.amountCents;
+    else if (stage === "TO_INVOICE") finalized += line.amountCents;
+    else if (stage === "INVOICED") billed += line.amountCents;
+    if (collection === "RECEIVABLE") receivable += line.amountCents;
+    else if (collection === "RECEIVED") received += line.amountCents;
   }
 
   const billableAmount = projectAmount + ticketAmount + fees;
@@ -301,7 +345,10 @@ export function aggregateHours(input: AggregateInput): {
       fixedFeesAmountCents: fees,
       toBillAmountCents: toBill,
       draftAmountCents: draft,
+      finalizedAmountCents: finalized,
       billedAmountCents: billed,
+      receivableAmountCents: receivable,
+      receivedAmountCents: received,
       laborCostCents: input.canSeeCost ? laborCost : null,
       secondsWithoutCost: input.canSeeCost ? secondsWithoutCost : null,
       marginCents:
@@ -367,11 +414,19 @@ export async function getHourlyReport(
     scope,
     f,
   );
-  const [timeItems, feeItems, lines] = await Promise.all([
+  const onlyTickets = f.source === "TICKETS";
+  const [allTimeItems, allFeeItems, allLines] = await Promise.all([
     collectTimeItems(prisma, filters),
-    collectFeeItems(prisma, filters),
+    onlyTickets ? Promise.resolve([]) : collectFeeItems(prisma, filters),
     loadActiveLines(scope, filters),
   ]);
+  const timeItems = onlyTickets
+    ? allTimeItems.filter((i) => i.sourceType === "TICKET_TIME")
+    : allTimeItems;
+  const feeItems = allFeeItems;
+  const lines = onlyTickets
+    ? allLines.filter((l) => l.sourceType === "TICKET_TIME")
+    : allLines;
   const { hours, finance } = aggregateHours({
     canSeeCost: scope.canSeeCost,
     timeItems,
@@ -605,6 +660,7 @@ export async function getHourlyReport(
         nonBillableSeconds: 0,
         billableAmountCents: 0,
         toBillAmountCents: 0,
+        finalizedAmountCents: 0,
         billedAmountCents: 0,
       };
       clientRows.set(id, row);
@@ -632,9 +688,11 @@ export async function getHourlyReport(
   }
   for (const line of lines) {
     if (!line.billable) continue;
-    if (line.runStatus === "FINALIZED" || line.runStatus === "INVOICED") {
+    const { stage } = revenueStageOf(line.runStatus, line.invoiceStatus);
+    if (stage === "TO_INVOICE")
+      clientRow(line.clientId).finalizedAmountCents += line.amountCents;
+    else if (stage === "INVOICED")
       clientRow(line.clientId).billedAmountCents += line.amountCents;
-    }
   }
 
   // ---- estimado × realizado (histórico inteiro do item) ----
@@ -697,6 +755,7 @@ export interface HourlyDashboardCards {
   /** Horas que não entram em cobrança (sem classificação, sem taxa…). */
   excludedSeconds: number;
   toBillAmountCents: number;
+  finalizedAmountCents: number;
   billedAmountCents: number;
   draftRuns: number;
   /** Finalizados ainda sem cobrança gerada. */
@@ -750,6 +809,7 @@ export async function getHourlyDashboardCards(
     nonBillableSeconds: hours.nonBillableSeconds,
     excludedSeconds: hours.excludedSeconds,
     toBillAmountCents: finance.toBillAmountCents,
+    finalizedAmountCents: finance.finalizedAmountCents,
     billedAmountCents: finance.billedAmountCents,
     draftRuns,
     finalizedAwaitingInvoice,

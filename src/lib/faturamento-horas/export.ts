@@ -166,6 +166,7 @@ export function reportTable(
           "Horas chamado",
           "Horas não faturáveis",
           "Faturável (R$)",
+          "Sem fechamento (R$)",
           "A faturar (R$)",
           "Faturado (R$)",
         ],
@@ -176,6 +177,7 @@ export function reportTable(
           hoursOf(r.nonBillableSeconds),
           reaisOf(r.billableAmountCents),
           reaisOf(r.toBillAmountCents),
+          reaisOf(r.finalizedAmountCents),
           reaisOf(r.billedAmountCents),
         ]),
       ];

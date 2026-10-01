@@ -111,6 +111,9 @@ export type CommercialEventType =
   | "billing.cancel_failed"
   /** Recibo após liquidação — idempotência por invoiceId (Etapa 14). */
   | "billing.payment_confirmed_sent"
+  /** Relatório mensal do fechamento enviado ao Client. Metadata: fechamento,
+   * modo, situação, fila, pedido e destinatário MASCARADO — nunca o HTML. */
+  | "billing.monthly_statement_sent"
   // Projetos (Etapa 13B) — avisos internos; metadata sem PII.
   | "project.review_requested"
   | "project.approved"
@@ -174,7 +177,10 @@ export type CommercialEventType =
   | "ticket.manager_decision"
   | "ticket.auto_closed"
   | "ticket.closed"
-  | "ticket.feedback_received";
+  | "ticket.feedback_received"
+  // Comunicação manual ao solicitante (2E). Metadata: modelo, situação da
+  // entrega e id da fila — nunca o texto, o destinatário ou o payload.
+  | "ticket.communication_sent";
 
 export interface CommercialEventInput {
   tenantId?: string;

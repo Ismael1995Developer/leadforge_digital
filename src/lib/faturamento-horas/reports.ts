@@ -38,6 +38,12 @@ export interface ReportFilters {
   projectPlanId?: string;
   ticketId?: string;
   userId?: string;
+  /**
+   * "TICKETS": só horas de chamado (Help Desk). Mesma coleta e mesmo
+   * snapshot — o recorte acontece depois, nunca um segundo cálculo; taxas
+   * fixas (de projeto) ficam de fora.
+   */
+  source?: "TICKETS";
 }
 
 export interface HoursSummary {
@@ -367,11 +373,19 @@ export async function getHourlyReport(
     scope,
     f,
   );
-  const [timeItems, feeItems, lines] = await Promise.all([
+  const onlyTickets = f.source === "TICKETS";
+  const [allTimeItems, allFeeItems, allLines] = await Promise.all([
     collectTimeItems(prisma, filters),
-    collectFeeItems(prisma, filters),
+    onlyTickets ? Promise.resolve([]) : collectFeeItems(prisma, filters),
     loadActiveLines(scope, filters),
   ]);
+  const timeItems = onlyTickets
+    ? allTimeItems.filter((i) => i.sourceType === "TICKET_TIME")
+    : allTimeItems;
+  const feeItems = allFeeItems;
+  const lines = onlyTickets
+    ? allLines.filter((l) => l.sourceType === "TICKET_TIME")
+    : allLines;
   const { hours, finance } = aggregateHours({
     canSeeCost: scope.canSeeCost,
     timeItems,

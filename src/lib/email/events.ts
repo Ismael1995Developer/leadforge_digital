@@ -32,7 +32,7 @@ export const EMAIL_EVENT_KEYS = [
   "ticket.sla_breached",
   /** 2D: aviso de encerramento (aceite, prazo vencido ou gestor) + avaliação. */
   "ticket.completed",
-  /** Reservado — sem consumidor. */
+  /** 2E: comunicação manual (templates fixos) da equipe ao solicitante. */
   "ticket.client_response",
   /** Comerciais — Etapa 7 (envios reais já existentes). */
   "proposal.sent",
@@ -358,16 +358,19 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     templateCapability: "SYSTEM_ONLY",
   },
   "ticket.client_response": {
-    status: "RESERVED",
+    status: "AVAILABLE",
     module: "tickets",
     group: "Tickets / OS",
-    label: "Retorno ao cliente",
-    description: "Aviso futuro de retorno ao cliente.",
+    label: "Comunicação manual ao solicitante",
+    description:
+      "Mensagem enviada por um administrador do Help Desk a partir de um dos modelos fixos do chamado, revisada antes do envio.",
     toRole: "solicitante",
-    toDescription: "Solicitante do chamado",
-    reservedNote: "Reservado para fluxo de encerramento futuro",
+    toDescription: "Solicitante do chamado (requesterEmail)",
     defaultSenderProfile: "UPDATES",
     ccClass: "NO_CC",
+    ccBlockedNote:
+      "CC não aplicado: a mensagem é individual e pode conter dados do atendimento destinados só ao solicitante.",
+    templateCapability: "SYSTEM_ONLY",
   },
   "proposal.sent": {
     status: "AVAILABLE",

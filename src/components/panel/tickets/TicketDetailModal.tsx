@@ -36,6 +36,8 @@ import { OpeningEmailStatus } from "./OpeningEmailStatus";
 import { QueueBlock } from "./QueueBlock";
 import { TicketPriorityReclass } from "./TicketPriorityReclass";
 import { ClosureBlock } from "./ClosureBlock";
+import { TicketHistoryTab } from "./TicketHistoryTab";
+import { TicketCommunicationTab } from "./TicketCommunicationTab";
 
 /** onClose inerte enquanto um modal filho está aberto por cima. */
 const ignoreClose = () => {};
@@ -76,6 +78,9 @@ export function TicketDetailModal({
   const [status, setStatus] = useState<TicketStatus>(ticket.status);
   const [internalNotes, setInternalNotes] = useState(
     ticket.internalNotes ?? "",
+  );
+  const [tab, setTab] = useState<"detalhes" | "historico" | "comunicacao">(
+    "detalhes",
   );
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -212,7 +217,41 @@ export function TicketDetailModal({
         title={`Chamado ${ticket.code}`}
         onClose={creatingProject ? ignoreClose : onClose}
       >
-        <div className="space-y-5">
+        <div
+          className="mb-4 flex gap-1 border-b border-white/10"
+          role="tablist"
+          aria-label="Seções do chamado"
+        >
+          {(
+            [
+              ["detalhes", "Detalhes"],
+              ["historico", "Histórico"],
+              ["comunicacao", "Comunicação"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                tab === key
+                  ? "border-emerald-400 text-white"
+                  : "border-transparent text-navy-100/50 hover:text-navy-100/80"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === "historico" && <TicketHistoryTab ticketId={ticket.id} />}
+        {tab === "comunicacao" && (
+          <TicketCommunicationTab ticketId={ticket.id} />
+        )}
+        {/* Detalhes ficam montados (só escondidos) para não perder edição
+            não salva ao alternar de aba. */}
+        <div className="space-y-5" hidden={tab !== "detalhes"}>
           {/* Cabeçalho: assunto + sugestão de prioridade */}
           <div>
             <p className="text-base font-semibold text-white">

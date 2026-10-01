@@ -174,7 +174,10 @@ export type CommercialEventType =
   | "ticket.manager_decision"
   | "ticket.auto_closed"
   | "ticket.closed"
-  | "ticket.feedback_received";
+  | "ticket.feedback_received"
+  // Comunicação manual ao solicitante (2E). Metadata: modelo, situação da
+  // entrega e id da fila — nunca o texto, o destinatário ou o payload.
+  | "ticket.communication_sent";
 
 export interface CommercialEventInput {
   tenantId?: string;

@@ -15,7 +15,7 @@ import { TarefasReportView } from "./TarefasReportView";
 import { PlanejamentosReportView } from "./PlanejamentosReportView";
 import { ReunioesReportView } from "./ReunioesReportView";
 import { ExecutivoReportView } from "./ExecutivoReportView";
-import { TicketsReportView } from "./TicketsReportView";
+import { HelpdeskReportView } from "./HelpdeskReportView";
 import { ProjetosReportView } from "./ProjetosReportView";
 import { JornadaReportTab } from "./JornadaReportTab";
 import { ReportActions } from "./ReportActions";
@@ -66,7 +66,7 @@ function tabsFor(space: SpaceConfig): TabDef[] {
     });
   }
   if (space.showTickets) {
-    tabs.push({ id: "tickets", label: "Tickets/SLA", icon: Inbox });
+    tabs.push({ id: "tickets", label: "Help Desk", icon: Inbox });
   }
   tabs.push({ id: "reunioes", label: "Reuniões", icon: Presentation });
   return tabs;
@@ -83,7 +83,7 @@ const KIND_TITLES: Record<ReportKind, string> = {
 
 /**
  * Área de Relatórios (MyFamily Fase C3): Executivo, Jornada, Tarefas,
- * Projetos, Tickets/SLA e Reuniões com UM conjunto de filtros (período,
+ * Projetos, Help Desk e Reuniões com UM conjunto de filtros (período,
  * colaborador, projeto) e as ações Imprimir / Baixar PDF / Enviar por
  * e-mail. Toda agregação acontece no servidor (ver lib/relatorios).
  */
@@ -264,7 +264,9 @@ export function RelatoriosView({
             isAdmin={isAdmin}
           />
         )}
-        {tab === "tickets" && <TicketsReportView filters={filters} />}
+        {tab === "tickets" && (
+          <HelpdeskReportView filters={filters} onFiltersChange={setFilters} />
+        )}
         {tab === "reunioes" && <ReunioesReportView filters={filters} />}
       </div>
     </div>

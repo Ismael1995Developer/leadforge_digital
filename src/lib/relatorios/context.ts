@@ -28,6 +28,8 @@ export interface ReportFilters {
   /** Colaborador (responsável/executor, conforme o relatório). */
   userId?: string;
   projectPlanId?: string;
+  /** Só o Help Desk (2E) filtra por Cliente; os demais ignoram. */
+  clientId?: string;
 }
 
 export async function resolveReportContext(user: {

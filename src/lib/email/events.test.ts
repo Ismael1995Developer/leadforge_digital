@@ -8,6 +8,7 @@ import {
   isEmailEventKey,
   listEmailEventsByGroup,
   parseEmailEventKey,
+  resolveDeliveryPolicy,
 } from "./events";
 import {
   isEmailSenderProfile,
@@ -105,6 +106,17 @@ describe("EMAIL_EVENTS metadata 4B", () => {
       expect(isCcDispatchSupported(key)).toBe(false);
     }
     expect(EMAIL_EVENTS["ticket.execution_completed"].status).toBe("RESERVED");
+  });
+
+  it("comunicação manual 2E: disponível, NO_CC, sem override e no horário comercial", () => {
+    const m = EMAIL_EVENTS["ticket.client_response"];
+    expect(m.status).toBe("AVAILABLE");
+    expect(m.ccClass).toBe("NO_CC");
+    expect(m.templateCapability).toBe("SYSTEM_ONLY");
+    expect(isCcDispatchSupported("ticket.client_response")).toBe(false);
+    expect(resolveDeliveryPolicy("ticket.client_response")).toBe(
+      "BUSINESS_HOURS_ONLY",
+    );
   });
 
   it("comerciais Etapa 7: profiles e NO_CC onde há poder de ação", () => {

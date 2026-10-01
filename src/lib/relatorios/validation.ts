@@ -104,7 +104,37 @@ export const reportFiltersQuerySchema = z
   .superRefine(periodWithinLimit);
 
 export const ticketsReportQuerySchema = z
-  .object({ ...reportFiltersShape, ...paginationShape })
+  .object({
+    ...reportFiltersShape,
+    ...paginationShape,
+    clientId: z.string().trim().max(40).optional(),
+  })
+  .superRefine(periodWithinLimit);
+
+/** Seções do relatório de Help Desk (Tickets, 2E). */
+export const HELPDESK_SECTIONS = [
+  "geral",
+  "sla",
+  "financeiro",
+  "encerramentos",
+  "avaliacoes",
+  "clientes",
+  "responsaveis",
+] as const;
+export type HelpdeskSection = (typeof HELPDESK_SECTIONS)[number];
+
+const helpdeskShape = {
+  ...reportFiltersShape,
+  clientId: z.string().trim().max(40).optional(),
+  secao: z.enum(HELPDESK_SECTIONS),
+};
+
+export const helpdeskReportQuerySchema = z
+  .object(helpdeskShape)
+  .superRefine(periodWithinLimit);
+
+export const helpdeskExportQuerySchema = z
+  .object({ ...helpdeskShape, formato: z.enum(["csv", "xlsx"]).default("csv") })
   .superRefine(periodWithinLimit);
 
 export const reportPdfQuerySchema = z

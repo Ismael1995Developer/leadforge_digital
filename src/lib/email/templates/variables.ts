@@ -145,8 +145,35 @@ export const TICKET_EXECUTION_COMPLETED_VARIABLE_DEFS: readonly TemplateVariable
     { key: "brand.name", type: "TEXT", label: "Nome da marca (Space)" },
   ] as const;
 
+/** Comunicação manual do Help Desk (2E) — texto puro, nenhuma URL. */
+export const TICKET_CLIENT_RESPONSE_VARIABLE_DEFS: readonly TemplateVariableDef[] =
+  [
+    { key: "ticket.protocol", type: "TEXT", label: "Protocolo" },
+    { key: "ticket.title", type: "TEXT", label: "Título do chamado" },
+    { key: "ticket.status", type: "TEXT", label: "Situação" },
+    { key: "ticket.priority", type: "TEXT", label: "Prioridade" },
+    { key: "ticket.requesterName", type: "TEXT", label: "Nome do solicitante" },
+    { key: "ticket.assigneeName", type: "TEXT", label: "Responsável" },
+    { key: "ticket.slaDueAt", type: "DATE", label: "Prazo para início" },
+    {
+      key: "ticket.reopenSlaDueAt",
+      type: "DATE",
+      label: "Prazo do novo parecer",
+    },
+    { key: "ticket.completionReport", type: "TEXT", label: "Parecer técnico" },
+    {
+      key: "ticket.closureReason",
+      type: "TEXT",
+      label: "Motivo do encerramento",
+    },
+    { key: "client.companyName", type: "TEXT", label: "Cliente" },
+    { key: "space.name", type: "TEXT", label: "Nome do espaço" },
+    { key: "date.today", type: "DATE", label: "Data de hoje" },
+  ] as const;
+
 const DEFS: Partial<Record<EmailEventKey, readonly TemplateVariableDef[]>> = {
   "ticket.opened": TICKET_OPENED_VARIABLE_DEFS,
+  "ticket.client_response": TICKET_CLIENT_RESPONSE_VARIABLE_DEFS,
   "ticket.execution_completed": TICKET_EXECUTION_COMPLETED_VARIABLE_DEFS,
   "billing.charge_issued": BILLING_CHARGE_ISSUED_VARIABLE_DEFS,
   "billing.payment_confirmed": BILLING_PAYMENT_CONFIRMED_VARIABLE_DEFS,

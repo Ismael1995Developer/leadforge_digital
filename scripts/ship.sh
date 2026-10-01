@@ -70,7 +70,10 @@ ESTATICO_STEPS=(
 )
 TESTES_STEPS=("Testes (vitest, gate serial)|npm run test:gate")
 # "npm run build" já regenera o Prisma Client ("prisma generate && next build").
-BUILD_STEPS=("Build (next build)|npm run build")
+# Mesmo heap do CI e do Dockerfile (6 GB): com o padrão do Node (~2 GB), a
+# checagem de tipos do next build estoura a memória e o gate falha sem erro
+# de código. Um NODE_OPTIONS já definido por quem roda tem precedência.
+BUILD_STEPS=("Build (next build)|NODE_OPTIONS=\"\${NODE_OPTIONS:---max-old-space-size=6144}\" npm run build")
 
 if [ "$MODE" = "todos" ]; then
   STAGES=(estatico testes build)

@@ -122,6 +122,29 @@ describe("StageControl — etapa atual e avanço", () => {
     expect(screen.getByRole("button", { name: /Voltar/ })).toBeEnabled();
   });
 
+  it("PLANNING com Client aguardando aprovação: sem avanço manual e com a explicação", () => {
+    render(
+      <StageControl
+        project={planning({ client: { id: "c1", companyName: "Cliente" } })}
+        stages={makeStages("PLANNING")}
+        pendingRequiredTitles={[]}
+        awaitingClientApproval
+        isAdmin
+        onChanged={vi.fn()}
+      />,
+    );
+    const next = screen.getByRole("button", { name: /Próxima etapa/ });
+    expect(next).toBeDisabled();
+    expect(next).toHaveAttribute("aria-describedby", "stage-client-approval");
+    expect(screen.getByText("Aguardando aprovação do cliente.")).toBeVisible();
+    expect(
+      screen.getByText(/Desenvolvimento inicia automaticamente/),
+    ).toBeVisible();
+    fireEvent.click(next);
+    expect(screen.queryByRole("button", { name: "Avançar" })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("confirma e avança pela rota com a etapa atual; recarrega só após sucesso", async () => {
     const onChanged = vi.fn();
     fetchMock.mockReturnValue(respond({ completedCode: "PLANNING" }));

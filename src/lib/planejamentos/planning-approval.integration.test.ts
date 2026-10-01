@@ -32,15 +32,29 @@ import {
   softDeleteTask,
   updateTask,
 } from "@/lib/tarefas/repository";
-import { completeProjectPlanStage, createProjectPlan } from "./repository";
+import {
+  completeProjectPlanStage,
+  createProjectPlan,
+  revertProjectPlanStage,
+} from "./repository";
+import {
+  PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE,
+  PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE,
+  PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+  planningAwaitsClientApproval,
+} from "./planning-approval-rules";
 import {
   getPlanningApprovalPreview,
   requestPlanningApproval,
   respondPlanningApproval,
 } from "./planning-approval";
-import { updatePlanningDefinition } from "./planning-lifecycle-repository";
 import {
-  planningEstimateRows,
+  loadProjectLifecycle,
+  updatePlanningDefinition,
+} from "./planning-lifecycle-repository";
+import {
+  planningInvestmentRows,
+  PROJECT_RATE_REQUIRED_MESSAGE,
   type PlanningEstimate,
 } from "./planning-finance";
 
@@ -116,11 +130,25 @@ async function taskPlanejada(planId: string, estimatedMinutes = 120) {
   });
 }
 
+/**
+ * HTML do último e-mail de aprovação. O `project.created` sai em segundo
+ * plano na criação do projeto e pode chegar DEPOIS do envio da aprovação —
+ * "o último e-mail enviado" não é necessariamente o de aprovação.
+ */
+function htmlDoEmailDeAprovacao(): string {
+  const calls = vi.mocked(sendEmail).mock.calls;
+  for (let i = calls.length - 1; i >= 0; i--) {
+    const html = String(calls[i][0].html ?? "");
+    if (html.includes("aprovar-planejamento/")) return html;
+  }
+  return "";
+}
+
 /** Solicita a aprovação e devolve o token cru capturado do e-mail. */
 async function solicitar(planId: string): Promise<string> {
   vi.mocked(sendEmail).mockClear();
   await requestPlanningApproval(planId, ACTOR);
-  const html = String(vi.mocked(sendEmail).mock.calls.at(-1)?.[0].html ?? "");
+  const html = htmlDoEmailDeAprovacao();
   const m = html.match(/aprovar-planejamento\/([a-f0-9]{64})/);
   if (!m) throw new Error("token não encontrado no e-mail");
   return m[1];
@@ -138,8 +166,61 @@ async function revisao(planId: string) {
   });
 }
 
-beforeEach(() => {
+/**
+ * Estado gravado antes da regra atual: o Client aprovou pelo link e o projeto
+ * ficou em PLANNING, esperando o avanço manual.
+ */
+async function aprovacaoLegada(planId: string) {
+  const plan = await prisma.projectPlan.findUniqueOrThrow({
+    where: { id: planId },
+  });
+  await prisma.projectPlanningApproval.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      projectPlanId: planId,
+      revision: plan.planningRevision,
+      status: "APPROVED",
+      respondedAt: new Date(),
+      internalRelease: false,
+      snapshot: { clientId: plan.clientId },
+    },
+  });
+  await prisma.projectPlan.update({
+    where: { id: planId },
+    data: { planningApprovalStatus: "APPROVED" },
+  });
+}
+
+async function etapaAtual(planId: string) {
+  const s = await prisma.projectPlanStage.findFirst({
+    where: { projectPlanId: planId, deletedAt: null, status: "IN_PROGRESS" },
+    orderBy: { position: "asc" },
+    select: { code: true },
+  });
+  return s?.code ?? null;
+}
+
+async function transicoesParaDev(planId: string) {
+  return prisma.projectPlanStageTransition.count({
+    where: {
+      projectPlanId: planId,
+      kind: "FORWARD",
+      fromCode: "PLANNING",
+      toCode: "DEVELOPMENT",
+    },
+  });
+}
+
+beforeEach(async () => {
   vi.mocked(sendEmail).mockClear();
+  // Tasks com horas exigem Hora de Projeto para enviar; cada teste que
+  // precisa da ausência dela zera explicitamente.
+  await prisma.pricingSettings.upsert({
+    where: { tenantId_space: { tenantId: TENANT_ID, space: SPACE } },
+    create: { tenantId: TENANT_ID, space: SPACE, projectHourlyRateCents: 3000 },
+    update: { projectHourlyRateCents: 3000, ticketHourlyRateCents: null },
+  });
 });
 
 afterEach(async () => {
@@ -186,7 +267,7 @@ async function estimativaDoSnapshot(planId: string, revision?: number) {
 const norm = (s: string) => s.replace(/\s+/g, " ");
 
 function htmlDoUltimoEmail(): string {
-  return norm(String(vi.mocked(sendEmail).mock.calls.at(-1)?.[0].html ?? ""));
+  return norm(htmlDoEmailDeAprovacao());
 }
 
 describe("estimativa do planejamento — horas × Hora de Projeto + fees", () => {
@@ -211,7 +292,7 @@ describe("estimativa do planejamento — horas × Hora de Projeto + fees", () =>
     });
 
     const html = htmlDoUltimoEmail();
-    for (const row of planningEstimateRows(e)) {
+    for (const row of planningInvestmentRows(e)) {
       expect(html).toContain(norm(row.value));
     }
     expect(html).toContain("R$ 820,00");
@@ -220,25 +301,157 @@ describe("estimativa do planejamento — horas × Hora de Projeto + fees", () =>
     const preview = await getPlanningApprovalPreview(token);
     expect(preview.state).toBe("OPEN");
     if (preview.state !== "OPEN") return;
-    expect(preview.estimate).toEqual(e);
+    expect(preview.document.estimate).toEqual(e);
+    // O painel lê a mesma estimativa, recalculada ao vivo com os mesmos dados.
+    const painel = await loadProjectLifecycle(
+      plan.id,
+      TENANT_ID,
+      SPACE,
+      24 * 60,
+    );
+    expect(painel?.finance.estimatedTotalCents).toBe(e.estimatedTotalCents);
     // Ler a página não consome o link.
     await respondPlanningApproval({ token, decision: "APPROVE" });
   });
 
-  it("a Hora de Chamado nunca entra na estimativa do Projeto", async () => {
+  it("sem Hora de Projeto e com horas: bloqueia o envio (a Hora de Chamado não serve de taxa)", async () => {
     await taxas({ projectHourlyRateCents: null, ticketHourlyRateCents: 9900 });
     const plan = await projetoEmPlanejamento();
     await taskPlanejada(plan.id, 24 * 60);
 
+    await expect(requestPlanningApproval(plan.id, ACTOR)).rejects.toThrow(
+      PROJECT_RATE_REQUIRED_MESSAGE,
+    );
+    await expect(
+      requestPlanningApproval(plan.id, ACTOR),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    expect(
+      await prisma.projectPlanningApproval.count({
+        where: { projectPlanId: plan.id },
+      }),
+    ).toBe(0);
+    expect(await revisao(plan.id)).toMatchObject({
+      planningApprovalStatus: "DRAFT",
+    });
+    const assuntos = vi
+      .mocked(sendEmail)
+      .mock.calls.map(([m]) => String(m.subject));
+    expect(
+      assuntos.some((s) => s.startsWith("Aprovação do planejamento")),
+    ).toBe(false);
+  });
+
+  it("sem horas estimadas e sem Hora de Projeto: projeto só de fees não é bloqueado", async () => {
+    await taxas({ projectHourlyRateCents: null });
+    const plan = await projetoEmPlanejamento();
+
     await solicitar(plan.id);
 
     const e = await estimativaDoSnapshot(plan.id);
-    expect(e.projectHourlyRateCents).toBeNull();
-    expect(e.estimatedExecutionValueCents).toBeNull();
-    expect(e.estimatedTotalCents).toBeNull();
+    expect(e.plannedMinutes).toBe(0);
+    expect(e.estimatedExecutionValueCents).toBe(0);
+    expect(e.estimatedTotalCents).toBe(10000);
+  });
+
+  it("snapshot completo: definição, cronograma, atividades, riscos e dependências no e-mail e na página", async () => {
+    const plan = await projetoEmPlanejamento();
+    await prisma.projectPlan.update({
+      where: { id: plan.id },
+      data: { qaPlan: "Testes de ponta a ponta antes do Beta." },
+    });
+    await taskPlanejada(plan.id, 240);
+    await prisma.projectPlanRisk.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        projectPlanId: plan.id,
+        title: "Limite da API do WhatsApp",
+        probability: "MEDIUM",
+        impact: "HIGH",
+        mitigation: "Fila com reenvio",
+        contingencyPlan: "Aviso por e-mail",
+      },
+    });
+    await prisma.projectPlanDependency.createMany({
+      data: [
+        {
+          tenantId: TENANT_ID,
+          space: SPACE,
+          projectPlanId: plan.id,
+          type: "ACCESS",
+          name: "Acesso ao CRM",
+          description: "senha-que-nao-pode-vazar",
+          critical: true,
+        },
+        {
+          tenantId: TENANT_ID,
+          space: SPACE,
+          projectPlanId: plan.id,
+          type: "PEOPLE",
+          name: "Designer interno",
+          critical: false,
+        },
+      ],
+    });
+
+    const token = await solicitar(plan.id);
+
+    const html = htmlDoUltimoEmail();
+    expect(html).toContain("Limite da API do WhatsApp");
+    expect(html).toContain("Plano B:");
+    expect(html).toContain("Acesso ao CRM");
+    expect(html).not.toContain("Designer interno");
+    expect(html).not.toContain("senha-que-nao-pode-vazar");
+    expect(html).toContain("10 dias de monitoramento");
+    expect(html).toContain("30 dias");
+    expect(html).toContain("Revisar e aprovar planejamento");
+    expect(html).toContain("Testes de ponta a ponta antes do Beta.");
+
+    const preview = await getPlanningApprovalPreview(token);
+    if (preview.state !== "OPEN") throw new Error("preview indisponível");
+    expect(preview.document.risks).toEqual([
+      {
+        title: "Limite da API do WhatsApp",
+        probability: "Média",
+        impact: "Alta",
+        mitigation: "Fila com reenvio",
+        contingencyPlan: "Aviso por e-mail",
+      },
+    ]);
+    expect(preview.document.dependencies).toEqual([
+      { name: "Acesso ao CRM", type: "Acesso", critical: true },
+    ]);
+    expect(preview.document.tasks).toHaveLength(1);
+    expect(preview.document.tasks[0].estimate).toBe("4 h");
+    expect(JSON.stringify(preview.document)).not.toContain(token);
+  });
+
+  it("a página mostra o snapshot congelado, não o estado atual do projeto", async () => {
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id, 24 * 60);
+    const token = await solicitar(plan.id);
+
+    await taxas({ projectHourlyRateCents: 9000 });
+    await prisma.projectPlanRisk.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        projectPlanId: plan.id,
+        title: "Risco criado depois do envio",
+        probability: "LOW",
+        impact: "LOW",
+      },
+    });
+
+    const preview = await getPlanningApprovalPreview(token);
+    if (preview.state !== "OPEN") throw new Error("preview indisponível");
+    expect(preview.document.estimate?.projectHourlyRateCents).toBe(3000);
+    expect(preview.document.estimate?.estimatedTotalCents).toBe(82000);
+    expect(preview.document.risks).toEqual([]);
   });
 
   it("sem Hora de Projeto, usa o valor/hora legado do espaço (interno)", async () => {
+    await taxas({ projectHourlyRateCents: null });
     await prisma.billableRate.create({
       data: {
         tenantId: TENANT_ID,
@@ -299,14 +512,14 @@ describe("estimativa do planejamento — horas × Hora de Projeto + fees", () =>
 });
 
 describe("mudança material em Task invalida a aprovação", () => {
-  it("rev 3 APROVADA, Task 2h → 8h: vira rev 4 e a aprovação da rev 3 não libera o DEVELOPMENT", async () => {
+  it("rev 3 APROVADA (legado, ainda em PLANNING), Task 2h → 8h: vira rev 4 e a aprovação da rev 3 não libera o DEVELOPMENT", async () => {
     const plan = await projetoEmPlanejamento();
     await prisma.projectPlan.update({
       where: { id: plan.id },
       data: { planningRevision: 3 },
     });
     const task = await taskPlanejada(plan.id, 120);
-    await aprovar(plan.id);
+    await aprovacaoLegada(plan.id);
     expect(await revisao(plan.id)).toEqual({
       planningRevision: 3,
       planningApprovalStatus: "APPROVED",
@@ -330,17 +543,17 @@ describe("mudança material em Task invalida a aprovação", () => {
   it("criar, excluir e marcar caminho crítico sobem a revisão (uma vez cada)", async () => {
     const plan = await projetoEmPlanejamento();
     const task = await taskPlanejada(plan.id);
-    await aprovar(plan.id);
+    await solicitar(plan.id);
     const r0 = (await revisao(plan.id)).planningRevision;
 
     await taskPlanejada(plan.id);
     expect((await revisao(plan.id)).planningRevision).toBe(r0 + 1);
 
-    await aprovar(plan.id);
+    await solicitar(plan.id);
     await updateTask(task.id, { isCritical: true });
     expect((await revisao(plan.id)).planningRevision).toBe(r0 + 2);
 
-    await aprovar(plan.id);
+    await solicitar(plan.id);
     await softDeleteTask(task.id);
     expect((await revisao(plan.id)).planningRevision).toBe(r0 + 3);
   });
@@ -348,7 +561,7 @@ describe("mudança material em Task invalida a aprovação", () => {
   it("várias mudanças materiais na mesma operação sobem só uma revisão", async () => {
     const plan = await projetoEmPlanejamento();
     const task = await taskPlanejada(plan.id);
-    await aprovar(plan.id);
+    await solicitar(plan.id);
     const r0 = (await revisao(plan.id)).planningRevision;
 
     await updateTask(task.id, {
@@ -360,23 +573,23 @@ describe("mudança material em Task invalida a aprovação", () => {
     expect((await revisao(plan.id)).planningRevision).toBe(r0 + 1);
   });
 
-  it("mudança não material (prioridade) não cria revisão nem derruba a aprovação", async () => {
+  it("mudança não material (prioridade) não cria revisão nem derruba a solicitação", async () => {
     const plan = await projetoEmPlanejamento();
     const task = await taskPlanejada(plan.id);
-    await aprovar(plan.id);
+    await solicitar(plan.id);
     const antes = await revisao(plan.id);
 
     await updateTask(task.id, { priority: "HIGH" });
 
     expect(await revisao(plan.id)).toEqual(antes);
-    expect(antes.planningApprovalStatus).toBe("APPROVED");
+    expect(antes.planningApprovalStatus).toBe("PENDING");
   });
 
   it("depois do DEVELOPMENT, mudar a estimativa não mexe na aprovação", async () => {
     const plan = await projetoEmPlanejamento();
     const task = await taskPlanejada(plan.id);
     await aprovar(plan.id);
-    await completeProjectPlanStage(plan.id, "PLANNING", ACTOR);
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
     const antes = await revisao(plan.id);
 
     await updateTask(task.id, { estimatedMinutes: 600 });
@@ -404,19 +617,115 @@ describe("link público de aprovação", () => {
     expect(JSON.stringify(approval.snapshot)).not.toContain(token);
   });
 
-  it("token válido aprova, mas NÃO inicia o DEVELOPMENT sozinho", async () => {
+  it("aprovação do Client conclui o PLANNING e inicia o DEVELOPMENT na mesma operação", async () => {
     const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id);
     const token = await solicitar(plan.id);
+    const antes = await prisma.projectPlan.findUniqueOrThrow({
+      where: { id: plan.id },
+      select: { status: true, planningRevision: true },
+    });
 
     const r = await respondPlanningApproval({ token, decision: "APPROVE" });
 
-    expect(r.status).toBe("APPROVED");
-    const dev = await prisma.projectPlanStage.findFirstOrThrow({
-      where: { projectPlanId: plan.id, code: "DEVELOPMENT" },
+    expect(r).toMatchObject({
+      status: "APPROVED",
+      currentStage: "DEVELOPMENT",
     });
-    expect(dev.status).toBe("PENDING");
-    // Gate satisfeito: APPROVED na revisão corrente.
-    await completeProjectPlanStage(plan.id, "PLANNING", ACTOR);
+    const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+    });
+    expect(approval).toMatchObject({
+      status: "APPROVED",
+      revision: antes.planningRevision,
+    });
+    const depois = await prisma.projectPlan.findUniqueOrThrow({
+      where: { id: plan.id },
+      select: { status: true, planningApprovalStatus: true },
+    });
+    expect(depois.planningApprovalStatus).toBe("APPROVED");
+    // A aprovação FINAL do projeto (ProjectPlanStatus) não é tocada.
+    expect(depois.status).toBe(antes.status);
+    expect(depois.status).not.toBe("APPROVED");
+
+    const etapas = await prisma.projectPlanStage.findMany({
+      where: {
+        projectPlanId: plan.id,
+        code: { in: ["PLANNING", "DEVELOPMENT"] },
+      },
+    });
+    const planning = etapas.find((s) => s.code === "PLANNING")!;
+    const dev = etapas.find((s) => s.code === "DEVELOPMENT")!;
+    expect(planning.status).toBe("DONE");
+    expect(planning.completedAt).not.toBeNull();
+    expect(dev.status).toBe("IN_PROGRESS");
+    expect(dev.startedAt).not.toBeNull();
+
+    const transicoes = await prisma.projectPlanStageTransition.findMany({
+      where: { projectPlanId: plan.id, fromCode: "PLANNING" },
+    });
+    expect(transicoes).toHaveLength(1);
+    expect(transicoes[0]).toMatchObject({
+      kind: "FORWARD",
+      toCode: "DEVELOPMENT",
+      actorId: null,
+      reason: `Planejamento aprovado pelo cliente (revisão ${antes.planningRevision}).`,
+    });
+    expect(JSON.stringify(transicoes[0])).not.toContain(token);
+
+    // Nenhum segundo clique interno: o avanço manual do PLANNING já não cabe.
+    await expect(
+      completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+
+  it("falha ao iniciar o DEVELOPMENT desfaz a aprovação inteira (token continua válido)", async () => {
+    const plan = await projetoEmPlanejamento();
+    const planningStage = await prisma.projectPlanStage.findFirstOrThrow({
+      where: { projectPlanId: plan.id, code: "PLANNING" },
+    });
+    // Obrigatória aberta no PLANNING: o gate oficial recusa a conclusão.
+    const pendente = await createTask({
+      title: "Tarefa interna sigilosa",
+      projectPlanId: plan.id,
+      projectPlanStageId: planningStage.id,
+      requiredForStageCompletion: true,
+      estimatedMinutes: 60,
+    });
+    const token = await solicitar(plan.id);
+
+    const err = await respondPlanningApproval({
+      token,
+      decision: "APPROVE",
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(String((err as Error).message)).toBe(
+      PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE,
+    );
+    expect(String((err as Error).message)).not.toContain("sigilosa");
+
+    expect(await revisao(plan.id)).toMatchObject({
+      planningApprovalStatus: "PENDING",
+    });
+    const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+      include: { tokens: true },
+    });
+    expect(approval.status).toBe("PENDING");
+    expect(approval.respondedAt).toBeNull();
+    expect(approval.tokens.every((t) => t.usedAt === null)).toBe(true);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    expect(await transicoesParaDev(plan.id)).toBe(0);
+
+    // Resolvida a pendência (sem mudança material), o MESMO link aprova.
+    await prisma.task.update({
+      where: { id: pendente.id },
+      data: { status: getSpace(SPACE).board.doneStatuses[0] },
+    });
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+    expect(await transicoesParaDev(plan.id)).toBe(1);
   });
 
   it("token inválido → NotFound", async () => {
@@ -447,9 +756,10 @@ describe("link público de aprovação", () => {
     await expect(
       respondPlanningApproval({ token, decision: "APPROVE" }),
     ).rejects.toBeInstanceOf(NotFoundError);
+    expect(await transicoesParaDev(plan.id)).toBe(1);
   });
 
-  it("duas aprovações concorrentes: exatamente uma vale", async () => {
+  it("duas aprovações concorrentes: exatamente uma vale e só uma transição é criada", async () => {
     const plan = await projetoEmPlanejamento();
     const token = await solicitar(plan.id);
 
@@ -463,9 +773,11 @@ describe("link público de aprovação", () => {
       where: { approval: { projectPlanId: plan.id }, usedAt: { not: null } },
     });
     expect(usados).toBe(1);
+    expect(await transicoesParaDev(plan.id)).toBe(1);
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
   });
 
-  it("link antigo depois de mudança de revisão → Conflict (revision mismatch)", async () => {
+  it("link antigo depois de mudança de revisão → Conflict, sem avançar", async () => {
     const plan = await projetoEmPlanejamento();
     const token = await solicitar(plan.id);
     await taskPlanejada(plan.id);
@@ -473,9 +785,11 @@ describe("link público de aprovação", () => {
     await expect(
       respondPlanningApproval({ token, decision: "APPROVE" }),
     ).rejects.toThrow(/alterado depois do envio/);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    expect(await transicoesParaDev(plan.id)).toBe(0);
   });
 
-  it("link substituído por nova solicitação → Conflict", async () => {
+  it("link substituído por nova solicitação → Conflict; só o novo inicia o DEVELOPMENT", async () => {
     const plan = await projetoEmPlanejamento();
     const antigo = await solicitar(plan.id);
     const novo = await solicitar(plan.id);
@@ -483,7 +797,44 @@ describe("link público de aprovação", () => {
     await expect(
       respondPlanningApproval({ token: antigo, decision: "APPROVE" }),
     ).rejects.toThrow(/substituído/);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
     await respondPlanningApproval({ token: novo, decision: "APPROVE" });
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+    expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+
+  it("projeto que saiu do PLANNING (voltou ao Backlog) → o link não aprova nem avança", async () => {
+    const plan = await projetoEmPlanejamento();
+    const token = await solicitar(plan.id);
+    await revertProjectPlanStage(plan.id, "PLANNING", "Rever escopo", ACTOR);
+
+    await expect(
+      respondPlanningApproval({ token, decision: "APPROVE" }),
+    ).rejects.toThrow(/não está mais na etapa de Planejamento/);
+    expect((await revisao(plan.id)).planningApprovalStatus).toBe("PENDING");
+    expect(await etapaAtual(plan.id)).toBe("BACKLOG");
+    expect(await transicoesParaDev(plan.id)).toBe(0);
+  });
+
+  it("aprovação concorrente com mudança de etapa: nunca APPROVED parado fora do DEVELOPMENT", async () => {
+    const plan = await projetoEmPlanejamento();
+    const token = await solicitar(plan.id);
+
+    await Promise.allSettled([
+      respondPlanningApproval({ token, decision: "APPROVE" }),
+      revertProjectPlanStage(plan.id, "PLANNING", "Rever escopo", ACTOR),
+    ]);
+
+    const { planningApprovalStatus } = await revisao(plan.id);
+    const atual = await etapaAtual(plan.id);
+    if (planningApprovalStatus === "APPROVED") {
+      expect(atual).toBe("DEVELOPMENT");
+      expect(await transicoesParaDev(plan.id)).toBe(1);
+    } else {
+      expect(planningApprovalStatus).toBe("PENDING");
+      expect(atual).toBe("BACKLOG");
+      expect(await transicoesParaDev(plan.id)).toBe(0);
+    }
   });
 
   it("Client trocado depois do envio → o link antigo não vale", async () => {
@@ -500,21 +851,33 @@ describe("link público de aprovação", () => {
     ).rejects.toThrow(/cliente deste projeto mudou/);
   });
 
-  it("mudança material concorrente com a aprovação: o DEVELOPMENT continua travado", async () => {
+  it("mudança material concorrente com a aprovação: ou aprova e avança, ou nada muda de etapa", async () => {
     const plan = await projetoEmPlanejamento();
     const task = await taskPlanejada(plan.id);
     const token = await solicitar(plan.id);
+    const r0 = (await revisao(plan.id)).planningRevision;
 
     await Promise.allSettled([
       respondPlanningApproval({ token, decision: "APPROVE" }),
       updateTask(task.id, { estimatedMinutes: 480 }),
     ]);
 
-    // Qualquer ordem: ou a aprovação caiu no mismatch, ou foi dada na
-    // revisão anterior e a mudança a invalidou em seguida.
-    await expect(
-      completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
-    ).rejects.toBeInstanceOf(ConflictError);
+    // Serializado pelo lock do plano. Aprovação primeiro: DEVELOPMENT já
+    // iniciado e a mudança operacional não mexe mais na revisão. Mudança
+    // primeiro: o link cai no mismatch e o projeto segue em PLANNING.
+    const r = await revisao(plan.id);
+    if (r.planningApprovalStatus === "APPROVED") {
+      expect(r.planningRevision).toBe(r0);
+      expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+      expect(await transicoesParaDev(plan.id)).toBe(1);
+    } else {
+      expect(r).toEqual({
+        planningRevision: r0 + 1,
+        planningApprovalStatus: "DRAFT",
+      });
+      expect(await etapaAtual(plan.id)).toBe("PLANNING");
+      expect(await transicoesParaDev(plan.id)).toBe(0);
+    }
   });
 
   it("pedir ajustes exige comentário; com comentário grava CHANGES_REQUESTED", async () => {
@@ -542,9 +905,241 @@ describe("link público de aprovação", () => {
     });
     expect(approval.status).toBe("CHANGES_REQUESTED");
     expect(approval.clientComment).toBe("Faltou o módulo de relatórios.");
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    expect(await transicoesParaDev(plan.id)).toBe(0);
     await expect(
       completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
     ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("ajustes pedidos → equipe altera → nova revisão: só o link da revisão atual inicia o DEVELOPMENT", async () => {
+    const plan = await projetoEmPlanejamento();
+    const primeiro = await solicitar(plan.id);
+    const r0 = (await revisao(plan.id)).planningRevision;
+    await respondPlanningApproval({
+      token: primeiro,
+      decision: "REQUEST_CHANGES",
+      comment: "Incluir relatórios.",
+    });
+
+    await updatePlanningDefinition(plan.id, {
+      scopeIn: "Landing, formulário, relatórios",
+    });
+    expect((await revisao(plan.id)).planningRevision).toBe(r0 + 1);
+    const segundo = await solicitar(plan.id);
+
+    await expect(
+      respondPlanningApproval({ token: primeiro, decision: "APPROVE" }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+
+    const r = await respondPlanningApproval({
+      token: segundo,
+      decision: "APPROVE",
+    });
+    expect(r.currentStage).toBe("DEVELOPMENT");
+    const aprovada = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id, status: "APPROVED" },
+    });
+    expect(aprovada.revision).toBe(r0 + 1);
+    expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+});
+
+describe("avanço manual PLANNING → DEVELOPMENT", () => {
+  it("com Client e sem aprovação: bloqueado com 'Aguardando aprovação do cliente'", async () => {
+    const plan = await projetoEmPlanejamento();
+    await solicitar(plan.id);
+
+    await expect(
+      completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
+    ).rejects.toThrow(PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    expect(await transicoesParaDev(plan.id)).toBe(0);
+  });
+
+  it("liberação interna dada quando o projeto era interno não vale depois de vincular um Client", async () => {
+    const plan = await projetoEmPlanejamento();
+    await prisma.projectPlan.update({
+      where: { id: plan.id },
+      data: { clientId: null },
+    });
+    await requestPlanningApproval(plan.id, ACTOR);
+    expect((await revisao(plan.id)).planningApprovalStatus).toBe("APPROVED");
+
+    const cliente = await novoCliente();
+    await prisma.projectPlan.update({
+      where: { id: plan.id },
+      data: { clientId: cliente.id },
+    });
+
+    await expect(
+      completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
+    ).rejects.toThrow(PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE);
+    expect(await transicoesParaDev(plan.id)).toBe(0);
+
+    // O painel recebe o mesmo critério: botão manual bloqueado.
+    const lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.planningApprovalStatus).toBe("APPROVED");
+    expect(lc?.planningApprovedByClient).toBe(false);
+    expect(
+      planningAwaitsClientApproval({
+        hasClient: true,
+        lifecycleGated: true,
+        currentStageCode: await etapaAtual(plan.id),
+        approvalStatus: lc!.planningApprovalStatus,
+        approvedByClient: lc!.planningApprovedByClient,
+      }),
+    ).toBe(true);
+    // O histórico da liberação interna continua gravado.
+    expect(
+      await prisma.projectPlanningApproval.count({
+        where: { projectPlanId: plan.id, internalRelease: true },
+      }),
+    ).toBe(1);
+  });
+
+  it("legado: aprovação do Client gravada com o projeto ainda em PLANNING → o avanço manual conclui", async () => {
+    const plan = await projetoEmPlanejamento();
+    await aprovacaoLegada(plan.id);
+
+    const lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.planningApprovedByClient).toBe(true);
+
+    await completeProjectPlanStage(plan.id, "PLANNING", ACTOR);
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+    expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+
+  it("projeto sem Client: liberação interna sem token e avanço manual preservados", async () => {
+    const plan = await projetoEmPlanejamento();
+    await prisma.projectPlan.update({
+      where: { id: plan.id },
+      data: { clientId: null },
+    });
+
+    await requestPlanningApproval(plan.id, ACTOR);
+
+    const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+      include: { tokens: true },
+    });
+    expect(approval).toMatchObject({
+      status: "APPROVED",
+      internalRelease: true,
+    });
+    expect(approval.tokens).toHaveLength(0);
+    // A liberação interna não move a etapa: quem avança é a equipe.
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    const lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.clientEmailValid).toBeNull();
+
+    await completeProjectPlanStage(plan.id, "PLANNING", ACTOR);
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+    expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+});
+
+describe("Client sem e-mail válido", () => {
+  it.each([
+    ["ausente", null],
+    ["vazio", "   "],
+    ["malformado", "cliente-sem-arroba"],
+  ])(
+    "e-mail %s: recusa sem gravar aprovação, token, revisão nem e-mail",
+    async (_caso, email) => {
+      const plan = await projetoEmPlanejamento();
+      await prisma.client.update({
+        where: { id: plan.clientId! },
+        data: { email },
+      });
+      const antes = await revisao(plan.id);
+      vi.mocked(sendEmail).mockClear();
+
+      const erro = await requestPlanningApproval(plan.id, ACTOR).catch(
+        (e: unknown) => e,
+      );
+      expect(erro).toBeInstanceOf(BadRequestError);
+      expect((erro as Error).message).toBe(
+        PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+      );
+
+      expect(
+        await prisma.projectPlanningApproval.count({
+          where: { projectPlanId: plan.id },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.projectPlanningApprovalToken.count({
+          where: { approval: { projectPlanId: plan.id } },
+        }),
+      ).toBe(0);
+      expect(htmlDoEmailDeAprovacao()).toBe("");
+      expect(await revisao(plan.id)).toEqual(antes);
+      expect(await etapaAtual(plan.id)).toBe("PLANNING");
+
+      const lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+      expect(lc?.clientEmailValid).toBe(false);
+    },
+  );
+
+  it("depois de cadastrar o e-mail, a solicitação segue normalmente", async () => {
+    const plan = await projetoEmPlanejamento();
+    await prisma.client.update({
+      where: { id: plan.clientId! },
+      data: { email: null },
+    });
+    await expect(requestPlanningApproval(plan.id, ACTOR)).rejects.toThrow(
+      PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+    );
+
+    await prisma.client.update({
+      where: { id: plan.clientId! },
+      data: { email: `cliente-${randomUUID()}@example.test` },
+    });
+    const lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.clientEmailValid).toBe(true);
+
+    const token = await solicitar(plan.id);
+    expect((await revisao(plan.id)).planningApprovalStatus).toBe("PENDING");
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+  });
+});
+
+describe("falha SMTP no envio do link", () => {
+  it("solicitação e token ficam para reenvio; projeto segue em PLANNING sem avanço manual", async () => {
+    const plan = await projetoEmPlanejamento();
+    vi.mocked(sendEmail).mockClear();
+    vi.mocked(sendEmail).mockResolvedValue({
+      success: false,
+      error: "smtp indisponível",
+    } as never);
+    try {
+      await requestPlanningApproval(plan.id, ACTOR);
+    } finally {
+      vi.mocked(sendEmail).mockResolvedValue({
+        success: true,
+        messageId: "m",
+      } as never);
+    }
+
+    const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+      include: { tokens: true },
+    });
+    expect(approval.status).toBe("PENDING");
+    expect(approval.tokens).toHaveLength(1);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    await expect(
+      completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
+    ).rejects.toThrow(PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE);
+
+    // Reenvio: nova solicitação com link novo, que inicia o DEVELOPMENT.
+    const token = await solicitar(plan.id);
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+    expect(await transicoesParaDev(plan.id)).toBe(1);
   });
 });
 

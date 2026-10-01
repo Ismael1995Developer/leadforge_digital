@@ -29,7 +29,7 @@ import type {
 import { BadRequestError, NotFoundError, ConflictError } from "@/lib/api";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpace } from "@/lib/spaces/server";
-import { getSpace, type SpaceId } from "@/lib/spaces/config";
+import { getSpace, type SpaceConfig, type SpaceId } from "@/lib/spaces/config";
 import { logInfo } from "@/lib/observability/logger";
 import { summarizeTaskStatuses, planPendingCount } from "@/lib/relatorios/calc";
 // Tipo apenas (sem valor em runtime) — `reunioes/types.ts` não importa nada
@@ -65,6 +65,8 @@ import {
 import {
   PLANNING_APPROVAL_REQUIRED_MESSAGE,
   PLANNING_APPROVAL_REVISION_MISMATCH_MESSAGE,
+  PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE,
+  approvalSnapshotClientMatches,
   planningApprovalAllowsDevelopment,
   planningApprovalGateApplies,
 } from "./planning-approval-rules";
@@ -633,6 +635,8 @@ export async function createProjectPlan(
         projectPlanId: created.id,
         projectName: created.name,
         objective: created.objective,
+        complexity: created.complexity,
+        openedAt: created.createdAt,
         clientId: created.clientId,
       }),
     );
@@ -678,213 +682,13 @@ export async function completeProjectPlanStage(
 
   const result = await prisma.$transaction(async (tx) => {
     await acquireProjectPlanLock(tx, tenantId, planId);
-
-    const plan = await tx.projectPlan.findFirst({
-      where: { id: planId, tenantId, space: space.id, deletedAt: null },
-      include: { stages: { where: { deletedAt: null } } },
-    });
-    if (!plan) throw new NotFoundError("Projeto não encontrado");
-
-    const decision = planStageTransition(
-      plan.stages.map((s) => ({
-        code: s.code,
-        status: s.status,
-        completedAt: s.completedAt,
-      })),
+    return completeProjectPlanStageInTx(
+      tx,
+      { tenantId, space, warrantyDefaultDays: settings.warrantyDefaultDays },
+      planId,
       code,
+      { actorId },
     );
-    if (!decision.ok) {
-      throw new ConflictError(STAGE_TRANSITION_MESSAGES[decision.error]);
-    }
-
-    // Gate (C2.2; QA/Beta na Rodada 4): decidido por `stageGateBlockers`,
-    // a função única do gate — tarefa de chamado, auxiliar ou cancelada
-    // nunca trava; em QA/Beta só a ponta vigente de cada cadeia de reteste
-    // conta, e ela precisa estar concluída + APPROVED. Lido SOB o lock:
-    // concluir a última obrigatória e avançar em paralelo não passa por uma
-    // leitura velha.
-    const completing = plan.stages.find(
-      (s) => s.code === decision.plan.completeCode,
-    );
-    if (completing) {
-      const stageTasks = await tx.task.findMany({
-        where: {
-          tenantId,
-          space: space.id,
-          projectPlanId: planId,
-          projectPlanStageId: completing.id,
-          ticketId: null,
-          deletedAt: null,
-          requiredForStageCompletion: true,
-        },
-        orderBy: STAGE_GATE_TASK_ORDER,
-        select: STAGE_GATE_TASK_SELECT,
-      });
-      const blockers = stageGateBlockers(
-        stageTasks,
-        space.board.doneStatuses,
-        completing.code,
-      );
-      if (blockers.length > 0) {
-        throw new StageGateBlockedError(
-          summarizeStageGate(blockers, completing.code),
-        );
-      }
-    }
-
-    // Gate BACKLOG → PLANNING: definição mínima (só projetos no ciclo novo —
-    // `warrantyDays`/`betaDays` gravados na criação). Legacy sem esses campos
-    // continua avançando como antes.
-    if (
-      decision.plan.completeCode === "BACKLOG" &&
-      (plan.warrantyDays != null || plan.betaDays != null)
-    ) {
-      const gaps = backlogDefinitionGaps({
-        problemStatement: plan.problemStatement,
-        objective: plan.objective,
-        description: plan.description,
-        scopeIn: plan.scopeIn,
-        scopeOut: plan.scopeOut,
-        complexity: plan.complexity,
-        executionStrategy: plan.executionStrategy,
-      });
-      if (gaps.length > 0) {
-        throw new BadRequestError(BACKLOG_DEFINITION_REQUIRED_MESSAGE);
-      }
-    }
-
-    // Gate PLANNING → DEVELOPMENT: aprovação do planejamento. Projetos
-    // legacy (sem warrantyDays/betaDays) e os já além de PLANNING não
-    // são bloqueados retroativamente.
-    if (
-      decision.plan.completeCode === "PLANNING" &&
-      (plan.warrantyDays != null || plan.betaDays != null)
-    ) {
-      const developmentStage = plan.stages.find(
-        (s) => s.code === "DEVELOPMENT",
-      );
-      const developmentAlreadyStarted = Boolean(
-        developmentStage &&
-          (developmentStage.status === "DONE" ||
-            developmentStage.status === "IN_PROGRESS" ||
-            developmentStage.startedAt),
-      );
-      if (
-        planningApprovalGateApplies({
-          hasClient: Boolean(plan.clientId),
-          completingCode: "PLANNING",
-          developmentAlreadyStarted,
-        })
-      ) {
-        const latestApproval = await tx.projectPlanningApproval.findFirst({
-          where: {
-            projectPlanId: planId,
-            tenantId,
-            space: space.id,
-            status: "APPROVED",
-            revision: plan.planningRevision,
-          },
-          orderBy: { respondedAt: "desc" },
-          select: { revision: true, status: true },
-        });
-        const ok = planningApprovalAllowsDevelopment({
-          hasClient: Boolean(plan.clientId),
-          planningRevision: plan.planningRevision,
-          approvalStatus: plan.planningApprovalStatus,
-          approvedRevision: latestApproval?.revision ?? null,
-        });
-        if (!ok) {
-          throw new ConflictError(
-            plan.planningApprovalStatus === "APPROVED"
-              ? PLANNING_APPROVAL_REVISION_MISMATCH_MESSAGE
-              : PLANNING_APPROVAL_REQUIRED_MESSAGE,
-          );
-        }
-      }
-    }
-
-    const now = new Date();
-    await tx.projectPlanStage.updateMany({
-      where: { projectPlanId: planId, code: decision.plan.completeCode },
-      data: { status: "DONE", completedAt: now },
-    });
-
-    if (decision.plan.startCode) {
-      // `startedAt` só na PRIMEIRA vez: reabrir uma etapa não deve reescrever
-      // quando o trabalho começou de verdade.
-      await tx.projectPlanStage.updateMany({
-        where: {
-          projectPlanId: planId,
-          code: decision.plan.startCode,
-          startedAt: null,
-        },
-        data: { status: "IN_PROGRESS", startedAt: now },
-      });
-      await tx.projectPlanStage.updateMany({
-        where: {
-          projectPlanId: planId,
-          code: decision.plan.startCode,
-          status: "PENDING",
-        },
-        data: { status: "IN_PROGRESS" },
-      });
-    }
-
-    // Congela garantia ao sair do Beta; ao ENTRAR no Beta calcula betaEndsAt.
-    const planUpdate: Prisma.ProjectPlanUpdateInput = {};
-    if (decision.plan.startsWarranty) {
-      planUpdate.warrantyDaysSnapshot =
-        plan.warrantyDaysSnapshot ??
-        plan.warrantyDays ??
-        settings.warrantyDefaultDays;
-    }
-    if (decision.plan.startCode === "BETA" && plan.betaActive !== false) {
-      const days = plan.betaDays && plan.betaDays > 0 ? plan.betaDays : 10;
-      planUpdate.betaEndsAt = new Date(
-        now.getTime() + days * 24 * 60 * 60 * 1000,
-      );
-    }
-
-    const updated = await tx.projectPlan.update({
-      where: { id: planId },
-      data: planUpdate,
-    });
-
-    await tx.projectPlanStageTransition.create({
-      data: {
-        tenantId,
-        space: space.id,
-        projectPlanId: planId,
-        kind: "FORWARD",
-        fromCode: decision.plan.completeCode,
-        toCode: decision.plan.startCode,
-        actorId: actorId ?? null,
-        createdAt: now,
-      },
-    });
-
-    await logInfo({
-      scope: "planejamentos",
-      action: "project-plan-stage-completed",
-      message: `Etapa ${decision.plan.completeCode} concluída.`,
-      tenantId,
-      space: space.id,
-      userId: actorId,
-      metadata: {
-        projectPlanId: planId,
-        completed: decision.plan.completeCode,
-        started: decision.plan.startCode,
-        startsWarranty: decision.plan.startsWarranty,
-      },
-    });
-
-    return {
-      plan: toProjectPlanDTO(updated),
-      completedCode: decision.plan.completeCode,
-      startedCode: decision.plan.startCode,
-      warrantyStartedAt: decision.plan.startsWarranty ? now : null,
-      stageCompletedAt: now,
-    };
   });
 
   if (
@@ -906,6 +710,245 @@ export async function completeProjectPlanStage(
   }
 
   return result;
+}
+
+export interface StageCompletionScope {
+  tenantId: string;
+  space: SpaceConfig;
+  warrantyDefaultDays: number;
+}
+
+/**
+ * Corpo transacional de `completeProjectPlanStage` — mesmas regras, gates e
+ * trilha. O chamador já detém `acquireProjectPlanLock` NESTA transação; é
+ * por aqui que a aprovação do Client conclui o PLANNING atomicamente (o gate
+ * de aprovação continua conferido, já com a resposta gravada).
+ * `reason` vai para a trilha da transição.
+ */
+export async function completeProjectPlanStageInTx(
+  tx: Prisma.TransactionClient,
+  scope: StageCompletionScope,
+  planId: string,
+  code: ProjectPlanStageCode,
+  opts: { actorId?: string; reason?: string } = {},
+): Promise<CompleteStageResult> {
+  const { tenantId, space } = scope;
+  const { actorId } = opts;
+  const plan = await tx.projectPlan.findFirst({
+    where: { id: planId, tenantId, space: space.id, deletedAt: null },
+    include: { stages: { where: { deletedAt: null } } },
+  });
+  if (!plan) throw new NotFoundError("Projeto não encontrado");
+
+  const decision = planStageTransition(
+    plan.stages.map((s) => ({
+      code: s.code,
+      status: s.status,
+      completedAt: s.completedAt,
+    })),
+    code,
+  );
+  if (!decision.ok) {
+    throw new ConflictError(STAGE_TRANSITION_MESSAGES[decision.error]);
+  }
+
+  // Gate (C2.2; QA/Beta na Rodada 4): decidido por `stageGateBlockers`,
+  // a função única do gate — tarefa de chamado, auxiliar ou cancelada
+  // nunca trava; em QA/Beta só a ponta vigente de cada cadeia de reteste
+  // conta, e ela precisa estar concluída + APPROVED. Lido SOB o lock:
+  // concluir a última obrigatória e avançar em paralelo não passa por uma
+  // leitura velha.
+  const completing = plan.stages.find(
+    (s) => s.code === decision.plan.completeCode,
+  );
+  if (completing) {
+    const stageTasks = await tx.task.findMany({
+      where: {
+        tenantId,
+        space: space.id,
+        projectPlanId: planId,
+        projectPlanStageId: completing.id,
+        ticketId: null,
+        deletedAt: null,
+        requiredForStageCompletion: true,
+      },
+      orderBy: STAGE_GATE_TASK_ORDER,
+      select: STAGE_GATE_TASK_SELECT,
+    });
+    const blockers = stageGateBlockers(
+      stageTasks,
+      space.board.doneStatuses,
+      completing.code,
+    );
+    if (blockers.length > 0) {
+      throw new StageGateBlockedError(
+        summarizeStageGate(blockers, completing.code),
+      );
+    }
+  }
+
+  // Gate BACKLOG → PLANNING: definição mínima (só projetos no ciclo novo —
+  // `warrantyDays`/`betaDays` gravados na criação). Legacy sem esses campos
+  // continua avançando como antes.
+  if (
+    decision.plan.completeCode === "BACKLOG" &&
+    (plan.warrantyDays != null || plan.betaDays != null)
+  ) {
+    const gaps = backlogDefinitionGaps({
+      problemStatement: plan.problemStatement,
+      objective: plan.objective,
+      description: plan.description,
+      scopeIn: plan.scopeIn,
+      scopeOut: plan.scopeOut,
+      complexity: plan.complexity,
+      executionStrategy: plan.executionStrategy,
+    });
+    if (gaps.length > 0) {
+      throw new BadRequestError(BACKLOG_DEFINITION_REQUIRED_MESSAGE);
+    }
+  }
+
+  // Gate PLANNING → DEVELOPMENT: aprovação do planejamento. Projetos
+  // legacy (sem warrantyDays/betaDays) e os já além de PLANNING não
+  // são bloqueados retroativamente.
+  if (
+    decision.plan.completeCode === "PLANNING" &&
+    (plan.warrantyDays != null || plan.betaDays != null)
+  ) {
+    const developmentStage = plan.stages.find((s) => s.code === "DEVELOPMENT");
+    const developmentAlreadyStarted = Boolean(
+      developmentStage &&
+        (developmentStage.status === "DONE" ||
+          developmentStage.status === "IN_PROGRESS" ||
+          developmentStage.startedAt),
+    );
+    if (
+      planningApprovalGateApplies({
+        hasClient: Boolean(plan.clientId),
+        completingCode: "PLANNING",
+        developmentAlreadyStarted,
+      })
+    ) {
+      const latestApproval = await tx.projectPlanningApproval.findFirst({
+        where: {
+          projectPlanId: planId,
+          tenantId,
+          space: space.id,
+          status: "APPROVED",
+          revision: plan.planningRevision,
+          ...(plan.clientId ? { internalRelease: false } : {}),
+        },
+        orderBy: { respondedAt: "desc" },
+        select: { revision: true, snapshot: true },
+      });
+      const ok = planningApprovalAllowsDevelopment({
+        hasClient: Boolean(plan.clientId),
+        planningRevision: plan.planningRevision,
+        approvalStatus: plan.planningApprovalStatus,
+        approvedRevision: latestApproval?.revision ?? null,
+        approvedByClient: Boolean(
+          latestApproval &&
+            approvalSnapshotClientMatches(
+              latestApproval.snapshot,
+              plan.clientId,
+            ),
+        ),
+      });
+      if (!ok) {
+        throw new ConflictError(
+          plan.clientId
+            ? PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE
+            : plan.planningApprovalStatus === "APPROVED"
+              ? PLANNING_APPROVAL_REVISION_MISMATCH_MESSAGE
+              : PLANNING_APPROVAL_REQUIRED_MESSAGE,
+        );
+      }
+    }
+  }
+
+  const now = new Date();
+  await tx.projectPlanStage.updateMany({
+    where: { projectPlanId: planId, code: decision.plan.completeCode },
+    data: { status: "DONE", completedAt: now },
+  });
+
+  if (decision.plan.startCode) {
+    // `startedAt` só na PRIMEIRA vez: reabrir uma etapa não deve reescrever
+    // quando o trabalho começou de verdade.
+    await tx.projectPlanStage.updateMany({
+      where: {
+        projectPlanId: planId,
+        code: decision.plan.startCode,
+        startedAt: null,
+      },
+      data: { status: "IN_PROGRESS", startedAt: now },
+    });
+    await tx.projectPlanStage.updateMany({
+      where: {
+        projectPlanId: planId,
+        code: decision.plan.startCode,
+        status: "PENDING",
+      },
+      data: { status: "IN_PROGRESS" },
+    });
+  }
+
+  // Congela garantia ao sair do Beta; ao ENTRAR no Beta calcula betaEndsAt.
+  const planUpdate: Prisma.ProjectPlanUpdateInput = {};
+  if (decision.plan.startsWarranty) {
+    planUpdate.warrantyDaysSnapshot =
+      plan.warrantyDaysSnapshot ??
+      plan.warrantyDays ??
+      scope.warrantyDefaultDays;
+  }
+  if (decision.plan.startCode === "BETA" && plan.betaActive !== false) {
+    const days = plan.betaDays && plan.betaDays > 0 ? plan.betaDays : 10;
+    planUpdate.betaEndsAt = new Date(
+      now.getTime() + days * 24 * 60 * 60 * 1000,
+    );
+  }
+
+  const updated = await tx.projectPlan.update({
+    where: { id: planId },
+    data: planUpdate,
+  });
+
+  await tx.projectPlanStageTransition.create({
+    data: {
+      tenantId,
+      space: space.id,
+      projectPlanId: planId,
+      kind: "FORWARD",
+      fromCode: decision.plan.completeCode,
+      toCode: decision.plan.startCode,
+      reason: opts.reason ?? null,
+      actorId: actorId ?? null,
+      createdAt: now,
+    },
+  });
+
+  await logInfo({
+    scope: "planejamentos",
+    action: "project-plan-stage-completed",
+    message: `Etapa ${decision.plan.completeCode} concluída.`,
+    tenantId,
+    space: space.id,
+    userId: actorId,
+    metadata: {
+      projectPlanId: planId,
+      completed: decision.plan.completeCode,
+      started: decision.plan.startCode,
+      startsWarranty: decision.plan.startsWarranty,
+    },
+  });
+
+  return {
+    plan: toProjectPlanDTO(updated),
+    completedCode: decision.plan.completeCode,
+    startedCode: decision.plan.startCode,
+    warrantyStartedAt: decision.plan.startsWarranty ? now : null,
+    stageCompletedAt: now,
+  };
 }
 
 // ---------------------------------------------------------------------------

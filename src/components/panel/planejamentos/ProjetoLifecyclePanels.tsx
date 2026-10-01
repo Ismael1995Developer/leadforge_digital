@@ -5,12 +5,20 @@
  * Beta/Garantia fees, aprovação e conclusão (CLOSING).
  */
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { ProjectLifecycleDTO } from "@/lib/planejamentos/planning-lifecycle";
 import {
   planningEstimateRows,
   PLANNING_ESTIMATE_NOTICE,
+  PROJECT_RATE_REQUIRED_MESSAGE,
+  requiresProjectRate,
 } from "@/lib/planejamentos/planning-finance";
+import {
+  DEPENDENCY_TYPE_LABEL,
+  RISK_LEVEL_LABEL,
+} from "@/lib/planejamentos/planning-approval-document";
+import { PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE } from "@/lib/planejamentos/planning-approval-rules";
 import type { ProjectCardDTO } from "@/lib/planejamentos/workspace";
 import type { UpdatePlanningDefinitionBody } from "@/lib/planejamentos/validation";
 import {
@@ -254,22 +262,8 @@ function EditToggle({ onClick }: { onClick: () => void }) {
   );
 }
 
-const RISK_LABEL: Record<string, string> = {
-  LOW: "Baixa",
-  LOW_MEDIUM: "Baixa/Média",
-  MEDIUM: "Média",
-  MEDIUM_HIGH: "Média/Alta",
-  HIGH: "Alta",
-};
-
-const DEPENDENCY_LABEL: Record<string, string> = {
-  TOOL: "Ferramenta",
-  ACCESS: "Acesso",
-  EXTERNAL_SERVICE: "Serviço externo",
-  PEOPLE: "Pessoas",
-  INFRASTRUCTURE: "Infraestrutura",
-  OTHER: "Outro",
-};
+const RISK_LABEL: Record<string, string> = RISK_LEVEL_LABEL;
+const DEPENDENCY_LABEL: Record<string, string> = DEPENDENCY_TYPE_LABEL;
 
 const APPROVAL_LABEL: Record<string, string> = {
   DRAFT: "Rascunho",
@@ -397,6 +391,10 @@ export function ProjetoPlanejamentoTecnicoPanel({
   const [depType, setDepType] = useState("TOOL");
   const [depCritical, setDepCritical] = useState(false);
   const canEditPlanning = isAdmin && project.currentStage?.code === "PLANNING";
+  const rateMissing = requiresProjectRate(lifecycle.finance);
+  const clientEmailMissing = Boolean(
+    project.client && lifecycle.clientEmailValid === false,
+  );
 
   async function sendApproval() {
     setSending(true);
@@ -413,7 +411,7 @@ export function ProjetoPlanejamentoTecnicoPanel({
       }
       setMsg(
         project.client
-          ? "Solicitação registrada — e-mail ao cliente quando houver endereço válido."
+          ? "Solicitação registrada — link enviado ao e-mail do cliente. Se ele não receber, envie novamente: o link anterior deixa de valer."
           : "Planejamento liberado internamente (sem cliente).",
       );
       onRefresh?.();
@@ -544,12 +542,6 @@ export function ProjetoPlanejamentoTecnicoPanel({
               </li>
             ))}
           </ul>
-          {lifecycle.finance.projectHourlyRateCents == null && (
-            <p className="mt-2 text-[11px] text-amber-200">
-              Configure a Hora de Projeto em Configurações → Precificação →
-              Operação para calcular a execução estimada.
-            </p>
-          )}
           <p className="mt-2 text-[11px] text-navy-100/40">
             {PLANNING_ESTIMATE_NOTICE} Dias de Beta/Garantia não entram como
             horas. O valor enviado ao cliente fica congelado na revisão.
@@ -567,7 +559,7 @@ export function ProjetoPlanejamentoTecnicoPanel({
           {isAdmin && project.currentStage?.code === "PLANNING" && (
             <button
               type="button"
-              disabled={sending}
+              disabled={sending || rateMissing || clientEmailMissing}
               onClick={sendApproval}
               className="rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-50"
             >
@@ -575,6 +567,34 @@ export function ProjetoPlanejamentoTecnicoPanel({
             </button>
           )}
         </div>
+        {rateMissing && (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100"
+          >
+            <p>{PROJECT_RATE_REQUIRED_MESSAGE}</p>
+            <Link
+              href="/dashboard/configuracoes"
+              className="mt-1 inline-block font-semibold underline"
+            >
+              Configurações → Precificação → Chamados e Projetos
+            </Link>
+          </div>
+        )}
+        {clientEmailMissing && project.client && (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100"
+          >
+            <p>{PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE}</p>
+            <Link
+              href={`/dashboard/clientes/${project.client.id}`}
+              className="mt-1 inline-block font-semibold underline"
+            >
+              Abrir cadastro de {project.client.companyName}
+            </Link>
+          </div>
+        )}
         {msg && <p className="mt-2 text-xs text-amber-200">{msg}</p>}
       </Block>
 

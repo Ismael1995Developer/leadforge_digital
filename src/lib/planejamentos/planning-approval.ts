@@ -1,9 +1,11 @@
 /**
- * Aprovação do planejamento técnico (antes do DEVELOPMENT).
+ * Aprovação do planejamento técnico (antes do DEVELOPMENT). Com Client, a
+ * aprovação dele é o único caminho PLANNING → DEVELOPMENT.
  * Token: hash SHA-256 (padrão TicketApprovalToken). Token cru só no e-mail.
  */
 
 import crypto from "crypto";
+import type { Prisma, ProjectPlanStageCode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { getCurrentTenantId } from "@/lib/tenant/context";
@@ -12,13 +14,33 @@ import { getSpace, isSpaceId } from "@/lib/spaces/config";
 import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logWarn } from "@/lib/observability/logger";
-import { acquireProjectPlanLock } from "./repository";
+import { getPricingSettings } from "@/lib/precifica/repository";
+import {
+  acquireProjectPlanLock,
+  completeProjectPlanStageInTx,
+} from "./repository";
+import { currentStage } from "./stage-flow";
+import {
+  PLANNING_APPROVAL_STAGE_CHANGED_MESSAGE,
+  PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE,
+  PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+  approvalSnapshotClientMatches,
+  clientEmailIsValid,
+} from "./planning-approval-rules";
 import { projectPlanningApprovalEmail } from "./project-lifecycle-emails";
 import {
   estimatePlanning,
   plannedTaskMinutesFor,
 } from "./planning-lifecycle-repository";
-import type { PlanningEstimate } from "./planning-finance";
+import {
+  PROJECT_RATE_REQUIRED_MESSAGE,
+  requiresProjectRate,
+} from "./planning-finance";
+import {
+  buildPlanningApprovalSnapshot,
+  planningApprovalDocumentFromSnapshot,
+  type PlanningApprovalDocument,
+} from "./planning-approval-document";
 
 const TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -36,6 +58,9 @@ function baseUrl(): string {
 /**
  * Envia planejamento para aprovação do Client (ou libera internamente).
  * Sobe revision se já havia PENDING na mesma revision (nova solicitação).
+ * Client sem e-mail válido: recusa antes de gravar qualquer coisa.
+ * Falha SMTP: a solicitação fica PENDING e o projeto segue em PLANNING, sem
+ * avanço manual — a operação é reenviar (nova solicitação, novo link).
  */
 export async function requestPlanningApproval(
   projectPlanId: string,
@@ -55,6 +80,22 @@ export async function requestPlanningApproval(
       },
       include: {
         client: { select: { id: true, email: true, companyName: true } },
+        risks: {
+          where: { tenantId, space: space.id, deletedAt: null },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+          select: {
+            title: true,
+            probability: true,
+            impact: true,
+            mitigation: true,
+            contingencyPlan: true,
+          },
+        },
+        dependencies: {
+          where: { tenantId, space: space.id, deletedAt: null },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+          select: { type: true, name: true, critical: true },
+        },
       },
     });
     if (!plan) throw new NotFoundError("Projeto não encontrado");
@@ -81,10 +122,19 @@ export async function requestPlanningApproval(
               select: { code: true },
             })
           )?.code;
-    if (currentCode && currentCode !== "PLANNING") {
+    // Com Client a aprovação inicia o DEVELOPMENT: sem etapa PLANNING em
+    // andamento, o link levaria a uma aprovação impossível de concluir.
+    if (
+      plan.clientId
+        ? currentCode !== "PLANNING"
+        : currentCode && currentCode !== "PLANNING"
+    ) {
       throw new ConflictError(
         "Envie a aprovação do planejamento somente na etapa de Planejamento.",
       );
+    }
+    if (plan.clientId && !clientEmailIsValid(plan.client?.email)) {
+      throw new BadRequestError(PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE);
     }
 
     // Estimativa congelada nesta revisão: é o valor que o Client aprova.
@@ -99,6 +149,28 @@ export async function requestPlanningApproval(
         projectPlanId,
       }),
     );
+    if (requiresProjectRate(estimate)) {
+      throw new BadRequestError(PROJECT_RATE_REQUIRED_MESSAGE);
+    }
+
+    const tasks = await tx.task.findMany({
+      where: {
+        projectPlanId,
+        tenantId,
+        space: space.id,
+        deletedAt: null,
+        ticketId: null,
+      },
+      orderBy: { createdAt: "asc" },
+      select: { title: true, estimatedMinutes: true, isCritical: true },
+    });
+    const snapshot = buildPlanningApprovalSnapshot({
+      plan,
+      estimate,
+      tasks,
+      risks: plan.risks,
+      dependencies: plan.dependencies,
+    });
 
     const approval = await tx.projectPlanningApproval.create({
       data: {
@@ -109,19 +181,7 @@ export async function requestPlanningApproval(
         status: "PENDING",
         requestedById: actorId ?? null,
         internalRelease: !plan.clientId,
-        snapshot: {
-          clientId: plan.clientId,
-          name: plan.name,
-          objective: plan.objective,
-          problemStatement: plan.problemStatement,
-          scopeIn: plan.scopeIn,
-          scopeOut: plan.scopeOut,
-          complexity: plan.complexity,
-          betaDays: plan.betaDays,
-          warrantyDays: plan.warrantyDays,
-          revision: plan.planningRevision,
-          estimate: { ...estimate },
-        },
+        snapshot: snapshot as unknown as Prisma.InputJsonObject,
       },
     });
 
@@ -161,7 +221,7 @@ export async function requestPlanningApproval(
       publicToken,
       clientEmail: plan.client?.email?.trim() ?? null,
       plan,
-      estimate,
+      snapshot,
     };
   });
 
@@ -172,10 +232,10 @@ export async function requestPlanningApproval(
         : "LeadForge";
       const rendered = projectPlanningApprovalEmail({
         brandName,
-        projectName: result.plan.name,
         approvalUrl: `${baseUrl()}/aprovar-planejamento/${result.publicToken}`,
-        objective: result.plan.objective,
-        estimate: result.estimate,
+        document: planningApprovalDocumentFromSnapshot(result.snapshot, {
+          revision: result.plan.planningRevision,
+        }),
       });
       const outcome = await sendAutomaticEmail({
         eventKey: "project.planning_approval_requested",
@@ -229,19 +289,10 @@ export type PlanningApprovalPreview =
   | {
       state: "OPEN";
       brandName: string;
-      projectName: string;
-      revision: number;
-      /** Null em solicitações anteriores ao snapshot da estimativa. */
-      estimate: PlanningEstimate | null;
+      /** Mesmo documento do e-mail. Snapshot antigo = seções ausentes. */
+      document: PlanningApprovalDocument;
     }
   | { state: "UNAVAILABLE" };
-
-function snapshotEstimate(snapshot: unknown): PlanningEstimate | null {
-  const e = (snapshot as { estimate?: Partial<PlanningEstimate> } | null)
-    ?.estimate;
-  if (!e || typeof e.plannedMinutes !== "number") return null;
-  return e as PlanningEstimate;
-}
 
 /**
  * O que a página pública mostra: SÓ o snapshot congelado no envio, nunca um
@@ -270,29 +321,81 @@ export async function getPlanningApprovalPreview(
   ) {
     return { state: "UNAVAILABLE" };
   }
-  const snapshot = row.approval.snapshot as { name?: string } | null;
   return {
     state: "OPEN",
     brandName: isSpaceId(row.approval.space)
       ? getSpace(row.approval.space).name
       : "LeadForge",
-    projectName: snapshot?.name ?? "Projeto",
-    revision: row.approval.revision,
-    estimate: snapshotEstimate(row.approval.snapshot),
+    document: planningApprovalDocumentFromSnapshot(row.approval.snapshot, {
+      revision: row.approval.revision,
+    }),
   };
 }
 
+/** Falha ao iniciar o DEVELOPMENT dentro da aprovação — derruba a transação. */
+class PlanningApprovalTransitionError extends Error {
+  constructor(
+    readonly projectPlanId: string,
+    readonly original: unknown,
+  ) {
+    super("planning approval transition failed");
+  }
+}
+
+/**
+ * Resposta do Client. APPROVE é uma transação só: grava a aprovação, consome
+ * o token, conclui o PLANNING e inicia o DEVELOPMENT pelo motor oficial
+ * (`completeProjectPlanStageInTx`). Qualquer falha desfaz tudo — nunca fica
+ * APPROVED parado em PLANNING. REQUEST_CHANGES mantém o projeto em PLANNING.
+ */
 export async function respondPlanningApproval(input: {
   token: string;
   decision: "APPROVE" | "REQUEST_CHANGES";
   comment?: string | null;
-}): Promise<{ projectPlanId: string; status: string }> {
+}): Promise<{
+  projectPlanId: string;
+  status: string;
+  currentStage: ProjectPlanStageCode | null;
+}> {
   const tokenHash = hashToken(input.token);
   if (input.decision === "REQUEST_CHANGES" && !input.comment?.trim()) {
     throw new BadRequestError(
       "Informe um comentário ao solicitar ajustes no planejamento.",
     );
   }
+
+  try {
+    return await respondInTransaction(tokenHash, input);
+  } catch (err) {
+    if (err instanceof PlanningApprovalTransitionError) {
+      // Sem token nem dado do Client no log; o motivo real fica só aqui.
+      await logWarn({
+        scope: "planejamentos",
+        action: "planning-approval-transition",
+        message:
+          "Aprovação do planejamento desfeita: o Desenvolvimento não pôde iniciar.",
+        error: err.original,
+        metadata: { projectPlanId: err.projectPlanId },
+      });
+      throw new ConflictError(PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE);
+    }
+    throw err;
+  }
+}
+
+async function respondInTransaction(
+  tokenHash: string,
+  input: {
+    decision: "APPROVE" | "REQUEST_CHANGES";
+    comment?: string | null;
+  },
+) {
+  const scopeFor = async (tenantId: string, spaceId: string) => ({
+    tenantId,
+    space: getSpace(spaceId),
+    warrantyDefaultDays: (await getPricingSettings(spaceId, tenantId))
+      .warrantyDefaultDays,
+  });
 
   return prisma.$transaction(async (tx) => {
     const row = await tx.projectPlanningApprovalToken.findUnique({
@@ -342,13 +445,13 @@ export async function respondPlanningApproval(input: {
     }
 
     // O link foi emitido para o Client da época; trocado o Client, quem
-    // responde já não é o destinatário. Snapshot antigo sem o campo: ignora.
-    const snapshot = approval.snapshot as { clientId?: string | null } | null;
-    if (
-      snapshot &&
-      snapshot.clientId !== undefined &&
-      snapshot.clientId !== plan.clientId
-    ) {
+    // responde já não é o destinatário.
+    if (!plan.clientId) {
+      throw new ConflictError(
+        "Este projeto não tem mais cliente vinculado — o link deixou de valer.",
+      );
+    }
+    if (!approvalSnapshotClientMatches(approval.snapshot, plan.clientId)) {
       throw new ConflictError(
         "O cliente deste projeto mudou depois do envio — solicite um novo link.",
       );
@@ -361,6 +464,14 @@ export async function respondPlanningApproval(input: {
     }
     if (approval.status !== "PENDING") {
       throw new ConflictError("Esta solicitação já foi respondida.");
+    }
+
+    const stages = await tx.projectPlanStage.findMany({
+      where: { projectPlanId: plan.id, deletedAt: null },
+      select: { code: true, status: true, completedAt: true },
+    });
+    if (currentStage(stages)?.code !== "PLANNING") {
+      throw new ConflictError(PLANNING_APPROVAL_STAGE_CHANGED_MESSAGE);
     }
 
     const consumed = await tx.projectPlanningApprovalToken.updateMany({
@@ -387,6 +498,31 @@ export async function respondPlanningApproval(input: {
       data: { planningApprovalStatus: status },
     });
 
-    return { projectPlanId: plan.id, status };
+    if (input.decision === "REQUEST_CHANGES") {
+      return {
+        projectPlanId: plan.id,
+        status,
+        currentStage: "PLANNING" as const,
+      };
+    }
+
+    try {
+      const advanced = await completeProjectPlanStageInTx(
+        tx,
+        await scopeFor(plan.tenantId, plan.space),
+        plan.id,
+        "PLANNING",
+        {
+          reason: `Planejamento aprovado pelo cliente (revisão ${approval.revision}).`,
+        },
+      );
+      return {
+        projectPlanId: plan.id,
+        status,
+        currentStage: advanced.startedCode,
+      };
+    } catch (err) {
+      throw new PlanningApprovalTransitionError(plan.id, err);
+    }
   });
 }

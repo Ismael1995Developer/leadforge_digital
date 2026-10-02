@@ -20,18 +20,25 @@ import {
   ShieldCheck,
   Star,
   Timer,
+  TriangleAlert,
   Users,
   X,
 } from "lucide-react";
 import { fmtDuration } from "@/lib/tarefas/time";
 import { fmtMoneyCents } from "@/lib/relatorios/snapshot";
 import type { HelpdeskSection } from "@/lib/relatorios/validation";
-import type { HelpdeskSectionData } from "@/lib/relatorios/helpdesk-report";
+import type {
+  HelpdeskFinanceCards,
+  HelpdeskSectionData,
+} from "@/lib/relatorios/helpdesk-report";
 import type {
   ReopenSlaOutcome,
   SlaSummary,
 } from "@/lib/relatorios/helpdesk-metrics";
-import { BILLING_KIND_LABEL } from "@/lib/faturamento-horas/labels";
+import {
+  BILLING_KIND_LABEL,
+  EXCLUSION_LABEL,
+} from "@/lib/faturamento-horas/labels";
 import { ReportKpi } from "./ReportKpi";
 import {
   ReportEmpty,
@@ -124,6 +131,35 @@ function SlaBlock({
       </div>
       <p className="mt-2 text-[11px] text-navy-100/40">{hint}</p>
     </ReportSection>
+  );
+}
+
+/**
+ * Hora de chamado que o fechamento não pega, com o motivo — sem isto ela
+ * aparecia em "Horas trabalhadas" e em nenhum dos cards de faturamento.
+ */
+function ExcludedHoursKpi({ cards }: { cards: HelpdeskFinanceCards }) {
+  return (
+    <ReportKpi
+      label="Fora da cobrança (revisar)"
+      value={fmtDuration(cards.excludedSeconds)}
+      icon={TriangleAlert}
+      accent={cards.excludedSeconds > 0 ? "text-amber-300" : "text-white"}
+      hint={
+        cards.excluded.length === 0 ? (
+          "nada a revisar"
+        ) : (
+          <ul>
+            {cards.excluded.map((e) => (
+              <li key={e.reason}>
+                {EXCLUSION_LABEL[e.reason] ?? e.reason}:{" "}
+                {fmtDuration(e.seconds)}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    />
   );
 }
 
@@ -262,6 +298,7 @@ export function HelpdeskReportView({
                     icon={Timer}
                     accent="text-navy-100/60"
                   />
+                  <ExcludedHoursKpi cards={shown.data.finance} />
                   <ReportKpi
                     label="Sem fechamento"
                     value={fmtMoneyCents(shown.data.finance.toBillAmountCents)}
@@ -407,6 +444,7 @@ export function HelpdeskReportView({
                 icon={Timer}
                 accent="text-navy-100/60"
               />
+              <ExcludedHoursKpi cards={shown.data.cards} />
               <ReportKpi
                 label="Sem fechamento"
                 value={fmtMoneyCents(shown.data.cards.toBillAmountCents)}

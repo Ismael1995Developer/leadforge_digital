@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { JornadaDTO } from "@/lib/jornada/types";
 import {
-  foldTaskGroups,
+  foldTaskActivity,
   foldTicketGroups,
   projectAliveInPeriod,
   projectCompletedAt,
@@ -202,63 +202,85 @@ describe("foldTicketGroups", () => {
   });
 });
 
-describe("foldTaskGroups", () => {
-  it("por responsável e projeto a partir do mesmo groupBy", () => {
-    const r = foldTaskGroups(
+describe("foldTaskActivity", () => {
+  const labels = {
+    userName: (id: string) => ({ u1: "Ana" })[id as "u1"],
+    projectName: (id: string) => ({ p1: "Portal" })[id as "p1"],
+  };
+
+  it("soma na mesma linha os indicadores que vêm de consultas diferentes", () => {
+    const r = foldTaskActivity(
       [
+        // criadas no período
+        { assigneeId: "u1", projectPlanId: "p1", created: 1 },
+        // concluídas no período (uma criada antes) + estimativa delas
         {
           assigneeId: "u1",
           projectPlanId: "p1",
-          status: "DONE",
-          _count: { _all: 2 },
-          _sum: { estimatedMinutes: 120, trackedSeconds: 3600 },
+          done: 2,
+          estimatedSeconds: 2 * 3600,
         },
-        {
-          assigneeId: "u1",
-          projectPlanId: null,
-          status: "TODO",
-          _count: { _all: 1 },
-          _sum: { estimatedMinutes: 30, trackedSeconds: 0 },
-        },
-        {
-          assigneeId: null,
-          projectPlanId: "p1",
-          status: "CANCELLED",
-          _count: { _all: 1 },
-          _sum: { estimatedMinutes: null, trackedSeconds: null },
-        },
+        // em aberto hoje
+        { assigneeId: "u1", projectPlanId: null, pending: 3 },
+        // apontado no período
+        { assigneeId: "u1", projectPlanId: "p1", trackedSeconds: 1800 },
+        { assigneeId: null, projectPlanId: "p1", trackedSeconds: 600 },
       ],
-      ["DONE"],
-      {
-        userName: (id) => ({ u1: "Ana" })[id],
-        projectName: (id) => ({ p1: "Portal" })[id],
-      },
+      [],
+      labels,
     );
     expect(r.byAssignee).toEqual([
       {
         key: "u1",
         label: "Ana",
-        total: 3,
+        total: 1,
         done: 2,
-        pending: 1,
-        estimatedSeconds: 150 * 60,
-        trackedSeconds: 3600,
+        pending: 3,
+        estimatedSeconds: 2 * 3600,
+        trackedSeconds: 1800,
       },
       {
         key: null,
         label: "Sem responsável",
-        total: 1,
+        total: 0,
         done: 0,
         pending: 0,
         estimatedSeconds: 0,
-        trackedSeconds: 0,
+        trackedSeconds: 600,
       },
     ]);
-    expect(r.byProject.map((p) => [p.label, p.total, p.done])).toEqual([
-      ["Portal", 3, 2],
-      ["Sem projeto", 1, 0],
+    // "Sem projeto" só tem pendentes: fica fora do gráfico criadas × concluídas.
+    expect(
+      r.byProject.map((p) => [p.label, p.total, p.done, p.pending]),
+    ).toEqual([["Portal", 1, 2, 0]]);
+  });
+
+  it("linha sem nenhum movimento não aparece; nome removido vira rótulo fixo", () => {
+    const r = foldTaskActivity(
+      [
+        { assigneeId: "sumiu", projectPlanId: "p2", created: 1 },
+        { assigneeId: "u1", projectPlanId: "p1", trackedSeconds: 0 },
+      ],
+      [],
+      labels,
+    );
+    expect(r.byAssignee.map((a) => a.label)).toEqual(["Usuário removido"]);
+    expect(r.byProject.map((p) => p.label)).toEqual(["Projeto removido"]);
+  });
+
+  it("por status vem do conjunto com movimento no período", () => {
+    const r = foldTaskActivity(
+      [],
+      [
+        { status: "DONE", _count: { _all: 2 } },
+        { status: "TODO", _count: { _all: 5 } },
+      ],
+      labels,
+    );
+    expect(r.byStatus.map((s) => [s.key, s.count])).toEqual([
+      ["TODO", 5],
+      ["DONE", 2],
     ]);
-    expect(r.byStatus.find((s) => s.key === "DONE")?.count).toBe(2);
   });
 });
 

@@ -860,7 +860,7 @@ export async function cancelMeeting(
       await closeActiveSessionOnConclusion(tx, fresh.taskId);
       const anchor = await tx.task.update({
         where: { id: fresh.taskId },
-        data: { status: "CANCELLED" },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
         select: { trackedSeconds: true },
       });
       durationSeconds = anchor.trackedSeconds;

@@ -171,7 +171,7 @@ export async function cancelProposalFollowUps(input: {
         id: { in: pending.map((item) => item.taskId) },
         status: { notIn: ["DONE", "CANCELLED", "SOLAR_DONE"] },
       },
-      data: { status: "CANCELLED" },
+      data: { status: "CANCELLED", cancelledAt: now },
     }),
   ]);
 

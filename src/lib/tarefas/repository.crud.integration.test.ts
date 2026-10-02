@@ -342,6 +342,51 @@ describe("8. conclusão gera completedAt", () => {
   });
 });
 
+describe("8b. cancelamento gera cancelledAt (relatório 'canceladas no período')", () => {
+  const cancelledAtOf = async (id: string) =>
+    (
+      await prisma.task.findUniqueOrThrow({
+        where: { id },
+        select: { cancelledAt: true },
+      })
+    ).cancelledAt;
+
+  it("cancelar pelo Kanban carimba; reabrir limpa", async () => {
+    const task = await createTask(minimalInput(), undefined, SPACE);
+    createdTaskIds.push(task.id);
+
+    await moveTask(task.id, "CANCELLED", 0);
+    expect(await cancelledAtOf(task.id)).toBeInstanceOf(Date);
+
+    await moveTask(task.id, "TODO", 0);
+    expect(await cancelledAtOf(task.id)).toBeNull();
+  });
+
+  it("cancelar pela edição carimba; editar outra coisa não mexe", async () => {
+    const task = await createTask(minimalInput(), undefined, SPACE);
+    createdTaskIds.push(task.id);
+
+    await updateTask(
+      task.id,
+      { status: "CANCELLED" } as TaskUpdateInput,
+      SPACE,
+    );
+    const first = await cancelledAtOf(task.id);
+    expect(first).toBeInstanceOf(Date);
+
+    await updateTask(task.id, { title: "renomeada" } as TaskUpdateInput, SPACE);
+    expect(await cancelledAtOf(task.id)).toEqual(first);
+  });
+
+  it("nunca vai para o DTO do Kanban", async () => {
+    const task = await createTask(minimalInput(), undefined, SPACE);
+    createdTaskIds.push(task.id);
+    await moveTask(task.id, "CANCELLED", 0);
+    const dto = await getTask(task.id, SPACE);
+    expect(dto).not.toHaveProperty("cancelledAt");
+  });
+});
+
 describe("9. recorrência copia CONFIGURAÇÃO, nunca EXECUÇÃO", () => {
   it("a próxima ocorrência herda categoria/departamento/projeto/tempo previsto/responsável/cliente/checklist/âncora, mas não trackedSeconds/completedAt/startedAt/marcações do checklist", async () => {
     const member = await createTestUser([SPACE]);

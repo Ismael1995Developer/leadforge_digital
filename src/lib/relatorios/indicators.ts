@@ -226,21 +226,34 @@ export function foldTicketGroups(
 // Tarefas
 // ---------------------------------------------------------------------------
 
-export interface TaskGroupInput {
+/**
+ * Uma fatia (responsável × projeto) de UM indicador do período. Cada
+ * indicador vem da sua própria consulta, com a sua própria data — por isso
+ * os campos são opcionais e somados aqui:
+ * - `created`: criadas no período (`createdAt`);
+ * - `done` / `estimatedSeconds`: concluídas no período (`completedAt`) e a
+ *   estimativa delas;
+ * - `pending`: em aberto hoje, criadas até o fim do período;
+ * - `trackedSeconds`: apontado no período (`TaskTimeEntry.startedAt`).
+ */
+export interface TaskActivitySlice {
   assigneeId: string | null;
   projectPlanId: string | null;
-  status: TaskStatus;
-  _count: { _all: number };
-  _sum: { estimatedMinutes: number | null; trackedSeconds: number | null };
+  created?: number;
+  done?: number;
+  pending?: number;
+  estimatedSeconds?: number;
+  trackedSeconds?: number;
 }
 
 /**
- * Tarefas por status, responsável e projeto a partir de UM groupBy. "Pendente"
- * = nem concluída nem cancelada — mesma régua de `summarizeTaskStatuses`.
+ * Tarefas por status, responsável e projeto. `TaskGroupRow.total` = criadas
+ * no período; as demais colunas seguem a régua de `TaskActivitySlice` — a
+ * mesma dos cards, só quebrada por responsável/projeto.
  */
-export function foldTaskGroups(
-  rows: readonly TaskGroupInput[],
-  doneStatuses: readonly TaskStatus[],
+export function foldTaskActivity(
+  slices: readonly TaskActivitySlice[],
+  statusRows: readonly { status: TaskStatus; _count: { _all: number } }[],
   labels: {
     userName: (id: string) => string | undefined;
     projectName: (id: string) => string | undefined;
@@ -258,7 +271,7 @@ export function foldTaskGroups(
     map: Map<string | null, TaskGroupRow>,
     key: string | null,
     label: string,
-    r: TaskGroupInput,
+    s: TaskActivitySlice,
   ) => {
     const acc = map.get(key) ?? {
       key,
@@ -269,17 +282,19 @@ export function foldTaskGroups(
       estimatedSeconds: 0,
       trackedSeconds: 0,
     };
-    const n = r._count._all;
-    acc.total += n;
-    if (doneStatuses.includes(r.status)) acc.done += n;
-    else if (r.status !== "CANCELLED") acc.pending += n;
-    acc.estimatedSeconds += (r._sum.estimatedMinutes ?? 0) * 60;
-    acc.trackedSeconds += r._sum.trackedSeconds ?? 0;
+    acc.total += s.created ?? 0;
+    acc.done += s.done ?? 0;
+    acc.pending += s.pending ?? 0;
+    acc.estimatedSeconds += s.estimatedSeconds ?? 0;
+    acc.trackedSeconds += s.trackedSeconds ?? 0;
     map.set(key, acc);
   };
 
-  for (const r of rows) {
+  for (const r of statusRows) {
     status.set(r.status, (status.get(r.status) ?? 0) + r._count._all);
+  }
+
+  for (const r of slices) {
     add(
       assignee,
       r.assigneeId,
@@ -298,8 +313,16 @@ export function foldTaskGroups(
     );
   }
 
-  const byTotal = (a: TaskGroupRow, b: TaskGroupRow) =>
-    b.total - a.total || a.label.localeCompare(b.label, "pt-BR");
+  const hasActivity = (r: TaskGroupRow) =>
+    r.total + r.done + r.pending + r.trackedSeconds > 0;
+  // "Por projeto" é um gráfico de criadas × concluídas: projeto só com
+  // pendentes (todo projeto com tarefa aberta) viraria barra vazia.
+  const hasCreatedOrDone = (r: TaskGroupRow) => r.total + r.done > 0;
+  const byActivity = (a: TaskGroupRow, b: TaskGroupRow) =>
+    b.done - a.done ||
+    b.total - a.total ||
+    b.pending - a.pending ||
+    a.label.localeCompare(b.label, "pt-BR");
 
   return {
     byStatus: [...status.entries()]
@@ -309,8 +332,8 @@ export function foldTaskGroups(
         count,
       }))
       .sort(byCountDesc),
-    byAssignee: [...assignee.values()].sort(byTotal),
-    byProject: [...project.values()].sort(byTotal),
+    byAssignee: [...assignee.values()].filter(hasActivity).sort(byActivity),
+    byProject: [...project.values()].filter(hasCreatedOrDone).sort(byActivity),
   };
 }
 

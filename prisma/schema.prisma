@@ -822,6 +822,10 @@ model Task {
   // ela voltar para um status ativo. Registros concluídos ANTES desta coluna
   // existir não têm valor aqui — a UI cai para `updatedAt` nesse caso.
   completedAt                     DateTime?
+  // Quando a tarefa entrou em CANCELLED — mesmo padrão de completedAt:
+  // carimbado na transição, limpo ao sair de CANCELLED. Canceladas antes
+  // desta coluna existir ficam null — o relatório cai para `updatedAt`.
+  cancelledAt                     DateTime?
   // ---- Fase 10: ativação automática + responsável por função (§17-19) ----
   teamRoleId                      String? // responsável por FUNÇÃO (soft-FK -> TeamRole) — alternativa a assigneeId; resolve pra currentUserId em runtime, então trocar quem exerce a função não exige tocar nas tarefas já geradas
   dependsOnId                     String? // outra Task (soft-FK) que precisa estar concluída antes desta ficar acionável

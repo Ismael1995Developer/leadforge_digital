@@ -96,6 +96,8 @@ export function toTaskDTO(t: TaskWithClient): TaskDTO {
     additionalBillingAuthorizedAt,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     additionalBillingAuthorizedById,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    cancelledAt,
     ...rest
   } = t;
   return {
@@ -797,6 +799,21 @@ function resolveCompletedAt(
 }
 
 /**
+ * Mesma regra de `resolveCompletedAt` para `cancelledAt`: entrou em
+ * CANCELLED → carimba agora; saiu de CANCELLED → limpa; sem transição →
+ * não mexe. É a data que o relatório usa para "canceladas no período".
+ */
+function resolveCancelledAt(
+  fromStatus: TaskDTO["status"],
+  toStatus: TaskDTO["status"] | undefined,
+): Date | null | undefined {
+  if (!toStatus || toStatus === fromStatus) return undefined;
+  if (toStatus === "CANCELLED") return new Date();
+  if (fromStatus === "CANCELLED") return null;
+  return undefined;
+}
+
+/**
  * Resolve `startedAt` (Fase 8.4) diante de uma transição de status: a
  * tarefa "começa de verdade" na 1ª vez que sai do status inicial do Kanban
  * do espaço. Diferente de `completedAt`, uma vez setado NUNCA é sobrescrito
@@ -1361,6 +1378,7 @@ export async function createTask(
         ...(space.board.doneStatuses.includes(status)
           ? { completedAt: new Date() }
           : {}),
+        ...(status === "CANCELLED" ? { cancelledAt: new Date() } : {}),
         ...(status !== space.board.defaultStatus
           ? { startedAt: new Date() }
           : {}),
@@ -1693,6 +1711,7 @@ export async function updateTask(
     }
 
     const completedAt = resolveCompletedAt(space, current.status, input.status);
+    const cancelledAt = resolveCancelledAt(current.status, input.status);
     const startedAt = resolveStartedAt(
       space,
       Boolean(current.startedAt),
@@ -1712,6 +1731,7 @@ export async function updateTask(
         // Veredito congelado nunca é regravado (nem null → PENDING).
         ...(frozen ? { stageOutcome: current.stageOutcome } : {}),
         ...(completedAt !== undefined ? { completedAt } : {}),
+        ...(cancelledAt !== undefined ? { cancelledAt } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
         ...(recurrenceBaseDate !== undefined ? { recurrenceBaseDate } : {}),
         ...(concludingTicketTask && completionReport
@@ -1890,6 +1910,7 @@ export async function moveTask(
     }
 
     const completedAt = resolveCompletedAt(space, current.status, status);
+    const cancelledAt = resolveCancelledAt(current.status, status);
     const startedAt = resolveStartedAt(
       space,
       Boolean(current.startedAt),
@@ -1901,6 +1922,7 @@ export async function moveTask(
       data: {
         status,
         ...(completedAt !== undefined ? { completedAt } : {}),
+        ...(cancelledAt !== undefined ? { cancelledAt } : {}),
         ...(startedAt !== undefined ? { startedAt } : {}),
       },
     });

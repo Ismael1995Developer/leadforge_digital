@@ -260,7 +260,7 @@ export function executiveSnapshot(
       {
         label: "Planejadas",
         value: fmtDuration(dto.hours.plannedSeconds),
-        hint: "estimativa das tarefas do período",
+        hint: "estimativa das tarefas concluídas no período",
       },
       {
         label: "Executadas",
@@ -447,18 +447,38 @@ export function tarefasSnapshot(
   return base("tarefas", meta, [
     {
       type: "kpis",
-      title: "Tarefas criadas no período",
+      title: "Tarefas no período",
       items: [
         { label: "Criadas", value: String(dto.totalCreated) },
         { label: "Concluídas", value: String(dto.done) },
-        { label: "Pendentes", value: String(dto.inProgress) },
+        {
+          label: "Pendentes",
+          value: String(dto.inProgress),
+          hint: "em aberto hoje",
+        },
         { label: "Atrasadas", value: String(dto.overdue) },
         { label: "Canceladas", value: String(dto.cancelled) },
         { label: "Taxa de conclusão", value: pct(dto.completionRatePercent) },
-        { label: "Estimado", value: fmtDuration(dto.estimatedSeconds) },
-        { label: "Executado", value: fmtDuration(dto.trackedSeconds) },
-        { label: "Estimado × executado", value: pct(dto.adherencePercent) },
+        {
+          label: "Tempo executado",
+          value: fmtDuration(dto.trackedSeconds),
+          hint: "apontado no período",
+        },
+        {
+          label: "Estimado",
+          value: fmtDuration(dto.estimatedSeconds),
+          hint: "das concluídas",
+        },
+        {
+          label: "Estimado × executado",
+          value: pct(dto.adherencePercent),
+          hint: `executado nas concluídas: ${fmtDuration(dto.doneTrackedSeconds)}`,
+        },
       ],
+    },
+    {
+      type: "note",
+      text: "Cada indicador conta o que aconteceu no período: criadas pela data de criação, concluídas pela data de conclusão, canceladas pela data de cancelamento, tempo pelos apontamentos. Pendentes = em aberto hoje.",
     },
     {
       type: "bars",
@@ -474,7 +494,7 @@ export function tarefasSnapshot(
     {
       type: "bars",
       title: "Por responsável",
-      legend: ["Total", "Concluídas"],
+      legend: ["Criadas", "Concluídas"],
       rows: dto.byAssignee.map((a) => ({
         label: a.label,
         values: [a.total, a.done],
@@ -486,11 +506,11 @@ export function tarefasSnapshot(
       title: "Estimado × executado por responsável",
       columns: [
         "Responsável",
-        "Total",
+        "Criadas",
         "Concluídas",
         "Pendentes",
-        "Estimado",
-        "Executado",
+        "Estimado (concluídas)",
+        "Apontado no período",
       ],
       rows: dto.byAssignee.map((a) => [
         a.label,
@@ -504,21 +524,29 @@ export function tarefasSnapshot(
     {
       type: "bars",
       title: "Por projeto",
+      legend: ["Criadas", "Concluídas"],
       rows: dto.byProject.map((p) => ({
         label: p.label,
-        values: [p.total],
-        display: String(p.total),
+        values: [p.total, p.done],
+        display: `${p.total} / ${p.done}`,
       })),
     },
     limitedTable(
       "Tarefas do período",
-      ["Tarefa", "Status", "Responsável", "Prazo", "Executado", "Projeto"],
+      [
+        "Tarefa",
+        "Status",
+        "Responsável",
+        "Prazo",
+        "Apontado no período",
+        "Projeto",
+      ],
       dto.tasks.items.map((t) => [
         t.title,
         TASK_STATUS_LABELS[t.status] ?? t.status,
         t.assigneeName ?? "—",
         t.dueDate ? fmtDateBr(t.dueDate) : "—",
-        fmtDuration(t.trackedSeconds),
+        fmtDuration(t.periodSeconds),
         t.projectPlanName ?? "—",
       ]),
       dto.tasks.total,

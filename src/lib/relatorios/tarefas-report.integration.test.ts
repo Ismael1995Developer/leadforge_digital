@@ -34,6 +34,7 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
   };
 });
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId, getActiveSpace } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
@@ -86,18 +87,22 @@ interface TaskOverrides {
 }
 
 async function createTask(overrides: TaskOverrides = {}) {
+  const status = overrides.status ?? "TODO";
   const task = await prisma.task.create({
     data: {
       tenantId: TENANT_ID,
       space: SPACE,
       title: `Tarefa relatório ${randomUUID()}`,
       dueDate: overrides.dueDate,
-      status: overrides.status ?? "TODO",
+      status,
       assigneeId: overrides.assigneeId,
       priority: overrides.priority ?? "MEDIUM",
       estimatedMinutes: overrides.estimatedMinutes,
       trackedSeconds: overrides.trackedSeconds ?? 0,
       projectPlanId: overrides.projectPlanId,
+      // Mesmo carimbo de `createTask` do repositório de Tarefas.
+      ...(status === "DONE" ? { completedAt: new Date() } : {}),
+      ...(status === "CANCELLED" ? { cancelledAt: new Date() } : {}),
     },
   });
   if (overrides.createdAt) {
@@ -269,28 +274,39 @@ describe("getTarefasReport — filtros e agregados sobre dados reais", () => {
     expect(report.totalCreated).toBe(1);
   });
 
-  it("7. estimado × executado: soma Task.estimatedMinutes/trackedSeconds do conjunto filtrado, percentual correto", async () => {
+  it("7. estimado × executado: estimativa × tempo total das CONCLUÍDAS no período, percentual correto", async () => {
     const user = await createUser("Fixture 7");
     await createTask({
+      status: "DONE",
       estimatedMinutes: 60,
       trackedSeconds: 1800,
       assigneeId: user.id,
     }); // 30min de 1h = 50%
     await createTask({
+      status: "DONE",
       estimatedMinutes: 60,
       trackedSeconds: 1800,
+      assigneeId: user.id,
+    });
+    // Em aberto: a estimativa dela não entra no "estimado × executado".
+    await createTask({
+      estimatedMinutes: 600,
+      trackedSeconds: 60,
       assigneeId: user.id,
     });
 
     const report = await reportForUser(user.id);
 
     expect(report.estimatedSeconds).toBe(2 * 60 * 60);
-    expect(report.trackedSeconds).toBe(3600);
+    expect(report.doneTrackedSeconds).toBe(3600);
     expect(report.adherencePercent).toBe(50);
     // Mesma fórmula compartilhada usada pelo report — nunca duas contas
     // divergentes pra "estimado × executado" (ver lib/tarefas/time.ts).
     expect(
-      computeAdherencePercent(report.estimatedSeconds, report.trackedSeconds),
+      computeAdherencePercent(
+        report.estimatedSeconds,
+        report.doneTrackedSeconds,
+      ),
     ).toBe(report.adherencePercent);
   });
 
@@ -340,7 +356,7 @@ describe("getTarefasReport — Fase C3 (evolução e cortes)", () => {
     });
   }
 
-  it("10. evolução: criadas por createdAt × concluídas por completedAt, taxa de conclusão e por responsável", async () => {
+  it("10. evolução: criadas por createdAt × concluídas por completedAt; o card de concluídas bate com o gráfico", async () => {
     const user = await createUser("Fixture C3");
     const a = await createTask({
       assigneeId: user.id,
@@ -371,21 +387,27 @@ describe("getTarefasReport — Fase C3 (evolução e cortes)", () => {
     });
 
     expect(r.totalCreated).toBe(2);
-    expect(r.completionRatePercent).toBe(50);
+    // As duas concluídas em março, inclusive a criada em fevereiro.
+    expect(r.done).toBe(2);
+    expect(r.inProgress).toBe(1);
+    // 2 concluídas de 3 na mesa (2 concluídas + 1 em aberto).
+    expect(r.completionRatePercent).toBe(67);
     expect(r.granularity).toBe("day");
     const dia = (k: string) => r.evolution.find((p) => p.key === k);
     expect(dia("2018-03-05")).toMatchObject({ created: 2, completed: 0 });
     expect(dia("2018-03-06")).toMatchObject({ created: 0, completed: 1 });
     expect(dia("2018-03-10")).toMatchObject({ created: 0, completed: 1 });
+    expect(r.evolution.reduce((s, p) => s + p.completed, 0)).toBe(r.done);
     expect(r.byAssignee).toEqual([
       {
         key: user.id,
         label: "Fixture C3",
         total: 2,
-        done: 1,
+        done: 2,
         pending: 1,
         estimatedSeconds: 3600,
-        trackedSeconds: 1800,
+        // Sem apontamento em março (só o acumulado da tarefa).
+        trackedSeconds: 0,
       },
     ]);
     expect(r.byProject).toEqual([
@@ -410,5 +432,157 @@ describe("getTarefasReport — Fase C3 (evolução e cortes)", () => {
     expect(spy).toHaveBeenCalledTimes(2);
     expect(r.evolution).toHaveLength(12);
     expect(r.evolution[6]).toMatchObject({ label: "Jul", created: 1 });
+  });
+});
+
+/**
+ * Regressão (2026-10-02): o relatório contava TUDO sobre as tarefas criadas
+ * no período. Em outubro, sem tarefa nova, saía zerado — mesmo com uma
+ * tarefa de setembro concluída em 02/10 (que o gráfico mostrava), 102 em
+ * aberto e 1h de apontamento no mês.
+ */
+describe("getTarefasReport — indicadores pelo que aconteceu no período", () => {
+  const MARCO = { from: "2018-03-01", to: "2018-03-31" };
+
+  function reportMarco(userId: string, extra: { status?: "TODO" } = {}) {
+    return getTarefasReport({
+      ...MARCO,
+      ...extra,
+      assigneeId: userId,
+      page: 1,
+      pageSize: 20,
+    });
+  }
+
+  async function set(taskId: string, data: Prisma.TaskUncheckedUpdateInput) {
+    await prisma.task.update({ where: { id: taskId }, data });
+  }
+
+  async function apontar(taskId: string, iso: string, seconds: number) {
+    const startedAt = new Date(iso);
+    await prisma.taskTimeEntry.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        taskId,
+        seconds,
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + seconds * 1000),
+      },
+    });
+  }
+
+  it("12. mês sem tarefa nova: concluída, pendente e tempo apontado aparecem", async () => {
+    const user = await createUser("Fixture mês sem criação");
+    const concluida = await createTask({
+      assigneeId: user.id,
+      status: "DONE",
+      createdAt: new Date("2018-02-20T12:00:00.000Z"),
+    });
+    await set(concluida.id, { completedAt: new Date("2018-03-02T11:00:00Z") });
+    await createTask({
+      assigneeId: user.id,
+      status: "IN_PROGRESS",
+      createdAt: new Date("2018-02-10T12:00:00.000Z"),
+    });
+    // 1h em março; os 10min de abril ficam fora.
+    await apontar(concluida.id, "2018-03-02T10:00:00Z", 3600);
+    await apontar(concluida.id, "2018-04-02T10:00:00Z", 600);
+
+    const r = await reportMarco(user.id);
+
+    expect(r.totalCreated).toBe(0);
+    expect(r.done).toBe(1);
+    expect(r.inProgress).toBe(1);
+    expect(r.trackedSeconds).toBe(3600);
+    expect(r.tasks.total).toBe(1);
+    expect(r.tasks.items[0]).toMatchObject({
+      id: concluida.id,
+      periodSeconds: 3600,
+    });
+    expect(r.byAssignee).toEqual([
+      expect.objectContaining({
+        total: 0,
+        done: 1,
+        pending: 1,
+        trackedSeconds: 3600,
+      }),
+    ]);
+  });
+
+  it("13. pendente = em aberto hoje e criada até o fim do período", async () => {
+    const user = await createUser("Fixture pendentes");
+    await createTask({
+      assigneeId: user.id,
+      createdAt: new Date("2018-01-10T12:00:00.000Z"),
+    });
+    // Criada depois do período: não estava na mesa em março.
+    await createTask({ assigneeId: user.id });
+    // Concluída antes do período: não está mais em aberto.
+    await createTask({
+      assigneeId: user.id,
+      status: "DONE",
+      createdAt: new Date("2018-01-10T12:00:00.000Z"),
+    });
+
+    const r = await reportMarco(user.id);
+
+    expect(r.inProgress).toBe(1);
+  });
+
+  it("14. canceladas no período por cancelledAt; sem data, cai para updatedAt", async () => {
+    const user = await createUser("Fixture canceladas");
+    const antiga = new Date("2018-01-10T12:00:00.000Z");
+    const noPeriodo = await createTask({
+      assigneeId: user.id,
+      status: "CANCELLED",
+      createdAt: antiga,
+    });
+    await set(noPeriodo.id, { cancelledAt: new Date("2018-03-15T12:00:00Z") });
+    const foraDoPeriodo = await createTask({
+      assigneeId: user.id,
+      status: "CANCELLED",
+      createdAt: antiga,
+    });
+    await set(foraDoPeriodo.id, {
+      cancelledAt: new Date("2018-02-15T12:00:00Z"),
+    });
+    // Cancelada antes da coluna existir: só tem updatedAt.
+    const legado = await createTask({
+      assigneeId: user.id,
+      status: "CANCELLED",
+      createdAt: antiga,
+    });
+    await prisma.$executeRaw`
+      UPDATE "Task" SET "cancelledAt" = NULL,
+        "updatedAt" = ${new Date("2018-03-20T12:00:00Z")}
+      WHERE id = ${legado.id}`;
+
+    const r = await reportMarco(user.id);
+
+    expect(r.cancelled).toBe(2);
+    expect(r.tasks.items.map((t) => t.id).sort()).toEqual(
+      [noPeriodo.id, legado.id].sort(),
+    );
+  });
+
+  it("15. filtro de status vale para todos os indicadores, sem ser sobrescrito", async () => {
+    const user = await createUser("Fixture filtro status");
+    const concluida = await createTask({
+      assigneeId: user.id,
+      status: "DONE",
+      createdAt: new Date("2018-03-05T12:00:00.000Z"),
+    });
+    await set(concluida.id, { completedAt: new Date("2018-03-06T12:00:00Z") });
+    await createTask({
+      assigneeId: user.id,
+      createdAt: new Date("2018-03-05T12:00:00.000Z"),
+    });
+
+    const r = await reportMarco(user.id, { status: "TODO" });
+
+    expect(r.totalCreated).toBe(1);
+    expect(r.done).toBe(0);
+    expect(r.inProgress).toBe(1);
   });
 });

@@ -33,6 +33,13 @@ interface Persisted {
   contacts: WaContact[];
   messages: Record<string, WaMessage[]>;
   customNames?: Record<string, string>;
+  /** `@lid` → jid do número (`@s.whatsapp.net`) do mesmo contato. */
+  lidToPn?: Record<string, string>;
+}
+
+/** Parte do usuário do jid, sem o sufixo de aparelho (`:12`). */
+function userOf(jid: string): string {
+  return (jid.split("@")[0] ?? jid).split(":")[0] ?? jid;
 }
 
 /**
@@ -47,6 +54,12 @@ export class SessionStore {
   private messages = new Map<string, WaMessage[]>();
   /** Nomes customizados por jid — sobrepõem o nome do WhatsApp em `upsertChat`. */
   private customNames = new Map<string, string>();
+  /**
+   * Contatos que o WhatsApp passou a identificar por LID (`@lid`, um id
+   * interno que não é telefone): qual é o jid do número de cada um. É o que
+   * mantém UMA conversa por pessoa — ver `WaSession.learnLid`.
+   */
+  private lidToPn = new Map<string, string>();
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly file: string;
 
@@ -74,6 +87,9 @@ export class SessionStore {
       for (const [jid, name] of Object.entries(raw.customNames ?? {})) {
         this.customNames.set(jid, name);
       }
+      for (const [lid, pn] of Object.entries(raw.lidToPn ?? {})) {
+        this.lidToPn.set(lid, pn);
+      }
     } catch {
       /* store corrompido → começa vazio */
     }
@@ -95,11 +111,87 @@ export class SessionStore {
         contacts: [...this.contacts.values()],
         messages: Object.fromEntries(this.messages),
         customNames: Object.fromEntries(this.customNames),
+        lidToPn: Object.fromEntries(this.lidToPn),
       };
       fs.writeFileSync(this.file, JSON.stringify(data));
     } catch {
       /* ignora falha de disco */
     }
+  }
+
+  /** Jid do número de um `@lid` já visto, se o WhatsApp já contou qual é. */
+  pnForLid(lid: string): string | undefined {
+    return this.lidToPn.get(lid);
+  }
+
+  /** Registra que `lid` e `pn` são o mesmo contato. `true` se é novidade. */
+  rememberLid(lid: string, pn: string): boolean {
+    if (!lid.endsWith("@lid") || !pn.endsWith("@s.whatsapp.net")) return false;
+    if (this.lidToPn.get(lid) === pn) return false;
+    this.lidToPn.set(lid, pn);
+    this.scheduleSave();
+    return true;
+  }
+
+  /** Todas as correspondências conhecidas — reenviadas a cada reconexão. */
+  lidAliases(): Array<{ from: string; to: string }> {
+    return [...this.lidToPn].map(([from, to]) => ({ from, to }));
+  }
+
+  /**
+   * Junta a conversa `from` (`@lid`) na `to` (número): mensagens sem
+   * duplicar, prévia da mais recente, não lidas somadas e o nome customizado.
+   * `from` sai do cache. Devolve a conversa resultante e as mensagens que
+   * mudaram de conversa, ou `undefined` se não havia nada sob `from`.
+   */
+  mergeChat(
+    from: string,
+    to: string,
+  ): { chat: WaChat; moved: WaMessage[] } | undefined {
+    const fromChat = this.chats.get(from);
+    const fromMessages = this.messages.get(from) ?? [];
+    if (!fromChat && fromMessages.length === 0) return undefined;
+
+    const target = this.messages.get(to) ?? [];
+    const known = new Set(target.map((m) => m.id));
+    const moved = fromMessages
+      .filter((m) => !known.has(m.id))
+      .map((m) => ({ ...m, chatId: to }));
+    const merged = [...target, ...moved].sort(
+      (a, b) => a.timestamp - b.timestamp,
+    );
+    if (merged.length > this.maxMessagesPerChat) {
+      merged.splice(0, merged.length - this.maxMessagesPerChat);
+    }
+    this.messages.set(to, merged);
+    this.messages.delete(from);
+
+    const custom = this.customNames.get(from);
+    if (custom && !this.customNames.has(to)) this.customNames.set(to, custom);
+    this.customNames.delete(from);
+
+    const toChat = this.chats.get(to);
+    const newest =
+      fromChat && (!toChat || fromChat.timestamp > toChat.timestamp)
+        ? fromChat
+        : toChat;
+    // Nome "de verdade" (contato salvo/pushName) vence os dígitos do jid.
+    const realName = [toChat?.name, fromChat?.name].find(
+      (n) => n && n !== userOf(to) && n !== userOf(from),
+    );
+    this.chats.delete(from);
+    const chat = this.upsertChat({
+      ...(fromChat ?? {}),
+      ...(toChat ?? {}),
+      id: to,
+      isGroup: false,
+      name: realName ?? toChat?.name ?? userOf(to),
+      timestamp: Math.max(toChat?.timestamp ?? 0, fromChat?.timestamp ?? 0),
+      lastText: newest?.lastText ?? "",
+      lastFromMe: newest?.lastFromMe ?? false,
+      unread: (toChat?.unread ?? 0) + (fromChat?.unread ?? 0),
+    } as WaChat);
+    return { chat, moved };
   }
 
   contactName(jid: string): string | undefined {

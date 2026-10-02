@@ -595,6 +595,53 @@ export async function touchInboxOnMessage(
   return { account: space, jid: message.chatId, text: settings.awayMessage };
 }
 
+/**
+ * Leva o atendimento da conversa `from` para a `to` — o mesmo contato que o
+ * WhatsApp passou a identificar por LID (ver `mergeChatAliases` em
+ * sync/repository.ts). Sem atendimento no destino, o de origem passa a ser o
+ * dele; com os dois, o do destino fica (status, fila) e ganha as tags e o
+ * responsável que faltavam. Notas e histórico vão junto. Idempotente, e nada
+ * é apagado.
+ */
+export async function mergeInboxConversation(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const key = (chatJid: string) => ({
+    tenantId_space_chatJid: { tenantId, space, chatJid },
+  });
+  const [source, target] = await Promise.all([
+    tx.waInboxConversation.findUnique({ where: key(from) }),
+    tx.waInboxConversation.findUnique({ where: key(to) }),
+  ]);
+  if (source && !target) {
+    await tx.waInboxConversation.update({
+      where: { id: source.id },
+      data: { chatJid: to },
+    });
+  } else if (source && target) {
+    await tx.waInboxConversation.update({
+      where: { id: target.id },
+      data: {
+        tagNames: [...new Set([...target.tagNames, ...source.tagNames])],
+        ...(!target.assigneeId && source.assigneeId
+          ? {
+              assigneeId: source.assigneeId,
+              assigneeName: source.assigneeName,
+              assignedAt: source.assignedAt,
+            }
+          : {}),
+      },
+    });
+  }
+  const moved = { where: { tenantId, space, chatJid: from } };
+  await tx.waInboxNote.updateMany({ ...moved, data: { chatJid: to } });
+  await tx.waInboxEvent.updateMany({ ...moved, data: { chatJid: to } });
+}
+
 export async function enrichChatsWithInbox(
   space: SpaceId,
   chats: WaChat[],

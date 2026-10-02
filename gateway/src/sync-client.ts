@@ -28,6 +28,8 @@ interface SyncBatch {
   chats: WaChat[];
   messages: WaMessage[];
   deletedChatJids: string[];
+  /** `@lid` → número do mesmo contato: o Postgres junta as duas conversas. */
+  jidAliases: Array<{ from: string; to: string }>;
 }
 
 /**
@@ -47,6 +49,7 @@ export class SyncClient {
   private chats = new Map<string, WaChat>();
   private messages = new Map<string, WaMessage>();
   private deletedChatJids = new Set<string>();
+  private jidAliases = new Map<string, { from: string; to: string }>();
   /** Lotes já fatiados que falharam e serão retentados antes dos novos. */
   private pending: SyncBatch[] = [];
   private idleTimer: NodeJS.Timeout | null = null;
@@ -93,6 +96,12 @@ export class SyncClient {
     this.schedule();
   }
 
+  /** Conversa `from` (@lid) é a mesma de `to` (número) — ver store.mergeChat. */
+  enqueueJidAlias(from: string, to: string): void {
+    this.jidAliases.set(from, { from, to });
+    this.schedule();
+  }
+
   enqueueChatDeleted(jid: string): void {
     this.deletedChatJids.add(jid);
     this.schedule();
@@ -103,7 +112,11 @@ export class SyncClient {
     chats: WaChat[],
     contacts: WaContact[],
     messagesByChat: WaMessage[][],
+    jidAliases: Array<{ from: string; to: string }> = [],
   ): void {
+    // Reenviar as correspondências a cada reconexão é o que junta, no
+    // Postgres, as conversas duplicadas de antes desta correção.
+    for (const a of jidAliases) this.jidAliases.set(a.from, a);
     for (const c of chats) this.chats.set(c.id, c);
     for (const c of contacts) this.contacts.set(c.id, c);
     for (const msgs of messagesByChat) {
@@ -129,6 +142,7 @@ export class SyncClient {
 
   private bufferedItems(): number {
     return (
+      this.jidAliases.size +
       this.contacts.size +
       this.chats.size +
       this.messages.size +
@@ -191,8 +205,12 @@ export class SyncClient {
       chats: [],
       messages: [],
       deletedChatJids: [],
+      jidAliases: [],
     };
     let room = FLUSH_MAX_ITEMS;
+    // Correspondências primeiro: o Postgres junta as conversas antes de
+    // receber as mensagens que agora pertencem à do número.
+    room -= drainMap(this.jidAliases, batch.jidAliases, room);
     room -= drainMap(this.contacts, batch.contacts, room);
     room -= drainMap(this.chats, batch.chats, room);
     room -= drainSet(this.deletedChatJids, batch.deletedChatJids, room);

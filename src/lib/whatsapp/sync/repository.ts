@@ -25,6 +25,7 @@ import type {
 import type { WaSyncBatch } from "./types";
 import { ingestGenericChannelBatch } from "@/lib/channels/sync";
 import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
+import { mergeInboxConversation } from "../inbox/repository";
 
 /**
  * Itens por rodada de escrita. A ingestão inteira já rodou dentro de uma única
@@ -66,7 +67,9 @@ export async function ingestSyncBatch(batch: WaSyncBatch): Promise<void> {
 
   // Cada etapa é idempotente por si só (upsert por chave única), então não há
   // nada a desfazer em conjunto: se uma falhar no meio, o gateway reenvia o
-  // mesmo lote e o resultado final é o mesmo.
+  // mesmo lote e o resultado final é o mesmo. As correspondências @lid vêm
+  // antes de tudo: as mensagens do lote já pertencem à conversa do número.
+  await mergeChatAliases(tenantId, space, batch.jidAliases ?? []);
   await ingestContacts(tenantId, space, batch.contacts);
   const chatRowIdByJid = await ingestChats(tenantId, space, batch.chats);
   await softDeleteChats(tenantId, space, batch.deletedChatJids);
@@ -87,6 +90,86 @@ export async function ingestSyncBatch(batch: WaSyncBatch): Promise<void> {
       `[whatsapp-sync] dual-write genérico falhou para "${space}" (ingestão legada já persistida, seguindo sem bloquear):`,
       err,
     );
+  }
+}
+
+/**
+ * Junta a conversa `@lid` (`from`) na do número (`to`) — o gateway manda o par
+ * quando aprende que são a mesma pessoa, e reenvia todos a cada reconexão
+ * (é o que junta também as duplicatas de antes desta correção).
+ *
+ * Nada é apagado: as mensagens mudam de conversa (as que já existem no
+ * destino ficam na de origem), a conversa `@lid` fica arquivada (soft delete)
+ * e o atendimento — status, notas, histórico — vai junto. A prévia e as não
+ * lidas só se somam na PRIMEIRA vez (a conversa de origem ainda ativa); o
+ * reenvio do mesmo par não conta duas vezes.
+ */
+async function mergeChatAliases(
+  tenantId: string,
+  space: string,
+  aliases: Array<{ from: string; to: string }>,
+): Promise<void> {
+  for (const { from, to } of aliases) {
+    if (!from?.endsWith("@lid") || !to?.endsWith("@s.whatsapp.net")) continue;
+    await prisma.$transaction(async (tx) => {
+      const source = await tx.waChat.findUnique({
+        where: { tenantId_space_jid: { tenantId, space, jid: from } },
+      });
+      if (source) {
+        const target = await tx.waChat.upsert({
+          where: { tenantId_space_jid: { tenantId, space, jid: to } },
+          create: {
+            tenantId,
+            space,
+            jid: to,
+            name: source.name,
+            isGroup: false,
+            lastMessageAt: source.lastMessageAt,
+            lastText: source.lastText,
+            lastFromMe: source.lastFromMe,
+            customName: source.customName,
+            clientId: source.clientId,
+          },
+          update: {},
+        });
+        await tx.$executeRaw`
+          UPDATE "WaMessage" m
+          SET "chatRowId" = ${target.id}, "chatJid" = ${to}
+          WHERE m."chatRowId" = ${source.id}
+            AND NOT EXISTS (
+              SELECT 1 FROM "WaMessage" d
+              WHERE d."chatRowId" = ${target.id}
+                AND d."waMessageId" = m."waMessageId"
+            )
+        `;
+        if (!source.deletedAt) {
+          const sourceIsNewer =
+            (source.lastMessageAt?.getTime() ?? 0) >
+            (target.lastMessageAt?.getTime() ?? 0);
+          await tx.waChat.update({
+            where: { id: target.id },
+            data: {
+              deletedAt: null,
+              unread: target.unread + source.unread,
+              customName: target.customName ?? source.customName,
+              clientId: target.clientId ?? source.clientId,
+              ...(sourceIsNewer
+                ? {
+                    lastMessageAt: source.lastMessageAt,
+                    lastText: source.lastText,
+                    lastFromMe: source.lastFromMe,
+                  }
+                : {}),
+            },
+          });
+          await tx.waChat.update({
+            where: { id: source.id },
+            data: { deletedAt: new Date() },
+          });
+        }
+      }
+      await mergeInboxConversation(tx, tenantId, space, from, to);
+    });
   }
 }
 

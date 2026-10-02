@@ -278,7 +278,12 @@ export class WaSession {
     const messagesByChat = chats.map((c) =>
       this.store.getMessages(c.id, env.maxMessagesPerChat),
     );
-    this.syncClient.enqueueSnapshot(chats, contacts, messagesByChat);
+    this.syncClient.enqueueSnapshot(
+      chats,
+      contacts,
+      messagesByChat,
+      this.store.lidAliases(),
+    );
   }
 
   /** Redispara a reconciliação sem exigir uma reconexão completa (ver POST /sessions/:id/sync/resync). */
@@ -477,15 +482,7 @@ export class WaSession {
     bind("creds.update", () => void saveCreds());
     bind("connection.update", (u) => this.onConnectionUpdate(generation, u));
     bind("messaging-history.set", (h) => {
-      for (const c of h.contacts ?? []) {
-        if (c.id) {
-          this.syncContact({
-            id: c.id,
-            name: c.name ?? undefined,
-            notify: c.notify ?? undefined,
-          });
-        }
-      }
+      for (const c of h.contacts ?? []) this.ingestContact(c);
       for (const chat of h.chats ?? []) this.ingestChatMeta(chat);
       for (const msg of h.messages ?? []) this.ingestMessage(msg, false);
     });
@@ -494,24 +491,10 @@ export class WaSession {
       for (const msg of messages) this.ingestMessage(msg, type === "notify");
     });
     bind("contacts.upsert", (contacts) => {
-      for (const c of contacts) {
-        this.syncContact({
-          id: c.id,
-          name: c.name ?? undefined,
-          notify: c.notify ?? undefined,
-        });
-      }
+      for (const c of contacts) this.ingestContact(c);
     });
     bind("contacts.update", (contacts) => {
-      for (const c of contacts) {
-        if (c.id) {
-          this.syncContact({
-            id: c.id,
-            name: c.name ?? undefined,
-            notify: c.notify ?? undefined,
-          });
-        }
-      }
+      for (const c of contacts) this.ingestContact(c);
     });
     bind("messages.update", (updates) => {
       for (const u of updates) this.handleMessageUpdate(u);
@@ -813,14 +796,89 @@ export class WaSession {
     this.cleanupSessionRuntime({ reason: "shutdown" });
   }
 
+  /**
+   * Contato do WhatsApp. Ele pode vir pelo número (com o `lid` ao lado) ou
+   * pelo `@lid` (com o número em `jid`) — os dois ensinam a correspondência,
+   * e o contato fica gravado sempre sob o número.
+   */
+  private ingestContact(c: {
+    id?: string | null;
+    lid?: string | null;
+    jid?: string | null;
+    name?: string | null;
+    notify?: string | null;
+  }): void {
+    if (!c.id) return;
+    if (c.id.endsWith("@lid")) this.learnLid(c.id, c.jid);
+    else this.learnLid(c.lid, c.id);
+    this.syncContact({
+      id: this.canonicalJid(c.id),
+      name: c.name ?? undefined,
+      notify: c.notify ?? undefined,
+    });
+  }
+
+  /**
+   * O WhatsApp contou que `lid` e `pn` são a mesma pessoa. Se já havia uma
+   * conversa sob o `@lid`, ela é juntada na do número — no cache, no painel
+   * (a do `@lid` some da lista) e no Postgres (o par vai no próximo lote de
+   * sync, antes das mensagens). Sem isto a mesma pessoa virava duas
+   * conversas, uma delas com um "número" de 15 dígitos que não é telefone.
+   */
+  private learnLid(
+    lid: string | null | undefined,
+    pn: string | null | undefined,
+  ): void {
+    if (!lid || !pn) return;
+    const lidJid = userJid(lid);
+    const pnJid = userJid(pn);
+    if (!this.store.rememberLid(lidJid, pnJid)) return;
+    this.syncClient.enqueueJidAlias(lidJid, pnJid);
+    const merged = this.store.mergeChat(lidJid, pnJid);
+    if (!merged) return;
+    logger.info(
+      { session: this.id, moved: merged.moved.length },
+      "conversa @lid juntada na do número",
+    );
+    this.emit({ type: "chat-deleted", chatId: lidJid });
+    this.emit({ type: "chat", chat: merged.chat });
+    for (const m of merged.moved) this.syncClient.enqueueMessage(m);
+  }
+
+  /** Jid da conversa: o do número quando o `@lid` já é conhecido. */
+  private canonicalJid(jid: string): string {
+    if (!jid.endsWith("@lid")) return jid;
+    return this.store.pnForLid(userJid(jid)) ?? jid;
+  }
+
+  /** Correspondências que vêm na própria chave da mensagem. */
+  private learnFromKey(key: WAMessage["key"] | null | undefined): void {
+    if (!key?.remoteJid) return;
+    if (key.remoteJid.endsWith("@lid")) {
+      this.learnLid(key.remoteJid, key.senderPn);
+    } else if (key.remoteJid.endsWith("@s.whatsapp.net")) {
+      this.learnLid(key.senderLid, key.remoteJid);
+    }
+    // Em grupo, o participante também revela a correspondência.
+    if (key.participant?.endsWith("@lid")) {
+      this.learnLid(key.participant, key.participantPn);
+    } else if (key.participant) {
+      this.learnLid(key.participantLid, key.participant);
+    }
+  }
+
   private ingestChatMeta(chat: {
     id?: string | null;
     name?: string | null;
     unreadCount?: number | null;
     conversationTimestamp?: unknown;
+    pnJid?: string | null;
+    lidJid?: string | null;
   }): void {
-    const jid = chat.id;
-    if (!jid || jid === "status@broadcast") return;
+    if (!chat.id || chat.id === "status@broadcast") return;
+    if (chat.id.endsWith("@lid")) this.learnLid(chat.id, chat.pnJid);
+    else this.learnLid(chat.lidJid, chat.id);
+    const jid = this.canonicalJid(chat.id);
     const ts = toNum(chat.conversationTimestamp);
     const existing = this.store.getChat(jid);
     const stored = this.store.upsertChat({
@@ -843,8 +901,10 @@ export class WaSession {
   }
 
   private ingestMessage(msg: WAMessage, live: boolean): void {
-    const jid = msg.key?.remoteJid;
-    if (!jid || jid === "status@broadcast") return;
+    const remoteJid = msg.key?.remoteJid;
+    if (!remoteJid || remoteJid === "status@broadcast") return;
+    this.learnFromKey(msg.key);
+    const jid = this.canonicalJid(remoteJid);
 
     // Reação entregue como envelope de mensagem comum (acontece no backfill de
     // `messaging-history.set` e às vezes em `messages.upsert`) — caminho
@@ -1075,7 +1135,10 @@ export class WaSession {
     const id = u.key.id;
     const status = (u.update as { status?: number }).status;
     if (!u.key.remoteJid || !id || status === undefined) return;
-    const jid = this.store.chatIdOfMessage(u.key.remoteJid, id);
+    const jid = this.store.chatIdOfMessage(
+      this.canonicalJid(u.key.remoteJid),
+      id,
+    );
     if (!jid) return;
     const updated = this.store.updateMessageStatus(jid, id, status);
     if (updated) this.emit({ type: "message", message: updated });
@@ -1089,9 +1152,9 @@ export class WaSession {
       key?: { fromMe?: boolean | null; participant?: string | null } | null;
     };
   }): void {
-    const jid = r.key.remoteJid;
     const id = r.key.id;
-    if (!jid || !id) return;
+    if (!r.key.remoteJid || !id) return;
+    const jid = this.canonicalJid(r.key.remoteJid);
     const fromMe = Boolean(r.reaction.key?.fromMe);
     const participant =
       r.reaction.key?.participant || (fromMe ? "__me__" : jid);
@@ -1177,7 +1240,7 @@ export class WaSession {
       "unavailable",
     ];
     const presence = priority.find((p) => values.includes(p)) ?? "unavailable";
-    this.emit({ type: "presence", chatId: u.id, presence });
+    this.emit({ type: "presence", chatId: this.canonicalJid(u.id), presence });
   }
 
   /**
@@ -1968,6 +2031,12 @@ function toNum(value: unknown): number {
   }
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+/** Jid sem o sufixo de aparelho (`5511...:12@s.whatsapp.net` → `5511...@s.whatsapp.net`). */
+function userJid(jid: string): string {
+  const [user = jid, server = ""] = jid.split("@");
+  return `${user.split(":")[0]}@${server}`;
 }
 
 function jidToNumber(jid: string): string {

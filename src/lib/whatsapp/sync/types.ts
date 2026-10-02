@@ -12,4 +12,9 @@ export interface WaSyncBatch {
   chats: WaChat[];
   messages: WaMessage[];
   deletedChatJids: string[];
+  /**
+   * `@lid` → número do mesmo contato (o gateway aprendeu a correspondência).
+   * Opcional: gateway anterior a esta mudança não manda.
+   */
+  jidAliases?: Array<{ from: string; to: string }>;
 }

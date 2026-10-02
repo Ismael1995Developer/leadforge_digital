@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
       chats: body.chats ?? [],
       messages: body.messages ?? [],
       deletedChatJids: body.deletedChatJids ?? [],
+      jidAliases: body.jidAliases ?? [],
     });
 
     // Fila de atendimento: garante a conversa (auto-assign) e avança status /

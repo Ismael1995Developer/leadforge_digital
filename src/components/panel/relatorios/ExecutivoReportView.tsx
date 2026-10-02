@@ -237,7 +237,7 @@ export function ExecutivoReportView({
                 label="Planejadas"
                 value={fmtDuration(data.hours.plannedSeconds)}
                 icon={Timer}
-                hint="estimativa das tarefas do período"
+                hint="estimativa das tarefas concluídas no período"
               />
               <ReportKpi
                 label="Executadas"

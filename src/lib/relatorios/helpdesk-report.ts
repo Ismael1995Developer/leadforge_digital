@@ -25,7 +25,10 @@ import {
   getHourlyReport,
   type HourlyReport,
 } from "@/lib/faturamento-horas/reports";
-import type { HourlyBillingScope } from "@/lib/faturamento-horas/types";
+import type {
+  ExclusionReason,
+  HourlyBillingScope,
+} from "@/lib/faturamento-horas/types";
 import { getTicketCalendar } from "@/lib/tickets/calendar-repository";
 import { businessMinutesBetween } from "@/lib/tickets/business-calendar";
 import { displayProtocol } from "@/lib/tickets/protocol";
@@ -252,6 +255,14 @@ async function hourlyForTickets(
 export interface HelpdeskFinanceCards {
   billableSeconds: number;
   nonBillableSeconds: number;
+  /**
+   * Hora de chamado que o fechamento NÃO cobra nem conta como não faturável
+   * (sem cliente vinculado, triagem sem decisão, sem valor/hora…) — com o
+   * motivo. Sem isto ela sumia calada: entrava em "Horas trabalhadas" e em
+   * nenhum dos dois cards ao lado.
+   */
+  excludedSeconds: number;
+  excluded: Array<{ reason: ExclusionReason; seconds: number; count: number }>;
   toBillAmountCents: number;
   finalizedAmountCents: number;
   billedAmountCents: number;
@@ -279,6 +290,8 @@ function financeCards(r: HourlyReport): HelpdeskFinanceCards {
   return {
     billableSeconds: r.hours.billableSeconds,
     nonBillableSeconds: r.hours.nonBillableSeconds,
+    excludedSeconds: r.hours.excludedSeconds,
+    excluded: r.hours.excluded,
     toBillAmountCents: r.finance.toBillAmountCents,
     finalizedAmountCents: r.finance.finalizedAmountCents,
     billedAmountCents: r.finance.billedAmountCents,

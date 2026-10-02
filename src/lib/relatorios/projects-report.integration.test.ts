@@ -109,6 +109,9 @@ async function tarefa(data: {
       assigneeId: data.assigneeId ?? null,
       estimatedMinutes: 60,
       trackedSeconds: data.trackedSeconds ?? 0,
+      // Mesmo carimbo de `createTask` do repositório: o Executivo conta
+      // concluídas pela data de conclusão.
+      ...(data.status === "DONE" ? { completedAt: new Date() } : {}),
     },
     select: { id: true },
   });

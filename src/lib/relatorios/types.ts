@@ -59,7 +59,10 @@ export interface TarefaReportRow {
   assigneeName: string | null;
   dueDate: string | null;
   estimatedMinutes: number | null;
+  /** Tempo total da tarefa (desde sempre). */
   trackedSeconds: number;
+  /** Só o apontado no período do relatório. */
+  periodSeconds: number;
   /** Título da reunião de origem, quando a tarefa veio de "Gerar ações da
    *  reunião" — null quando criada manualmente. */
   meetingTitle: string | null;
@@ -71,18 +74,28 @@ export interface TarefaReportRow {
 export interface TarefasReportDTO {
   from: string;
   to: string;
-  /** Tamanho do conjunto filtrado (criadas no período + demais filtros). */
+  // Cada indicador conta o que ACONTECEU no período, cada um pela sua data
+  // (ver `tarefas-report.ts`); todos respeitam os mesmos filtros.
+  /** Criadas no período (`createdAt`). */
   totalCreated: number;
+  /** Concluídas no período (`completedAt`) — mesma régua do gráfico. */
   done: number;
+  /** Em aberto hoje, criadas até o fim do período. */
   inProgress: number;
+  /** Em aberto hoje com prazo antes de hoje. */
   overdue: number;
+  /** Canceladas no período (`cancelledAt`; antigas sem data: `updatedAt`). */
   cancelled: number;
+  /** Estimativa das concluídas no período. */
   estimatedSeconds: number;
+  /** Tempo total (desde sempre) das concluídas no período. */
+  doneTrackedSeconds: number;
+  /** Apontado no período (`TaskTimeEntry.startedAt`), qualquer tarefa do recorte. */
   trackedSeconds: number;
-  /** `trackedSeconds / estimatedSeconds * 100`, arredondado — null sem estimativas. */
+  /** `doneTrackedSeconds / estimatedSeconds * 100`, arredondado — null sem estimativas. */
   adherencePercent: number | null;
   // ---- Fase C3 ----
-  /** `done / totalCreated * 100` — null sem tarefas. */
+  /** `done / (done + inProgress) * 100` — null sem tarefas. */
   completionRatePercent: number | null;
   byStatus: ReportCountRow[];
   byAssignee: TaskGroupRow[];
@@ -97,10 +110,13 @@ export interface TaskGroupRow {
   /** userId/projectPlanId — `null` = sem responsável/sem projeto. */
   key: string | null;
   label: string;
+  /** Criadas no período. Demais colunas: mesma régua dos cards. */
   total: number;
   done: number;
   pending: number;
+  /** Estimativa das concluídas no período. */
   estimatedSeconds: number;
+  /** Apontado no período. */
   trackedSeconds: number;
 }
 

@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
   // com Content-Encoding correto, o navegador só via os eventos em rajadas.
   // O Nginx Proxy Manager na frente já pode comprimir o resto do site.
   compress: false,
+  experimental: {
+    // Só em `next dev`: o Segment Explorer das devtools embrulha cada layout
+    // num nó extra no SSR que a hidratação não reproduz, e o useId do Radix
+    // diverge (ex.: "Alterar tema" na sidebar). Produção nunca o renderiza.
+    devtoolSegmentExplorer: false,
+  },
   images: {
     domains: ["leadforgedigital.com.br", "word.ismaelcode.dev.br"],
     remotePatterns: [

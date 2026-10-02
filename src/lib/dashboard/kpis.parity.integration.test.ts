@@ -7,8 +7,8 @@
  * devolvem o MESMO número pras métricas que as duas telas mostram
  * (concluídas/em andamento/atrasadas) quando aplicadas ao mesmo conjunto de
  * tarefas — nunca "cálculo A no Dashboard, cálculo B em Relatórios" pra a
- * mesma métrica (ambos agora reaproveitam `summarizeTaskStatuses` e
- * `todayDateOnlyUtc`, ver lib/relatorios/calc.ts e
+ * mesma métrica (mesma régua de status ativos — `inactiveStatuses` do
+ * espaço — e `todayDateOnlyUtc`, ver lib/relatorios/tarefas-report.ts e
  * lib/usuarios/classify-hours.ts).
  *
  * Usa comparação por DELTA (antes/depois de criar as tarefas do teste) —
@@ -70,13 +70,17 @@ interface TaskOverrides {
 }
 
 async function createTask(overrides: TaskOverrides = {}) {
+  const status = overrides.status ?? "TODO";
   const task = await prisma.task.create({
     data: {
       tenantId: TENANT_ID,
       space: SPACE,
       title: `Tarefa paridade dashboard/relatório ${randomUUID()}`,
-      status: overrides.status ?? "TODO",
+      status,
       dueDate: overrides.dueDate,
+      // Mesmo carimbo de `createTask` do repositório de Tarefas.
+      ...(status === "DONE" ? { completedAt: new Date() } : {}),
+      ...(status === "CANCELLED" ? { cancelledAt: new Date() } : {}),
     },
   });
   createdTaskIds.push(task.id);
@@ -104,7 +108,9 @@ function wideRange() {
 
 describe("Dashboard × Relatórios — mesma fórmula, mesmo número (board padrão MyFamily/Particular)", () => {
   it("done/inProgress(active)/overdue batem exatamente entre getDashboardKpis e getTarefasReport", async () => {
+    const query = { ...wideRange(), page: 1, pageSize: 20 };
     const before = await getDashboardKpis();
+    const reportBefore = await getTarefasReport(query);
 
     await createTask({ status: "DONE" });
     await createTask({ status: "DONE" });
@@ -114,11 +120,7 @@ describe("Dashboard × Relatórios — mesma fórmula, mesmo número (board padr
     await createTask({ status: "IN_PROGRESS", dueDate: TODAY }); // ativa, prazo hoje (NÃO atrasada)
 
     const after = await getDashboardKpis();
-    const report = await getTarefasReport({
-      ...wideRange(),
-      page: 1,
-      pageSize: 20,
-    });
+    const report = await getTarefasReport(query);
 
     const doneDelta = after.tasks.done - before.tasks.done;
     const activeDelta = after.tasks.active - before.tasks.active;
@@ -129,8 +131,12 @@ describe("Dashboard × Relatórios — mesma fórmula, mesmo número (board padr
     expect(overdueDelta).toBe(1); // só a de ontem
 
     // A mesma pergunta, respondida pelas duas telas, com o mesmo número.
-    expect(report.done).toBe(doneDelta);
-    expect(report.inProgress).toBe(activeDelta);
-    expect(report.overdue).toBe(overdueDelta);
+    // Pendentes/atrasadas do relatório = em aberto HOJE (ver
+    // tarefas-report.ts), o mesmo que o Dashboard: bate no valor absoluto.
+    expect(report.inProgress).toBe(after.tasks.active);
+    expect(report.overdue).toBe(after.tasks.overdue);
+    // Concluídas do relatório = concluídas no período (o Dashboard conta
+    // desde sempre): bate no que este teste acabou de concluir.
+    expect(report.done - reportBefore.done).toBe(doneDelta);
   });
 });

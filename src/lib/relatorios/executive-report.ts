@@ -56,7 +56,9 @@ export async function getExecutiveReport(
     }),
   ]);
 
-  const deviationSeconds = tasks.trackedSeconds - tasks.estimatedSeconds;
+  // Planejado × executado sobre as MESMAS tarefas (as concluídas no
+  // período); o apontado no período inteiro fica em `registeredSeconds`.
+  const deviationSeconds = tasks.doneTrackedSeconds - tasks.estimatedSeconds;
 
   return {
     from: filters.from,
@@ -88,7 +90,7 @@ export async function getExecutiveReport(
       : null,
     hours: {
       plannedSeconds: tasks.estimatedSeconds,
-      executedSeconds: tasks.trackedSeconds,
+      executedSeconds: tasks.doneTrackedSeconds,
       deviationSeconds,
       deviationPercent: percentOf(deviationSeconds, tasks.estimatedSeconds),
       registeredSeconds: registered._sum.seconds ?? 0,

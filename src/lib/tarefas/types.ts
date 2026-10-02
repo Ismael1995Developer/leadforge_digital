@@ -269,6 +269,8 @@ export interface TaskDTO
     // pertence ao Kanban; lida em lib/faturamento-horas/billing-model.ts.
     | "additionalBillingAuthorizedAt"
     | "additionalBillingAuthorizedById"
+    // Só os relatórios leem ("canceladas no período", tarefas-report.ts).
+    | "cancelledAt"
   > {
   dueDate: string | null;
   nextActionAt: string | null;

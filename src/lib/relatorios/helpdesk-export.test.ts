@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { helpdeskTable } from "./helpdesk-export";
 import type {
+  HelpdeskFinanceCards,
   HelpdeskFinanceDTO,
   HelpdeskOverviewDTO,
 } from "./helpdesk-report";
@@ -29,9 +30,14 @@ function overview(
   };
 }
 
-const CARDS = {
+const CARDS: HelpdeskFinanceCards = {
   billableSeconds: 3600,
   nonBillableSeconds: 1800,
+  excludedSeconds: 5400,
+  excluded: [
+    { reason: "NO_CLIENT", seconds: 3600, count: 1 },
+    { reason: "TICKET_UNDECIDED", seconds: 1800, count: 1 },
+  ],
   toBillAmountCents: 15000,
   finalizedAmountCents: 12000,
   billedAmountCents: 30000,
@@ -130,6 +136,29 @@ describe("helpdeskTable — valores e custo", () => {
     );
     expect(cells.some((c) => c.includes("R$"))).toBe(false);
     expect(cells).toContain("Não disponível"); // média sem avaliações não vira 0
+  });
+
+  it("horas fora da cobrança saem com o motivo, na visão geral e no financeiro", () => {
+    const geral = flat(
+      helpdeskTable(
+        { secao: "geral", data: overview(CARDS) },
+        { canSeeCost: false },
+      ),
+    );
+    expect(geral).toContain("Horas fora da cobrança");
+    expect(geral).toContain("  Sem cliente vinculado");
+    expect(geral).toContain("  Chamado sem decisão de faturamento");
+
+    const financeiro = flat(
+      helpdeskTable(
+        {
+          secao: "financeiro",
+          data: { cards: CARDS, canSeeCost: false, tickets: [], clients: [] },
+        },
+        { canSeeCost: false },
+      ),
+    );
+    expect(financeiro).toContain("Horas fora da cobrança");
   });
 
   it("custo e margem só com permissão sensível", () => {

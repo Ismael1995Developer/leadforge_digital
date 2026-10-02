@@ -150,23 +150,27 @@ export function TarefasReportView({ space, filters }: Props) {
                 value={String(data.inProgress)}
                 icon={Loader2}
                 accent="text-sky-300"
+                hint="em aberto hoje"
               />
               <ReportKpi
                 label="Atrasadas"
                 value={String(data.overdue)}
                 icon={AlarmClockOff}
                 accent={data.overdue > 0 ? "text-red-300" : "text-white"}
+                hint="em aberto com prazo vencido"
               />
               <ReportKpi
                 label="Canceladas"
                 value={String(data.cancelled)}
                 icon={XCircle}
                 accent="text-navy-100/60"
+                hint="no período"
               />
               <ReportKpi
                 label="Tempo total executado"
                 value={fmtDuration(data.trackedSeconds)}
                 icon={ListChecks}
+                hint="apontado no período"
               />
               <ReportKpi
                 label="Estimado × executado"
@@ -181,8 +185,8 @@ export function TarefasReportView({ space, filters }: Props) {
                 }
                 hint={
                   data.estimatedSeconds > 0
-                    ? `estimado ${fmtDuration(data.estimatedSeconds)}`
-                    : "sem estimativas"
+                    ? `concluídas: ${fmtDuration(data.doneTrackedSeconds)} de ${fmtDuration(data.estimatedSeconds)} estimadas`
+                    : "concluídas sem estimativa"
                 }
               />
             </div>
@@ -215,7 +219,7 @@ export function TarefasReportView({ space, filters }: Props) {
               <ReportSection title="Por projeto">
                 <ReportBarChart
                   ariaLabel="Tarefas por projeto"
-                  series={["Total", "Concluídas"]}
+                  series={["Criadas", "Concluídas"]}
                   rows={data.byProject.map((p) => ({
                     label: p.label,
                     values: [p.total, p.done],
@@ -234,11 +238,13 @@ export function TarefasReportView({ space, filters }: Props) {
                     <thead className="text-xs uppercase tracking-wide text-navy-100/50">
                       <tr>
                         <th className="py-2 text-left">Responsável</th>
-                        <th className="py-2 text-right">Total</th>
+                        <th className="py-2 text-right">Criadas</th>
                         <th className="py-2 text-right">Concluídas</th>
                         <th className="py-2 text-right">Pendentes</th>
-                        <th className="py-2 text-right">Estimado</th>
-                        <th className="py-2 text-right">Executado</th>
+                        <th className="py-2 text-right">
+                          Estimado (concluídas)
+                        </th>
+                        <th className="py-2 text-right">Apontado</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
@@ -259,14 +265,7 @@ export function TarefasReportView({ space, filters }: Props) {
                           <td className="py-2 text-right text-navy-100/60">
                             {fmtDuration(a.estimatedSeconds)}
                           </td>
-                          <td
-                            className={`py-2 text-right ${
-                              a.estimatedSeconds > 0 &&
-                              a.trackedSeconds > a.estimatedSeconds * 1.1
-                                ? "text-red-300"
-                                : "text-white"
-                            }`}
-                          >
+                          <td className="py-2 text-right text-white">
                             {fmtDuration(a.trackedSeconds)}
                           </td>
                         </tr>
@@ -280,7 +279,8 @@ export function TarefasReportView({ space, filters }: Props) {
             <ReportSection title="Tarefas do período" icon={ListChecks}>
               {data.tasks.items.length === 0 ? (
                 <ReportEmpty>
-                  Nenhuma tarefa criada com esses filtros.
+                  Nenhuma tarefa criada, concluída, cancelada ou com tempo
+                  apontado no período.
                 </ReportEmpty>
               ) : (
                 <div className="overflow-x-auto">
@@ -291,7 +291,7 @@ export function TarefasReportView({ space, filters }: Props) {
                         <th className="py-2 text-left">Responsável</th>
                         <th className="py-2 text-left">Prioridade</th>
                         <th className="py-2 text-left">Prazo</th>
-                        <th className="py-2 text-right">Executado</th>
+                        <th className="py-2 text-right">No período</th>
                         <th className="py-2 pl-4 text-left">Origem</th>
                         <th className="py-2 text-left">Projeto</th>
                       </tr>
@@ -320,7 +320,7 @@ export function TarefasReportView({ space, filters }: Props) {
                             {fmtDate(t.dueDate)}
                           </td>
                           <td className="py-2 text-right font-medium text-white">
-                            {fmtDuration(t.trackedSeconds)}
+                            {fmtDuration(t.periodSeconds)}
                           </td>
                           <td className="py-2 pl-4 text-left text-navy-100/60">
                             {t.meetingTitle ?? "Manual"}

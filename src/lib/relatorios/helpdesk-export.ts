@@ -14,8 +14,14 @@ import {
   type Cell,
   type Table,
 } from "@/lib/faturamento-horas/export";
-import { BILLING_KIND_LABEL } from "@/lib/faturamento-horas/labels";
-import type { HelpdeskSectionData } from "./helpdesk-report";
+import {
+  BILLING_KIND_LABEL,
+  EXCLUSION_LABEL,
+} from "@/lib/faturamento-horas/labels";
+import type {
+  HelpdeskFinanceCards,
+  HelpdeskSectionData,
+} from "./helpdesk-report";
 import type { ReopenSlaOutcome, SlaSummary } from "./helpdesk-metrics";
 
 const OUTCOME_LABEL: Record<ReopenSlaOutcome, string> = {
@@ -35,6 +41,17 @@ const MANAGER_DECISION_LABEL: Record<string, string> = {
 const t = (v: string | null | undefined) => safeCell(v ?? "");
 const opt = (v: number | null | undefined): Cell =>
   v == null ? "Não disponível" : v;
+
+/** "Fora da cobrança" e uma linha por motivo — o mesmo card da tela. */
+function excludedRows(c: HelpdeskFinanceCards): Table {
+  return [
+    ["Horas fora da cobrança", hoursOf(c.excludedSeconds)],
+    ...c.excluded.map((e): Cell[] => [
+      `  ${EXCLUSION_LABEL[e.reason] ?? e.reason}`,
+      hoursOf(e.seconds),
+    ]),
+  ];
+}
 
 function slaRows(label: string, s: SlaSummary): Table {
   return [
@@ -77,6 +94,7 @@ export function helpdeskTable(
           "Horas não faturáveis",
           hoursOf(d.finance.nonBillableSeconds),
         ]);
+        rows.push(...excludedRows(d.finance));
         rows.push([
           "Sem fechamento (R$)",
           reaisOf(d.finance.toBillAmountCents),
@@ -159,6 +177,7 @@ export function helpdeskTable(
         header,
         ["Horas faturáveis", hoursOf(d.cards.billableSeconds)],
         ["Horas não faturáveis", hoursOf(d.cards.nonBillableSeconds)],
+        ...excludedRows(d.cards),
         ["Sem fechamento (R$)", reaisOf(d.cards.toBillAmountCents)],
         ["A faturar (R$)", reaisOf(d.cards.finalizedAmountCents)],
         ["Faturado (R$)", reaisOf(d.cards.billedAmountCents)],

@@ -3,8 +3,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("@/lib/observability/logger", () => ({
   logError: vi.fn(),
 }));
+vi.mock("@/lib/agendador/runner", () => ({
+  startInternalScheduler: vi.fn(() => false),
+}));
 
 import { logError } from "@/lib/observability/logger";
+import { startInternalScheduler } from "@/lib/agendador/runner";
 import { register, onRequestError } from "./instrumentation";
 
 const logErrorMock = logError as unknown as ReturnType<typeof vi.fn>;
@@ -48,6 +52,19 @@ describe("onRequestError — runtime edge", () => {
 
     expect(logErrorMock).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalled();
+    // Nem o agendador: ele usa Prisma e `os`, que não existem no Edge.
+    expect(startInternalScheduler).not.toHaveBeenCalled();
+  });
+});
+
+describe("register — agendador interno", () => {
+  it("no runtime nodejs, entrega a decisão de ligar ao próprio agendador", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    vi.mocked(startInternalScheduler).mockClear();
+
+    await register();
+
+    expect(startInternalScheduler).toHaveBeenCalledTimes(1);
   });
 });
 

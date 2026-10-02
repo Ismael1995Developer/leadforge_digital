@@ -1,5 +1,15 @@
 # Automações agendadas (N8N)
 
+> **Desde 2026-10-02 o n8n não é mais o relógio das rotinas de
+> `/api/cron/*`.** O próprio servidor as dispara (agendador interno,
+> `src/lib/agendador`, ligado com `INTERNAL_SCHEDULER=on` — ver
+> `docs/architecture.md`, "Cron e jobs"), nos mesmos horários da tabela
+> abaixo. **Desative no n8n os workflows de cron que estiverem ativos**: rodar
+> dos dois lados não quebra nada (as rotinas são idempotentes), mas faz o
+> trabalho em dobro. Os workflows ficam aqui só como referência histórica.
+> O resto deste documento (rotas de máquina, automações para outros sistemas)
+> continua valendo.
+
 ## Papel do N8N neste projeto — o que entra e o que não entra
 
 **N8N cuida de (a) toda chamada de API externa — com a exceção deliberada do Mercado Pago, que

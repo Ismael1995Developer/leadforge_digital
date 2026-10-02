@@ -98,6 +98,12 @@ afterEach(async () => {
   await prisma.spaceEmailEventConfig.deleteMany({
     where: { tenantId: TENANT, eventKey: "ticket.opened" },
   });
+  // O beforeEach grava o e-mail da equipe; sem apagar aqui, ele vaza para o
+  // próximo arquivo do gate serial (ex.: avisos-abertura espera "nada
+  // gravado" para leadforge/myfamily e falhava conforme a ordem dos arquivos).
+  await prisma.ticketNotificationConfig.deleteMany({
+    where: { tenantId: TENANT, space: SPACE },
+  });
 });
 
 describe("resolveEmailDispatch", () => {

@@ -3,10 +3,16 @@
  * CRUD de equipe com hash de senha (bcrypt) e horário de trabalho por usuário.
  */
 
+import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import type { Prisma, User, WorkSchedule } from "@prisma/client";
-import { NotFoundError, ConflictError, ForbiddenError } from "@/lib/api";
+import {
+  BadRequestError,
+  NotFoundError,
+  ConflictError,
+  ForbiddenError,
+} from "@/lib/api";
 import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getDefaultTenantId } from "@/lib/tenant/default";
@@ -16,7 +22,13 @@ import {
   loadTenantMember,
   type UserScope,
 } from "./tenant-scope";
-import type { UserDTO, WorkScheduleDTO, Role, WorkBreak } from "./types";
+import type {
+  UserDTO,
+  UserKind,
+  WorkScheduleDTO,
+  Role,
+  WorkBreak,
+} from "./types";
 import type {
   CreateUserInput,
   UpdateUserInput,
@@ -28,6 +40,7 @@ function toUserDTO(u: User): UserDTO {
     id: u.id,
     name: u.name,
     email: u.email,
+    kind: u.kind,
     role: (u.role === "admin" ? "admin" : "colaborador") as Role,
     spaces: (u.spaces ?? []).filter(isSpaceId) as SpaceId[],
     whatsappSpaces: (u.whatsappSpaces ?? []).filter(isSpaceId) as SpaceId[],
@@ -69,7 +82,9 @@ export async function listUsers(
  * ativo — para vincular responsável a uma tarefa. Admin (spaces vazio por
  * design) sempre aparece, já que ele acessa qualquer espaço.
  */
-export async function listTeam(): Promise<{ id: string; name: string }[]> {
+export async function listTeam(): Promise<
+  { id: string; name: string; kind: UserKind }[]
+> {
   const space = await getActiveSpaceId();
   return prisma.user.findMany({
     where: {
@@ -77,7 +92,7 @@ export async function listTeam(): Promise<{ id: string; name: string }[]> {
       OR: [{ role: "admin" }, { spaces: { has: space } }],
     },
     orderBy: { name: "asc" },
-    select: { id: true, name: true },
+    select: { id: true, name: true, kind: true },
   });
 }
 
@@ -109,7 +124,13 @@ export async function createUser(
   const exists = await prisma.user.findUnique({ where: { email } });
   if (exists) throw new ConflictError("Já existe um usuário com este e-mail.");
 
-  const password = await bcrypt.hash(input.password, 10);
+  // IA não tem senha (o acesso dela é por chave de API): grava o hash de um
+  // segredo aleatório descartado na hora — nenhuma senha digitada casa com
+  // ele. O login ainda recusa `kind = AI` antes de comparar (src/auth.ts).
+  const secret =
+    input.kind === "AI" ? randomBytes(32).toString("hex") : input.password;
+  if (!secret) throw new BadRequestError("Senha de no mínimo 6 caracteres");
+  const password = await bcrypt.hash(secret, 10);
   const spaces = input.role === "admin" ? [] : input.spaces;
   const u = await prisma.$transaction(async (tx) => {
     const created = await tx.user.create({
@@ -117,6 +138,7 @@ export async function createUser(
         name: input.name,
         email,
         password,
+        kind: input.kind,
         role: input.role,
         spaces,
         // whatsappSpaces é sempre um subconjunto de spaces — nunca libera o
@@ -202,6 +224,17 @@ export async function updateUser(
     const target = await loadTenantMember(scope, id, tx);
     assertCanManage(scope, target);
     const existing = target.user;
+
+    if (existing.kind === "AI") {
+      if (passwordHash) {
+        throw new BadRequestError(
+          "Usuário de IA não tem senha: o acesso dele é por chave de API.",
+        );
+      }
+      if (input.role === "admin") {
+        throw new BadRequestError("Usuário de IA não pode ser administrador.");
+      }
+    }
 
     if (input.email) {
       const email = input.email.toLowerCase();

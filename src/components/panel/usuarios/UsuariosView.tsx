@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bot,
   MessageCircle,
   Pencil,
   Plus,
@@ -83,7 +84,17 @@ export function UsuariosView() {
         header: "Usuário",
         cell: ({ row }) => (
           <div>
-            <p className="font-medium text-white">{row.original.name}</p>
+            <p className="flex items-center gap-1.5 font-medium text-white">
+              {row.original.name}
+              {row.original.kind === "AI" && (
+                <span
+                  className="inline-flex items-center gap-1 rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300"
+                  title="Agente de IA — acesso por chave de API"
+                >
+                  <Bot className="h-3 w-3" /> IA
+                </span>
+              )}
+            </p>
             <p className="text-xs text-navy-100/40">{row.original.email}</p>
           </div>
         ),

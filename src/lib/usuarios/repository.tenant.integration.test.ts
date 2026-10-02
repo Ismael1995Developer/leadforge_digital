@@ -27,6 +27,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { ConflictError } from "@/lib/api";
+import bcrypt from "bcryptjs";
 import { createUser } from "./repository";
 import type { CreateUserInput } from "./validation";
 
@@ -47,6 +48,7 @@ function entrada(over: Partial<CreateUserInput> = {}): CreateUserInput {
   return {
     name: "Pessoa Teste",
     email,
+    kind: "HUMAN",
     password: "senha-de-teste",
     role: "colaborador",
     spaces: [],
@@ -214,5 +216,30 @@ describe("vínculo revogado e usuário existente", () => {
     await createUser(entrada(), { tenantId: TA });
 
     expect(await vinculosDe(legado.id)).toHaveLength(0);
+  });
+});
+
+describe("createUser — conta de IA", () => {
+  it("nasce IA, sem senha que alguém conheça, e cada uma com segredo próprio", async () => {
+    await tenant(TA);
+    const um = await createUser(entrada({ kind: "AI", password: undefined }), {
+      tenantId: TA,
+    });
+    const dois = await createUser(
+      entrada({ kind: "AI", password: undefined }),
+      { tenantId: TA },
+    );
+    expect(um.kind).toBe("AI");
+
+    const [h1, h2] = await Promise.all(
+      [um.id, dois.id].map(
+        async (id) =>
+          (await prisma.user.findUniqueOrThrow({ where: { id } })).password,
+      ),
+    );
+    expect(h1).not.toBe(h2);
+    for (const tentativa of ["", "senha-de-teste", "123456"]) {
+      expect(await bcrypt.compare(tentativa, h1)).toBe(false);
+    }
   });
 });

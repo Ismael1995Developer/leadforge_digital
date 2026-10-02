@@ -14,6 +14,24 @@ export const ROLE_LABELS: Record<Role, string> = {
   colaborador: "Colaborador",
 };
 
+/** Pessoa ou agente de IA (`User.kind`) — definido na criação, nunca trocado. */
+export const USER_KIND_LABELS = {
+  HUMAN: "Humano",
+  AI: "IA",
+} as const;
+export type UserKind = keyof typeof USER_KIND_LABELS;
+
+/**
+ * Quem pode entrar pela tela de login (senha). Conta desligada nunca; conta de
+ * IA nunca — o acesso dela é por chave de API.
+ */
+export function canLoginWithPassword(u: {
+  active: boolean;
+  kind: UserKind;
+}): boolean {
+  return u.active && u.kind === "HUMAN";
+}
+
 export function isAdminRole(role: string | null | undefined): boolean {
   return role === "admin";
 }
@@ -23,6 +41,7 @@ export interface UserDTO {
   id: string;
   name: string;
   email: string;
+  kind: UserKind;
   role: Role;
   spaces: SpaceId[];
   /** Espaços cujo WhatsApp o colaborador pode ver/usar (subconjunto de `spaces`). */

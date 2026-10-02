@@ -16,6 +16,7 @@ import { shouldRecheck, tokenRevoked } from "@/lib/monitoramento/revocation";
 import { recordAccess } from "@/lib/monitoramento/access";
 import { recordActivity } from "@/lib/auditoria/repository";
 import { getDefaultTenantId } from "@/lib/tenant/context";
+import { canLoginWithPassword } from "@/lib/usuarios/types";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -172,6 +173,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         });
         if (!user) return recusar();
         if (!user.active) return recusar(); // acesso desligado
+        // Conta de IA nunca entra pela tela: o acesso dela é por chave de API.
+        // Mesma resposta de senha errada, registrada como LOGIN_FAILED.
+        if (!canLoginWithPassword(user))
+          return recusar(user.tenantMemberships[0]?.tenantId);
 
         const valid = await bcrypt.compare(parsed.data.password, user.password);
         if (!valid) return recusar(user.tenantMemberships[0]?.tenantId);

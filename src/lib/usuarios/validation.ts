@@ -20,15 +20,50 @@ const breakSchema = z.object({
 const MIN_WEEKLY_TARGET_MINUTES = 60;
 const MAX_WEEKLY_TARGET_MINUTES = 80 * 60;
 
-export const createUserSchema = z.object({
-  name: z.string().trim().min(2, "Informe o nome").max(120),
-  email: z.string().trim().email("E-mail inválido").max(180),
-  password: z.string().min(6, "Senha de no mínimo 6 caracteres").max(200),
-  role: z.enum(["admin", "colaborador"]),
-  spaces: z.array(spaceEnum).default([]),
-  whatsappSpaces: z.array(spaceEnum).default([]),
-  active: z.boolean().default(true),
-});
+export const USER_KINDS = ["HUMAN", "AI"] as const;
+
+const MIN_PASSWORD = "Senha de no mínimo 6 caracteres";
+
+/**
+ * Criação. `kind` só existe aqui: é definido na criação e nunca trocado
+ * (`updateUserSchema` não o aceita). Conta de IA não tem senha — o acesso
+ * dela é por chave de API — e nunca é administradora.
+ */
+export const createUserSchema = z
+  .object({
+    name: z.string().trim().min(2, "Informe o nome").max(120),
+    email: z.string().trim().email("E-mail inválido").max(180),
+    kind: z.enum(USER_KINDS).default("HUMAN"),
+    password: z.string().min(6, MIN_PASSWORD).max(200).optional(),
+    role: z.enum(["admin", "colaborador"]),
+    spaces: z.array(spaceEnum).default([]),
+    whatsappSpaces: z.array(spaceEnum).default([]),
+    active: z.boolean().default(true),
+  })
+  .superRefine((v, ctx) => {
+    if (v.kind === "HUMAN" && !v.password) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["password"],
+        message: MIN_PASSWORD,
+      });
+    }
+    if (v.kind === "AI" && v.password !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["password"],
+        message:
+          "Usuário de IA não tem senha: o acesso dele é por chave de API.",
+      });
+    }
+    if (v.kind === "AI" && v.role === "admin") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["role"],
+        message: "Usuário de IA não pode ser administrador.",
+      });
+    }
+  });
 
 /** Update: senha opcional (em branco mantém a atual); demais campos parciais. */
 export const updateUserSchema = z.object({
@@ -36,7 +71,7 @@ export const updateUserSchema = z.object({
   email: z.string().trim().email().max(180).optional(),
   password: z.preprocess(
     (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
-    z.string().min(6, "Senha de no mínimo 6 caracteres").max(200).optional(),
+    z.string().min(6, MIN_PASSWORD).max(200).optional(),
   ),
   role: z.enum(["admin", "colaborador"]).optional(),
   spaces: z.array(spaceEnum).optional(),

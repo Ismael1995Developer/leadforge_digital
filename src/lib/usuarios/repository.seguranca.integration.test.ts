@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
-import { ForbiddenError, NotFoundError } from "@/lib/api";
+import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/api";
 import { getDefaultTenantId } from "@/lib/tenant/default";
 import { deleteUser, listUsers, updateUser } from "./repository";
 import {
@@ -39,6 +39,7 @@ async function usuario(
   opts: {
     role?: string;
     master?: boolean;
+    kind?: "HUMAN" | "AI";
     tenants?: [string, "owner" | "member", boolean?][];
   } = {},
 ) {
@@ -48,6 +49,7 @@ async function usuario(
       password: "x",
       name: "Fixture Repositório",
       role: opts.role ?? "colaborador",
+      kind: opts.kind ?? "HUMAN",
       isMasterAdmin: opts.master ?? false,
     },
   });
@@ -294,5 +296,31 @@ describe("listUsers", () => {
 
     expect(ids).toContain(legado.id);
     expect(ids).not.toContain(revogado.id);
+  });
+});
+
+describe("conta de IA na edição", () => {
+  it("não ganha senha nem vira administradora; o resto edita normalmente", async () => {
+    const ia = await usuario({ kind: "AI", tenants: [[TD, "member"]] });
+    const scope = scopeDe(TD);
+
+    await expect(
+      updateUser(ia.id, { password: "senha-nova" }, scope),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    await expect(
+      updateUser(ia.id, { role: "admin" }, scope),
+    ).rejects.toBeInstanceOf(BadRequestError);
+
+    const editada = await updateUser(
+      ia.id,
+      { name: "Agente renomeado" },
+      scope,
+    );
+    expect(editada).toMatchObject({ name: "Agente renomeado", kind: "AI" });
+    const fresco = await prisma.user.findUniqueOrThrow({
+      where: { id: ia.id },
+    });
+    expect(fresco.role).toBe("colaborador");
+    expect(fresco.password).toBe("x");
   });
 });

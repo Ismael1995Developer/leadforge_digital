@@ -318,6 +318,8 @@ export async function usersWithSpaceAccess(
   return prisma.user.findMany({
     where: {
       active: true,
+      // IA não tem jornada: alerta de ociosidade/meta semanal não se aplica.
+      kind: "HUMAN",
       OR: [{ role: "admin" }, { spaces: { has: space } }],
     },
     select: { id: true },

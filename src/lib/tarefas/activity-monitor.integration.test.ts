@@ -40,6 +40,7 @@ import {
   evaluateUserActivity,
   getActivityMonitorSettings,
   upsertActivityMonitorSettings,
+  usersWithSpaceAccess,
   DEFAULT_TOLERANCE_MINUTES,
 } from "./activity-monitor";
 
@@ -60,13 +61,17 @@ function spInstant(hh: number, mm: number, dayOffset = 0): Date {
 const SATURDAY = (hh: number, mm: number) => spInstant(hh, mm, 5); // 2026-03-07
 const SUNDAY = (hh: number, mm: number) => spInstant(hh, mm, -1); // 2026-03-01
 
-async function createTestUser(spaces: SpaceId[] = [SPACE]) {
+async function createTestUser(
+  spaces: SpaceId[] = [SPACE],
+  kind: "HUMAN" | "AI" = "HUMAN",
+) {
   const user = await prisma.user.create({
     data: {
       email: `activity-${randomUUID()}@example.com`,
       password: "hash-de-teste-nao-real",
       name: "Colaborador de teste (Fase 10)",
       role: "colaborador",
+      kind,
       spaces,
       active: true,
     },
@@ -408,6 +413,18 @@ describe("getActivityMonitorSettings / upsertActivityMonitorSettings (Fase 10)",
     await upsertActivityMonitorSettings(SPACE, 30);
     const config = await getActivityMonitorSettings(SPACE);
     expect(config.toleranceMinutes).toBe(30);
+  });
+});
+
+describe("usersWithSpaceAccess — quem o monitor avalia", () => {
+  it("conta de IA não tem jornada: fica fora do alerta de ociosidade e da meta semanal", async () => {
+    const humano = await createTestUser();
+    const ia = await createTestUser([SPACE], "AI");
+
+    const ids = (await usersWithSpaceAccess(SPACE)).map((u) => u.id);
+
+    expect(ids).toContain(humano.id);
+    expect(ids).not.toContain(ia.id);
   });
 });
 

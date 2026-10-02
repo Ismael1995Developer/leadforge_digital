@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { createUserSchema, updateUserSchema } from "./validation";
+import { canLoginWithPassword } from "./types";
+
+const base = {
+  name: "Agente Teste",
+  email: "agente@exemplo.test",
+  role: "colaborador" as const,
+  spaces: ["myfamily"],
+};
+
+const messages = (r: {
+  success: boolean;
+  error?: { issues: { message: string }[] };
+}) => (r.success ? [] : (r.error?.issues ?? []).map((i) => i.message));
+
+describe("createUserSchema — humano × IA", () => {
+  it("sem tipo, a conta é HUMANA e exige senha", () => {
+    expect(messages(createUserSchema.safeParse(base))).toContain(
+      "Senha de no mínimo 6 caracteres",
+    );
+    const ok = createUserSchema.parse({ ...base, password: "123456" });
+    expect(ok.kind).toBe("HUMAN");
+  });
+
+  it("IA é criada sem senha", () => {
+    const ok = createUserSchema.parse({ ...base, kind: "AI" });
+    expect(ok.kind).toBe("AI");
+    expect(ok.password).toBeUndefined();
+  });
+
+  it("IA com senha é recusada: o acesso dela é por chave de API", () => {
+    expect(
+      messages(
+        createUserSchema.safeParse({ ...base, kind: "AI", password: "123456" }),
+      ),
+    ).toContain(
+      "Usuário de IA não tem senha: o acesso dele é por chave de API.",
+    );
+  });
+
+  it("IA nunca é administradora", () => {
+    expect(
+      messages(
+        createUserSchema.safeParse({ ...base, kind: "AI", role: "admin" }),
+      ),
+    ).toContain("Usuário de IA não pode ser administrador.");
+  });
+
+  it("o tipo não muda depois de criado: a edição ignora `kind`", () => {
+    const r = updateUserSchema.parse({ kind: "AI", name: "Outro nome" });
+    expect(r).not.toHaveProperty("kind");
+  });
+});
+
+describe("canLoginWithPassword", () => {
+  it("só conta humana e ativa entra pela tela de login", () => {
+    expect(canLoginWithPassword({ active: true, kind: "HUMAN" })).toBe(true);
+    expect(canLoginWithPassword({ active: false, kind: "HUMAN" })).toBe(false);
+    expect(canLoginWithPassword({ active: true, kind: "AI" })).toBe(false);
+  });
+});

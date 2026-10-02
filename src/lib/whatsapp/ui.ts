@@ -1,6 +1,7 @@
 /** Helpers puros de apresentação do módulo de WhatsApp (client-safe). */
 
 import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
+import { maskPhone } from "@/utils/masks";
 import type {
   SessionError,
   SessionStatus,
@@ -139,6 +140,38 @@ export function initials(name: string): string {
 export function jidToNumber(jid: string): string {
   const user = jid.split("@")[0] ?? jid;
   return user.split(":")[0] ?? user;
+}
+
+/**
+ * JID `@lid`: identificador interno que o WhatsApp usa no lugar do número de
+ * alguns contatos. NÃO é telefone — exibir ou gravar os dígitos dele como se
+ * fosse leva a "números" de 15 dígitos e cliente com WhatsApp errado.
+ */
+export function isLidJid(jid: string): boolean {
+  return jid.endsWith("@lid");
+}
+
+/**
+ * Telefone legível de uma conversa individual: `+55 (54) 9214-3922` no
+ * Brasil, `+<dígitos>` fora. Vazio para grupo e `@lid` (não são telefone).
+ */
+export function jidToDisplayPhone(jid: string): string {
+  if (!jid.endsWith("@s.whatsapp.net")) return "";
+  const digits = jidToNumber(jid).replace(/\D/g, "");
+  if (
+    digits.startsWith("55") &&
+    (digits.length === 12 || digits.length === 13)
+  ) {
+    return `+55 ${maskPhone(digits.slice(2))}`;
+  }
+  return digits ? `+${digits}` : "";
+}
+
+/** Nome de exibição: nome salvo, senão telefone formatado, senão o jid cru. */
+export function chatDisplayName(jid: string, name?: string | null): string {
+  if (name && name !== jid) return name;
+  if (isLidJid(jid)) return "Contato do WhatsApp";
+  return jidToDisplayPhone(jid) || jidToNumber(jid);
 }
 
 /** Horário curto: HH:MM se hoje, senão DD/MM. `ts` em segundos. */

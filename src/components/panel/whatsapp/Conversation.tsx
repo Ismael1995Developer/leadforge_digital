@@ -12,6 +12,7 @@ import {
   Info,
   Loader2,
   MapPin,
+  Pencil,
   RefreshCcw,
   VideoOff,
 } from "lucide-react";
@@ -19,8 +20,11 @@ import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { fetchMessages, mediaUrl } from "@/lib/whatsapp/client";
 import {
+  chatDisplayName,
   formatStamp,
   isGroupJid,
+  isLidJid,
+  jidToDisplayPhone,
   jidToNumber,
   mediaLabel,
   senderLabel,
@@ -36,6 +40,7 @@ import { MessageComposer } from "./MessageComposer";
 import { ContactAvatar } from "./ContactAvatar";
 import { MessageMenu } from "./MessageMenu";
 import { ForwardModal } from "./ForwardModal";
+import { RenameContactModal } from "./RenameContactModal";
 import { MediaLightbox } from "./MediaLightbox";
 import { WaveAudio } from "./WaveAudio";
 
@@ -63,8 +68,13 @@ export function Conversation({
     send,
   } = useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
-  const name = chat?.name || jidToNumber(jid);
+  const name = chatDisplayName(jid, chat?.name);
   const group = chat?.isGroup || isGroupJid(jid);
+  const subtitle = group
+    ? "Grupo"
+    : jidToDisplayPhone(jid) ||
+      (isLidJid(jid) ? "Número oculto pelo WhatsApp" : jidToNumber(jid));
+  const [renaming, setRenaming] = useState(false);
   const presence = presenceOf(account, jid);
   const presenceLabel =
     presence === "composing"
@@ -196,7 +206,9 @@ export function Conversation({
         x.id === m.id ? { ...x, pending: true, failed: false } : x,
       ),
     );
-    void send(account, jid, m.text, m.quotedId)
+    // Mesmo id da bolha: se o primeiro envio na verdade saiu, o gateway
+    // devolve o mesmo resultado em vez de mandar de novo.
+    void send(account, jid, m.text, m.quotedId, m.id)
       .then((real) => resolveOptimisticMessage(m.id, real))
       .catch(() => failOptimisticMessage(m.id));
   };
@@ -273,14 +285,27 @@ export function Conversation({
           size={32}
         />
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-white">{name}</p>
+          <div className="flex items-center gap-1">
+            <p className="truncate text-sm font-medium text-white">{name}</p>
+            {chat && (
+              <button
+                type="button"
+                onClick={() => setRenaming(true)}
+                aria-label="Renomear contato"
+                title="Renomear contato"
+                className="shrink-0 rounded p-0.5 text-navy-100/40 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+            )}
+          </div>
           <p
             className={cn(
               "truncate text-[11px]",
               presenceLabel ? "text-emerald-300" : "text-navy-100/40",
             )}
           >
-            {presenceLabel ?? jidToNumber(jid)}
+            {presenceLabel ?? subtitle}
           </p>
         </div>
         {onToggleDetails && (
@@ -403,6 +428,14 @@ export function Conversation({
           account={account}
           message={forwardMsg}
           onClose={() => setForwardMsg(null)}
+        />
+      )}
+
+      {renaming && chat && (
+        <RenameContactModal
+          account={account}
+          chat={chat}
+          onClose={() => setRenaming(false)}
         />
       )}
     </div>

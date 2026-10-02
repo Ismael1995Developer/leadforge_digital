@@ -2,13 +2,15 @@
 
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import { maskPhone } from "@/utils/masks";
-import { jidToNumber } from "@/lib/whatsapp/ui";
+import { isLidJid, jidToNumber } from "@/lib/whatsapp/ui";
 import type { WaChat } from "@/lib/whatsapp/types";
 import { Modal } from "@/components/panel/Modal";
 import { ClienteForm } from "@/components/panel/clientes/ClienteForm";
 
 /** Dígitos locais (sem +55) para o campo whatsapp do CRM — mesma convenção do form de clientes. */
 function localDigits(jid: string): string {
+  // `@lid` não é telefone: melhor o campo vazio que um WhatsApp errado no CRM.
+  if (isLidJid(jid)) return "";
   const digits = jidToNumber(jid).replace(/\D/g, "");
   return digits.length >= 12 && digits.startsWith("55")
     ? digits.slice(2)

@@ -2,7 +2,7 @@
  * GET /api/painel/whatsapp/[account]/chats — sem query params: comportamento
  * histórico (todos os chats do espaço, sem paginação — usado pela lista ao
  * vivo do WhatsAppProvider). Com `status`/`department`/`assigneeId`/`tag`/
- * `unread`/`q`/`before`/`limit`: busca filtrada e paginada no servidor
+ * `unread`/`groups`/`q`/`before`/`limit`: busca filtrada e paginada no servidor
  * (cursor por `lastMessageAt`, mesmo padrão de `before` em /messages).
  */
 
@@ -41,6 +41,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const assigneeId = sp.get("assigneeId")?.trim() || undefined;
     const tag = sp.get("tag")?.trim() || undefined;
     const unreadOnly = sp.get("unread") === "1";
+    const groupsOnly = sp.get("groups") === "1";
     const q = sp.get("q")?.trim() || undefined;
     const before = Number(sp.get("before")) || undefined;
     const since = Number(sp.get("since")) || undefined;
@@ -56,6 +57,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const page = await listChats(account, {
       q,
       unreadOnly,
+      groupsOnly,
       chatJidIn: chatJidIn ?? undefined,
       before,
       since,

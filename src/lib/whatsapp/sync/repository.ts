@@ -481,6 +481,8 @@ export interface ChatListFilters {
   /** Busca textual (nome, nome customizado, texto da última mensagem). */
   q?: string;
   unreadOnly?: boolean;
+  /** Só conversas de grupo. */
+  groupsOnly?: boolean;
   /**
    * Restringe aos jids deste conjunto — usado quando há filtro por
    * status/departamento/responsável/tag, que vivem em `WaInboxConversation`
@@ -518,6 +520,9 @@ export async function listChats(
   };
   if (filters.chatJidIn) where.jid = { in: filters.chatJidIn };
   if (filters.unreadOnly) where.unread = { gt: 0 };
+  // Pelo jid, não por `isGroup`: é o que o WhatsApp garante para grupo, e a
+  // coluna depende de a conversa ter vindo com metadados.
+  if (filters.groupsOnly) where.AND = [{ jid: { endsWith: "@g.us" } }];
   if (filters.q?.trim()) {
     const q = filters.q.trim();
     where.OR = [

@@ -53,6 +53,9 @@ describe("hasActiveFilters / countActiveFilters", () => {
     expect(countActiveFilters({ ...DEFAULT_FILTERS, unreadOnly: true })).toBe(
       1,
     );
+    expect(countActiveFilters({ ...DEFAULT_FILTERS, groupsOnly: true })).toBe(
+      1,
+    );
   });
 });
 

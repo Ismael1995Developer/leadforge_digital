@@ -108,11 +108,13 @@ interface WhatsAppContextValue {
   reset: (id: SpaceId) => Promise<void>;
   logout: (id: SpaceId) => Promise<void>;
   markRead: (id: SpaceId, jid: string) => Promise<void>;
+  /** `clientMessageId` (id da bolha otimista) evita envio em dobro. */
   send: (
     id: SpaceId,
     jid: string,
     text: string,
     quotedId?: string,
+    clientMessageId?: string,
   ) => Promise<WaMessage>;
   forwardMessage: (
     id: SpaceId,
@@ -673,8 +675,13 @@ export function WhatsAppProvider({
   }, []);
 
   const send = useCallback(
-    (id: SpaceId, jid: string, text: string, quotedId?: string) =>
-      api.sendMessage(id, jid, text, quotedId),
+    (
+      id: SpaceId,
+      jid: string,
+      text: string,
+      quotedId?: string,
+      clientMessageId?: string,
+    ) => api.sendMessage(id, jid, text, quotedId, clientMessageId),
     [],
   );
 

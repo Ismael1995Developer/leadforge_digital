@@ -92,6 +92,7 @@ export interface ChatFilters {
   assigneeId?: string;
   tag?: string;
   unreadOnly?: boolean;
+  groupsOnly?: boolean;
   q?: string;
   /** Cursor de paginação (epoch em segundos) — devolvido como `nextCursor`. */
   before?: number;
@@ -116,6 +117,7 @@ export async function fetchFilteredChats(
   if (filters.assigneeId) sp.set("assigneeId", filters.assigneeId);
   if (filters.tag) sp.set("tag", filters.tag);
   if (filters.unreadOnly) sp.set("unread", "1");
+  if (filters.groupsOnly) sp.set("groups", "1");
   if (filters.q) sp.set("q", filters.q);
   if (filters.before) sp.set("before", String(filters.before));
   if (filters.since) sp.set("since", String(filters.since));
@@ -358,12 +360,13 @@ export async function sendMessage(
   jid: string,
   text: string,
   quotedId?: string,
+  clientMessageId?: string,
 ): Promise<WaMessage> {
   const data = await toJson<{ message: WaMessage }>(
     await fetch(`${base(account)}/send`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jid, text, quotedId }),
+      body: JSON.stringify({ jid, text, quotedId, clientMessageId }),
     }),
   );
   return data.message;

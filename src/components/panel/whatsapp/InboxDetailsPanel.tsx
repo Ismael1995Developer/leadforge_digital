@@ -25,7 +25,14 @@ import {
   saveInboxSettings,
   updateInboxNote,
 } from "@/lib/whatsapp/client";
-import { departmentLabel, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
+import {
+  chatDisplayName,
+  departmentLabel,
+  isGroupJid,
+  isLidJid,
+  jidToDisplayPhone,
+} from "@/lib/whatsapp/ui";
+import { RenameContactModal } from "./RenameContactModal";
 import type {
   WaBusinessDay,
   WaInboxDetails,
@@ -70,8 +77,9 @@ export function InboxDetailsPanel({
 }) {
   const { chatsOf, updateInbox } = useWhatsApp();
   const chat = chatsOf(account).find((c) => c.id === jid);
-  const name = chat?.name || jidToNumber(jid);
+  const name = chatDisplayName(jid, chat?.name);
   const group = chat?.isGroup || isGroupJid(jid);
+  const [renaming, setRenaming] = useState(false);
 
   const [details, setDetails] = useState<WaInboxDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -105,9 +113,23 @@ export function InboxDetailsPanel({
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-white">{name}</p>
           <p className="truncate text-[11px] text-navy-100/40">
-            {jidToNumber(jid)}
+            {group
+              ? "Grupo"
+              : jidToDisplayPhone(jid) ||
+                (isLidJid(jid) ? "Número oculto pelo WhatsApp" : "")}
           </p>
         </div>
+        {chat && (
+          <button
+            type="button"
+            onClick={() => setRenaming(true)}
+            aria-label="Renomear contato"
+            title="Renomear contato"
+            className="rounded-lg p-1.5 text-navy-100/50 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Pencil className="h-4 w-4" />
+          </button>
+        )}
         {onClose && (
           <button
             type="button"
@@ -131,6 +153,14 @@ export function InboxDetailsPanel({
           details={details}
           onDetailsChange={setDetails}
           updateInbox={updateInbox}
+        />
+      )}
+
+      {renaming && chat && (
+        <RenameContactModal
+          account={account}
+          chat={chat}
+          onClose={() => setRenaming(false)}
         />
       )}
     </div>

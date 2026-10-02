@@ -15,6 +15,7 @@ export interface ChatFilterValues {
   assignee: string;
   tag: string;
   unreadOnly: boolean;
+  groupsOnly: boolean;
   period: PeriodPreset;
 }
 
@@ -25,6 +26,7 @@ export const DEFAULT_FILTERS: ChatFilterValues = {
   assignee: "todos",
   tag: "todos",
   unreadOnly: false,
+  groupsOnly: false,
   period: "todos",
 };
 
@@ -39,6 +41,7 @@ export function countActiveFilters(f: ChatFilterValues): number {
   if (f.assignee !== "todos") count += 1;
   if (f.tag !== "todos") count += 1;
   if (f.unreadOnly) count += 1;
+  if (f.groupsOnly) count += 1;
   if (f.period !== "todos") count += 1;
   if (f.search.trim() !== "") count += 1;
   return count;

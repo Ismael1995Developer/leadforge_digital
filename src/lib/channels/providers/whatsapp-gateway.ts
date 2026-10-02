@@ -24,6 +24,7 @@ export class WhatsAppGatewayProvider implements ChannelProvider {
           text: input.text,
           quotedId: input.quotedMessageId,
           sender: input.sender,
+          clientId: input.clientMessageId,
         }),
       },
     );

@@ -7,7 +7,10 @@
 import { describe, expect, it } from "vitest";
 import { WhatsAppApiError } from "./client";
 import {
+  chatDisplayName,
+  isLidJid,
   isTransitionalStatus,
+  jidToDisplayPhone,
   normalizeStatus,
   senderLabel,
   sessionErrorMessage,
@@ -177,5 +180,48 @@ describe("senderLabel", () => {
     expect(
       senderLabel({ senderType: undefined, senderName: undefined }),
     ).toBeNull();
+  });
+});
+
+describe("telefone e nome exibidos", () => {
+  it("celular BR antigo (sem o 9) e novo ficam legíveis", () => {
+    expect(jidToDisplayPhone("555492143922@s.whatsapp.net")).toBe(
+      "+55 (54) 9214-3922",
+    );
+    expect(jidToDisplayPhone("5554992143922@s.whatsapp.net")).toBe(
+      "+55 (54) 99214-3922",
+    );
+  });
+
+  it("número de fora do Brasil mostra só o + e os dígitos", () => {
+    expect(jidToDisplayPhone("14155550123@s.whatsapp.net")).toBe(
+      "+14155550123",
+    );
+  });
+
+  it("grupo e @lid não são telefone", () => {
+    expect(jidToDisplayPhone("120363000000000000@g.us")).toBe("");
+    expect(jidToDisplayPhone("215238477647958@lid")).toBe("");
+    expect(isLidJid("215238477647958@lid")).toBe(true);
+    expect(isLidJid("555492143922@s.whatsapp.net")).toBe(false);
+  });
+
+  it("nome salvo vence; sem nome, telefone formatado; @lid nunca vira número", () => {
+    expect(chatDisplayName("555492143922@s.whatsapp.net", "Karine")).toBe(
+      "Karine",
+    );
+    expect(chatDisplayName("555492143922@s.whatsapp.net", "")).toBe(
+      "+55 (54) 9214-3922",
+    );
+    // Conversa criada antes dos metadados chega com o próprio jid como nome.
+    expect(
+      chatDisplayName(
+        "555492143922@s.whatsapp.net",
+        "555492143922@s.whatsapp.net",
+      ),
+    ).toBe("+55 (54) 9214-3922");
+    expect(chatDisplayName("215238477647958@lid", null)).toBe(
+      "Contato do WhatsApp",
+    );
   });
 });

@@ -124,6 +124,8 @@ const layoutStorage: LayoutStorage = {
   },
 };
 
+const DETAILS_HIDDEN_KEY = "atendimento-detalhes-oculto";
+
 function Body({
   account,
   detailsOpen,
@@ -137,7 +139,30 @@ function Body({
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const hasDetailsColumn = useMediaQuery("(min-width: 1280px)");
   const showList = !activeJid && !newChat;
-  const toggleDetails = () => onDetailsOpenChange(!detailsOpen);
+  // Coluna de detalhes recolhível em tela larga — antes ela ficava sempre
+  // aberta e o botão de detalhes da conversa não fazia nada nessa faixa
+  // (só controlava o drawer das telas menores). A escolha fica no navegador.
+  const [detailsHidden, setDetailsHidden] = useState(false);
+  useEffect(() => {
+    try {
+      setDetailsHidden(layoutStorage.getItem(DETAILS_HIDDEN_KEY) === "1");
+    } catch {
+      /* armazenamento indisponível: coluna aberta, como sempre foi */
+    }
+  }, []);
+  const hideDetailsColumn = (hidden: boolean) => {
+    setDetailsHidden(hidden);
+    try {
+      layoutStorage.setItem(DETAILS_HIDDEN_KEY, hidden ? "1" : "0");
+    } catch {
+      /* só não lembra da escolha */
+    }
+  };
+  const toggleDetails = hasDetailsColumn
+    ? () => hideDetailsColumn(!detailsHidden)
+    : () => onDetailsOpenChange(!detailsOpen);
+  const showDetailsColumn =
+    Boolean(activeJid) && hasDetailsColumn && !detailsHidden;
   // Entre 1024px e 1279px a coluna fixa de detalhes não existe (só a partir
   // de 1280px) — o drawer cobre essa faixa também, não só o mobile.
   const showDetailsDrawer = !hasDetailsColumn;
@@ -147,7 +172,7 @@ function Body({
     panelIds: [
       "conversas",
       "mensagens",
-      ...(activeJid && hasDetailsColumn ? ["detalhes"] : []),
+      ...(showDetailsColumn ? ["detalhes"] : []),
     ],
     storage: layoutStorage,
   });
@@ -189,7 +214,7 @@ function Body({
               )}
             </div>
           </ResizablePanel>
-          {activeJid && hasDetailsColumn && (
+          {activeJid && showDetailsColumn && (
             <>
               <ResizableHandle withHandle className="bg-white/10" />
               <ResizablePanel
@@ -199,7 +224,11 @@ function Body({
                 maxSize="420px"
               >
                 <div className="h-full border-l border-white/10">
-                  <InboxDetailsPanel account={account} jid={activeJid} />
+                  <InboxDetailsPanel
+                    account={account}
+                    jid={activeJid}
+                    onClose={() => hideDetailsColumn(true)}
+                  />
                 </div>
               </ResizablePanel>
             </>

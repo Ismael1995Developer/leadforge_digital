@@ -17,6 +17,11 @@ export interface SendChannelTextInput {
   /** Ausente = mensagem sem autoria marcada (mensagens antigas, ou chamador
    *  que ainda não foi atualizado) — não bloqueia o envio. */
   sender?: SendChannelSender;
+  /**
+   * Id do envio no painel (o id otimista da bolha). Com ele o gateway nunca
+   * manda a mesma mensagem duas vezes — ver `session.send` no gateway.
+   */
+  clientMessageId?: string;
 }
 
 /**

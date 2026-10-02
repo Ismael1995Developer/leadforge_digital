@@ -15,6 +15,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     jid?: string;
     text?: string;
     quotedId?: string;
+    clientMessageId?: unknown;
   };
   return guardAndRun(account, async ({ account, user }) => {
     const provider = await getWhatsAppProvider(account, user.tenantId);
@@ -22,6 +23,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       recipientId: body.jid ?? "",
       text: body.text ?? "",
       quotedMessageId: body.quotedId,
+      clientMessageId:
+        typeof body.clientMessageId === "string" &&
+        body.clientMessageId.length <= 120
+          ? body.clientMessageId
+          : undefined,
       sender: {
         userId: user.id,
         userName: user.name ?? undefined,

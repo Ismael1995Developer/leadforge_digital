@@ -8,7 +8,6 @@ import { cn } from "@/utils/utils";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendMedia, sendPresence, sendVoice } from "@/lib/whatsapp/client";
 import {
-  createOptimisticId,
   createOptimisticMediaMessage,
   createOptimisticTextMessage,
 } from "@/lib/whatsapp/optimistic";
@@ -66,6 +65,9 @@ export function MessageComposer({
   const { send } = useWhatsApp();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  /** Trava imediata contra envio em dobro: o estado `sending` só vale no
+   *  render seguinte, então dois Enter em sequência passavam pelos dois. */
+  const sendingRef = useRef(false);
   const [recording, setRecording] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pausedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -115,46 +117,50 @@ export function MessageComposer({
 
   const submit = async () => {
     const value = text.trim();
-    if (!value || sending) return;
+    if (!value || sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
     setText("");
     if (pausedTimerRef.current) clearTimeout(pausedTimerRef.current);
     void sendPresence(account, jid, "paused");
-    const tempId = createOptimisticId();
-    onOptimisticMessage?.(
-      createOptimisticTextMessage({
-        chatId: jid,
-        text: value,
-        quotedId: replyTo?.id,
-      }),
-    );
+    // A bolha e o envio usam o MESMO id: é por ele que a bolha provisória é
+    // trocada pela real (antes eram dois ids, e a provisória ficava na tela
+    // ao lado da real) e é ele que impede o gateway de mandar duas vezes.
+    const optimistic = createOptimisticTextMessage({
+      chatId: jid,
+      text: value,
+      quotedId: replyTo?.id,
+    });
+    onOptimisticMessage?.(optimistic);
     try {
-      const real = await send(account, jid, value, replyTo?.id);
-      onMessageResolved?.(tempId, real);
+      const real = await send(account, jid, value, replyTo?.id, optimistic.id);
+      onMessageResolved?.(optimistic.id, real);
       onCancelReply?.();
     } catch {
-      setText(value);
-      onMessageFailed?.(tempId);
+      // A bolha fica vermelha com "tentar de novo" (mesmo id, sem duplicar);
+      // devolver o texto à caixa abria um segundo caminho de reenvio.
+      onMessageFailed?.(optimistic.id);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
 
   const onFile = async (file: File) => {
-    if (sending) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
     const caption = text.trim();
     setText("");
-    const tempId = createOptimisticId();
-    onOptimisticMessage?.(
-      createOptimisticMediaMessage({
-        chatId: jid,
-        mimetype: file.type,
-        fileName: file.name,
-        caption: caption || undefined,
-        quotedId: replyTo?.id,
-      }),
-    );
+    const optimistic = createOptimisticMediaMessage({
+      chatId: jid,
+      mimetype: file.type,
+      fileName: file.name,
+      caption: caption || undefined,
+      quotedId: replyTo?.id,
+    });
+    const tempId = optimistic.id;
+    onOptimisticMessage?.(optimistic);
     try {
       const real = await sendMedia(
         account,
@@ -169,6 +175,7 @@ export function MessageComposer({
       setText(caption);
       onMessageFailed?.(tempId);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -188,14 +195,13 @@ export function MessageComposer({
   });
 
   const sendVoiceNote = async (blob: Blob) => {
-    const tempId = createOptimisticId();
-    onOptimisticMessage?.(
-      createOptimisticMediaMessage({
-        chatId: jid,
-        mimetype: blob.type || "audio/ogg",
-        quotedId: replyTo?.id,
-      }),
-    );
+    const optimistic = createOptimisticMediaMessage({
+      chatId: jid,
+      mimetype: blob.type || "audio/ogg",
+      quotedId: replyTo?.id,
+    });
+    const tempId = optimistic.id;
+    onOptimisticMessage?.(optimistic);
     try {
       const real = await sendVoice(account, jid, blob, replyTo?.id);
       onMessageResolved?.(tempId, real);

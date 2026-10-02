@@ -200,6 +200,21 @@ export class SessionStore {
     return this.messages.get(jid)?.find((m) => m.id === id);
   }
 
+  /**
+   * Conversa que guarda a mensagem `id`. Recibo de leitura, reação, apagar e
+   * editar de contato migrado para LID chegam com `remoteJid` em `@lid`,
+   * enquanto a mensagem está gravada sob o número — procurar só em `jid`
+   * descartava o ✓✓ azul. O id da mensagem é único o bastante para a busca
+   * nas demais conversas do cache.
+   */
+  chatIdOfMessage(jid: string, id: string): string | undefined {
+    if (this.getMessageById(jid, id)) return jid;
+    for (const [chatId, list] of this.messages) {
+      if (list.some((m) => m.id === id)) return chatId;
+    }
+    return undefined;
+  }
+
   /** Adiciona a mensagem (dedup por id) e devolve `true` se era nova. */
   addMessage(msg: WaMessage): boolean {
     const list = this.messages.get(msg.chatId) ?? [];

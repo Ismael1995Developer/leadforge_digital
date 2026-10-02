@@ -221,14 +221,20 @@ app.post<{
     text?: string;
     quotedId?: string;
     sender?: WaMessageSender;
+    /** Id do envio no painel — torna o envio idempotente (ver session.send). */
+    clientId?: string;
   };
 }>("/sessions/:id/send", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
-  const { jid, text, quotedId, sender } = req.body ?? {};
+  const { jid, text, quotedId, sender, clientId } = req.body ?? {};
   if (!jid || !text) return reply.code(400).send({ error: "jid e text obrigatórios" });
+  const idempotencyKey =
+    typeof clientId === "string" && clientId.length <= 120 ? clientId : undefined;
   try {
     return {
-      message: await manager.get(req.params.id).send(jid, text, quotedId, sender),
+      message: await manager
+        .get(req.params.id)
+        .send(jid, text, quotedId, sender, idempotencyKey),
     };
   } catch (err) {
     return reply.code(409).send({ error: (err as Error).message });

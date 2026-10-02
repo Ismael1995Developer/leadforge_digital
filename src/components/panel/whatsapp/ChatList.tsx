@@ -27,7 +27,7 @@ import {
 import { cn } from "@/utils/utils";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import { fetchDepartments, fetchFilteredChats } from "@/lib/whatsapp/client";
-import { formatStamp, isGroupJid, jidToNumber } from "@/lib/whatsapp/ui";
+import { chatDisplayName, formatStamp, isGroupJid } from "@/lib/whatsapp/ui";
 import {
   DEFAULT_FILTERS,
   hasActiveFilters,
@@ -144,6 +144,7 @@ export function ChatList({ account }: { account: SpaceId }) {
       assigneeId: filters.assignee !== "todos" ? filters.assignee : undefined,
       tag: filters.tag !== "todos" ? filters.tag : undefined,
       unreadOnly: filters.unreadOnly,
+      groupsOnly: filters.groupsOnly,
       since: periodSince(filters.period),
       q: filters.search.trim() || undefined,
       before,
@@ -253,7 +254,7 @@ export function ChatList({ account }: { account: SpaceId }) {
   const handleDelete = (chat: WaChat) => {
     if (
       !confirm(
-        `Apagar a conversa com "${chat.name || jidToNumber(chat.id)}"? Isso só remove daqui — não apaga no WhatsApp.`,
+        `Apagar a conversa com "${chatDisplayName(chat.id, chat.name)}"? Isso só remove daqui — não apaga no WhatsApp.`,
       )
     )
       return;
@@ -314,6 +315,23 @@ export function ChatList({ account }: { account: SpaceId }) {
           <PenSquare className="h-4 w-4" />
         </button>
       </div>
+
+      <QuickFilters
+        value={
+          filters.groupsOnly
+            ? "grupos"
+            : filters.unreadOnly
+              ? "nao_lidas"
+              : "todas"
+        }
+        unreadChats={liveChats.filter((c) => c.unread > 0).length}
+        onChange={(v) =>
+          patchFilters({
+            unreadOnly: v === "nao_lidas",
+            groupsOnly: v === "grupos",
+          })
+        }
+      />
 
       {isDesktop && (
         <ChatFiltersDesktop
@@ -666,7 +684,7 @@ function ChatRow({
           if (e.key === "Enter") onOpen(chat.id);
         }}
         className={cn(
-          "group flex w-full cursor-pointer items-center gap-3 border-l-2 px-3 py-3 text-left transition-colors",
+          "group flex w-full cursor-pointer items-center gap-3 border-l-2 px-3 py-2.5 text-left transition-colors",
           active
             ? "border-emerald-400 bg-white/10"
             : "border-transparent hover:bg-white/5",
@@ -677,20 +695,32 @@ function ChatRow({
           jid={chat.id}
           name={chat.name}
           isGroup={isGroup}
-          size={44}
+          size={40}
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             {chat.pinned && (
               <Pin className="h-3 w-3 shrink-0 text-navy-100/40" />
             )}
-            <p className="truncate text-sm font-medium text-white">
-              {chat.name || jidToNumber(chat.id)}
+            <p
+              className={cn(
+                "truncate text-sm text-white",
+                chat.unread > 0 ? "font-semibold" : "font-medium",
+              )}
+            >
+              {chatDisplayName(chat.id, chat.name)}
             </p>
             {chat.muted && (
               <BellOff className="h-3 w-3 shrink-0 text-navy-100/30" />
             )}
-            <span className="ml-auto shrink-0 text-[10px] text-navy-100/40">
+            <span
+              className={cn(
+                "ml-auto shrink-0 text-[10px]",
+                chat.unread > 0
+                  ? "font-medium text-emerald-300"
+                  : "text-navy-100/40",
+              )}
+            >
               {formatStamp(chat.timestamp)}
             </span>
           </div>
@@ -705,26 +735,28 @@ function ChatRow({
               {chat.lastText || "—"}
             </p>
             {chat.unread > 0 && (
-              <span className="ml-auto flex h-4 min-w-[1rem] shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">
+              <span className="ml-auto flex h-5 min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-bold text-navy-950">
                 {chat.unread > 99 ? "99+" : chat.unread}
               </span>
             )}
           </div>
           {chat.inbox && (
-            <div className="mt-1 flex flex-wrap items-center gap-1">
+            // Uma linha só (sem quebrar): com status, fila, responsável e
+            // tags a linha da conversa chegava a três alturas diferentes.
+            <div className="mt-1 flex items-center gap-1 overflow-hidden">
               <span
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                  "shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-medium",
                   statusClass(chat.inbox.status),
                 )}
               >
                 {statusLabel(chat.inbox.status)}
               </span>
-              <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-navy-100/55">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-navy-100/55">
                 {departmentLabel(chat.inbox.department)}
               </span>
               {chat.inbox.assigneeName && (
-                <span className="inline-flex max-w-[8rem] items-center gap-1 rounded-full bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-100/80">
+                <span className="inline-flex min-w-0 max-w-[8rem] items-center gap-1 rounded-full bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-100/80">
                   <UserRound className="h-3 w-3 shrink-0" />
                   <span className="truncate">{chat.inbox.assigneeName}</span>
                 </span>
@@ -753,6 +785,60 @@ function ChatRow({
           onDelete={() => onDelete(chat)}
         />
       </div>
+    </div>
+  );
+}
+
+type QuickFilter = "todas" | "nao_lidas" | "grupos";
+
+const QUICK_FILTERS: Array<{ value: QuickFilter; label: string }> = [
+  { value: "todas", label: "Todas" },
+  { value: "nao_lidas", label: "Não lidas" },
+  { value: "grupos", label: "Grupos" },
+];
+
+/** Atalhos sempre à vista (como no WhatsApp) — antes "não lidas" só existia
+ *  dentro do painel de filtros e grupo não tinha filtro nenhum. */
+function QuickFilters({
+  value,
+  unreadChats,
+  onChange,
+}: {
+  value: QuickFilter;
+  unreadChats: number;
+  onChange: (value: QuickFilter) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Mostrar conversas"
+      className="flex gap-1.5 border-b border-white/10 px-3 py-2"
+    >
+      {QUICK_FILTERS.map((f) => {
+        const active = value === f.value;
+        return (
+          <button
+            key={f.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(f.value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+              active
+                ? "bg-emerald-500/20 text-emerald-300"
+                : "bg-white/5 text-navy-100/60 hover:bg-white/10 hover:text-white",
+            )}
+          >
+            {f.label}
+            {f.value === "nao_lidas" && unreadChats > 0 && (
+              <span className="rounded-full bg-emerald-500 px-1.5 text-[10px] font-semibold leading-4 text-navy-950">
+                {unreadChats > 99 ? "99+" : unreadChats}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

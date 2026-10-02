@@ -74,6 +74,11 @@ const RESTART_REQUIRED_DELAY_MS = 250;
 // Cache de foto de perfil — evita bater no WhatsApp a cada render da lista.
 const AVATAR_TTL_MS = 30 * 60 * 1000;
 
+// Por quanto tempo um envio do painel é lembrado pelo id do cliente: cobre
+// clique duplo, "tentar de novo" e repetição de rede, que acontecem em
+// segundos ou poucos minutos.
+const CLIENT_SEND_TTL_MS = 15 * 60 * 1000;
+
 // `proto.Message.ProtocolMessage.Type` e `WebMessageInfo.StubType` do WAProto
 // em número: o Baileys é mockado inteiro nos testes, então o enum não está
 // disponível em tempo de teste.
@@ -173,6 +178,11 @@ export class WaSession {
   /** Tentativas automáticas seguidas sem sucesso (zera em conexão manual/bem-sucedida). */
   private reconnectAttempts = 0;
   private lastSendAt = 0;
+  /** Envios do painel por id do cliente — ver `send`. */
+  private readonly sendsByClientId = new Map<
+    string,
+    { at: number; promise: Promise<WaMessage> }
+  >();
   private config: SessionConfig;
   private readonly configFile: string;
   private autoRepliedAt = new Map<string, number>();
@@ -1004,9 +1014,10 @@ export class WaSession {
   ): void {
     const targetId = protocol.key?.id;
     if (!targetId) return;
+    const chatId = this.store.chatIdOfMessage(jid, targetId) ?? jid;
     let updated: WaMessage | undefined;
     if (protocol.type === PROTOCOL_REVOKE) {
-      updated = this.store.markDeleted(jid, targetId);
+      updated = this.store.markDeleted(chatId, targetId);
     } else if (
       protocol.type === PROTOCOL_MESSAGE_EDIT &&
       protocol.editedMessage
@@ -1019,7 +1030,7 @@ export class WaSession {
         Math.floor(toNum(protocol.timestampMs) / 1000) ||
         toNum(msg.messageTimestamp) ||
         Math.floor(Date.now() / 1000);
-      updated = this.store.editMessage(jid, targetId, text, editedAt);
+      updated = this.store.editMessage(chatId, targetId, text, editedAt);
     } else {
       return;
     }
@@ -1061,10 +1072,11 @@ export class WaSession {
     key: { remoteJid?: string | null; id?: string | null };
     update: Partial<WAMessage>;
   }): void {
-    const jid = u.key.remoteJid;
     const id = u.key.id;
     const status = (u.update as { status?: number }).status;
-    if (!jid || !id || status === undefined) return;
+    if (!u.key.remoteJid || !id || status === undefined) return;
+    const jid = this.store.chatIdOfMessage(u.key.remoteJid, id);
+    if (!jid) return;
     const updated = this.store.updateMessageStatus(jid, id, status);
     if (updated) this.emit({ type: "message", message: updated });
   }
@@ -1119,8 +1131,9 @@ export class WaSession {
     emoji: string,
     source: "live_event" | "history_envelope",
   ): void {
+    const chatId = this.store.chatIdOfMessage(jid, targetMessageId) ?? jid;
     const updated = this.store.setReaction(
-      jid,
+      chatId,
       targetMessageId,
       participant,
       fromMe,
@@ -1167,10 +1180,42 @@ export class WaSession {
     this.emit({ type: "presence", chatId: u.id, presence });
   }
 
-  /** Envia uma mensagem de texto. Lança se a sessão não estiver conectada.
-   *  `sender` identifica quem/o que está mandando (atendente, resposta
-   *  automática, fluxo) — ausente = sem autoria marcada (chamador antigo). */
+  /**
+   * Envia uma mensagem de texto. Lança se a sessão não estiver conectada.
+   * `sender` identifica quem/o que está mandando (atendente, resposta
+   * automática, fluxo) — ausente = sem autoria marcada (chamador antigo).
+   *
+   * `clientId` torna o envio idempotente: o mesmo id nunca sai duas vezes
+   * para o WhatsApp. Clique duplo, "tentar de novo" depois de uma resposta
+   * perdida no caminho (a mensagem já tinha saído) e repetição de rede
+   * recebem o mesmo resultado do primeiro envio. Só uma falha de verdade
+   * libera o id para nova tentativa.
+   */
   async send(
+    jidInput: string,
+    text: string,
+    quotedId?: string,
+    sender?: WaMessageSender,
+    clientId?: string,
+  ): Promise<WaMessage> {
+    if (!clientId) return this.sendText(jidInput, text, quotedId, sender);
+    const now = Date.now();
+    for (const [key, entry] of this.sendsByClientId) {
+      if (now - entry.at > CLIENT_SEND_TTL_MS) this.sendsByClientId.delete(key);
+    }
+    const known = this.sendsByClientId.get(clientId);
+    if (known) return known.promise;
+    const promise = this.sendText(jidInput, text, quotedId, sender);
+    this.sendsByClientId.set(clientId, { at: now, promise });
+    promise.catch(() => {
+      if (this.sendsByClientId.get(clientId)?.promise === promise) {
+        this.sendsByClientId.delete(clientId);
+      }
+    });
+    return promise;
+  }
+
+  private async sendText(
     jidInput: string,
     text: string,
     quotedId?: string,

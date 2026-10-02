@@ -44,6 +44,12 @@ let logError: typeof import("@/lib/observability/logger").logError | undefined;
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     ({ logError } = await import("@/lib/observability/logger"));
+    // Agendador interno das rotas de api/cron/* (no lugar do n8n). Mesmo
+    // motivo do logger para o import ficar aqui dentro: Prisma/`os` não
+    // existem no bundle Edge. Ele mesmo decide se liga (só com
+    // INTERNAL_SCHEDULER=on e CRON_SECRET, nunca no build).
+    const { startInternalScheduler } = await import("@/lib/agendador/runner");
+    startInternalScheduler();
   }
 }
 

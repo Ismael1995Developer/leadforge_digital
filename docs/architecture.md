@@ -237,7 +237,19 @@ resposta HTTP, e o resto para 500 com log. Todo route handler termina em
 
 As rotinas de `api/cron/*` são todas POST protegidas por `x-cron-secret`
 (`CRON_SECRET`; sem a variável, respondem 503 — desligado, não quebrado), e
-todas iterando espaços explicitamente por não terem sessão:
+todas iterando espaços explicitamente por não terem sessão.
+
+**Quem dispara: o agendador interno** (`src/lib/agendador`, desde
+2026-10-02), no lugar do n8n. Liga com `INTERNAL_SCHEDULER=on` (só em
+produção) pelo `register()` de `src/instrumentation.ts`; a cada minuto chama
+por HTTP local as rotas cuja ocorrência venceu (`jobs.ts` tem o horário de
+cada uma; `jobs.test.ts` garante que toda pasta de `api/cron` está lá). A
+trava em `ScheduledJobRun` impede duas instâncias na mesma ocorrência, e uma
+ocorrência perdida (servidor fora do ar) roda uma vez quando ele volta. Falha
+vai para o log técnico (`scope: "agendador"`) e repete em 10 min. As rotas
+continuam aceitando chamada externa (manual, `curl`), que é idempotente.
+
+As rotinas:
 
 `cobrancas`, `comercial-expiracao`, `comercial-reconciliacao`,
 `contratos-renovacao`, `crm-inatividade`, `distribuicao-socios`,

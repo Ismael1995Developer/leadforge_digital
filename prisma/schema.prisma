@@ -2362,6 +2362,30 @@ model TechnicalLogEvent {
   @@index([requestId])
 }
 
+/// Agendador interno (2026-10-02) — uma linha por rotina de `api/cron/*`,
+/// no lugar do n8n como relógio (ver `src/lib/agendador`). Guarda a trava da
+/// execução em curso e a ocorrência já coberta: duas instâncias nunca rodam a
+/// mesma ocorrência, e servidor fora do ar não perde rotina. Infraestrutura
+/// do processo, não dado de tenant: as rotas iteram tenants/espaços sozinhas.
+/// Nunca guarda a resposta da rota (pode trazer dado de cliente).
+model ScheduledJobRun {
+  job              String    @id // pasta em src/app/api/cron/
+  /// Ocorrência que a última execução BEM-SUCEDIDA cobriu.
+  lastScheduledFor DateTime?
+  /// Trava da execução em curso; depois de uma falha, o recuo até a próxima
+  /// tentativa.
+  lockedUntil      DateTime?
+  lockedBy         String?
+  lastStartedAt    DateTime?
+  lastFinishedAt   DateTime?
+  lastStatus       String? // OK | FAILED
+  lastHttpStatus   Int?
+  lastDurationMs   Int?
+  /// Só o tipo da falha ("HTTP 500", "timeout", "falha de rede").
+  lastError        String?
+  updatedAt        DateTime  @updatedAt
+}
+
 // Lembretes comerciais criados quando a proposta é enviada. A linha dedicada
 // garante idempotência e permite cancelar tarefas pendentes sem apagar histórico.
 model ProposalFollowUp {

@@ -1,0 +1,53 @@
+/**
+ * As rotinas que o agendador interno dispara — uma por rota de
+ * `src/app/api/cron/*`. Substitui o n8n como relógio (decisão do
+ * proprietário, 2026-10-02): os workflows versionados em `docs/n8n/workflows`
+ * estavam desativados e oito rotas nem tinham workflow, então nada rodava
+ * sozinho — e-mails parados em "Aguardando horário comercial", fechamento
+ * mensal sem gerar.
+ *
+ * Os horários são os dos workflows do n8n (fuso da operação); as rotas sem
+ * workflow seguem o que o próprio comentário da rota pede. A rota continua
+ * sendo a única dona da regra: o agendador só a chama, com o mesmo
+ * `x-cron-secret`. `jobs.test.ts` garante que toda rota de cron tem rotina
+ * aqui e vice-versa.
+ */
+
+import { assertValidSchedule, type JobSchedule } from "./schedule";
+
+export interface ScheduledJob {
+  /** Nome da pasta em `src/app/api/cron/`. */
+  key: string;
+  schedule: JobSchedule;
+}
+
+export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
+  // A cada poucos minutos — filas e varreduras.
+  { key: "email-horario-comercial", schedule: { every: 5 } },
+  { key: "tarefas-atividade", schedule: { every: 5 } },
+  { key: "notificacoes-email", schedule: { every: 5 } },
+  { key: "wa-flows", schedule: { every: 5 } },
+  { key: "postiz-dispatch", schedule: { every: 5 } },
+  { key: "prospect-scrape-reaper", schedule: { every: 10 } },
+  { key: "tickets-fila-sla", schedule: { every: 30 } },
+  { key: "tickets-aprovacao-escalonamento", schedule: { every: 30 } },
+  // De hora em hora.
+  { key: "comercial-expiracao", schedule: { every: 60 } },
+  { key: "comercial-reconciliacao", schedule: { every: 60 } },
+  { key: "lembretes-editorial", schedule: { every: 60 } },
+  // Diárias.
+  { key: "retencao", schedule: { daily: "02:00" } },
+  { key: "financeiro-recorrentes", schedule: { daily: "03:00" } },
+  { key: "contratos-renovacao", schedule: { daily: "05:00" } },
+  { key: "cobrancas", schedule: { daily: "08:00" } },
+  { key: "crm-inatividade", schedule: { daily: "09:00" } },
+  // Mensais (dia 1) — as três fecham o mês anterior.
+  {
+    key: "distribuicao-socios",
+    schedule: { monthly: { day: 1, at: "04:00" } },
+  },
+  { key: "precos-recalculo", schedule: { monthly: { day: 1, at: "05:00" } } },
+  { key: "fechamento-horas", schedule: { monthly: { day: 1, at: "06:00" } } },
+];
+
+for (const job of SCHEDULED_JOBS) assertValidSchedule(job.schedule);

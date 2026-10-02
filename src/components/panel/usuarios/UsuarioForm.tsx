@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  Bot,
   MessageCircle,
   Plus,
   Shield,
@@ -13,8 +14,10 @@ import { SPACE_OPTIONS, type SpaceId } from "@/lib/spaces/config";
 import {
   ROLES,
   ROLE_LABELS,
+  USER_KIND_LABELS,
   type Role,
   type UserDTO,
+  type UserKind,
 } from "@/lib/usuarios/types";
 import {
   VINCULO_TIPOS,
@@ -66,6 +69,9 @@ export function UsuarioForm({
   const [email, setEmail] = useState(initial?.email ?? "");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>(initial?.role ?? "colaborador");
+  // Definido na criação e nunca trocado depois (o servidor não aceita).
+  const [kind, setKind] = useState<UserKind>(initial?.kind ?? "HUMAN");
+  const isAi = kind === "AI";
   const [spaces, setSpaces] = useState<SpaceId[]>(initial?.spaces ?? []);
   const [whatsappSpaces, setWhatsappSpaces] = useState<SpaceId[]>(
     initial?.whatsappSpaces ?? [],
@@ -187,11 +193,12 @@ export function UsuarioForm({
     const payload: Record<string, unknown> = {
       name,
       email,
+      ...(isEdit ? {} : { kind }),
       role,
       spaces: role === "admin" ? [] : spaces,
       whatsappSpaces: role === "admin" ? [] : whatsappSpaces,
       active,
-      vinculos: vinculos.map((v) => ({
+      vinculos: (isAi ? [] : vinculos).map((v) => ({
         space: v.space,
         tipo: v.tipo,
         cargo: v.cargo.trim() || undefined,
@@ -204,8 +211,9 @@ export function UsuarioForm({
         dueDay: v.dueDay.trim() ? Number(v.dueDay) : undefined,
       })),
     };
-    // Senha: obrigatória ao criar; no editar só envia se preenchida.
-    if (!isEdit || password.trim()) payload.password = password;
+    // Senha: obrigatória ao criar; no editar só envia se preenchida. IA não
+    // tem senha.
+    if (!isAi && (!isEdit || password.trim())) payload.password = password;
 
     setSaving(true);
     try {
@@ -229,6 +237,54 @@ export function UsuarioForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      {/* Tipo de usuário — só na criação; depois fica fixo. */}
+      <div>
+        <label className={labelCls}>Tipo de usuário</label>
+        {isEdit ? (
+          <p className="inline-flex items-center gap-1.5 text-sm text-white">
+            {isAi ? (
+              <Bot className="h-4 w-4 text-cyan-300" />
+            ) : (
+              <UserIcon className="h-4 w-4 text-navy-100/60" />
+            )}
+            {USER_KIND_LABELS[kind]}
+            <span className="text-[11px] text-navy-100/40">
+              (definido na criação)
+            </span>
+          </p>
+        ) : (
+          <div className="flex gap-2">
+            {(["HUMAN", "AI"] as const).map((k) => {
+              const Icon = k === "AI" ? Bot : UserIcon;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => {
+                    setKind(k);
+                    if (k === "AI") setRole("colaborador");
+                  }}
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                    kind === k
+                      ? "border-orange-400/50 bg-orange-500/15 text-orange-200"
+                      : "border-white/10 text-navy-100/60 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {USER_KIND_LABELS[k]}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {isAi && (
+          <p className="mt-1 text-[11px] text-navy-100/40">
+            Agente de IA: não entra pela tela de login e nunca é administrador.
+            Nas tarefas dele só o cronômetro de IA é liberado.
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className={labelCls} htmlFor="u-name">
@@ -257,23 +313,29 @@ export function UsuarioForm({
         </div>
       </div>
 
-      <div>
-        <label className={labelCls} htmlFor="u-pass">
-          Senha {isEdit ? "(deixe em branco para manter)" : "*"}
-        </label>
-        <input
-          id="u-pass"
-          type="password"
-          className={inputCls}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder={isEdit ? "••••••••" : "Mínimo 6 caracteres"}
-          autoComplete="new-password"
-        />
-      </div>
+      {isAi ? (
+        <p className="rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs text-navy-100/70">
+          Sem senha: o acesso do agente ao sistema é por chave de API.
+        </p>
+      ) : (
+        <div>
+          <label className={labelCls} htmlFor="u-pass">
+            Senha {isEdit ? "(deixe em branco para manter)" : "*"}
+          </label>
+          <input
+            id="u-pass"
+            type="password"
+            className={inputCls}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={isEdit ? "••••••••" : "Mínimo 6 caracteres"}
+            autoComplete="new-password"
+          />
+        </div>
+      )}
 
       {/* Verificação em duas etapas (só ao editar, e só se estiver ativa) */}
-      {isEdit && twoFactorEnabled && (
+      {isEdit && twoFactorEnabled && !isAi && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-navy-950/40 p-3">
           <div>
             <p className="text-sm font-medium text-white">
@@ -299,7 +361,7 @@ export function UsuarioForm({
       <div>
         <label className={labelCls}>Nível de acesso</label>
         <div className="flex gap-2">
-          {ROLES.map((r) => {
+          {ROLES.filter((r) => !isAi || r === "colaborador").map((r) => {
             const activeRole = role === r;
             const Icon = r === "admin" ? Shield : UserIcon;
             return (
@@ -411,173 +473,180 @@ export function UsuarioForm({
       )}
 
       {/* Vínculos profissionais — independente do controle de acesso acima
-          (um admin não preenche `spaces`, mas ainda pode ter vínculos). */}
-      <div>
-        <div className="mb-1 flex items-center justify-between">
-          <label className={labelCls}>Vínculos profissionais</label>
-          <button
-            type="button"
-            onClick={addVinculo}
-            disabled={!canAddVinculo}
-            className="inline-flex items-center gap-1 text-xs font-medium text-orange-300 transition-colors hover:text-orange-200 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Plus className="h-3.5 w-3.5" /> Adicionar vínculo
-          </button>
-        </div>
-        {vinculos.length === 0 ? (
-          <p className="text-xs text-navy-100/30">
-            Sem vínculo cadastrado. Sócio recebe percentual do lucro; CLT/
-            Terceiro recebe salário fixo lançado no Financeiro.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {vinculos.map((v, i) => {
-              const spaceOptions = SPACE_OPTIONS.filter(
-                (o) => o.id === v.space || !usedSpaces.has(o.id),
-              );
-              return (
-                <div
-                  key={i}
-                  className="rounded-lg border border-white/10 bg-navy-950/40 p-3"
-                >
-                  <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <select
-                      className={inputCls}
-                      value={v.space}
-                      onChange={(e) =>
-                        updateVinculo(i, { space: e.target.value as SpaceId })
-                      }
-                    >
-                      {spaceOptions.map((o) => (
-                        <option key={o.id} value={o.id} className="bg-navy-950">
-                          {o.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className={inputCls}
-                      value={v.tipo}
-                      onChange={(e) =>
-                        updateVinculo(i, {
-                          tipo: e.target.value as VinculoTipo,
-                        })
-                      }
-                    >
-                      {VINCULO_TIPOS.map((t) => (
-                        <option key={t} value={t} className="bg-navy-950">
-                          {VINCULO_TIPO_LABELS[t]}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className={inputCls}
-                      placeholder="Cargo (ex.: Sócio, Analista de Sistemas)"
-                      value={v.cargo}
-                      onChange={(e) =>
-                        updateVinculo(i, { cargo: e.target.value })
-                      }
-                    />
-                  </div>
-                  {/* Departamentos / Responsabilidades */}
-                  <div className="mb-2">
-                    <label className="mb-1 block text-[11px] text-navy-100/40">
-                      Responsabilidades
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {DEPARTAMENTOS.map((dep) => {
-                        const active = v.departamentos.includes(dep);
-                        return (
-                          <button
-                            key={dep}
-                            type="button"
-                            onClick={() =>
-                              updateVinculo(i, {
-                                departamentos: active
-                                  ? v.departamentos.filter(
-                                      (d: string) => d !== dep,
-                                    )
-                                  : [...v.departamentos, dep],
-                              })
-                            }
-                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                              active
-                                ? "border-orange-400/40 bg-orange-500/15 text-orange-200"
-                                : "border-white/10 text-navy-100/50 hover:bg-white/5 hover:text-white"
-                            }`}
+          (um admin não preenche `spaces`, mas ainda pode ter vínculos).
+          Agente de IA não tem vínculo trabalhista. */}
+      {!isAi && (
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className={labelCls}>Vínculos profissionais</label>
+            <button
+              type="button"
+              onClick={addVinculo}
+              disabled={!canAddVinculo}
+              className="inline-flex items-center gap-1 text-xs font-medium text-orange-300 transition-colors hover:text-orange-200 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" /> Adicionar vínculo
+            </button>
+          </div>
+          {vinculos.length === 0 ? (
+            <p className="text-xs text-navy-100/30">
+              Sem vínculo cadastrado. Sócio recebe percentual do lucro; CLT/
+              Terceiro recebe salário fixo lançado no Financeiro.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {vinculos.map((v, i) => {
+                const spaceOptions = SPACE_OPTIONS.filter(
+                  (o) => o.id === v.space || !usedSpaces.has(o.id),
+                );
+                return (
+                  <div
+                    key={i}
+                    className="rounded-lg border border-white/10 bg-navy-950/40 p-3"
+                  >
+                    <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <select
+                        className={inputCls}
+                        value={v.space}
+                        onChange={(e) =>
+                          updateVinculo(i, { space: e.target.value as SpaceId })
+                        }
+                      >
+                        {spaceOptions.map((o) => (
+                          <option
+                            key={o.id}
+                            value={o.id}
+                            className="bg-navy-950"
                           >
-                            {DEPARTAMENTO_LABELS[dep as Departamento]}
-                          </button>
-                        );
-                      })}
+                            {o.name}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className={inputCls}
+                        value={v.tipo}
+                        onChange={(e) =>
+                          updateVinculo(i, {
+                            tipo: e.target.value as VinculoTipo,
+                          })
+                        }
+                      >
+                        {VINCULO_TIPOS.map((t) => (
+                          <option key={t} value={t} className="bg-navy-950">
+                            {VINCULO_TIPO_LABELS[t]}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className={inputCls}
+                        placeholder="Cargo (ex.: Sócio, Analista de Sistemas)"
+                        value={v.cargo}
+                        onChange={(e) =>
+                          updateVinculo(i, { cargo: e.target.value })
+                        }
+                      />
                     </div>
-                  </div>
-                  <div className="flex items-end gap-2">
-                    {v.tipo === "SOCIO" ? (
-                      <div className="flex-1">
-                        <label className="mb-1 block text-[11px] text-navy-100/40">
-                          % do lucro
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="0.01"
-                          className={inputCls}
-                          placeholder="0"
-                          value={v.profitSharePercent}
-                          onChange={(e) =>
-                            updateVinculo(i, {
-                              profitSharePercent: e.target.value,
-                            })
-                          }
-                        />
+                    {/* Departamentos / Responsabilidades */}
+                    <div className="mb-2">
+                      <label className="mb-1 block text-[11px] text-navy-100/40">
+                        Responsabilidades
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {DEPARTAMENTOS.map((dep) => {
+                          const active = v.departamentos.includes(dep);
+                          return (
+                            <button
+                              key={dep}
+                              type="button"
+                              onClick={() =>
+                                updateVinculo(i, {
+                                  departamentos: active
+                                    ? v.departamentos.filter(
+                                        (d: string) => d !== dep,
+                                      )
+                                    : [...v.departamentos, dep],
+                                })
+                              }
+                              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                active
+                                  ? "border-orange-400/40 bg-orange-500/15 text-orange-200"
+                                  : "border-white/10 text-navy-100/50 hover:bg-white/5 hover:text-white"
+                              }`}
+                            >
+                              {DEPARTAMENTO_LABELS[dep as Departamento]}
+                            </button>
+                          );
+                        })}
                       </div>
-                    ) : (
-                      <>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      {v.tipo === "SOCIO" ? (
                         <div className="flex-1">
                           <label className="mb-1 block text-[11px] text-navy-100/40">
-                            Salário (R$)
-                          </label>
-                          <CurrencyInput
-                            value={v.salary}
-                            onChange={(masked) =>
-                              updateVinculo(i, { salary: masked })
-                            }
-                          />
-                        </div>
-                        <div className="w-28">
-                          <label className="mb-1 block text-[11px] text-navy-100/40">
-                            Dia venc.
+                            % do lucro
                           </label>
                           <input
                             type="number"
-                            min={1}
-                            max={31}
+                            min={0}
+                            max={100}
+                            step="0.01"
                             className={inputCls}
-                            placeholder="5"
-                            value={v.dueDay}
+                            placeholder="0"
+                            value={v.profitSharePercent}
                             onChange={(e) =>
-                              updateVinculo(i, { dueDay: e.target.value })
+                              updateVinculo(i, {
+                                profitSharePercent: e.target.value,
+                              })
                             }
                           />
                         </div>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => removeVinculo(i)}
-                      aria-label="Remover vínculo"
-                      className="rounded-lg border border-red-500/30 p-2 text-red-300 transition-colors hover:bg-red-500/10"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
+                      ) : (
+                        <>
+                          <div className="flex-1">
+                            <label className="mb-1 block text-[11px] text-navy-100/40">
+                              Salário (R$)
+                            </label>
+                            <CurrencyInput
+                              value={v.salary}
+                              onChange={(masked) =>
+                                updateVinculo(i, { salary: masked })
+                              }
+                            />
+                          </div>
+                          <div className="w-28">
+                            <label className="mb-1 block text-[11px] text-navy-100/40">
+                              Dia venc.
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={31}
+                              className={inputCls}
+                              placeholder="5"
+                              value={v.dueDay}
+                              onChange={(e) =>
+                                updateVinculo(i, { dueDay: e.target.value })
+                              }
+                            />
+                          </div>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeVinculo(i)}
+                        aria-label="Remover vínculo"
+                        className="rounded-lg border border-red-500/30 p-2 text-red-300 transition-colors hover:bg-red-500/10"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       <label className="flex items-center gap-2 text-sm text-navy-100/70">
         <input

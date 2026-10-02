@@ -22,6 +22,11 @@ model User {
   // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
   whatsappSpaces       String[]  @default([])
   active               Boolean   @default(true) // desligar acesso sem apagar o usuário
+  // Pessoa ou agente de IA (decisão do proprietário, 2026-10-02). Definido na
+  // criação e nunca trocado depois: decide o cronômetro liberado nas tarefas
+  // da conta. IA nunca entra pela tela de login (senha inutilizável) nem é
+  // admin; o acesso dela é por chave de API.
+  kind                 UserKind  @default(HUMAN)
   // Administrador Master (Fase 7 — observabilidade): nível acima de `role`,
   // não um terceiro valor de role (isso quebraria requireAdmin() e todo guard
   // que checa role === "admin"). SEMPRE default false; o CRUD de usuários
@@ -262,6 +267,12 @@ model UserPresenceSession {
   @@unique([tenantId, userId, deviceId])
   @@index([tenantId, lastSeenAt])
   @@index([userId, lastSeenAt])
+}
+
+/// Quem é a conta — ver `User.kind`.
+enum UserKind {
+  HUMAN
+  AI
 }
 
 enum UserAccessKind {

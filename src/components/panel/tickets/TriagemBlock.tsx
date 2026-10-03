@@ -38,6 +38,7 @@ import {
   triageSlaView,
 } from "@/lib/tickets/triage";
 import { TicketAttachments } from "./TicketAttachments";
+import { TicketClientSelect, useTicketClientLink } from "./TicketClientLink";
 
 const inputCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white placeholder:text-navy-100/30 focus:border-emerald-400/60 focus:outline-none focus:ring-1 focus:ring-emerald-400/40";
@@ -211,6 +212,13 @@ export function TriagemBlock({
   const [analysis, setAnalysis] = useState("");
   const [billable, setBillable] = useState<boolean | null>(null);
   const [reason, setReason] = useState("");
+  // Client do chamado: começa no que o servidor sugere (vínculo atual ou o
+  // único Client ativo do espaço) até quem tria escolher outro.
+  const { link: clientLink, failed: clientLinkFailed } = useTicketClientLink(
+    ticket.id,
+    canTriage && ticket.triageState === "PENDING_TRIAGE",
+  );
+  const [clientChoice, setClientChoice] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -301,6 +309,8 @@ export function TriagemBlock({
     now: new Date(),
   });
 
+  const chosenClient = clientChoice ?? clientLink?.suggestedClientId ?? "";
+
   const blockedByRate = billable === true && rateMissing;
   const canSubmit =
     billable !== null &&
@@ -322,6 +332,10 @@ export function TriagemBlock({
           technicalAnalysis: analysis.trim(),
           billable,
           billingReason: reason.trim() || undefined,
+          // Sem a lista carregada, o campo nem vai: o servidor mantém o
+          // vínculo como está, em vez de receber um "sem cliente" que
+          // ninguém escolheu.
+          ...(clientLink?.enabled ? { clientId: chosenClient || null } : {}),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -382,6 +396,31 @@ export function TriagemBlock({
             em etapa própria.
           </p>
         </div>
+      )}
+
+      {clientLink?.enabled && (
+        <div className="mb-3">
+          <label className={labelCls} htmlFor="tri-client">
+            Cliente{" "}
+            <span className="text-navy-100/40">
+              (para quem as horas são cobradas)
+            </span>
+          </label>
+          <TicketClientSelect
+            id="tri-client"
+            link={clientLink}
+            value={chosenClient}
+            onChange={setClientChoice}
+            className={inputCls}
+            disabled={saving}
+          />
+        </div>
+      )}
+      {clientLinkFailed && (
+        <p className="mb-3 text-[11px] text-navy-100/40">
+          Não foi possível carregar os clientes. A triagem mantém o vínculo
+          atual do chamado.
+        </p>
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -30,6 +30,10 @@ import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getSpace } from "@/lib/spaces/config";
 import { getTicketForm } from "./form-config";
 import { resolveDedicatedClientId } from "./dedicated-client";
+import {
+  applyTicketClientTx,
+  type TicketClientChange,
+} from "./client-link-repository";
 import { ticketTaskTitle } from "./task-title";
 import { getPricingSettings } from "@/lib/precifica/repository";
 import { displayProtocol, nextProtocol } from "./protocol";
@@ -772,6 +776,8 @@ export interface TriageTicketInput {
   billable: boolean;
   billingReason?: string | null;
   internalNotes?: string | null;
+  /** Ausente = não mexe no vínculo; `null` = sem Client. */
+  clientId?: string | null;
 }
 
 export interface TriageTicketResult {
@@ -802,6 +808,8 @@ export interface TriageTicketResult {
    * registrar o evento é efeito secundário.
    */
   queueEntry: QueueEntryOutcome;
+  /** Mudança de Client feita nesta triagem, ou `null` — só para a trilha. */
+  clientChange: TicketClientChange | null;
 }
 
 /** Erro de configuração ausente, para a rota traduzir em 400 com instrução. */
@@ -868,6 +876,15 @@ export async function triageTicket(
     if (projectLinkBlocksTriage(ticket)) {
       throw new ConflictError(PROJECT_LINK_PENDING_MESSAGE);
     }
+
+    // Client escolhido na triagem, na MESMA transação: o e-mail que a rota
+    // manda depois do commit relê o chamado e já resolve CC e remetente pelo
+    // Client certo. Cliente inválido derruba a triagem inteira, nunca grava
+    // meia decisão.
+    const clientChange =
+      input.clientId !== undefined
+        ? await applyTicketClientTx(tx, ticket, input.clientId)
+        : null;
 
     // Vínculo com projeto já APROVADO manda na faturabilidade: a triagem
     // define estimativa e prioridade, mas não desfaz a gratuidade de um bug
@@ -1052,6 +1069,7 @@ export async function triageTicket(
       approverEmail,
       approvalToken,
       queueEntry,
+      clientChange,
     };
   });
 }

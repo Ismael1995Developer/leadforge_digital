@@ -23,6 +23,7 @@ import {
   RUN_STATUS_LABEL,
 } from "@/lib/faturamento-horas/labels";
 import { CLOSURE_REASON_LABELS } from "./closure";
+import { clientLinkEventTitle } from "./client-link";
 
 export type TimelineCategory =
   | "STATUS"
@@ -622,6 +623,21 @@ function eventDraft(
         },
       };
     }
+    case "ticket.client_linked":
+      return {
+        ...base,
+        category: "TRIAGE",
+        title: clientLinkEventTitle(
+          metaString(meta, "fromClientId"),
+          metaString(meta, "toClientId"),
+        ),
+        description:
+          metaString(meta, "origin") === "triage"
+            ? "Definido na triagem."
+            : null,
+        visibility: "INTERNAL",
+        details: [],
+      };
     default:
       // Tipo sem tradução: aparece só para a equipe, com a mensagem da
       // trilha (que já nasce sem PII) e nenhum metadata.

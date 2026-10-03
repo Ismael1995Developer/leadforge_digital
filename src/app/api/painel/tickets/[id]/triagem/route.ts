@@ -127,6 +127,21 @@ export async function POST(
         requiresClientApproval: ticket.requiresClientApproval,
       },
     });
+    if (result.clientChange) {
+      await logTicketEvent({
+        space,
+        ticketId: ticket.id,
+        type: "ticket.client_linked",
+        message: `Cliente do chamado ${ticket.code} definido na triagem.`,
+        userId: me.id,
+        metadata: {
+          code: ticket.code,
+          origin: "triage",
+          fromClientId: result.clientChange.fromClientId,
+          toClientId: result.clientChange.toClientId,
+        },
+      });
+    }
     // Entrada na fila (2C, etapa 4), quando a triagem já liberou o chamado.
     // Depois do commit e best-effort, como o resto da trilha: falhar aqui
     // nunca desfaz uma triagem gravada.

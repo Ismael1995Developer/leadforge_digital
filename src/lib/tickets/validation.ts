@@ -167,9 +167,20 @@ export const triageTicketSchema = z.object({
   billable: z.boolean(),
   billingReason: optStr(400),
   internalNotes: optStr(4000),
+  /**
+   * Client do chamado escolhido na triagem. Ausente = não mexe no vínculo;
+   * `null` = sem Client. Só o id: o servidor revalida tenant, espaço e status
+   * (`applyTicketClientTx`).
+   */
+  clientId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 export type TriageTicketInput = z.infer<typeof triageTicketSchema>;
+
+/** Vínculo do chamado com o Client pelo card, fora da triagem. */
+export const ticketClientLinkSchema = z
+  .object({ clientId: z.string().trim().min(1).max(64).nullable() })
+  .strict();
 
 /**
  * Decisão do responsável sobre o vínculo do chamado com um projeto.

@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { TriagemBlock } from "./TriagemBlock";
 import type { TicketDTO } from "@/lib/tickets/types";
 
@@ -241,5 +247,117 @@ describe("TriagemBlock — evidências à vista de quem decide", () => {
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(/Evidências enviadas/i)).toBeNull();
+  });
+});
+
+describe("TriagemBlock — cliente do chamado", () => {
+  const previa = {
+    preview: {
+      estimatePresetMinutes: [30, 60],
+      hourlyRateCents: 10000,
+      currentExposureCents: 0,
+      limitCents: 500000,
+    },
+  };
+
+  function comClientes(clientLink: Record<string, unknown>) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return { ok: true, json: async () => ({ emailSent: true }) };
+      }
+      if (url.endsWith("/cliente")) {
+        return { ok: true, json: async () => ({ clientLink }) };
+      }
+      return { ok: true, json: async () => previa };
+    });
+  }
+
+  const unicoCliente = {
+    enabled: true,
+    currentClientId: null,
+    suggestedClientId: "c-1",
+    options: [{ id: "c-1", companyName: "MyFamily Brasil", active: true }],
+    lockedReason: null,
+  };
+
+  it("pré-seleciona o único cliente e o envia junto da triagem", async () => {
+    comClientes(unicoCliente);
+    const onTriaged = vi.fn();
+    render(
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[]}
+        onTriaged={onTriaged}
+        canTriage
+      />,
+    );
+
+    const select = await screen.findByLabelText(/^Cliente/);
+    expect(select).toHaveValue("c-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Não faturável" }));
+    fireEvent.change(screen.getByLabelText(/Análise técnica/), {
+      target: { value: "Ajustar o item da lista no SharePoint." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Concluir triagem/ }));
+
+    await waitFor(() => expect(onTriaged).toHaveBeenCalled());
+    const post = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(JSON.parse((post?.[1] as RequestInit).body as string)).toMatchObject(
+      { clientId: "c-1" },
+    );
+  });
+
+  it("escolher 'Sem cliente' envia null e avisa que as horas ficam fora do fechamento", async () => {
+    comClientes(unicoCliente);
+    render(
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage
+      />,
+    );
+
+    const select = await screen.findByLabelText(/^Cliente/);
+    fireEvent.change(select, { target: { value: "" } });
+    expect(screen.getByText(/não entram no fechamento mensal/)).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Não faturável" }));
+    fireEvent.change(screen.getByLabelText(/Análise técnica/), {
+      target: { value: "Ajustar o item da lista no SharePoint." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Concluir triagem/ }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([, init]) => (init as RequestInit | undefined)?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+    const post = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(
+      JSON.parse((post?.[1] as RequestInit).body as string).clientId,
+    ).toBeNull();
+  });
+
+  it("espaço sem carteira de clientes: o campo nem aparece", async () => {
+    comClientes({ ...unicoCliente, enabled: false, options: [] });
+    render(
+      <TriagemBlock
+        ticket={ticket()}
+        attachments={[]}
+        onTriaged={() => {}}
+        canTriage
+      />,
+    );
+
+    await screen.findByLabelText(/Análise técnica/);
+    expect(screen.queryByLabelText(/^Cliente/)).toBeNull();
   });
 });

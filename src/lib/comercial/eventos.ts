@@ -180,7 +180,10 @@ export type CommercialEventType =
   | "ticket.feedback_received"
   // Comunicação manual ao solicitante (2E). Metadata: modelo, situação da
   // entrega e id da fila — nunca o texto, o destinatário ou o payload.
-  | "ticket.communication_sent";
+  | "ticket.communication_sent"
+  // Client do chamado definido ou trocado pela equipe (triagem ou card).
+  // Metadata: só os ids de/para e a origem — nunca o nome da empresa.
+  | "ticket.client_linked";
 
 export interface CommercialEventInput {
   tenantId?: string;

@@ -38,6 +38,7 @@ import { TicketPriorityReclass } from "./TicketPriorityReclass";
 import { ClosureBlock } from "./ClosureBlock";
 import { TicketHistoryTab } from "./TicketHistoryTab";
 import { TicketCommunicationTab } from "./TicketCommunicationTab";
+import { TicketClientLinkEditor } from "./TicketClientLink";
 
 /** onClose inerte enquanto um modal filho está aberto por cima. */
 const ignoreClose = () => {};
@@ -155,9 +156,10 @@ export function TicketDetailModal({
     .filter(Boolean)
     .join(" — ");
 
-  /** Depois de uma decisão de encerramento: o status do select precisa
-   *  acompanhar o servidor, senão "Salvar" reenviaria o status antigo. */
-  async function reloadAfterClosure() {
+  /** Depois de uma decisão de encerramento, da triagem ou de trocar o
+   *  cliente: o status do select precisa acompanhar o servidor, senão
+   *  "Salvar" reenviaria o status antigo — e o card mostra o cliente novo. */
+  async function reloadTicket() {
     const full = await fetch(`/api/painel/tickets/${ticket.id}`);
     if (full.ok) {
       const json = await full.json();
@@ -343,7 +345,7 @@ export function TicketDetailModal({
             attachments={detail?.attachments ?? []}
             key={liveTicket.projectLinkState}
             ticket={liveTicket}
-            onTriaged={onChanged}
+            onTriaged={reloadTicket}
             canTriage={isAdmin}
           />
 
@@ -368,7 +370,7 @@ export function TicketDetailModal({
               status={detail.status}
               cycles={detail.closureCycles ?? []}
               isAdmin={isAdmin}
-              onDecided={reloadAfterClosure}
+              onDecided={reloadTicket}
             />
           )}
 
@@ -383,6 +385,19 @@ export function TicketDetailModal({
                 Cliente: {detail.client.companyName}
               </Link>
             )}
+            {/* Antes da triagem o cliente é escolhido no próprio formulário
+                dela; depois, aqui — para o chamado que ficou sem cliente. */}
+            {isAdmin &&
+              detail &&
+              liveTicket.triageState !== "PENDING_TRIAGE" && (
+                <TicketClientLinkEditor
+                  key={detail.client?.id ?? "sem-cliente"}
+                  ticketId={ticket.id}
+                  hasClient={Boolean(detail.client)}
+                  fieldClassName={fieldCls}
+                  onSaved={reloadTicket}
+                />
+              )}
             <p className="flex items-center gap-2 text-white">
               <User className="h-3.5 w-3.5 text-navy-100/40" />
               {ticket.requesterName}

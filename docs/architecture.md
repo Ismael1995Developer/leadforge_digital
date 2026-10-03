@@ -29,9 +29,11 @@ aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
                                    ▲
                   webhooks         │
     ┌──────────────────┐   HTTP    │        ┌──────────────┐
-    │ gateway/ (WPP)   │───────────┘        │ n8n, Meta,   │
-    │ Baileys+Fastify  │                    │ Mercado Pago │
-    └──────────────────┘                    └──────────────┘
+    │ gateway/ (WPP)   │───────────┘        │ Telegram,    │
+    │ Baileys+Fastify  │                    │ Mercado Pago,│
+    └──────────────────┘                    │ Meta, n8n*   │
+                                            └──────────────┘
+                                            * complementar
 
 ## Camadas e pastas
 
@@ -54,7 +56,8 @@ Duas responsabilidades no mesmo lugar, separadas por convenção:
   | `api/public/*` | cliente final, sem login | token de compartilhamento na URL |
   | `api/machine/*` | n8n aciona o núcleo comercial | `requireMachineAuth` |
   | `api/internal/*` | n8n devolve resultado de job | segredo de ingestão próprio |
-  | `api/cron/*` | agendador externo | header `x-cron-secret` |
+  | `api/cron/*` | agendador interno (ou chamada manual) | header `x-cron-secret` |
+  | `api/webhooks/telegram` | Telegram (bot nativo) | header `X-Telegram-Bot-Api-Secret-Token` |
   | `api/webhooks/*`, `api/whatsapp-webhooks/*` | n8n e gateway | segredo por rota |
   | `api/pagamentos/webhook` | Mercado Pago | assinatura do provedor |
 
@@ -256,6 +259,8 @@ As rotinas:
 `email-horario-comercial` (fila `EmailDeliveryQueue`, global — ver
 `docs/central-de-emails.md`), `fechamento-horas` (rascunho e, se ligado,
 lançamento da conta a receber — ver `docs/financeiro-horas.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
+`notificacoes-telegram` (aviso de ausência pelo bot nativo — ver
+`docs/telegram-ativacao.md`),
 `postiz-dispatch`, `precos-recalculo`, `prospect-scrape-reaper`, `retencao`,
 `tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.
@@ -343,7 +348,8 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 | Mercado Pago | cobrança, checkout, webhook | `src/lib/pagamentos` |
 | WhatsApp (gateway próprio) | sessão Baileys | `gateway/` + `src/lib/whatsapp` |
 | WhatsApp Cloud API | canal oficial | `src/lib/whatsapp/channel` |
-| n8n | automações, jobs, rotinas | `src/lib/n8n`, `api/machine`, `api/internal` |
+| Telegram (bot nativo) | vínculo da conta e aviso operacional (ausência de atividade) | `src/lib/telegram`, `api/webhooks/telegram`, `src/lib/notificacoes/telegramDispatch.ts` |
+| n8n | **complementar**: integrações opcionais com outros sistemas e rotas de máquina legadas — não é requisito do núcleo | `src/lib/n8n`, `api/machine`, `api/internal` |
 | Meta Pixel + CAPI | tracking de conversão | `src/lib/tracking` |
 | Google Analytics | analytics | `src/lib/tracking` |
 | Postiz Cloud | provider opcional de publicação social | `src/lib/social-publications/postiz-*` |
@@ -355,6 +361,16 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 Toda integração é acionada de forma que a falha dela não derrube a ação
 principal: automação, e-mail e webhook são disparados em `try/catch` silencioso
 e registrados na trilha.
+
+**Núcleo × n8n (decisão do proprietário, 2026-10-02).** O motor de
+automações e os canais do núcleo são código da LeadForge: o relógio das
+rotinas é o agendador interno (`src/lib/agendador`), e o Telegram é uma
+integração nativa — webhook, vínculo e entrega no próprio app, falando direto
+com a Bot API (`src/lib/telegram/bot-api.ts`, `fetch`, sem biblioteca de bot).
+O n8n é **complementar**: serve a integrações opcionais com outros sistemas,
+e nenhuma função do núcleo depende dele estar no ar. Não se cria dependência
+nova de n8n. A rota legada `api/internal/notificacoes/telegram/vincular` fica
+até ser removida.
 
 ## Domínios principais
 

@@ -193,6 +193,24 @@ describe("consumeTelegramLinkCode — vínculo (Fase 14/15)", () => {
     expect(updated?.telegramChatId).toBe(chatId1);
   });
 
+  it("o MESMO chat reenviando o código que já consumiu: sucesso idempotente, sem contar falha", async () => {
+    const user = await createTestUser();
+    const { code } = await generateTelegramLinkCode(user.id);
+    const chatId = trackChat("chat-replay");
+    await consumeTelegramLinkCode(code, chatId);
+
+    const replay = await consumeTelegramLinkCode(code, chatId);
+
+    expect(replay).toEqual({ success: true, replay: true });
+    expect(
+      await prisma.telegramChatRateLimit.findUnique({ where: { chatId } }),
+    ).toBeNull();
+    expect(
+      (await prisma.user.findUnique({ where: { id: user.id } }))
+        ?.telegramChatId,
+    ).toBe(chatId);
+  });
+
   it("chatId já vinculado a outro usuário é rejeitado", async () => {
     const owner = await createTestUser();
     const chatId = trackChat("already-linked");

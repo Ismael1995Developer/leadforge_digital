@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Copy, Check } from "lucide-react";
+import { Loader2, Copy, Check, ExternalLink } from "lucide-react";
 import { FaTelegramPlane } from "react-icons/fa";
+import { telegramBotLink } from "@/lib/telegram/config";
 
 type TelegramStatus = "CONNECTED" | "NOT_CONNECTED" | "PENDING";
 
@@ -17,15 +18,22 @@ function formatCountdown(expiresAt: string): string {
 
 /**
  * Card "Telegram" na tela Conta (Fase 14) — mesmo padrão visual/estrutural
- * de `SegurancaCard.tsx` (card + estado + ações). Só o vínculo de identidade
- * (`User.telegramChatId`); nenhuma notificação sai por este canal ainda.
+ * de `SegurancaCard.tsx` (card + estado + ações). Faz o vínculo de identidade
+ * (`User.telegramChatId`); por este canal sai, hoje, só o aviso de ausência
+ * de atividade (`lib/notificacoes/telegramDispatch.ts`).
+ *
+ * `botUsername` vem do servidor (`TELEGRAM_BOT_USERNAME`, já validado). Com
+ * ele, o card mostra o @ do bot e o link `t.me` que já leva o código no
+ * deep link; sem ele, só a instrução genérica.
  */
 export function TelegramCard({
   initialStatus,
   initialExpiresAt,
+  botUsername,
 }: {
   initialStatus: TelegramStatus;
   initialExpiresAt?: string;
+  botUsername: string | null;
 }) {
   const [status, setStatus] = useState<TelegramStatus>(initialStatus);
   const [code, setCode] = useState<string | null>(null);
@@ -127,8 +135,8 @@ export function TelegramCard({
           <h2 className="text-base font-semibold text-white">Telegram</h2>
           <p className="text-xs text-navy-100/50">
             {status === "CONNECTED"
-              ? "Telegram conectado."
-              : "Conecte para receber avisos operacionais no Telegram."}
+              ? "Telegram conectado. Você recebe aqui o aviso de jornada sem tarefa em andamento."
+              : "Conecte para receber no Telegram o aviso de jornada sem tarefa em andamento."}
           </p>
         </div>
       </div>
@@ -189,10 +197,39 @@ export function TelegramCard({
               <p className="text-xs text-navy-100/50">
                 Expira em: <span className="text-white">{countdown}</span>
               </p>
+              {botUsername && (
+                <a
+                  href={telegramBotLink(botUsername, code)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-sky-500 to-sky-400 px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+                >
+                  <FaTelegramPlane className="h-4 w-4" />
+                  Abrir no Telegram
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
               <p className="text-sm text-navy-100/60">
-                Envie{" "}
-                <span className="font-mono text-white">/vincular {code}</span>{" "}
-                para o bot da LeadForge no Telegram.
+                {botUsername ? "Ou envie " : "Envie "}
+                <span className="font-mono text-white">
+                  /vincular {code}
+                </span>{" "}
+                {botUsername ? (
+                  <>
+                    para{" "}
+                    <a
+                      href={telegramBotLink(botUsername)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-sky-300 hover:text-sky-200"
+                    >
+                      @{botUsername}
+                    </a>{" "}
+                    no Telegram.
+                  </>
+                ) : (
+                  "para o bot da LeadForge no Telegram."
+                )}
               </p>
             </>
           ) : (

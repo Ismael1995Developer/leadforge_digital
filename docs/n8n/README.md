@@ -12,12 +12,17 @@
 
 ## Papel do N8N neste projeto — o que entra e o que não entra
 
-**N8N cuida de (a) toda chamada de API externa — com a exceção deliberada do Mercado Pago, que
-fica nativo/direto no código (checkout transparente, sem intermediário) — e (b) do motor de
-automação no formato do sistema quando o destino é OUTRO sistema (WhatsApp e afins).** As rotinas
-de cron abaixo e as rotas de máquina (`/api/machine/*`, ver seção própria) existem justamente
-porque o Next.js não tem agendador próprio nem uma forma nativa de ser acionado por um fluxo que
-vive fora do sistema (conversa de WhatsApp, workflow externo).
+> **Desde 2026-10-02 (decisão do proprietário) o n8n é complementar, não requisito do núcleo.**
+> O motor de automações é código da LeadForge, o relógio das rotinas é o agendador interno, e o
+> Telegram é integração nativa (`src/lib/telegram`, ver `docs/telegram-ativacao.md`) — nenhum
+> deles passa pelo n8n. Não crie dependência nova de n8n; o texto abaixo descreve o que ainda
+> existe por lá.
+
+**N8N cuida de integrações opcionais com OUTROS sistemas quando alguém as configura** — as
+exceções nativas, direto no código, são o Mercado Pago (checkout transparente, sem
+intermediário) e o Telegram (bot nativo). As rotas de máquina (`/api/machine/*`, ver seção
+própria) existem para um fluxo que vive fora do sistema (conversa de WhatsApp, workflow
+externo) acionar o núcleo.
 
 **N8N nunca decide nem executa uma automação puramente interna** — ex.: mudar o estágio de um
 negócio no CRM depois que uma proposta é aprovada. Essa cascata é código direto, síncrono, dentro

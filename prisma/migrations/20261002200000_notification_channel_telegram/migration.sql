@@ -1,0 +1,12 @@
+-- Canal TELEGRAM para NotificationDelivery (entrega pelo bot nativo).
+-- Aditiva: nenhuma linha existente muda, nenhuma coluna nova.
+-- `IF NOT EXISTS`: reaplicar num banco que já tem o valor não falha.
+--
+-- Reversão (o Postgres não remove valor de enum; fazer em migration nova):
+--   DELETE FROM "NotificationDelivery" WHERE "channel" = 'TELEGRAM';
+--   ALTER TYPE "NotificationChannel" RENAME TO "NotificationChannel_old";
+--   CREATE TYPE "NotificationChannel" AS ENUM ('EMAIL');
+--   ALTER TABLE "NotificationDelivery" ALTER COLUMN "channel"
+--     TYPE "NotificationChannel" USING ("channel"::text::"NotificationChannel");
+--   DROP TYPE "NotificationChannel_old";
+ALTER TYPE "NotificationChannel" ADD VALUE IF NOT EXISTS 'TELEGRAM';

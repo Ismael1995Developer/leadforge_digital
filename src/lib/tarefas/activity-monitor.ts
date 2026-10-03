@@ -93,10 +93,11 @@ export async function upsertActivityMonitorSettings(
 // ---------------------------------------------------------------------------
 // Evento reutilizável — a partir da Fase 11 (Central de Notificações), a
 // abstração cria a notificação INTERNA persistente (`Notification`, ver
-// lib/notificacoes). Canais externos de verdade (Telegram/e-mail/push) ainda
-// não existem — o único ponto de extensão continua sendo
-// `emitActivityMissingEvent`; trocar/adicionar um dispatcher de canal real
-// não muda nada em `runActivityMonitorSweep` nem em `evaluateUserActivity`.
+// lib/notificacoes). Os canais externos (e-mail e Telegram) entregam essa
+// Notification depois, cada um no seu cron (`lib/notificacoes/
+// emailDispatch.ts` e `telegramDispatch.ts`) — nada aqui espera por eles, e
+// adicionar outro canal não muda `runActivityMonitorSweep` nem
+// `evaluateUserActivity`.
 // ---------------------------------------------------------------------------
 
 export const TASK_ACTIVITY_MISSING_EVENT = "task.activity_missing" as const;

@@ -242,7 +242,7 @@ export async function markAllNotificationsRead(
 // ---------------------------------------------------------------------------
 // Entrega por canal (Fase 13) — `NotificationDelivery` é deliberadamente uma
 // entidade separada de `Notification` (não campos `emailSentAt`/`emailStatus`
-// direto nela): cada canal (hoje só EMAIL) tem seu próprio status/tentativas/
+// direto nela): cada canal (EMAIL e TELEGRAM) tem seu próprio status/tentativas/
 // erro, sem a tabela de notificações virar uma coleção de colunas por canal
 // à medida que novos canais (Telegram, Web Push) forem chegando.
 // ---------------------------------------------------------------------------
@@ -253,12 +253,16 @@ export async function markAllNotificationsRead(
  * com sucesso nem esgotada (`SENT`, ou `FAILED` com `attempts >= maxAttempts`).
  * Uma notificação SEM nenhuma linha de entrega ainda (nunca tentada) também é
  * elegível, por definição de `deliveries: { none: ... } `.
+ *
+ * `createdAfter` (opcional) limita a idade: um canal de mensagem curta não
+ * tem por que reavaliar, a cada varredura, notificações de dias atrás.
  */
 export async function findEligibleNotificationsForChannel(params: {
   space: string;
   type: string;
   channel: NotificationChannel;
   createdBefore: Date;
+  createdAfter?: Date;
   maxAttempts: number;
 }): Promise<Notification[]> {
   return prisma.notification.findMany({
@@ -266,7 +270,10 @@ export async function findEligibleNotificationsForChannel(params: {
       tenantId: TENANT_ID,
       space: params.space,
       type: params.type,
-      createdAt: { lte: params.createdBefore },
+      createdAt: {
+        lte: params.createdBefore,
+        ...(params.createdAfter ? { gte: params.createdAfter } : {}),
+      },
       deliveries: {
         none: {
           channel: params.channel,
@@ -309,6 +316,37 @@ export async function claimDelivery(
     }
     throw err;
   }
+}
+
+/**
+ * Reserva a PRÓXIMA tentativa de envio da entrega — compare-and-swap no
+ * banco. `claimDelivery` garante uma linha por notificação+canal, mas não
+ * impede duas varreduras de enviarem pela mesma linha ao mesmo tempo; esta
+ * reserva impede: só um `updateMany` encontra a linha livre e marca
+ * `attemptedAt`. A linha volta a ficar livre `leaseMs` depois da última
+ * tentativa — é também o intervalo mínimo entre um retry e outro.
+ *
+ * `true` = esta chamada pode enviar. `false` = já entregue, tentativas
+ * esgotadas, ou outra execução tentou há menos de `leaseMs`.
+ */
+export async function reserveDeliveryAttempt(
+  id: string,
+  opts: { maxAttempts: number; leaseMs: number; now?: Date },
+): Promise<boolean> {
+  const now = opts.now ?? new Date();
+  const { count } = await prisma.notificationDelivery.updateMany({
+    where: {
+      id,
+      status: { not: "SENT" },
+      attempts: { lt: opts.maxAttempts },
+      OR: [
+        { attemptedAt: null },
+        { attemptedAt: { lt: new Date(now.getTime() - opts.leaseMs) } },
+      ],
+    },
+    data: { attemptedAt: now },
+  });
+  return count === 1;
 }
 
 export async function markDeliverySent(id: string): Promise<void> {

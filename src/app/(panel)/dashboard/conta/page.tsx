@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
 import { TelegramCard } from "@/components/panel/conta/TelegramCard";
 import { getTelegramLinkStatus } from "@/lib/telegram/link";
+import { normalizeBotUsername } from "@/lib/telegram/config";
 import { PanelPage } from "@/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +51,7 @@ export default async function ContaPage() {
         <TelegramCard
           initialStatus={telegramStatus.status}
           initialExpiresAt={telegramStatus.expiresAt}
+          botUsername={normalizeBotUsername(process.env.TELEGRAM_BOT_USERNAME)}
         />
       </div>
     </PanelPage>

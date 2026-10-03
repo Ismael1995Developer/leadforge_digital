@@ -400,11 +400,12 @@ model Notification {
   @@index([type, createdAt])
 }
 
-// Canal de entrega externo de uma Notification (Fase 13) — só EMAIL por
-// enquanto; Telegram/Web Push entram como novos valores do enum quando
-// existirem, sem precisar de outra tabela.
+// Canal de entrega externo de uma Notification (Fase 13). TELEGRAM é o bot
+// nativo (`lib/notificacoes/telegramDispatch.ts`); Web Push entra como novo
+// valor quando existir, sem precisar de outra tabela.
 enum NotificationChannel {
   EMAIL
+  TELEGRAM
 }
 
 enum NotificationDeliveryStatus {

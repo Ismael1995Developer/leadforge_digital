@@ -55,7 +55,7 @@ export interface EmailEscalationResult {
   errors: string[];
 }
 
-function meuDiaUrl(): string {
+export function meuDiaUrl(): string {
   const base = (
     process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "") ||
     "https://leadforgedigital.com.br"
@@ -63,12 +63,14 @@ function meuDiaUrl(): string {
   return `${base}/dashboard/meu-dia`;
 }
 
-interface ActivityMissingMetadata {
+export interface ActivityMissingMetadata {
   minutesIdle?: number;
   idleSince?: string;
 }
 
-function readMetadata(notification: Notification): ActivityMissingMetadata {
+export function readMetadata(
+  notification: Notification,
+): ActivityMissingMetadata {
   const raw = notification.metadata;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return raw as ActivityMissingMetadata;
@@ -82,7 +84,7 @@ function readMetadata(notification: Notification): ActivityMissingMetadata {
  * `clearActivityAlert`). Alerta com `idleSince` DIFERENTE = já é outro
  * episódio de ausência; o desta Notification acabou.
  */
-async function isActivityStillIdle(
+export async function isActivityStillIdle(
   userId: string,
   space: SpaceId,
   idleSinceIso: string,

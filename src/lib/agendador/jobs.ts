@@ -26,6 +26,7 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "email-horario-comercial", schedule: { every: 5 } },
   { key: "tarefas-atividade", schedule: { every: 5 } },
   { key: "notificacoes-email", schedule: { every: 5 } },
+  { key: "notificacoes-telegram", schedule: { every: 5 } },
   { key: "wa-flows", schedule: { every: 5 } },
   { key: "postiz-dispatch", schedule: { every: 5 } },
   { key: "prospect-scrape-reaper", schedule: { every: 10 } },

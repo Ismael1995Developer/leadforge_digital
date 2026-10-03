@@ -35,6 +35,10 @@ import {
   installSmtpNetworkGuard,
   neutralizeSmtp,
 } from "./test/guard-smtp";
+import {
+  assertNoTelegramGuardAttempts,
+  neutralizeTelegram,
+} from "./test/guard-telegram";
 
 const { url, blocked } = resolveTestDatabaseUrl(process.env.TEST_DATABASE_URL);
 process.env.DATABASE_URL = url;
@@ -48,6 +52,12 @@ installSmtpNetworkGuard();
 // aqui, o dos hooks do arquivo (beforeAll/afterAll) no fim.
 afterEach(() => assertNoSmtpGuardAttempts("Este teste"));
 afterAll(() => assertNoSmtpGuardAttempts("Um hook deste arquivo"));
+
+// Nem a Bot API real do Telegram (ver test/guard-telegram.ts): sem o token do
+// `.env`, e quem chegar ao cliente sem transporte injetado é reprovado.
+neutralizeTelegram(process.env);
+afterEach(() => assertNoTelegramGuardAttempts("Este teste"));
+afterAll(() => assertNoTelegramGuardAttempts("Um hook deste arquivo"));
 
 // E-mail com horário comercial: a decisão "envia agora ou enfileira" não pode
 // depender da hora em que a suíte roda. Por padrão o expediente está ABERTO;

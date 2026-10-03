@@ -1,6 +1,6 @@
 /**
- * Vínculo `User` ↔ Telegram `chatId` (Fase 14) — só a identidade, ainda sem
- * envio de notificação por este canal. Mesma disciplina segura de
+ * Vínculo `User` ↔ Telegram `chatId` (Fase 14) — só a identidade; o envio
+ * pelo canal mora em `lib/notificacoes/telegramDispatch.ts`. Mesma disciplina segura de
  * `lib/auth/reset.ts` (só o HASH do código fica gravado; o valor cru só
  * existe na resposta HTTP que o dono autenticado recebe uma vez).
  *
@@ -165,7 +165,8 @@ export type TelegramLinkFailureReason =
   | "chat_already_linked";
 
 export type TelegramLinkResult =
-  | { success: true }
+  /** `replay`: o MESMO chat reenviou um código que ele próprio já consumiu. */
+  | { success: true; replay?: true }
   | { success: false; reason: TelegramLinkFailureReason };
 
 /**
@@ -188,7 +189,8 @@ export type TelegramLinkResult =
  * que o `chatId` não pertence a OUTRO usuário — tudo numa única transação
  * ("Tudo transacional" — nunca marca usado sem vincular, nem o contrário).
  * Nunca lança por regra de negócio — o resultado tipado é que decide o que o
- * caller (rota do N8N) responde.
+ * caller responde (o webhook nativo, `lib/telegram/webhook.ts`; ou a rota
+ * legada do n8n, a remover).
  */
 export async function consumeTelegramLinkCode(
   code: string,
@@ -219,6 +221,18 @@ export async function consumeTelegramLinkCode(
         return { success: false, reason: "invalid" };
       }
       if (token.usedAt) {
+        // Reentrega do MESMO chat que já consumiu este código (o Telegram
+        // repete o update quando a resposta do webhook falha; o usuário toca
+        // duas vezes): o vínculo já está feito. Sucesso idempotente, sem
+        // contar como tentativa errada — senão cada reentrega empurraria o
+        // chat para o rate limit. Vindo de OUTRO chat, continua "used".
+        const owner = await tx.user.findUnique({
+          where: { id: token.userId },
+          select: { telegramChatId: true },
+        });
+        if (owner?.telegramChatId === chatId) {
+          return { success: true, replay: true };
+        }
         await recordChatFailure(tx, chatId);
         return { success: false, reason: "used" };
       }

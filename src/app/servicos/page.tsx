@@ -137,8 +137,7 @@ export default function ServicosPage() {
               pago e SEO), <strong className="text-white">converter</strong>{" "}
               (sites e landing pages) e{" "}
               <strong className="text-white">atender</strong> (CRM, WhatsApp com
-              IA e automação), com atendimento presencial e remoto. Escolha por
-              onde começar.
+              IA e automação). Escolha por onde começar.
             </p>
 
             <div className="pt-2">

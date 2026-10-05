@@ -55,9 +55,11 @@ export const EMPRESA = {
 
   /**
    * Endereço confirmado pelo responsável (logradouro em 01/08/2026; número
-   * 237 em 05/10/2026). O projeto tinha um segundo endereço conflitante
-   * ("Rua Henrique Leonard, 645 — CEP 95020-000"), herdado do portfólio
-   * pessoal antigo e exibido na página de cookies; foi descartado.
+   * 237 e ausência de atendimento no local em 05/10/2026). Sem bairro.
+   * A empresa não recebe cliente neste endereço — não publicar copy de
+   * "atendimento presencial". Horário em `atendimento` é de operação remota.
+   * O projeto tinha um segundo endereço conflitante ("Rua Henrique Leonard,
+   * 645 — CEP 95020-000"), herdado do portfólio pessoal antigo; foi descartado.
    */
   endereco: {
     rua: "Rua Santo Dalfovo, 237",
@@ -70,9 +72,9 @@ export const EMPRESA = {
 
   geo: { latitude: -29.1678, longitude: -51.1794 },
 
-  /** Endereço em uma linha, para exibir na interface. */
+  /** Endereço em uma linha, para exibir na interface (NAP, sem bairro). */
   get enderecoExibicao(): string {
-    return `${this.endereco.rua} — ${this.endereco.cidade}, ${this.endereco.estado}`;
+    return `${this.endereco.rua} — CEP ${this.endereco.cep} — ${this.endereco.cidade}, ${this.endereco.estado}`;
   },
 
   /**

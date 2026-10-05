@@ -1,7 +1,9 @@
 import { Metadata } from "next";
 import { Container } from "../../../components/ui/Container";
 import { Section } from "../../../components/ui/Section";
-import { EMPRESA } from "@/lib/site";
+import { EMPRESA, absoluteUrl } from "@/lib/site";
+
+const PAGE_PATH = "/politicas/cookies";
 
 export const metadata: Metadata = {
   // Antes trazia a identidade antiga do portfólio pessoal ("José Ismael
@@ -9,7 +11,9 @@ export const metadata: Metadata = {
   title: "Política de Cookies",
   description:
     "Como a LeadForge Digital usa cookies neste site: quais tipos são utilizados, para que servem e como você pode gerenciar suas preferências.",
-  alternates: { canonical: "/politicas/cookies" },
+  alternates: { canonical: PAGE_PATH },
+  // Sem openGraph.url próprio, o layout raiz publica og:url da home.
+  openGraph: { url: absoluteUrl(PAGE_PATH) },
 };
 
 export default function PoliticaCookies() {

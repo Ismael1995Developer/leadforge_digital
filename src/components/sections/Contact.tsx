@@ -354,7 +354,7 @@ export function Contact() {
                       Caxias do Sul, RS
                     </p>
                     <p className="text-zinc-500 dark:text-zinc-500">
-                      Rua Santo Dalfovo — Atendimento presencial e remoto
+                      {EMPRESA.endereco.rua} — Atendimento presencial e remoto
                     </p>
                   </div>
                 </div>

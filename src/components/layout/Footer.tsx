@@ -54,10 +54,13 @@ export function Footer() {
                 </span>
               </span>
             </Link>
-            <p className="mb-6 max-w-sm text-navy-100/70">
+            <p className="mb-4 max-w-sm text-navy-100/70">
               Agência de marketing e desenvolvimento: geração de leads, gestão
               de tráfego, criação de sites e automações para transformar
               presença digital em resultado.
+            </p>
+            <p className="mb-6 max-w-sm text-sm text-navy-100/60">
+              {EMPRESA.enderecoExibicao}
             </p>
             <div className="flex space-x-4">
               <a

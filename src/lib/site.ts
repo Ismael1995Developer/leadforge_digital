@@ -54,17 +54,13 @@ export const EMPRESA = {
   whatsapp: PLATAFORMA.whatsapp,
 
   /**
-   * Endereço confirmado pelo responsável em 01/08/2026. O projeto tinha um
-   * segundo endereço conflitante ("Rua Henrique Leonard, 645 — CEP
-   * 95020-000"), herdado do portfólio pessoal antigo e exibido na página de
-   * cookies; foi descartado.
-   *
-   * Pendente: o número do logradouro, que não consta em nenhum lugar do
-   * projeto. Sem ele o `streetAddress` fica incompleto para o Google Business
-   * Profile — completar quando disponível.
+   * Endereço confirmado pelo responsável (logradouro em 01/08/2026; número
+   * 237 em 05/10/2026). O projeto tinha um segundo endereço conflitante
+   * ("Rua Henrique Leonard, 645 — CEP 95020-000"), herdado do portfólio
+   * pessoal antigo e exibido na página de cookies; foi descartado.
    */
   endereco: {
-    rua: "Rua Santo Dalfovo",
+    rua: "Rua Santo Dalfovo, 237",
     cidade: "Caxias do Sul",
     estado: "RS",
     estadoExtenso: "Rio Grande do Sul",
@@ -79,10 +75,15 @@ export const EMPRESA = {
     return `${this.endereco.rua} — ${this.endereco.cidade}, ${this.endereco.estado}`;
   },
 
-  /** Perfis oficiais — sinal de autoridade para busca e para respostas de IA. */
+  /**
+   * Perfis oficiais — sinal de autoridade para busca e para respostas de IA.
+   * Maps é URL de busca do endereço confirmado: ainda não há ficha oficial
+   * de Google Business Profile para publicar.
+   */
   perfis: [
     "https://www.instagram.com/leadforge_digitalbrasil/",
     "https://www.linkedin.com/in/joseismaelcorreia/",
+    "https://www.google.com/maps/search/?api=1&query=Rua+Santo+Dalfovo,+237,+Caxias+do+Sul,+RS+95080-330",
   ],
 
   atendimento: {

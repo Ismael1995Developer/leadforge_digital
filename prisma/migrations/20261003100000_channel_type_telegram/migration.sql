@@ -1,0 +1,23 @@
+-- Canal TELEGRAM no núcleo genérico de atendimento (ChannelAccount/Contact/
+-- Conversation/Message). Só valores de enum novos: nenhuma linha existente
+-- muda, nenhuma coluna nova. Migration própria porque o Postgres não deixa
+-- USAR um valor de enum na mesma transação em que ele foi adicionado.
+-- `IF NOT EXISTS`: reaplicar num banco que já tem o valor não falha.
+--
+-- Reversão (o Postgres não remove valor de enum; fazer em migration nova,
+-- depois de apagar as contas de Telegram — Contact/Conversation/Message caem
+-- junto pelo ON DELETE CASCADE de ChannelAccount):
+--   DELETE FROM "ChannelAccount"
+--    WHERE "channel" = 'TELEGRAM' OR "provider" = 'TELEGRAM_BOT_API';
+--   ALTER TYPE "ChannelType" RENAME TO "ChannelType_old";
+--   CREATE TYPE "ChannelType" AS ENUM ('WHATSAPP');
+--   ALTER TABLE "ChannelAccount" ALTER COLUMN "channel"
+--     TYPE "ChannelType" USING ("channel"::text::"ChannelType");
+--   DROP TYPE "ChannelType_old";
+--   ALTER TYPE "ChannelProviderType" RENAME TO "ChannelProviderType_old";
+--   CREATE TYPE "ChannelProviderType" AS ENUM ('WHATSAPP_GATEWAY', 'WHATSAPP_CLOUD_API');
+--   ALTER TABLE "ChannelAccount" ALTER COLUMN "provider"
+--     TYPE "ChannelProviderType" USING ("provider"::text::"ChannelProviderType");
+--   DROP TYPE "ChannelProviderType_old";
+ALTER TYPE "ChannelType" ADD VALUE IF NOT EXISTS 'TELEGRAM';
+ALTER TYPE "ChannelProviderType" ADD VALUE IF NOT EXISTS 'TELEGRAM_BOT_API';

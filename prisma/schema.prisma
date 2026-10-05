@@ -4341,13 +4341,18 @@ model WaMessage {
 // ---------- CANAIS: CONTRATO OMNICHANNEL ----------
 // Modelos genéricos convivem com Wa* durante a migração. Os campos legacy*
 // permitem provar o backfill e fazer rollback sem perder a origem.
+// TELEGRAM: bot de ATENDIMENTO (cliente final), separado do bot de avisos da
+// equipe (`User.telegramChatId`/NotificationDelivery) — identidades distintas,
+// nunca cruzadas. O Space de uma conta TELEGRAM vem sempre desta linha.
 enum ChannelType {
   WHATSAPP
+  TELEGRAM
 }
 
 enum ChannelProviderType {
   WHATSAPP_GATEWAY
   WHATSAPP_CLOUD_API
+  TELEGRAM_BOT_API
 }
 
 enum ChannelConversationStatus {
@@ -4452,6 +4457,17 @@ model Message {
   deliveryStatus    ChannelDeliveryStatus   @default(UNKNOWN)
   payload           Json?
   legacyWaMessageId String?                 @unique
+  // Autoria (só em OUTBOUND) — mesmo padrão de WaMessage.sender*: soft
+  // reference ao User (sem relação, para não impedir exclusão de usuário) e
+  // snapshot do nome no envio. Nulos no dual-write do WhatsApp e em mensagens
+  // recebidas: a UI não infere autor.
+  senderUserId      String?
+  senderName        String?
+  senderType        String? // ChannelSenderType (src/lib/channels/provider.ts) — evolui sem migration
+  // Chave de idempotência do envio pelo painel (duplo clique / reenvio da
+  // mesma ação). Única por conversa; nula em tudo que não nasce no painel
+  // (Postgres trata NULLs como distintos no índice único).
+  idempotencyKey    String?
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
@@ -4459,6 +4475,7 @@ model Message {
   conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([conversationId, externalId])
+  @@unique([conversationId, idempotencyKey])
   @@index([tenantId, space, conversationId, sentAt])
 }
 

@@ -1,4 +1,4 @@
-import { Playfair_Display } from "next/font/google";
+import localFont from "next/font/local";
 import {
   ArrowRight,
   CalendarCheck,
@@ -16,10 +16,42 @@ import {
 import type { DemoLandingPage } from "@/content/demoLandingPages";
 import { DemoActionNote, DemoBar, DemoLeadForgeCta } from "./DemoChrome";
 
-const display = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  style: ["normal", "italic"],
+// Playfair Display self-hosted (OFL). `next/font/google` baixa o CSS no
+// `next build` e o loader quebra com TypeError (null[1]) quando a resposta
+// vem vazia/malformada — flaky no CI. Arquivos locais evitam essa rede.
+const display = localFont({
+  src: [
+    {
+      path: "./fonts/playfair-display-latin-500-normal.woff2",
+      weight: "500",
+      style: "normal",
+    },
+    {
+      path: "./fonts/playfair-display-latin-600-normal.woff2",
+      weight: "600",
+      style: "normal",
+    },
+    {
+      path: "./fonts/playfair-display-latin-700-normal.woff2",
+      weight: "700",
+      style: "normal",
+    },
+    {
+      path: "./fonts/playfair-display-latin-500-italic.woff2",
+      weight: "500",
+      style: "italic",
+    },
+    {
+      path: "./fonts/playfair-display-latin-600-italic.woff2",
+      weight: "600",
+      style: "italic",
+    },
+    {
+      path: "./fonts/playfair-display-latin-700-italic.woff2",
+      weight: "700",
+      style: "italic",
+    },
+  ],
   display: "swap",
 });
 

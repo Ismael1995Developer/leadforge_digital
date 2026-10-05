@@ -15,7 +15,7 @@ interface CloudApiSendResponse {
  * ChannelAccount.externalId; token e versão ficam apenas no secret store/.env.
  * Este código só é chamado após uma ação explícita de envio do usuário.
  */
-export class WhatsAppCloudApiProvider implements ChannelProvider {
+export class WhatsAppCloudApiProvider implements ChannelProvider<WaMessage> {
   readonly provider = "WHATSAPP_CLOUD_API" as const;
 
   constructor(readonly accountExternalId: string) {}

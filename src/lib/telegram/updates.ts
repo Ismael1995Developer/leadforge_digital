@@ -13,15 +13,20 @@ import type { TelegramLinkFailureReason } from "./link";
 /** Teto do texto de uma mensagem no Telegram. */
 export const TELEGRAM_MAX_TEXT = 4096;
 
+/** `update_id` e `chat` — o mesmo contrato para o vínculo e para o
+ *  atendimento (`./inbound.ts`). */
+export const telegramUpdateIdSchema = z.number().int().nonnegative().safe();
+export const telegramChatSchema = z.object({
+  id: z.number().int().safe(),
+  type: z.string().max(32),
+});
+
 export const telegramUpdateSchema = z.object({
-  update_id: z.number().int().nonnegative().safe(),
+  update_id: telegramUpdateIdSchema,
   message: z
     .object({
       message_id: z.number().int(),
-      chat: z.object({
-        id: z.number().int().safe(),
-        type: z.string().max(32),
-      }),
+      chat: telegramChatSchema,
       text: z.string().max(TELEGRAM_MAX_TEXT).optional(),
     })
     .optional(),

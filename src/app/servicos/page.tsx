@@ -17,9 +17,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "serviços de marketing digital".
   // Secundárias: agência de marketing digital, automação comercial,
   // criação de sites, tráfego pago, CRM, IA para empresas.
-  title: "Serviços de Marketing Digital, Sites e Automação",
+  title: "Serviços de Marketing Digital, Sites e Automação em Caxias do Sul",
   description:
-    "Conheça os serviços da LeadForge Digital: tráfego pago, criação de sites, WordPress, CRM com IA no WhatsApp e automação de processos para pequenas empresas da Serra Gaúcha.",
+    "Conheça os serviços da LeadForge Digital em Caxias do Sul: tráfego pago, criação de sites, WordPress, CRM com IA no WhatsApp e automação de processos para pequenas empresas da Serra Gaúcha.",
   keywords: [
     "serviços de marketing digital",
     "agência de marketing digital",
@@ -36,10 +36,14 @@ export const metadata: Metadata = {
     siteName: EMPRESA.nome,
     url: PAGE_PATH,
     title:
-      "Serviços de Marketing Digital, Sites e Automação | LeadForge Digital",
+      "Serviços de Marketing Digital, Sites e Automação em Caxias do Sul | LeadForge Digital",
     description:
-      "Tráfego pago, criação de sites, WordPress, CRM com IA no WhatsApp e automação de processos para pequenas empresas.",
+      "Tráfego pago, criação de sites, WordPress, CRM com IA no WhatsApp e automação de processos para pequenas empresas de Caxias do Sul.",
     images: ["/og-image.jpg"],
+  },
+  twitter: {
+    title:
+      "Serviços de Marketing Digital, Sites e Automação em Caxias do Sul | LeadForge Digital",
   },
 };
 
@@ -133,8 +137,7 @@ export default function ServicosPage() {
               pago e SEO), <strong className="text-white">converter</strong>{" "}
               (sites e landing pages) e{" "}
               <strong className="text-white">atender</strong> (CRM, WhatsApp com
-              IA e automação), com atendimento presencial e remoto. Escolha por
-              onde começar.
+              IA e automação). Escolha por onde começar.
             </p>
 
             <div className="pt-2">

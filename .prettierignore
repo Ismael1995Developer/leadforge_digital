@@ -31,3 +31,6 @@ gateway/
 
 # Worker de prospecção — projeto Python separado, sem parser Prettier pra .py
 workers/
+
+# Fontes OFL self-hosted do demo (woff2 + licença, sem parser)
+src/components/portfolio-demos/fonts/

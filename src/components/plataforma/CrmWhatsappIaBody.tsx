@@ -48,6 +48,7 @@ import {
   getVideoDemoConfig,
   getPlatformVideosConfig,
 } from "@/lib/provaSocial/repository";
+import { AREA_ATENDIDA, EMPRESA } from "@/lib/site";
 
 /**
  * Substitui a resposta estática de "Quanto custa a plataforma?" por uma
@@ -176,6 +177,16 @@ export async function CrmWhatsappIaBody({
       "@type": "Organization",
       name: "LeadForge Digital",
       url: BASE_URL,
+    },
+    areaServed: [
+      { "@type": "City", name: AREA_ATENDIDA.cidade },
+      { "@type": "State", name: AREA_ATENDIDA.estado },
+      { "@type": "Country", name: AREA_ATENDIDA.pais },
+    ],
+    geo: {
+      "@type": "GeoCoordinates",
+      latitude: EMPRESA.geo.latitude,
+      longitude: EMPRESA.geo.longitude,
     },
     offers: sitePackages
       .filter((pkg) => pkg.price != null)

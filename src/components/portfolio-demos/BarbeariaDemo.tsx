@@ -157,8 +157,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
               <h1
                 className={`${display.className} mt-6 text-6xl font-bold uppercase leading-[0.95] text-white sm:text-7xl lg:text-8xl`}
               >
-                Estilo que
-                <br />
+                Estilo que <br />
                 <span className="text-amber-400">se nota.</span>
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-zinc-400">

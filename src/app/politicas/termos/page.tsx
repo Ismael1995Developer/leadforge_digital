@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { FileText, Mail, Phone, AlertTriangle } from "lucide-react";
-import { EMPRESA } from "@/lib/site";
+import { EMPRESA, absoluteUrl } from "@/lib/site";
+
+const PAGE_PATH = "/politicas/termos";
 
 // Sem metadata própria, esta página herdava o title da home — dois endereços
 // diferentes competindo com o mesmo título no índice do Google.
@@ -8,7 +10,9 @@ export const metadata: Metadata = {
   title: "Termos de Uso",
   description:
     "Condições de uso do site da LeadForge Digital: regras de navegação, propriedade intelectual, responsabilidades e canais de contato.",
-  alternates: { canonical: "/politicas/termos" },
+  alternates: { canonical: PAGE_PATH },
+  // Sem openGraph.url próprio, o layout raiz publica og:url da home.
+  openGraph: { url: absoluteUrl(PAGE_PATH) },
 };
 
 export default function TermosDeUso() {

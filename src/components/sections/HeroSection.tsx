@@ -63,7 +63,7 @@ export function HeroSection() {
             A LeadForge Digital ajuda salões, clínicas, escritórios de
             advocacia, pet shops e comércio local a serem encontrados na
             internet, receberem mais pedidos de orçamento e responderem cada
-            cliente sem perder conversas. Atendimento presencial e remoto.
+            cliente sem perder conversas.
           </p>
 
           <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">

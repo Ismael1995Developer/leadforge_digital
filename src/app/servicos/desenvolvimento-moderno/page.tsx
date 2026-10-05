@@ -20,9 +20,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "criação de sites profissionais".
   // Secundárias: desenvolvimento de sites, criação de landing pages,
   // sites em Next.js, SEO para empresas, performance web.
-  title: "Criação de Sites Profissionais e Landing Pages",
+  title: "Criação de Sites Profissionais e Landing Pages em Caxias do Sul",
   description:
-    "Criação de sites profissionais e landing pages em Next.js e React: carregamento rápido, estrutura preparada para SEO e foco em converter visita em contato. Peça um orçamento.",
+    "Criação de sites profissionais e landing pages em Caxias do Sul com Next.js e React: carregamento rápido, estrutura preparada para SEO e foco em converter visita em contato. Peça um orçamento.",
   keywords: [
     "criação de sites profissionais",
     "desenvolvimento de sites",
@@ -38,10 +38,15 @@ export const metadata: Metadata = {
     locale: "pt_BR",
     siteName: EMPRESA.nome,
     url: PAGE_PATH,
-    title: "Criação de Sites Profissionais e Landing Pages | LeadForge Digital",
+    title:
+      "Criação de Sites Profissionais e Landing Pages em Caxias do Sul | LeadForge Digital",
     description:
       "Sites, landing pages e aplicações rápidas e otimizadas com Next.js e React, focadas em performance, SEO e conversão.",
     images: ["/og-image.jpg"],
+  },
+  twitter: {
+    title:
+      "Criação de Sites Profissionais e Landing Pages em Caxias do Sul | LeadForge Digital",
   },
 };
 

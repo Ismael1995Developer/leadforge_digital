@@ -16,9 +16,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "criação de sites em WordPress".
   // Secundárias: manutenção de sites WordPress, site institucional, blog,
   // WooCommerce, SEO para empresas.
-  title: "Criação e Manutenção de Sites em WordPress",
+  title: "Criação e Manutenção de Sites em WordPress em Caxias do Sul",
   description:
-    "Criação e manutenção de sites em WordPress: institucionais, blogs e lojas WooCommerce, otimizados para o Google e fáceis de atualizar sem depender de código.",
+    "Criação e manutenção de sites em WordPress em Caxias do Sul: institucionais, blogs e lojas WooCommerce, otimizados para o Google e fáceis de atualizar sem depender de código.",
   keywords: [
     "criação de sites em WordPress",
     "manutenção de sites WordPress",
@@ -33,10 +33,15 @@ export const metadata: Metadata = {
     locale: "pt_BR",
     siteName: EMPRESA.nome,
     url: PAGE_PATH,
-    title: "Criação e Manutenção de Sites em WordPress | LeadForge Digital",
+    title:
+      "Criação e Manutenção de Sites em WordPress em Caxias do Sul | LeadForge Digital",
     description:
       "Sites institucionais, blogs e lojas em WordPress, com foco em SEO, velocidade e autonomia para o cliente.",
     images: ["/og-image.jpg"],
+  },
+  twitter: {
+    title:
+      "Criação e Manutenção de Sites em WordPress em Caxias do Sul | LeadForge Digital",
   },
 };
 

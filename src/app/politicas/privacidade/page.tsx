@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Shield, Mail, Phone } from "lucide-react";
-import { EMPRESA } from "@/lib/site";
+import { EMPRESA, absoluteUrl } from "@/lib/site";
+
+const PAGE_PATH = "/politicas/privacidade";
 
 // Sem metadata própria, esta página herdava o title da home — dois endereços
 // diferentes competindo com o mesmo título no índice do Google.
@@ -8,7 +10,9 @@ export const metadata: Metadata = {
   title: "Política de Privacidade",
   description:
     "Como a LeadForge Digital coleta, usa e protege os dados pessoais de quem navega no site e solicita orçamento, em conformidade com a LGPD.",
-  alternates: { canonical: "/politicas/privacidade" },
+  alternates: { canonical: PAGE_PATH },
+  // Sem openGraph.url próprio, o layout raiz publica og:url da home.
+  openGraph: { url: absoluteUrl(PAGE_PATH) },
 };
 
 export default function PoliticaPrivacidade() {

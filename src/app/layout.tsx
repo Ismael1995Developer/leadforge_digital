@@ -99,8 +99,9 @@ export const metadata: Metadata = {
     ICBM: "-29.1678, -51.1794",
   },
   // Meta tags de verificação de propriedade (Search Console, Bing, Yandex,
-  // Facebook/Meta Business) — cada uma só aparece se a env var correspondente
-  // estiver setada (ver src/lib/tracking/config.ts).
+  // Facebook/Meta Business). Bing tem fallback público em
+  // META_VERIFICATIONS.bing; as demais só aparecem se a env var estiver
+  // setada (ver src/lib/tracking/config.ts).
   verification: {
     google: META_VERIFICATIONS.google || undefined,
     other: {

@@ -32,7 +32,12 @@ export const GOOGLE_SEARCH_CONSOLE_VERIFICATION =
 // Verificações de propriedade do site (meta tags)
 export const META_VERIFICATIONS = {
   google: process.env.NEXT_PUBLIC_GOOGLE_SEARCH_CONSOLE || "",
-  bing: process.env.NEXT_PUBLIC_BING_VERIFICATION || "",
+  // Código público do Bing Webmaster (aparece no HTML). Fallback mantém
+  // leadforgedigital.com.br verificável sem build-arg no Hostinger;
+  // NEXT_PUBLIC_BING_VERIFICATION ainda sobrescreve em staging.
+  bing:
+    process.env.NEXT_PUBLIC_BING_VERIFICATION ||
+    "BF683DFFE6FBC46D904679C85BA255CA",
   yandex: process.env.NEXT_PUBLIC_YANDEX_VERIFICATION || "",
   facebook: process.env.NEXT_PUBLIC_FACEBOOK_VERIFICATION || "",
 } as const;

@@ -30,6 +30,7 @@ import { logWarn } from "@/lib/observability/logger";
 import { findOrCreateClientIdentity } from "@/lib/clientes/identity";
 import type { ClientDTO } from "@/lib/clientes/types";
 import { createDeal, prefillDealDigitalPresence } from "@/lib/crm/repository";
+import { googleMapsPlaceId } from "./company-identity";
 import type {
   DigitalPresenceDiagnosisPrefill,
   DigitalPresencePrefillField,
@@ -379,6 +380,20 @@ export async function importScrapeCompaniesToCrm(
         notes: buildImportNotes(company, hasStructuredAddress),
         origin: "prospect-import",
       });
+
+      // Chave de identidade da empresa no CRM: com ela, a busca não recoleta
+      // este cliente mesmo depois que a prospecção for excluída. Só preenche
+      // quando vazio — nunca troca o lugar de um cliente já vinculado.
+      const placeId =
+        company.source === "GOOGLE_MAPS_SCRAPER"
+          ? googleMapsPlaceId(company.externalId)
+          : null;
+      if (placeId) {
+        await prisma.client.updateMany({
+          where: { id: client.id, tenantId, space, googleMapsPlaceId: null },
+          data: { googleMapsPlaceId: placeId },
+        });
+      }
 
       const deal = await createDeal(
         {

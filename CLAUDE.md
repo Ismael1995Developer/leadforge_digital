@@ -33,7 +33,10 @@ O mapa dos domínios está em `docs/architecture.md`.
 - Não altere funcionalidade que está funcionando sem necessidade.
 - Preserve compatibilidade com os dados já gravados — os módulos usam soft
   delete (`deletedAt`) e snapshots congelados (itens de proposta, cálculo,
-  versões); não quebre nem "limpe" esses registros.
+  versões); não quebre nem "limpe" esses registros. Única exceção, decidida
+  pelo proprietário (2026-10-06): pesquisa de prospecção pode ser excluída de
+  vez por admin — escopo e garantias em `docs/architecture.md` ("Exclusão
+  definitiva na Prospecção").
 - Trabalhe em features e prompts pequenos: uma mudança coerente por vez, que
   caiba numa revisão. Tarefa grande vira etapas encadeadas, não um commit único.
 

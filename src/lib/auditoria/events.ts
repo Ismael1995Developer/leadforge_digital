@@ -53,6 +53,8 @@ export const AUDIT_TYPES = [
   "VAULT_SECRET_REVEALED",
   // Acesso administrativo entre tenants (Master)
   "TENANT_CONTEXT_SWITCHED",
+  // Prospecção — exclusão definitiva (irreversível, só admin)
+  "PROSPECT_SEARCH_DELETED",
 ] as const;
 
 export type AuditType = (typeof AUDIT_TYPES)[number];
@@ -67,6 +69,7 @@ export const AUDIT_MODULES = [
   "relatorios",
   "configuracoes",
   "acessos",
+  "prospeccao",
 ] as const;
 
 export type AuditModule = (typeof AUDIT_MODULES)[number];
@@ -105,6 +108,7 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   VAULT_EXPORTED: "Cofre de acessos exportado",
   VAULT_SECRET_REVEALED: "Senha do cofre revelada",
   TENANT_CONTEXT_SWITCHED: "Acesso administrativo a outro tenant",
+  PROSPECT_SEARCH_DELETED: "Pesquisa de prospecção excluída",
 };
 
 /**

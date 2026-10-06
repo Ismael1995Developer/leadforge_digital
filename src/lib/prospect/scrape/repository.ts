@@ -24,7 +24,13 @@ import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { NotFoundError, ConflictError, ForbiddenError } from "@/lib/api";
 import { logError } from "@/lib/observability/logger";
+import { recordActivity } from "@/lib/auditoria/repository";
 import { canTransitionScrapeJobStatus } from "./status";
+import {
+  canonicalPhoneDigits,
+  googleMapsPlaceId,
+  normalizeDomain,
+} from "./company-identity";
 import {
   getTenantScrapePolicy,
   countTenantJobsThisMonth,
@@ -57,21 +63,6 @@ function onlyDigits(v: string | null | undefined): string | null {
 function normalizeEmail(v: string | null | undefined): string | null {
   const e = v?.trim().toLowerCase();
   return e ? e : null;
-}
-
-/** Host normalizado do site (sem protocolo/www) — chave de dedup, ver
- *  comentário de ProspectCompany.domain no schema. */
-function normalizeDomain(website: string | null | undefined): string | null {
-  if (!website?.trim()) return null;
-  try {
-    const withScheme = /^https?:\/\//i.test(website)
-      ? website
-      : `https://${website}`;
-    const host = new URL(withScheme).hostname.toLowerCase();
-    return host.replace(/^www\./, "") || null;
-  } catch {
-    return null;
-  }
 }
 
 function mergeEmails(
@@ -462,6 +453,102 @@ function scrapeEvidencePayload(
   };
 }
 
+/** Telefone sem máscara e sem DDI 55, calculado no banco — o CRM grava
+ *  telefone com máscara ou texto livre. Mesma regra de
+ *  `canonicalPhoneDigits`. `column` é sempre um nome fixo deste arquivo,
+ *  nunca entrada externa. */
+function canonicalPhoneSql(column: string): Prisma.Sql {
+  const d = `regexp_replace(coalesce(${column}, ''), '[^0-9]', '', 'g')`;
+  return Prisma.raw(
+    `(CASE WHEN length(${d}) IN (12, 13) AND left(${d}, 2) = '55' THEN substr(${d}, 3) ELSE ${d} END)`,
+  );
+}
+
+/** Host do site gravado no CRM (sem protocolo/`www`), calculado no banco. */
+const CLIENT_DOMAIN_SQL = Prisma.raw(
+  `substring(lower(coalesce("website", '')) from '^(?:[a-z][a-z0-9+.-]*://)?(?:www[.])?([^/:?#[:space:]]+)')`,
+);
+
+/**
+ * Camada 0 da deduplicação: a empresa já está no CRM? Procura Client e
+ * CrmContact (que pode existir sem empresa) do mesmo tenant+espaço, não
+ * excluídos, por qualquer sinal forte — ID do lugar no Maps, CNPJ, e-mail,
+ * telefone/WhatsApp ou domínio do site próprio. Sinais compartilhados
+ * (rede social, 0800) já chegam aqui como ausentes. Devolve o id
+ * encontrado (cliente, ou contato sem cliente) ou `null`.
+ */
+async function findCrmMatch(
+  tenantId: string,
+  space: string,
+  empresa: ScrapeResultInput,
+): Promise<string | null> {
+  const placeId = googleMapsPlaceId(empresa.externalId);
+  const cnpj = onlyDigits(empresa.cnpj);
+  const domain = normalizeDomain(empresa.website);
+  const emails = [
+    ...new Set(
+      [empresa.email, ...(empresa.emails ?? [])]
+        .map((e) => normalizeEmail(e))
+        .filter((e): e is string => Boolean(e)),
+    ),
+  ];
+  const phones = [
+    ...new Set(
+      [empresa.phone, empresa.whatsapp]
+        .map((p) => canonicalPhoneDigits(p))
+        .filter((p): p is string => Boolean(p)),
+    ),
+  ];
+
+  const clientConds: Prisma.Sql[] = [];
+  const contactConds: Prisma.Sql[] = [];
+  if (placeId) clientConds.push(Prisma.sql`"googleMapsPlaceId" = ${placeId}`);
+  if (cnpj) {
+    clientConds.push(
+      Prisma.sql`regexp_replace(coalesce("cpfCnpj", ''), '[^0-9]', '', 'g') = ${cnpj}`,
+    );
+  }
+  if (domain) clientConds.push(Prisma.sql`${CLIENT_DOMAIN_SQL} = ${domain}`);
+  if (emails.length > 0) {
+    clientConds.push(Prisma.sql`lower("email") = ANY(${emails}::text[])`);
+    contactConds.push(Prisma.sql`lower("email") = ANY(${emails}::text[])`);
+  }
+  if (phones.length > 0) {
+    for (const column of [`"phone"`, `"whatsapp"`]) {
+      clientConds.push(
+        Prisma.sql`${canonicalPhoneSql(column)} = ANY(${phones}::text[])`,
+      );
+    }
+    for (const column of [`"phone"`, `"phoneSecondary"`, `"whatsapp"`]) {
+      contactConds.push(
+        Prisma.sql`${canonicalPhoneSql(column)} = ANY(${phones}::text[])`,
+      );
+    }
+  }
+
+  const queries: Prisma.Sql[] = [];
+  if (clientConds.length > 0) {
+    queries.push(Prisma.sql`
+      SELECT "id" FROM "Client"
+      WHERE "tenantId" = ${tenantId} AND "space" = ${space}
+        AND "deletedAt" IS NULL
+        AND (${Prisma.join(clientConds, " OR ")})`);
+  }
+  if (contactConds.length > 0) {
+    queries.push(Prisma.sql`
+      SELECT coalesce("clientId", "id") AS "id" FROM "CrmContact"
+      WHERE "tenantId" = ${tenantId} AND "space" = ${space}
+        AND "deletedAt" IS NULL
+        AND (${Prisma.join(contactConds, " OR ")})`);
+  }
+  if (queries.length === 0) return null;
+
+  const rows = await prisma.$queryRaw<{ id: string }[]>(
+    Prisma.sql`${Prisma.join(queries, " UNION ALL ")} LIMIT 1`,
+  );
+  return rows[0]?.id ?? null;
+}
+
 export async function appendScrapeResults(
   jobId: string,
   workerId: string,
@@ -475,6 +562,9 @@ export async function appendScrapeResults(
   let created = 0;
   let merged = 0;
   const companyIds: string[] = [];
+  // Já no CRM: não vira prospecção nem conta para maxResults — o worker
+  // trata `created + merged = 0` como repetida e segue para a próxima.
+  const crmMatchIds: string[] = [];
   // Dois place ids podem cair na mesma identidade de negócio por domínio,
   // CNPJ, telefone ou e-mail. Só a primeira associação dentro deste job
   // conta para maxResults/resultCount.
@@ -493,6 +583,13 @@ export async function appendScrapeResults(
   );
 
   for (const empresa of empresas) {
+    // Camada 0 — a empresa já é cliente/contato no CRM.
+    const crmMatch = await findCrmMatch(job.tenantId, job.space, empresa);
+    if (crmMatch) {
+      crmMatchIds.push(crmMatch);
+      continue;
+    }
+
     const domain = normalizeDomain(empresa.website);
     const phone = onlyDigits(empresa.phone);
     const email = normalizeEmail(empresa.email);
@@ -516,7 +613,8 @@ export async function appendScrapeResults(
       const or: Prisma.ProspectCompanyWhereInput[] = [];
       if (cnpj) or.push({ cnpj });
       if (domain) or.push({ domain });
-      if (phone) or.push({ phone });
+      // 0800 e número sem DDD são de rede/franquia inteira, não de uma empresa.
+      if (phone && canonicalPhoneDigits(phone)) or.push({ phone });
       if (email) or.push({ email });
       if (or.length > 0) {
         existing = await prisma.prospectCompany.findFirst({
@@ -661,8 +759,16 @@ export async function appendScrapeResults(
   await logJobEvent({
     jobId: job.id,
     type: "results_appended",
-    message: `${created} nova(s), ${merged} já conhecida(s).`,
-    payload: { created, merged, companyIds },
+    message:
+      crmMatchIds.length > 0
+        ? `${created} nova(s), ${merged} já conhecida(s), ${crmMatchIds.length} já no CRM.`
+        : `${created} nova(s), ${merged} já conhecida(s).`,
+    payload: {
+      created,
+      merged,
+      companyIds,
+      ...(crmMatchIds.length > 0 ? { crmMatchIds } : {}),
+    },
   });
 
   return { created, merged };
@@ -1082,28 +1188,25 @@ export async function reapStaleScrapeJobs(graceSeconds = 60): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
-// Histórico de pesquisas (painel) — listar, arquivar, restaurar.
+// Histórico de pesquisas (painel) — listar, arquivar, restaurar e excluir.
 //
-// Só ARQUIVAMENTO (soft delete via `deletedAt`, já existente no schema
-// desde sempre — nunca usado por nenhuma rota até agora). Exclusão FÍSICA
-// nunca foi implementada aqui, de propósito, depois de auditar os
-// relacionamentos:
+// ARQUIVAR (soft delete via `deletedAt`) é reversível e nunca apaga nada —
+// qualquer usuário do espaço. EXCLUIR é definitivo e só para admin
+// (decisão do proprietário, 2026-10-06, ver docs/architecture.md): depois
+// que a empresa foi para o CRM, a prospecção é redundante. A exclusão leva
+// junto, numa transação, tudo o que a pesquisa gerou:
 //
-//   - `ProspectCompany.searchId` é opcional com `onDelete: SetNull` — uma
-//     empresa (e o Client/Deal que ela gerou no CRM, se convertida) NUNCA
-//     desaparece com a pesquisa, mesmo numa exclusão física hipotética.
-//   - `ProspectScrapeJob.searchId` é OBRIGATÓRIO (`String`, não `String?`) e
-//     SEM `onDelete` — apagar a `ProspectSearch` fisicamente enquanto
-//     existir qualquer `ProspectScrapeJob` apontando pra ela quebra a FK no
-//     Postgres (erro técnico de banco, não uma mensagem de negócio) ou
-//     exige apagar o job junto, destruindo o histórico de execução
-//     (tentativas, erros, eventos) sem nenhuma regra de retenção definida
-//     em lugar nenhum do projeto que autorize isso.
+//   - as empresas coletadas por ela (`ProspectCompany.searchId`), com
+//     enriquecimento, análises e trilha (cascade). Client/Deal no CRM NUNCA
+//     são tocados — antes de apagar, a chave da empresa convertida
+//     (`Client.googleMapsPlaceId`) é garantida no cliente, para a camada 0
+//     de `appendScrapeResults` não recoletá-la depois;
+//   - as execuções (`ProspectScrapeJob.searchId` é obrigatório e sem
+//     cascade — por isso os jobs saem explicitamente antes da pesquisa), com
+//     a trilha delas (cascade) e os logs técnicos do worker (`requestId`).
 //
-// Sem uma política de retenção documentada, a decisão certa é a mais
-// conservadora: arquivar (reversível, nada é perdido) e não decidir
-// silenciosamente uma exclusão física que o esquema atual nem suporta com
-// segurança. Ver o relatório desta auditoria para a decisão pendente.
+// Empresa coletada e NÃO importada volta a aparecer numa busca futura —
+// é o comportamento esperado, não há lista de bloqueio.
 // ---------------------------------------------------------------------------
 
 /** Status de `ProspectScrapeJob` que ainda podem rodar/já estão rodando —
@@ -1129,6 +1232,23 @@ export interface ProspectSearchListItemDTO {
   companiesCount: number;
   /** Jobs AGENDADO/PROCESSANDO agora — > 0 impede arquivar. */
   activeJobCount: number;
+  /** Status da execução mais recente (`null` = nunca rodou) — base do
+   *  "Excluir as com falha" do painel. */
+  lastJobStatus: ProspectScrapeJobStatus | null;
+}
+
+/** Status da execução mais recente de cada pesquisa — uma consulta só. */
+async function lastJobStatusBySearch(
+  searchIds: string[],
+): Promise<Map<string, ProspectScrapeJobStatus>> {
+  if (searchIds.length === 0) return new Map();
+  const jobs = await prisma.prospectScrapeJob.findMany({
+    where: { searchId: { in: searchIds } },
+    orderBy: { createdAt: "desc" },
+    distinct: ["searchId"],
+    select: { searchId: true, status: true },
+  });
+  return new Map(jobs.map((j) => [j.searchId, j.status]));
 }
 
 function toSearchListItemDTO(
@@ -1148,6 +1268,7 @@ function toSearchListItemDTO(
     _count: { companies: number };
   },
   activeJobCount: number,
+  lastJobStatus: ProspectScrapeJobStatus | null,
 ): ProspectSearchListItemDTO {
   return {
     id: search.id,
@@ -1164,7 +1285,21 @@ function toSearchListItemDTO(
     archivedAt: search.deletedAt ? search.deletedAt.toISOString() : null,
     companiesCount: search._count.companies,
     activeJobCount,
+    lastJobStatus,
   };
+}
+
+/** DTO de UMA pesquisa (arquivar/restaurar), com o status da última execução. */
+async function searchItemWithStatus(
+  search: Parameters<typeof toSearchListItemDTO>[0],
+  activeJobCount: number,
+): Promise<ProspectSearchListItemDTO> {
+  const statuses = await lastJobStatusBySearch([search.id]);
+  return toSearchListItemDTO(
+    search,
+    activeJobCount,
+    statuses.get(search.id) ?? null,
+  );
 }
 
 /**
@@ -1203,9 +1338,16 @@ export async function listProspectSearches(
   const activeBySearch = new Map(
     activeCounts.map((c) => [c.searchId, c._count._all]),
   );
+  const lastStatusBySearch = await lastJobStatusBySearch(
+    searches.map((s) => s.id),
+  );
 
   return searches.map((s) =>
-    toSearchListItemDTO(s, activeBySearch.get(s.id) ?? 0),
+    toSearchListItemDTO(
+      s,
+      activeBySearch.get(s.id) ?? 0,
+      lastStatusBySearch.get(s.id) ?? null,
+    ),
   );
 }
 
@@ -1229,7 +1371,7 @@ export async function archiveProspectSearch(
   if (!search) throw new NotFoundError("Pesquisa não encontrada.");
 
   if (search.deletedAt) {
-    return toSearchListItemDTO(search, 0);
+    return searchItemWithStatus(search, 0);
   }
 
   const activeJobs = await prisma.prospectScrapeJob.count({
@@ -1246,7 +1388,7 @@ export async function archiveProspectSearch(
     data: { deletedAt: new Date() },
     include: { _count: { select: { companies: true } } },
   });
-  return toSearchListItemDTO(updated, 0);
+  return searchItemWithStatus(updated, 0);
 }
 
 /** Restaura (desarquiva) uma pesquisa — só limpa `deletedAt`. Idempotente. */
@@ -1263,7 +1405,7 @@ export async function restoreProspectSearch(
   if (!search) throw new NotFoundError("Pesquisa não encontrada.");
 
   if (!search.deletedAt) {
-    return toSearchListItemDTO(search, 0);
+    return searchItemWithStatus(search, 0);
   }
 
   const updated = await prisma.prospectSearch.update({
@@ -1274,5 +1416,177 @@ export async function restoreProspectSearch(
   const activeJobs = await prisma.prospectScrapeJob.count({
     where: { searchId: id, status: { in: [...ACTIVE_JOB_STATUSES] } },
   });
-  return toSearchListItemDTO(updated, activeJobs);
+  return searchItemWithStatus(updated, activeJobs);
+}
+
+export interface DeleteProspectSearchResult {
+  searchId: string;
+  companiesDeleted: number;
+  /** Destas, quantas já tinham ido para o CRM — o cliente/negócio fica lá. */
+  convertedCompanies: number;
+  jobsDeleted: number;
+}
+
+/**
+ * Exclui DEFINITIVAMENTE uma pesquisa e tudo o que ela gerou (ver o
+ * cabeçalho da seção). Tudo-ou-nada numa transação; recusa com
+ * `ConflictError` (409) enquanto houver busca AGENDADA/PROCESSANDO — o
+ * worker ainda gravaria resultado num job que sumiu. A checagem roda dentro
+ * da transação, junto com a exclusão.
+ */
+export async function deleteProspectSearch(
+  id: string,
+  deletedById?: string,
+): Promise<DeleteProspectSearchResult> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const search = await tx.prospectSearch.findFirst({
+        where: { id, tenantId, space },
+        select: { id: true },
+      });
+      if (!search) throw new NotFoundError("Pesquisa não encontrada.");
+
+      const activeJobs = await tx.prospectScrapeJob.count({
+        where: { searchId: id, status: { in: [...ACTIVE_JOB_STATUSES] } },
+      });
+      if (activeJobs > 0) {
+        throw new ConflictError(
+          "Esta pesquisa tem uma busca em andamento. Aguarde concluir ou cancele antes de excluir.",
+        );
+      }
+
+      const companies = await tx.prospectCompany.findMany({
+        where: { searchId: id, tenantId, space },
+        select: {
+          id: true,
+          source: true,
+          externalId: true,
+          convertedClientId: true,
+        },
+      });
+
+      // Empresa que já virou cliente: a chave dela fica no Client antes de
+      // a prospecção sumir — sem isso, a próxima busca a recoletaria.
+      let convertedCompanies = 0;
+      for (const company of companies) {
+        if (!company.convertedClientId) continue;
+        convertedCompanies += 1;
+        const placeId =
+          company.source === "GOOGLE_MAPS_SCRAPER"
+            ? googleMapsPlaceId(company.externalId)
+            : null;
+        if (placeId) {
+          await tx.client.updateMany({
+            where: {
+              id: company.convertedClientId,
+              tenantId,
+              space,
+              googleMapsPlaceId: null,
+            },
+            data: { googleMapsPlaceId: placeId },
+          });
+        }
+      }
+
+      const { count: companiesDeleted } = await tx.prospectCompany.deleteMany({
+        where: { id: { in: companies.map((c) => c.id) } },
+      });
+
+      const jobs = await tx.prospectScrapeJob.findMany({
+        where: { searchId: id },
+        select: { id: true },
+      });
+      const jobIds = jobs.map((j) => j.id);
+      if (jobIds.length > 0) {
+        await tx.technicalLogEvent.deleteMany({
+          where: {
+            requestId: { in: jobIds },
+            scope: { startsWith: "prospect.scrape" },
+          },
+        });
+      }
+      const { count: jobsDeleted } = await tx.prospectScrapeJob.deleteMany({
+        where: { searchId: id },
+      });
+
+      await tx.prospectSearch.delete({ where: { id } });
+      return {
+        searchId: id,
+        companiesDeleted,
+        convertedCompanies,
+        jobsDeleted,
+      };
+    },
+    { timeout: 30_000 },
+  );
+
+  // Trilha de auditoria: quem excluiu e quanto saiu — só contagens, nunca
+  // dado da empresa. `recordActivity` engole a própria falha: a exclusão já
+  // foi confirmada e não é desfeita por causa do registro.
+  await recordActivity({
+    tenantId,
+    userId: deletedById ?? null,
+    space,
+    type: "PROSPECT_SEARCH_DELETED",
+    module: "prospeccao",
+    entity: "ProspectSearch",
+    entityId: id,
+    changes: [
+      { field: "empresas", from: result.companiesDeleted, to: 0 },
+      { field: "execucoes", from: result.jobsDeleted, to: 0 },
+    ],
+  });
+  return result;
+}
+
+/**
+ * "Excluir as com falha": exclui, uma a uma, as pesquisas cuja execução
+ * mais recente terminou em FALHA. Os ids vêm da tela, mas o critério é
+ * reconferido aqui — id que não se qualifica (outra pesquisa, busca em
+ * andamento, última execução sem falha) é pulado com o motivo, nunca
+ * excluído.
+ */
+export async function deleteFailedProspectSearches(
+  ids: string[],
+  deletedById?: string,
+): Promise<{
+  deleted: DeleteProspectSearchResult[];
+  skipped: { id: string; reason: string }[];
+}> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  const uniqueIds = [...new Set(ids)];
+
+  const owned = await prisma.prospectSearch.findMany({
+    where: { id: { in: uniqueIds }, tenantId, space },
+    select: { id: true },
+  });
+  const ownedIds = new Set(owned.map((s) => s.id));
+  const lastStatus = await lastJobStatusBySearch([...ownedIds]);
+
+  const deleted: DeleteProspectSearchResult[] = [];
+  const skipped: { id: string; reason: string }[] = [];
+  for (const id of uniqueIds) {
+    if (!ownedIds.has(id)) {
+      skipped.push({ id, reason: "Pesquisa não encontrada." });
+      continue;
+    }
+    if (lastStatus.get(id) !== "FALHA") {
+      skipped.push({ id, reason: "A última busca desta pesquisa não falhou." });
+      continue;
+    }
+    try {
+      deleted.push(await deleteProspectSearch(id, deletedById));
+    } catch (err) {
+      if (err instanceof ConflictError || err instanceof NotFoundError) {
+        skipped.push({ id, reason: err.message });
+        continue;
+      }
+      throw err;
+    }
+  }
+  return { deleted, skipped };
 }

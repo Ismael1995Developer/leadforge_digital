@@ -14,6 +14,7 @@
 import { randomUUID } from "crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+import { randomValidCnpj } from "../../../../test/random-documento";
 
 requireTestDatabaseUrl();
 
@@ -23,6 +24,7 @@ vi.mock("@/lib/tenant/context", () => ({
 }));
 
 import { prisma } from "@/lib/prisma";
+import { maskCpfCnpj, maskPhone } from "@/utils/masks";
 import { getSpace } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
 import {
@@ -362,6 +364,179 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
     await expect(
       appendScrapeResults(job.id, "worker-impostor", [empresa()]),
     ).rejects.toThrow();
+  });
+
+  it("empresas diferentes com Instagram como site NÃO viram uma só", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-social" });
+    const perfil = randomUUID().slice(0, 8);
+
+    const a = await appendScrapeResults(job.id, "worker-social", [
+      empresa({ website: `https://www.instagram.com/petshop_a_${perfil}` }),
+    ]);
+    const b = await appendScrapeResults(job.id, "worker-social", [
+      empresa({ website: `https://instagram.com/salao_b_${perfil}` }),
+    ]);
+    expect(a).toEqual({ created: 1, merged: 0 });
+    expect(b).toEqual({ created: 1, merged: 0 });
+
+    const stored = await prisma.prospectCompany.findMany({
+      where: { searchId: job.searchId },
+    });
+    expect(stored).toHaveLength(2);
+    // O site continua gravado; só não vira chave de deduplicação.
+    expect(stored.every((c) => c.domain === null && c.website)).toBe(true);
+  });
+
+  it("0800 compartilhado por uma rede não junta empresas diferentes", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-0800" });
+    const phone = `0800${Math.floor(1_000_000 + Math.random() * 8_999_999)}`;
+
+    await appendScrapeResults(job.id, "worker-0800", [empresa({ phone })]);
+    const second = await appendScrapeResults(job.id, "worker-0800", [
+      empresa({ phone }),
+    ]);
+    expect(second).toEqual({ created: 1, merged: 0 });
+  });
+});
+
+describe("appendScrapeResults — camada 0: empresa já no CRM", () => {
+  const createdClientIds: string[] = [];
+  const createdContactIds: string[] = [];
+
+  afterEach(async () => {
+    const contactIds = createdContactIds.splice(0);
+    if (contactIds.length) {
+      await prisma.crmContact.deleteMany({ where: { id: { in: contactIds } } });
+    }
+    const clientIds = createdClientIds.splice(0);
+    if (clientIds.length) {
+      await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
+    }
+  });
+
+  async function seedClient(
+    data: Partial<Parameters<typeof prisma.client.create>[0]["data"]>,
+  ) {
+    const client = await prisma.client.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        companyName: `Cliente ${randomUUID()}`,
+        ...data,
+      },
+    });
+    createdClientIds.push(client.id);
+    return client;
+  }
+
+  /** Celular aleatório (DDD 54) — nunca um número fixo que possa casar com
+   *  um cliente real do banco de teste. */
+  function randomCelular(): string {
+    return `549${Math.floor(10_000_000 + Math.random() * 89_999_999)}`;
+  }
+
+  function randomPlaceId(): string {
+    const hex = () => randomUUID().replace(/-/g, "").slice(0, 16);
+    return `0x${hex()}:0x${hex()}`;
+  }
+
+  async function expectSkippedAsCrm(
+    jobId: string,
+    workerId: string,
+    e: ScrapeResultInput,
+  ) {
+    const result = await appendScrapeResults(jobId, workerId, [e]);
+    expect(result).toEqual({ created: 0, merged: 0 });
+    const company = await prisma.prospectCompany.findFirst({
+      where: { tenantId: TENANT_ID, externalId: e.externalId },
+    });
+    expect(company).toBeNull();
+  }
+
+  it("mesmo lugar do Google Maps de um cliente importado não volta como prospecção", async () => {
+    const placeId = randomPlaceId();
+    const client = await seedClient({ googleMapsPlaceId: placeId });
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-crm-place" });
+
+    await expectSkippedAsCrm(
+      job.id,
+      "worker-crm-place",
+      empresa({ externalId: placeId }),
+    );
+
+    const event = await prisma.prospectScrapeJobEvent.findFirstOrThrow({
+      where: { jobId: job.id, type: "results_appended" },
+    });
+    expect(event.message).toContain("1 já no CRM");
+    expect(event.payload).toMatchObject({ crmMatchIds: [client.id] });
+  });
+
+  it("CNPJ igual ao do cliente, gravado com máscara no CRM", async () => {
+    const cnpj = randomValidCnpj();
+    await seedClient({ cpfCnpj: maskCpfCnpj(cnpj, "PJ"), personType: "PJ" });
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-crm-cnpj" });
+
+    await expectSkippedAsCrm(job.id, "worker-crm-cnpj", empresa({ cnpj }));
+  });
+
+  it("telefone do Maps com DDI casa com o telefone mascarado do cliente", async () => {
+    const celular = randomCelular();
+    await seedClient({ phone: maskPhone(celular) });
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-crm-phone" });
+
+    await expectSkippedAsCrm(
+      job.id,
+      "worker-crm-phone",
+      empresa({ phone: `+55${celular}` }),
+    );
+  });
+
+  it("domínio do site próprio casa com o site do cliente", async () => {
+    const host = `loja-${randomUUID().slice(0, 8)}.com.br`;
+    await seedClient({ website: `https://WWW.${host}/` });
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-crm-domain" });
+
+    await expectSkippedAsCrm(
+      job.id,
+      "worker-crm-domain",
+      empresa({ website: `http://${host}/contato` }),
+    );
+  });
+
+  it("e-mail de um contato do CRM (mesmo sem empresa vinculada)", async () => {
+    const email = `contato-${randomUUID()}@empresa.com.br`;
+    const contact = await prisma.crmContact.create({
+      data: { tenantId: TENANT_ID, space: SPACE, name: "Contato", email },
+    });
+    createdContactIds.push(contact.id);
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-crm-contact" });
+
+    await expectSkippedAsCrm(
+      job.id,
+      "worker-crm-contact",
+      empresa({ email: email.toUpperCase() }),
+    );
+  });
+
+  it("cliente excluído (soft delete) ou de outro espaço não bloqueia a coleta", async () => {
+    const placeId = randomPlaceId();
+    await seedClient({ googleMapsPlaceId: placeId, deletedAt: new Date() });
+    const celular = randomCelular();
+    await seedClient({ phone: celular, space: "solar" });
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-crm-off" });
+
+    const result = await appendScrapeResults(job.id, "worker-crm-off", [
+      empresa({ externalId: placeId, phone: celular }),
+    ]);
+    expect(result).toEqual({ created: 1, merged: 0 });
   });
 });
 

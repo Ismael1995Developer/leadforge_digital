@@ -518,6 +518,11 @@ model Client {
   /// URL informada pelo usuário para o Perfil da Empresa no Google.
   /// Nunca é inferida a partir do nome/endereco do cliente.
   googleBusinessProfile String?
+  /// ID do lugar no Google Maps (feature id `0x…:0x…`) da empresa que virou
+  /// este cliente pela Prospecção. Chave de identidade quando não há CNPJ: a
+  /// busca não recoleta quem já está no CRM, mesmo depois que o registro de
+  /// prospecção for excluído. Gravado pela importação, nunca digitado.
+  googleMapsPlaceId     String?
   segment               String? // beleza, advocacia, petshop... (residencial, comercial... no solar)
   status                ClientStatus      @default(LEAD)
   startDate             DateTime?
@@ -590,6 +595,7 @@ model Client {
   billingRuns               BillingRun[]
 
   @@index([tenantId, space, status])
+  @@index([tenantId, space, googleMapsPlaceId])
 }
 
 // ---------- INTEGRAÇÕES DO CLIENTE (LeadForge OS — Automação Fase 0) ----------

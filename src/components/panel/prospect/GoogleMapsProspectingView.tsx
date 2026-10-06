@@ -111,7 +111,12 @@ const initialForm = {
   enrich: false,
 };
 
-export function GoogleMapsProspectingView() {
+export function GoogleMapsProspectingView({
+  isAdmin = false,
+}: {
+  /** Só para exibir a exclusão definitiva; a rota exige requireAdmin. */
+  isAdmin?: boolean;
+}) {
   const [jobs, setJobs] = useState<ScrapeJobDTO[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [form, setForm] = useState(initialForm);
@@ -561,7 +566,7 @@ export function GoogleMapsProspectingView() {
         </div>
       </form>
 
-      <SearchHistoryPanel />
+      <SearchHistoryPanel isAdmin={isAdmin} />
 
       <div>
         <h2 className="mb-3 text-lg font-semibold text-white">Buscas</h2>

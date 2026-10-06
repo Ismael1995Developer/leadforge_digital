@@ -30,9 +30,12 @@ import { prisma } from "@/lib/prisma";
 import { getSpace } from "@/lib/spaces/config";
 import * as spacesServer from "@/lib/spaces/server";
 import {
+  appendScrapeResults,
   archiveProspectSearch,
   claimScrapeJob,
   createScrapeJob,
+  deleteFailedProspectSearches,
+  deleteProspectSearch,
   listProspectSearches,
   restoreProspectSearch,
 } from "./repository";
@@ -68,7 +71,7 @@ async function seedSearch(overrides: { city?: string } = {}) {
 
 async function seedCompany(
   searchId: string,
-  overrides: { convertedClientId?: string } = {},
+  overrides: { convertedClientId?: string; externalId?: string } = {},
 ) {
   const company = await prisma.prospectCompany.create({
     data: {
@@ -76,7 +79,7 @@ async function seedCompany(
       space: SPACE,
       searchId,
       source: "GOOGLE_MAPS_SCRAPER",
-      externalId: `place_${randomUUID()}`,
+      externalId: overrides.externalId ?? `place_${randomUUID()}`,
       name: `Empresa ${randomUUID()}`,
       website: "https://exemplo.com.br",
       instagram: "https://instagram.com/exemplo",
@@ -116,6 +119,9 @@ afterEach(async () => {
     });
   }
   if (jobIds.length) {
+    await prisma.technicalLogEvent.deleteMany({
+      where: { requestId: { in: jobIds } },
+    });
     await prisma.prospectScrapeJobEvent.deleteMany({
       where: { jobId: { in: jobIds } },
     });
@@ -126,6 +132,12 @@ afterEach(async () => {
   if (searchIds.length) {
     await prisma.prospectSearch.deleteMany({
       where: { id: { in: searchIds } },
+    });
+  }
+  // Trilha de auditoria gravada pela exclusão definitiva.
+  if (searchIds.length) {
+    await prisma.userActivityEvent.deleteMany({
+      where: { entity: "ProspectSearch", entityId: { in: searchIds } },
     });
   }
   if (clientIds.length) {
@@ -367,5 +379,244 @@ describe("arquivamento preserva empresas e negócios já importados pro CRM", ()
     });
     expect(clienteDepois).not.toBeNull();
     expect(clienteDepois?.deletedAt).toBeNull();
+  });
+});
+
+describe("deleteProspectSearch — exclusão definitiva", () => {
+  function randomPlaceId(): string {
+    const hex = () => randomUUID().replace(/-/g, "").slice(0, 16);
+    return `0x${hex()}:0x${hex()}`;
+  }
+
+  async function onlyJobOf(searchId: string) {
+    return prisma.prospectScrapeJob.findFirstOrThrow({ where: { searchId } });
+  }
+
+  async function markJobs(
+    searchId: string,
+    status: "FALHA" | "CONCLUIDO" | "CANCELADO",
+  ) {
+    await prisma.prospectScrapeJob.updateMany({
+      where: { searchId },
+      data: { status, completedAt: new Date() },
+    });
+  }
+
+  it("apaga pesquisa, execuções, trilha, logs do worker e empresas — o cliente do CRM fica e recebe a chave", async () => {
+    const searchId = await seedSearch();
+    const job = await onlyJobOf(searchId);
+    await markJobs(searchId, "FALHA");
+    await prisma.prospectScrapeJobEvent.create({
+      data: { jobId: job.id, type: "failed", message: "teste" },
+    });
+    await prisma.technicalLogEvent.create({
+      data: {
+        level: "ERROR",
+        scope: "prospect.scrape.worker",
+        action: "job_failed",
+        message: "Falha no worker de prospecção (teste).",
+        requestId: job.id,
+        tenantId: TENANT_ID,
+        space: SPACE,
+      },
+    });
+    const client = await seedClient();
+    const placeId = randomPlaceId();
+    const convertida = await seedCompany(searchId, {
+      convertedClientId: client.id,
+      externalId: placeId,
+    });
+    const naoConvertida = await seedCompany(searchId);
+    await prisma.prospectEvent.create({
+      data: { companyId: naoConvertida.id, type: "coletada" },
+    });
+
+    const result = await deleteProspectSearch(searchId, "admin-teste");
+    expect(result).toEqual({
+      searchId,
+      companiesDeleted: 2,
+      convertedCompanies: 1,
+      jobsDeleted: 1,
+    });
+
+    expect(
+      await prisma.prospectSearch.findUnique({ where: { id: searchId } }),
+    ).toBeNull();
+    expect(await prisma.prospectScrapeJob.count({ where: { searchId } })).toBe(
+      0,
+    );
+    expect(
+      await prisma.prospectScrapeJobEvent.count({ where: { jobId: job.id } }),
+    ).toBe(0);
+    expect(
+      await prisma.technicalLogEvent.count({ where: { requestId: job.id } }),
+    ).toBe(0);
+    expect(
+      await prisma.prospectCompany.count({
+        where: { id: { in: [convertida.id, naoConvertida.id] } },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.prospectEvent.count({
+        where: { companyId: naoConvertida.id },
+      }),
+    ).toBe(0);
+
+    // O CRM nunca é tocado — e o cliente passa a carregar a chave da empresa.
+    const clienteDepois = await prisma.client.findUniqueOrThrow({
+      where: { id: client.id },
+    });
+    expect(clienteDepois.deletedAt).toBeNull();
+    expect(clienteDepois.googleMapsPlaceId).toBe(placeId);
+
+    // Trilha de auditoria: quem excluiu e quanto saiu — só contagens.
+    const rastro = await prisma.userActivityEvent.findFirstOrThrow({
+      where: { entity: "ProspectSearch", entityId: searchId },
+    });
+    expect(rastro.type).toBe("PROSPECT_SEARCH_DELETED");
+    expect(rastro.module).toBe("prospeccao");
+    expect(rastro.userId).toBe("admin-teste");
+    expect(rastro.changes).toEqual([
+      { field: "empresas", from: 2, to: 0 },
+      { field: "execucoes", from: 1, to: 0 },
+    ]);
+  });
+
+  it("depois de excluir, a busca não recoleta a empresa que já está no CRM", async () => {
+    const searchId = await seedSearch();
+    await markJobs(searchId, "CONCLUIDO");
+    const client = await seedClient();
+    const placeId = randomPlaceId();
+    await seedCompany(searchId, {
+      convertedClientId: client.id,
+      externalId: placeId,
+    });
+    await deleteProspectSearch(searchId);
+
+    const novaBusca = await createScrapeJob({
+      keyword: `keyword-${randomUUID()}`,
+      city: "Recife",
+      maxResults: 10,
+      skipEmails: false,
+      enrich: false,
+      timeoutSeconds: 900,
+    });
+    createdJobIds.push(novaBusca.id);
+    createdSearchIds.push(novaBusca.searchId);
+    const claimed = await claimScrapeJob({ workerId: "worker-pos-exclusao" });
+    expect(claimed?.id).toBe(novaBusca.id);
+
+    const result = await appendScrapeResults(
+      novaBusca.id,
+      "worker-pos-exclusao",
+      [
+        {
+          externalId: placeId,
+          name: "Mesma empresa",
+          cnpj: undefined,
+          emails: [],
+        },
+      ],
+    );
+    expect(result).toEqual({ created: 0, merged: 0 });
+  });
+
+  it("recusa (409) com busca em andamento e não apaga nada", async () => {
+    const searchId = await seedSearch(); // job AGENDADO
+    const company = await seedCompany(searchId);
+
+    await expect(deleteProspectSearch(searchId)).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(
+      await prisma.prospectSearch.findUnique({ where: { id: searchId } }),
+    ).not.toBeNull();
+    expect(
+      await prisma.prospectCompany.findUnique({ where: { id: company.id } }),
+    ).not.toBeNull();
+  });
+
+  it("pesquisa de outro tenant é 404 — nunca apagada", async () => {
+    const alheia = await prisma.prospectSearch.create({
+      data: {
+        tenantId: OUTRO_TENANT,
+        space: SPACE,
+        name: "Pesquisa de outro tenant",
+        source: "GOOGLE_MAPS_SCRAPER",
+      },
+    });
+    createdSearchIds.push(alheia.id);
+
+    await expect(deleteProspectSearch(alheia.id)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(
+      await prisma.prospectSearch.findUnique({ where: { id: alheia.id } }),
+    ).not.toBeNull();
+  });
+});
+
+describe("deleteFailedProspectSearches — excluir as com falha", () => {
+  it("só exclui as que a última execução falhou; o resto volta em skipped com o motivo", async () => {
+    const falhou = await seedSearch();
+    await prisma.prospectScrapeJob.updateMany({
+      where: { searchId: falhou },
+      data: { status: "FALHA", completedAt: new Date() },
+    });
+
+    const concluiu = await seedSearch();
+    await prisma.prospectScrapeJob.updateMany({
+      where: { searchId: concluiu },
+      data: { status: "CONCLUIDO", completedAt: new Date() },
+    });
+
+    // Falhou antes, mas a execução MAIS RECENTE concluiu: não é "com falha".
+    const recuperada = await seedSearch();
+    await prisma.prospectScrapeJob.updateMany({
+      where: { searchId: recuperada },
+      data: {
+        status: "FALHA",
+        completedAt: new Date(),
+        createdAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const segunda = await createScrapeJob({
+      searchId: recuperada,
+      keyword: `keyword-${randomUUID()}`,
+      city: "Recife",
+      maxResults: 10,
+      skipEmails: false,
+      enrich: false,
+      timeoutSeconds: 900,
+    });
+    createdJobIds.push(segunda.id);
+    await prisma.prospectScrapeJob.update({
+      where: { id: segunda.id },
+      data: { status: "CONCLUIDO", completedAt: new Date() },
+    });
+
+    const listadas = await listProspectSearches();
+    const statusDe = (id: string) =>
+      listadas.find((s) => s.id === id)?.lastJobStatus;
+    expect(statusDe(falhou)).toBe("FALHA");
+    expect(statusDe(recuperada)).toBe("CONCLUIDO");
+
+    const inexistente = `nao-existe-${randomUUID().slice(0, 8)}`;
+    const result = await deleteFailedProspectSearches([
+      falhou,
+      concluiu,
+      recuperada,
+      inexistente,
+    ]);
+
+    expect(result.deleted.map((d) => d.searchId)).toEqual([falhou]);
+    expect(result.skipped.map((s) => s.id).sort()).toEqual(
+      [concluiu, recuperada, inexistente].sort(),
+    );
+    expect(
+      await prisma.prospectSearch.count({
+        where: { id: { in: [concluiu, recuperada] } },
+      }),
+    ).toBe(2);
   });
 });

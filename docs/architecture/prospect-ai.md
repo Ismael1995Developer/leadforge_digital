@@ -59,6 +59,16 @@ existia no sistema. O que segue **não foi reescrito**:
    barra o mesmo place id no banco. CNPJ, domínio, telefone e e-mail são
    checagens do serviço, apoiadas em índices. `domain` é gravado normalizado
    (sem protocolo nem `www`) justamente para servir de chave.
+   Antes de todas, a **camada 0** consulta o CRM: empresa que já é `Client`
+   ou `CrmContact` do tenant+espaço (ID do lugar no Maps em
+   `Client.googleMapsPlaceId`, CNPJ, e-mail, telefone/WhatsApp ou domínio
+   próprio) não vira prospecção nem conta para `maxResults`. A chave de
+   identidade é o CNPJ quando existe; sem ele, o ID do lugar no Maps, gravado
+   no cliente pela importação. Sinal compartilhado nunca é chave: host de
+   rede social, link na bio, WhatsApp ou agregador (`instagram.com/a` e
+   `instagram.com/b` são empresas diferentes) não preenche `domain`, e 0800
+   ou número sem DDD não deduplica por telefone
+   (`scrape/company-identity.ts`).
 
 8. **O score fica desnormalizado em `ProspectCompany`.** Ordenar a listagem por
    oportunidade é a operação mais frequente da tela de Empresas e não deve

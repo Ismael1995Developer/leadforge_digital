@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   ExternalLink,
@@ -9,19 +9,34 @@ import {
   FileDown,
   Lock,
   Plus,
+  Search,
   Trash2,
   UploadCloud,
+  X as XIcon,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { PanelPage } from "@/components/panel/PanelPage";
 import { ExportarCofreModal } from "./ExportarCofreModal";
 import { AccessForm } from "./AccessForm";
 import {
+  ACCESS_STATUSES,
   ACCESS_STATUS_LABELS,
   ACCESS_STATUS_STYLES,
   type AccessDTO,
   type AccessStats,
 } from "@/lib/acessos/types";
+import {
+  EMPTY_ACCESS_FILTERS,
+  NO_CLIENT,
+  accessClientOptions,
+  filterAccesses,
+  hasActiveAccessFilters,
+  type AccessStatusFilter,
+  type AccessViewFilters,
+} from "@/lib/acessos/filters";
+
+const filterSelectCls =
+  "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none";
 import type { SpaceConfig } from "@/lib/spaces/config";
 
 export function AcessosPanel({ space }: { space: SpaceConfig }) {
@@ -36,6 +51,22 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [filters, setFilters] =
+    useState<AccessViewFilters>(EMPTY_ACCESS_FILTERS);
+
+  const visible = useMemo(
+    () => filterAccesses(accesses, filters),
+    [accesses, filters],
+  );
+  const clientOptions = useMemo(
+    () => accessClientOptions(accesses),
+    [accesses],
+  );
+  const filtering = hasActiveAccessFilters(filters);
+  const setFilter = <K extends keyof AccessViewFilters>(
+    key: K,
+    value: AccessViewFilters[K],
+  ) => setFilters((f) => ({ ...f, [key]: value }));
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -99,21 +130,30 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
     }
   };
 
-  const kpis = [
+  // Cada card também é atalho de filtro de situação (Total limpa a situação).
+  const kpis: {
+    label: string;
+    value: string;
+    accent: string;
+    status: AccessStatusFilter;
+  }[] = [
     {
       label: "Com acesso",
       value: String(stats?.active ?? 0),
       accent: "text-emerald-300",
+      status: "ACTIVE",
     },
     {
       label: "Pendentes",
       value: String(stats?.pending ?? 0),
       accent: "text-orange-300",
+      status: "OPEN",
     },
     {
       label: "Total",
       value: String(stats?.total ?? 0),
       accent: "text-white",
+      status: "",
     },
   ];
 
@@ -190,24 +230,142 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
         </div>
       )}
 
-      <div className="mb-6 grid grid-cols-3 gap-3">
-        {kpis.map((k) => (
-          <div
-            key={k.label}
-            className="rounded-xl border border-white/10 bg-white/5 px-4 py-3"
-          >
-            <p className={`text-xl font-bold ${k.accent}`}>
-              {loading ? "—" : k.value}
-            </p>
-            <p className="text-xs text-navy-100/50">{k.label}</p>
-          </div>
-        ))}
+      <div className="mb-4 grid grid-cols-3 gap-3">
+        {kpis.map((k) => {
+          const selected = filters.status === k.status;
+          return (
+            <button
+              key={k.label}
+              type="button"
+              aria-pressed={selected}
+              title={
+                k.status
+                  ? `Filtrar: ${k.label.toLowerCase()}`
+                  : "Mostrar todas as situações"
+              }
+              onClick={() => setFilter("status", k.status)}
+              className={`rounded-xl border px-4 py-3 text-left transition-colors ${
+                selected && k.status
+                  ? "border-white/30 bg-white/10"
+                  : "border-white/10 bg-white/5 hover:bg-white/10"
+              }`}
+            >
+              <p className={`text-xl font-bold ${k.accent}`}>
+                {loading ? "—" : k.value}
+              </p>
+              <p className="text-xs text-navy-100/50">{k.label}</p>
+            </button>
+          );
+        })}
       </div>
+
+      {!loading && accesses.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-navy-100/40" />
+            <input
+              type="text"
+              value={filters.q}
+              onChange={(e) => setFilter("q", e.target.value)}
+              placeholder="Buscar plataforma, login, titular ou cliente..."
+              aria-label="Buscar plataforma, login, titular ou cliente"
+              className="w-72 max-w-full rounded-lg border border-white/10 bg-navy-950/60 py-1.5 pl-8 pr-3 text-sm text-white placeholder:text-navy-100/30 focus:border-orange-400/60 focus:outline-none"
+            />
+          </div>
+          <select
+            value={filters.status}
+            onChange={(e) =>
+              setFilter("status", e.target.value as AccessStatusFilter)
+            }
+            aria-label="Filtrar por situação"
+            className={filterSelectCls}
+          >
+            <option value="" className="bg-navy-950">
+              Todas as situações
+            </option>
+            <option value="OPEN" className="bg-navy-950">
+              Em resolução (pendente, solicitado, recebido)
+            </option>
+            {ACCESS_STATUSES.map((s) => (
+              <option key={s} value={s} className="bg-navy-950">
+                {ACCESS_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filters.clientId}
+            onChange={(e) => setFilter("clientId", e.target.value)}
+            aria-label="Filtrar por cliente"
+            className={filterSelectCls}
+          >
+            <option value="" className="bg-navy-950">
+              Todos os clientes
+            </option>
+            <option value={NO_CLIENT} className="bg-navy-950">
+              Sem cliente vinculado
+            </option>
+            {clientOptions.map((c) => (
+              <option key={c.id} value={c.id} className="bg-navy-950">
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filters.password}
+            onChange={(e) =>
+              setFilter(
+                "password",
+                e.target.value as AccessViewFilters["password"],
+              )
+            }
+            aria-label="Filtrar por senha guardada"
+            className={filterSelectCls}
+          >
+            <option value="" className="bg-navy-950">
+              Com ou sem senha
+            </option>
+            <option value="with" className="bg-navy-950">
+              Com senha guardada
+            </option>
+            <option value="without" className="bg-navy-950">
+              Sem senha guardada
+            </option>
+          </select>
+          {filtering && (
+            <button
+              type="button"
+              onClick={() => setFilters(EMPTY_ACCESS_FILTERS)}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-navy-100/50 hover:bg-white/10 hover:text-white"
+            >
+              <XIcon className="h-3.5 w-3.5" />
+              Limpar filtros
+            </button>
+          )}
+          <span className="ml-auto text-xs text-navy-100/40">
+            {filtering
+              ? `Mostrando ${visible.length} de ${accesses.length}`
+              : `${accesses.length} acesso(s)`}
+          </span>
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-xl border border-white/10">
         {loading ? (
           <div className="p-8 text-center text-sm text-navy-100/40">
             Carregando...
+          </div>
+        ) : accesses.length > 0 && visible.length === 0 ? (
+          <div className="p-10 text-center">
+            <p className="text-sm text-navy-100/50">
+              Nenhum acesso com esses filtros.
+            </p>
+            <button
+              type="button"
+              onClick={() => setFilters(EMPTY_ACCESS_FILTERS)}
+              className="mt-2 text-xs font-medium text-orange-400 hover:underline"
+            >
+              Limpar filtros
+            </button>
           </div>
         ) : accesses.length === 0 ? (
           <div className="p-12 text-center">
@@ -232,7 +390,7 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
                 </tr>
               </thead>
               <tbody>
-                {accesses.map((a) => (
+                {visible.map((a) => (
                   <tr
                     key={a.id}
                     onClick={() => setEditing(a)}

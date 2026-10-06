@@ -149,6 +149,9 @@ export async function deleteFlow(id: string): Promise<void> {
 // Motor de execução — usado pela rota de webhook e pelo cron, não pela UI.
 // ---------------------------------------------------------------------------
 
+/** Espera até a nova tentativa de um passo cujo envio falhou. */
+const FLOW_RETRY_DELAY_MS = 15 * 60_000;
+
 /** O que precisa ser enviado de fato (quem chama fala com o gateway do WhatsApp). */
 export interface FlowSendJob {
   /** Espaço/conta do WhatsApp (mesmo id usado no gateway). */
@@ -158,6 +161,10 @@ export interface FlowSendJob {
   text: string;
   /** Id do WaFlow — marca a mensagem como `senderType: "flow"` na origem. */
   flowId: string;
+  /** Instância e índice do passo deste envio — `rescheduleFailedFlowStep`
+   *  usa os dois para devolver o passo se o envio falhar. */
+  instanceId: string;
+  stepIndex: number;
 }
 
 /**
@@ -185,7 +192,7 @@ export async function startInstanceIfNeeded(
 
   const first = flow.steps[0]!;
   const hasNext = flow.steps.length > 1;
-  await prisma.waFlowInstance.create({
+  const instance = await prisma.waFlowInstance.create({
     data: {
       flowId: flow.id,
       space,
@@ -197,7 +204,14 @@ export async function startInstanceIfNeeded(
         : null,
     },
   });
-  return { account: space, jid: chatId, text: first.text, flowId: flow.id };
+  return {
+    account: space,
+    jid: chatId,
+    text: first.text,
+    flowId: flow.id,
+    instanceId: instance.id,
+    stepIndex: 0,
+  };
 }
 
 /**
@@ -226,8 +240,15 @@ export async function advanceDueInstances(): Promise<FlowSendJob[]> {
       continue;
     }
     const hasMore = Boolean(steps[nextIndex + 1]);
-    await prisma.waFlowInstance.update({
-      where: { id: instance.id },
+    // Reivindica o passo de forma condicional: duas execuções do cron que se
+    // sobreponham leem a mesma instância vencida, mas só uma avança — a
+    // outra não envia o mesmo passo de novo.
+    const claimed = await prisma.waFlowInstance.updateMany({
+      where: {
+        id: instance.id,
+        stepIndex: instance.stepIndex,
+        status: "running",
+      },
       data: {
         stepIndex: nextIndex,
         status: hasMore ? "running" : "completed",
@@ -236,12 +257,36 @@ export async function advanceDueInstances(): Promise<FlowSendJob[]> {
           : null,
       },
     });
+    if (claimed.count === 0) continue;
     jobs.push({
       account: instance.space,
       jid: instance.chatId,
       text: nextStep.text,
       flowId: instance.flowId,
+      instanceId: instance.id,
+      stepIndex: nextIndex,
     });
   }
   return jobs;
+}
+
+/**
+ * O envio do passo falhou (conta desconectada, gateway fora…): devolve a
+ * instância para antes dele e agenda nova tentativa pelo cron. Sem isto o
+ * passo já estava marcado como enviado e se perdia. Falha no 1º passo deixa
+ * `stepIndex = -1` (nenhum enviado) — o cron manda o passo 0 na retomada.
+ * Condicional: só volta atrás se a instância ainda está neste passo.
+ */
+export async function rescheduleFailedFlowStep(
+  job: FlowSendJob,
+  now: Date = new Date(),
+): Promise<void> {
+  await prisma.waFlowInstance.updateMany({
+    where: { id: job.instanceId, stepIndex: job.stepIndex },
+    data: {
+      stepIndex: job.stepIndex - 1,
+      status: "running",
+      nextSendAt: new Date(now.getTime() + FLOW_RETRY_DELAY_MS),
+    },
+  });
 }

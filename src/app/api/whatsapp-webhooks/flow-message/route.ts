@@ -14,7 +14,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
-import { startInstanceIfNeeded } from "@/lib/whatsapp/flows/repository";
+import {
+  rescheduleFailedFlowStep,
+  startInstanceIfNeeded,
+} from "@/lib/whatsapp/flows/repository";
+import { logWarn } from "@/lib/observability/logger";
 import type { WaMessage } from "@/lib/whatsapp/types";
 
 export const runtime = "nodejs";
@@ -61,8 +65,17 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // A instância já foi criada — se o envio falhar agora (conta
         // desconectada etc.), não derruba o webhook; o gateway não deveria
-        // ficar reenviando isso.
+        // ficar reenviando isso. O 1º passo volta para a instância e o cron
+        // tenta de novo (antes ele se perdia).
         if (!(err instanceof GatewayError)) throw err;
+        await rescheduleFailedFlowStep(job);
+        await logWarn({
+          scope: "whatsapp.flows",
+          action: "first-step-send",
+          message: "1º passo do fluxo não enviado — nova tentativa agendada",
+          error: err,
+          space: job.account,
+        });
         return NextResponse.json({
           ok: true,
           started: true,

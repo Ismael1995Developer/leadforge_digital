@@ -778,8 +778,22 @@ function dedupeReactions(reactions?: WaMessage["reactions"]): string[] {
   return unique.slice(0, 3);
 }
 
-/** ✓ enviada/entregue ao servidor · ✓✓ cinza entregue · ✓✓ azul lida. */
+/**
+ * ✓ enviada/entregue ao servidor · ✓✓ cinza entregue · ✓✓ azul lida.
+ * `0` é a recusa do servidor do WhatsApp (status ERROR): a mensagem saiu do
+ * painel mas não foi entregue — antes ela aparecia com o mesmo ✓ de enviada.
+ */
 function AckIcon({ status }: { status?: number }) {
+  if (status === 0) {
+    return (
+      <span title="Não entregue: o WhatsApp recusou esta mensagem">
+        <AlertCircle
+          className="h-3.5 w-3.5 text-red-300"
+          aria-label="Não entregue"
+        />
+      </span>
+    );
+  }
   if (status !== undefined && status >= 4) {
     return <CheckCheck className="h-3.5 w-3.5 text-whatsapp-tick" />;
   }

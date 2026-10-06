@@ -10,6 +10,7 @@ import makeWASocket, {
   type AnyMessageContent,
   type BaileysEventMap,
   type ConnectionState,
+  type MiscMessageGenerationOptions,
   type WAMessage,
   type WAMessageKey,
   type WASocket,
@@ -19,6 +20,7 @@ import type { Boom } from "@hapi/boom";
 import { transcodeToOggOpus } from "./audio";
 import { env } from "./env";
 import { baileysLogger, logger } from "./logger";
+import { SentMessageCache, type MessageContent } from "./sent-cache";
 import { SessionStore } from "./store";
 import { SyncClient } from "./sync-client";
 import {
@@ -81,6 +83,8 @@ const PROTOCOL_REVOKE = 0;
 const PROTOCOL_MESSAGE_EDIT = 14;
 /** Entregue antes de o WhatsApp conseguir decifrar — o conteúdo vem depois. */
 const STUB_CIPHERTEXT = 2;
+/** `WebMessageInfo.Status.ERROR`: o servidor recusou a mensagem enviada. */
+const ACK_STATUS_ERROR = 0;
 /** Campos de `Message` que acompanham o conteúdo mas não são mensagem. */
 const NON_CONTENT_FIELDS = new Set([
   "messageContextInfo",
@@ -177,6 +181,14 @@ export class WaSession {
   private readonly configFile: string;
   private autoRepliedAt = new Map<string, number>();
   private rawMessages = new Map<string, WAMessage>();
+  /**
+   * Conteúdo das mensagens que NÓS enviamos, para o pedido de reenvio do
+   * WhatsApp (`getMessage`). Separado do cache acima de propósito: o
+   * histórico que chega a cada reconexão empurra centenas de mensagens
+   * recebidas por lá e expulsaria as enviadas antes de o destinatário voltar
+   * a ficar online e pedir o reenvio. Persistido: sobrevive a restart.
+   */
+  private readonly sentMessages: SentMessageCache;
   private groupNames = new Map<string, string>();
   private groupNameFetching = new Set<string>();
   private avatarCache = new Map<string, { url: string | null; at: number }>();
@@ -186,6 +198,7 @@ export class WaSession {
     this.dir = path.join(sessionsDir, id);
     fs.mkdirSync(this.dir, { recursive: true });
     this.store = new SessionStore(this.dir, env.maxMessagesPerChat);
+    this.sentMessages = new SentMessageCache(this.dir);
     this.syncClient = new SyncClient(this.id);
     this.configFile = path.join(this.dir, "config.json");
     this.config = this.loadConfig();
@@ -417,6 +430,11 @@ export class WaSession {
         markOnlineOnConnect: false, // anti-ban + mantém notificações no celular
         syncFullHistory: env.syncFullHistory,
         generateHighQualityLinkPreview: false,
+        // Sem isto o Baileys usa o default `async () => undefined`: quando o
+        // aparelho de destino (ou o nosso celular) não decifra a mensagem e
+        // pede reenvio, o pedido fica sem resposta — no painel ela aparece
+        // enviada, no WhatsApp fica "Aguardando mensagem" ou nunca chega.
+        getMessage: async (key) => this.getMessageForRetry(key),
       });
       this.sock = sock;
       this.attachSocketListeners(sock, generation, saveCreds);
@@ -554,6 +572,7 @@ export class WaSession {
     if (options.wipeCredentials) {
       // Apaga SÓ o diretório desta sessão — nunca toca no de outra conta.
       this.store.clear();
+      this.sentMessages.clear();
       try {
         fs.rmSync(this.dir, { recursive: true, force: true });
       } catch {
@@ -801,6 +820,9 @@ export class WaSession {
   shutdown(): void {
     this.closedByUser = true;
     this.cleanupSessionRuntime({ reason: "shutdown" });
+    // Sem isto, o que foi enviado no último segundo antes do deploy não
+    // chegava ao disco e o reenvio dessas mensagens ficava sem resposta.
+    this.sentMessages.flush();
   }
 
   private ingestChatMeta(chat: {
@@ -1065,6 +1087,16 @@ export class WaSession {
     const id = u.key.id;
     const status = (u.update as { status?: number }).status;
     if (!jid || !id || status === undefined) return;
+    if (status === ACK_STATUS_ERROR) {
+      // O servidor do WhatsApp recusou a mensagem enviada: no painel ela
+      // aparece como não entregue; aqui fica o código do motivo.
+      const reason = (u.update as { messageStubParameters?: unknown[] })
+        .messageStubParameters?.[0];
+      logger.warn(
+        { session: this.id, messageId: id, reason },
+        "WhatsApp recusou a mensagem enviada",
+      );
+    }
     const updated = this.store.updateMessageStatus(jid, id, status);
     if (updated) this.emit({ type: "message", message: updated });
   }
@@ -1185,7 +1217,7 @@ export class WaSession {
       quotedId,
     );
     await this.throttle();
-    const sent = await this.sock.sendMessage(
+    const sent = await this.sendViaSocket(
       jid,
       { text },
       quotedRaw ? { quoted: quotedRaw } : undefined,
@@ -1283,6 +1315,50 @@ export class WaSession {
       const oldest = this.rawMessages.keys().next().value;
       if (oldest) this.rawMessages.delete(oldest);
     }
+  }
+
+  /**
+   * Único caminho de envio de mensagem: envia e guarda o conteúdo gerado
+   * para um eventual pedido de reenvio (`getMessageForRetry`).
+   */
+  private async sendViaSocket(
+    jid: string,
+    content: AnyMessageContent,
+    options?: MiscMessageGenerationOptions,
+  ): Promise<WAMessage | undefined> {
+    if (!this.sock) throw new Error("Sessão não conectada");
+    const sent = await this.sock.sendMessage(jid, content, options);
+    const id = sent?.key?.id;
+    if (id && sent.message) this.sentMessages.set(id, sent.message);
+    return sent;
+  }
+
+  /**
+   * `getMessage` do Baileys: o conteúdo de uma mensagem nossa que o WhatsApp
+   * pediu para reenviar. O cache bruto entra como reserva — é o que resolve
+   * também o voto de enquete, que pede a mensagem da enquete original.
+   * Pedido sem resposta (mensagem mais antiga que o limite do cache) fica
+   * registrado no log.
+   */
+  async getMessageForRetry(
+    key: WAMessageKey,
+  ): Promise<MessageContent | undefined> {
+    const id = key.id;
+    if (!id) return undefined;
+    const content =
+      this.sentMessages.get(id) ?? this.rawMessages.get(id)?.message;
+    if (content) {
+      logger.info(
+        { session: this.id, messageId: id },
+        "WhatsApp pediu reenvio — conteúdo devolvido ao Baileys",
+      );
+      return content;
+    }
+    logger.warn(
+      { session: this.id, messageId: id },
+      "WhatsApp pediu reenvio de mensagem que não está mais em cache",
+    );
+    return undefined;
   }
 
   /**
@@ -1430,7 +1506,7 @@ export class WaSession {
       };
     }
 
-    const sent = await this.sock.sendMessage(
+    const sent = await this.sendViaSocket(
       jid,
       content,
       quotedRaw ? { quoted: quotedRaw } : undefined,
@@ -1490,7 +1566,7 @@ export class WaSession {
     const ogg = await transcodeToOggOpus(rawAudio);
     await this.throttle();
 
-    const sent = await this.sock.sendMessage(
+    const sent = await this.sendViaSocket(
       jid,
       { audio: ogg, mimetype: "audio/ogg; codecs=opus", ptt: true },
       quotedRaw ? { quoted: quotedRaw } : undefined,
@@ -1540,7 +1616,7 @@ export class WaSession {
     }
     const toJid = normalizeJid(toJidInput);
     await this.throttle();
-    const sent = await this.sock.sendMessage(toJid, { forward: raw });
+    const sent = await this.sendViaSocket(toJid, { forward: raw });
 
     const {
       text,
@@ -1618,7 +1694,7 @@ export class WaSession {
       }
       const raw = this.rawMessages.get(id);
       const key = raw?.key ?? { remoteJid: jid, id, fromMe: true };
-      await this.sock.sendMessage(jid, { delete: key });
+      await this.sendViaSocket(jid, { delete: key });
     }
     const updated = this.store.markDeleted(jid, id);
     if (!updated) throw new Error("Mensagem não encontrada.");
@@ -1635,7 +1711,7 @@ export class WaSession {
     if (!msg) throw new Error("Mensagem não encontrada.");
     const raw = this.rawMessages.get(id);
     const key = raw?.key ?? { remoteJid: jid, id, fromMe: msg.fromMe };
-    await this.sock.sendMessage(jid, { react: { text: emoji, key } });
+    await this.sendViaSocket(jid, { react: { text: emoji, key } });
     const updated = this.store.setReaction(jid, id, "__me__", true, emoji);
     if (!updated) throw new Error("Mensagem não encontrada.");
     this.emit({ type: "message", message: updated });
@@ -2116,7 +2192,6 @@ export function extractContent(msg: WAMessage): {
   return { text: "", type: "other" };
 }
 
-type MessageContent = NonNullable<WAMessage["message"]>;
 type ProtocolContent = NonNullable<MessageContent["protocolMessage"]>;
 
 /**

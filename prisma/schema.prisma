@@ -4250,7 +4250,8 @@ model WaFlowInstance {
   flowId     String
   space      String
   chatId     String // jid da conversa
-  // Índice do último step já enviado.
+  // Índice do último step já enviado (-1 = nenhum: o envio do 1º falhou e o
+  // cron tenta de novo — ver rescheduleFailedFlowStep).
   stepIndex  Int       @default(0)
   status     String    @default("running") // running | completed
   nextSendAt DateTime? // quando mandar o próximo step (null = concluído)

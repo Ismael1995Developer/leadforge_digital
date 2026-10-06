@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
 import { startInstanceIfNeeded } from "../flows/repository";
-import { touchInboxOnMessage } from "./repository";
+import { releaseAwayReply, touchInboxOnMessage } from "./repository";
 import type { WaMessage } from "../types";
 
 const SPACE = "solar";
@@ -121,11 +121,38 @@ describe("mensagem de ausência", () => {
     expect(await touchInboxOnMessage(SPACE, inbound(GROUP))).toBeNull();
 
     const job = await touchInboxOnMessage(SPACE, inbound(PERSON));
-    expect(job).toEqual({
+    expect(job).toMatchObject({
       account: SPACE,
       jid: PERSON,
       text: "estamos fora",
     });
+  });
+
+  it("envio que falhou libera o cooldown — a próxima mensagem tenta de novo", async () => {
+    const job = await touchInboxOnMessage(SPACE, inbound(PERSON));
+    expect(job).not.toBeNull();
+    // Reservado: dentro do cooldown, nova mensagem não gera outra ausência.
+    expect(await touchInboxOnMessage(SPACE, inbound(PERSON))).toBeNull();
+
+    await releaseAwayReply(job!);
+
+    const retry = await touchInboxOnMessage(SPACE, inbound(PERSON));
+    expect(retry).toMatchObject({ jid: PERSON, text: "estamos fora" });
+  });
+
+  it("não desfaz uma reserva mais nova feita depois", async () => {
+    const stale = await touchInboxOnMessage(SPACE, inbound(PERSON));
+    await releaseAwayReply(stale!);
+    const fresh = await touchInboxOnMessage(SPACE, inbound(PERSON));
+    expect(fresh).not.toBeNull();
+
+    // A liberação atrasada da primeira reserva não pode apagar a segunda.
+    await releaseAwayReply(stale!);
+
+    const row = await prisma.waInboxConversation.findUniqueOrThrow({
+      where: { id: fresh!.conversationId },
+    });
+    expect(row.lastAwayAt?.getTime()).toBe(fresh!.reservedAt.getTime());
   });
 });
 

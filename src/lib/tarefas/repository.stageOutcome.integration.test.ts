@@ -267,7 +267,7 @@ describe("Task.stageOutcome — independente de status (§7)", () => {
     });
     createdTaskIds.push(t.id);
 
-    // Mesmo payload que "Concluir tarefa" envia: só {status}, nunca stageOutcome.
+    // Conclusão sem stageOutcome no payload (ex.: arrastar o card, API).
     const updated = await updateTask(t.id, { status: "DONE" });
 
     expect(updated.status).toBe("DONE");

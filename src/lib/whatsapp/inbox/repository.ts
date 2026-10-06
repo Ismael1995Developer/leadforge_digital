@@ -113,6 +113,11 @@ export interface WaAwayReplyJob {
   account: SpaceId;
   jid: string;
   text: string;
+  /** Reserva do cooldown gravada ANTES do envio — `releaseAwayReply` desfaz
+   *  se o envio falhar. */
+  conversationId: string;
+  reservedAt: Date;
+  previousAwayAt: Date | null;
 }
 
 function iso(date: Date | null | undefined): string | undefined {
@@ -592,7 +597,29 @@ export async function touchInboxOnMessage(
     where: { id: conversation.id },
     data: { lastAwayAt: now },
   });
-  return { account: space, jid: message.chatId, text: settings.awayMessage };
+  return {
+    account: space,
+    jid: message.chatId,
+    text: settings.awayMessage,
+    conversationId: conversation.id,
+    reservedAt: now,
+    previousAwayAt: conversation.lastAwayAt
+      ? new Date(conversation.lastAwayAt)
+      : null,
+  };
+}
+
+/**
+ * Desfaz a reserva do cooldown quando o envio da ausência falhou. Sem isto o
+ * `lastAwayAt` já gravado segurava a próxima tentativa por 12h e o cliente
+ * ficava sem resposta. Condicional: só volta atrás se ninguém reservou de
+ * novo nesse meio-tempo (o `lastAwayAt` ainda é o desta reserva).
+ */
+export async function releaseAwayReply(job: WaAwayReplyJob): Promise<void> {
+  await prisma.waInboxConversation.updateMany({
+    where: { id: job.conversationId, lastAwayAt: job.reservedAt },
+    data: { lastAwayAt: job.previousAwayAt },
+  });
 }
 
 export async function enrichChatsWithInbox(

@@ -174,16 +174,9 @@ async function getToken(
   return pendingLogin;
 }
 
-function classifyHttpFailure(status: number): {
-  code: AnalyticsProviderFailureCode;
-  message: string;
-} {
-  if (status === 401) {
-    return {
-      code: "AUTHORIZATION",
-      message: "Credenciais válidas, mas sem acesso ao website no Umami.",
-    };
-  }
+type HttpFailure = { code: AnalyticsProviderFailureCode; message: string };
+
+function classifyHttpFailure(status: number): HttpFailure {
   if (status === 403) {
     return {
       code: "AUTHORIZATION",
@@ -200,6 +193,41 @@ function classifyHttpFailure(status: number): {
     };
   }
   return { code: "UNAVAILABLE", message: "Umami indisponível no momento." };
+}
+
+/**
+ * 401 mesmo com token recém-obtido. O Umami v3 usa o MESMO 401 para "token
+ * recusado" e para "este usuário não enxerga o website" (`canViewWebsite`:
+ * site inexistente nesta instância, de outro usuário, ou de uma equipe da
+ * qual ele não participa — admin enxerga todos). `GET /api/me` só exige
+ * token válido: separa os dois casos. Nunca lança — na dúvida, fica com o
+ * diagnóstico de acesso ao website, o caso comum.
+ */
+async function diagnoseUnauthorized(
+  config: UmamiConfig,
+  token: string,
+): Promise<HttpFailure> {
+  try {
+    const me = await fetchWithTimeout(`${config.baseUrl}/api/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (me.status === 401) {
+      return {
+        code: "AUTHENTICATION",
+        message:
+          "Falha de autenticação nas consultas: o Umami aceita o login, mas recusa o token. Confira se o proxy na frente do Umami repassa o cabeçalho Authorization.",
+      };
+    }
+  } catch {
+    /* segue com o diagnóstico de acesso ao website */
+  }
+  // "Sem acesso" / "autenticação" no texto: é o que o selo do card lê
+  // (`getIntegrationStatusLabel`, lib/integracoes/types.ts).
+  return {
+    code: "AUTHORIZATION",
+    message:
+      "Sem acesso ao website: o usuário do Umami configurado no servidor (UMAMI_USERNAME) não enxerga este site. Confira se o id é desta instância do Umami e se o site pertence a esse usuário ou a uma equipe dele.",
+  };
 }
 
 /** GET autenticado, com uma única retentativa se o token cacheado tiver
@@ -237,6 +265,7 @@ async function authedGet(
   };
 
   let res: Response;
+  let usedToken: string;
   try {
     let attempted = await attempt();
     res = attempted.response;
@@ -244,6 +273,7 @@ async function authedGet(
       attempted = await attempt(attempted.token);
       res = attempted.response;
     }
+    usedToken = attempted.token;
   } catch (err) {
     if (err instanceof AnalyticsProviderUnavailableError) throw err;
     logProviderFailure({ endpoint: path, phase });
@@ -256,7 +286,10 @@ async function authedGet(
   }
 
   if (!res.ok) {
-    const failure = classifyHttpFailure(res.status);
+    const failure =
+      res.status === 401
+        ? await diagnoseUnauthorized(config, usedToken)
+        : classifyHttpFailure(res.status);
     logProviderFailure({ endpoint: path, phase, statusCode: res.status });
     throw new AnalyticsProviderUnavailableError(
       failure.message,

@@ -43,8 +43,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     const parsed = integrationUpsertSchema.safeParse(body);
     if (!parsed.success) {
+      // O card mostra `error`: a primeira mensagem diz o que corrigir (ex.:
+      // website id do Umami no formato errado) em vez de "Dados inválidos.".
       return NextResponse.json(
-        { error: "Dados inválidos.", issues: parsed.error.issues },
+        {
+          error: parsed.error.issues[0]?.message ?? "Dados inválidos.",
+          issues: parsed.error.issues,
+        },
         { status: 400 },
       );
     }

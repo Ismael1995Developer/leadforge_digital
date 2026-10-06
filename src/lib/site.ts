@@ -103,6 +103,64 @@ export const AREA_ATENDIDA = {
   pais: "Brasil",
 } as const;
 
+/**
+ * Serviços com página própria — fonte única para o índice de serviços e as
+ * páginas regionais. Cada entrada é um destino real: nada aqui aponta para
+ * página inexistente ou criada só para posicionar palavra-chave.
+ */
+export const SERVICOS_COM_PAGINA = [
+  {
+    id: "trafego",
+    nome: "Gestão de tráfego pago",
+    path: "/servicos/gestor-trafego",
+    resumo:
+      "Campanhas de Google Ads e Meta Ads criadas, monitoradas e otimizadas para gerar leads qualificados.",
+    paraQuem: "Para quem precisa de uma fonte previsível de contatos.",
+  },
+  {
+    id: "sites",
+    nome: "Criação de sites e landing pages",
+    path: "/servicos/desenvolvimento-moderno",
+    resumo:
+      "Sites institucionais e landing pages em Next.js e React, com foco em velocidade, SEO técnico e conversão.",
+    paraQuem: "Para quem não tem site ou tem um site lento e desatualizado.",
+  },
+  {
+    id: "wordpress",
+    nome: "Sites em WordPress",
+    path: "/servicos/wordpress",
+    resumo:
+      "Sites institucionais, blogs e lojas em WordPress, otimizados para o Google e fáceis de atualizar sem depender de código.",
+    paraQuem: "Para quem quer autonomia para publicar conteúdo.",
+  },
+  {
+    id: "crm",
+    nome: "LeadForge Flow: CRM com IA no WhatsApp",
+    path: "/crm-whatsapp-ia",
+    resumo:
+      "Produto próprio da LeadForge Digital: WhatsApp, inteligência artificial e CRM em uma só plataforma. A IA atende e qualifica os leads e o funil se organiza sozinho.",
+    paraQuem: "Para quem perde venda por demorar a responder no WhatsApp.",
+  },
+  {
+    id: "diagnostico",
+    nome: "Diagnóstico automático do site",
+    path: "/diagnostico",
+    resumo:
+      "Ferramenta gratuita que analisa o seu site na hora: segurança, velocidade, SEO, adaptação ao celular e canais de contato, com nota de 0 a 100. Não substitui a conversa com a equipe.",
+    paraQuem: "Para quem quer saber o que melhorar antes de contratar algo.",
+  },
+] as const;
+
+export type ServicoComPagina = (typeof SERVICOS_COM_PAGINA)[number];
+export type ServicoComPaginaId = ServicoComPagina["id"];
+
+/** Busca por id — os ids são literais, então um id inexistente nem compila. */
+export function servicoComPagina(id: ServicoComPaginaId): ServicoComPagina {
+  const servico = SERVICOS_COM_PAGINA.find((s) => s.id === id);
+  if (!servico) throw new Error(`Serviço sem página: ${id}`);
+  return servico;
+}
+
 /* -------------------------------------------------------------------------- */
 /*                              Dados estruturados                             */
 /* -------------------------------------------------------------------------- */
@@ -212,6 +270,12 @@ export function breadcrumbSchema(trilha: readonly Breadcrumb[]) {
   };
 }
 
+/** Uma área em `areaServed` (schema.org). */
+export interface AreaServida {
+  "@type": "City" | "State" | "Country";
+  name: string;
+}
+
 /**
  * Service prestado pela organização. `serviceType` deve descrever o serviço
  * como alguém o buscaria — é o que conecta a página à intenção de busca.
@@ -223,6 +287,12 @@ export function servicoSchema(params: {
   serviceType: string;
   /** Itens realmente entregues, exibidos na página. */
   inclui?: readonly string[];
+  /**
+   * Onde ESTE serviço é prestado (páginas regionais). Ausente = a área da
+   * base da empresa. O endereço da organização continua sendo o de Caxias do
+   * Sul — atender outra região não é ter presença física nela.
+   */
+  areaServed?: readonly AreaServida[];
 }) {
   return {
     "@context": "https://schema.org",
@@ -232,11 +302,13 @@ export function servicoSchema(params: {
     url: absoluteUrl(params.path),
     serviceType: params.serviceType,
     provider: { "@id": SCHEMA_IDS.organizacao },
-    areaServed: [
-      { "@type": "City", name: AREA_ATENDIDA.cidade },
-      { "@type": "State", name: AREA_ATENDIDA.estado },
-      { "@type": "Country", name: AREA_ATENDIDA.pais },
-    ],
+    areaServed: params.areaServed
+      ? [...params.areaServed]
+      : [
+          { "@type": "City", name: AREA_ATENDIDA.cidade },
+          { "@type": "State", name: AREA_ATENDIDA.estado },
+          { "@type": "Country", name: AREA_ATENDIDA.pais },
+        ],
     ...(params.inclui?.length
       ? {
           hasOfferCatalog: {

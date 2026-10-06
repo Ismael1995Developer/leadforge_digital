@@ -150,6 +150,12 @@ class CandidateSkipped(Exception):
     """Candidato sem dados mínimos; não é falha transitória do browser."""
 
 
+class ScrapeAborted(Exception):
+    """O job deixou de ser deste worker (o reaper expirou ou outro worker o
+    reivindicou — backend respondeu 404/409). A coleta para na hora e não
+    reporta nada: o job já não está mais em nome dele."""
+
+
 # ---------------------------------------------------------------------------
 # Utilitários puros (testáveis sem browser — ver tests/test_scraper.py)
 # ---------------------------------------------------------------------------
@@ -886,7 +892,20 @@ def collect_until_target(
             # diferentes ainda podem representar a mesma empresa por domínio,
             # CNPJ, telefone ou e-mail. Repetições rejeitadas pelo callback não
             # consomem uma vaga de maxResults.
-            accepted = on_business(business)
+            try:
+                accepted = on_business(business)
+            except ScrapeAborted:
+                raise
+            except Exception as exc:  # noqa: BLE001 — uma empresa recusada (ou rede instável no envio) não encerra o job
+                metrics.failedCount += 1
+                logger.warning(
+                    "Empresa %s não foi gravada pelo backend (%s/%s): %s",
+                    metrics.processedCount,
+                    metrics.failedCount,
+                    attempt_limit,
+                    exc,
+                )
+                continue
             if accepted is False:
                 metrics.duplicateCount += 1
                 continue

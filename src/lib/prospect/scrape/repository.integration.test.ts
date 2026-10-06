@@ -39,7 +39,11 @@ import {
   reapStaleScrapeJobs,
   requestCancelScrapeJob,
 } from "./repository";
-import type { ScrapeMetrics, ScrapeResultInput } from "./validation";
+import {
+  appendScrapeResultsSchema,
+  type ScrapeMetrics,
+  type ScrapeResultInput,
+} from "./validation";
 
 vi.spyOn(spacesServer, "getActiveSpaceId").mockResolvedValue("marketing");
 vi.spyOn(spacesServer, "getActiveSpace").mockResolvedValue(
@@ -398,6 +402,42 @@ describe("appendScrapeResults — deduplicação em camadas", () => {
       empresa({ phone }),
     ]);
     expect(second).toEqual({ created: 1, merged: 0 });
+  });
+
+  it("empresa com campo inválido é gravada; o campo descartado vai para a trilha do job (só o nome)", async () => {
+    const job = await seedJob();
+    await claimScrapeJob({ workerId: "worker-dropped" });
+    // Mesmo caminho da rota: o lote passa pela validação antes.
+    const { empresas } = appendScrapeResultsSchema.parse({
+      empresas: [
+        {
+          externalId: `place_${randomUUID()}`,
+          name: "Pet Shop com estado por extenso",
+          state: "Rio Grande do Norte",
+          latitude: 999,
+        },
+      ],
+    });
+
+    const result = await appendScrapeResults(
+      job.id,
+      "worker-dropped",
+      empresas,
+    );
+
+    expect(result).toEqual({ created: 1, merged: 0 });
+    const company = await prisma.prospectCompany.findFirstOrThrow({
+      where: { tenantId: TENANT_ID, externalId: empresas[0].externalId },
+    });
+    expect(company.state).toBeNull();
+    expect(company.latitude).toBeNull();
+    const event = await prisma.prospectScrapeJobEvent.findFirstOrThrow({
+      where: { jobId: job.id, type: "results_appended" },
+    });
+    expect(event.payload).toMatchObject({
+      droppedFields: { state: 1, latitude: 1 },
+    });
+    expect(JSON.stringify(event.payload)).not.toContain("Rio Grande do Norte");
   });
 });
 

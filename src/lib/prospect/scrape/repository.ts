@@ -582,6 +582,15 @@ export async function appendScrapeResults(
     }),
   );
 
+  // Campos opcionais que a validação descartou por formato inválido — só o
+  // nome e quantas vezes, nunca o valor (ver `appendScrapeResultsSchema`).
+  const droppedFields: Record<string, number> = {};
+  for (const empresa of empresas) {
+    for (const field of empresa.droppedFields ?? []) {
+      droppedFields[field] = (droppedFields[field] ?? 0) + 1;
+    }
+  }
+
   for (const empresa of empresas) {
     // Camada 0 — a empresa já é cliente/contato no CRM.
     const crmMatch = await findCrmMatch(job.tenantId, job.space, empresa);
@@ -768,6 +777,7 @@ export async function appendScrapeResults(
       merged,
       companyIds,
       ...(crmMatchIds.length > 0 ? { crmMatchIds } : {}),
+      ...(Object.keys(droppedFields).length > 0 ? { droppedFields } : {}),
     },
   });
 

@@ -251,3 +251,43 @@ def test_successful_website_visit_records_fields_actually_checked(monkeypatch):
         "linkedin": "WEBSITE",
         "whatsapp": "WEBSITE",
     }
+
+
+def test_empresa_recusada_pelo_backend_conta_como_falha_e_a_coleta_segue():
+    """Antes, um 400 numa empresa derrubava o job inteiro (diagnóstico de
+    2026-10-06): o envio ficava fora do try do candidato."""
+    candidates = [href(i) for i in range(5)]
+    enviados = []
+
+    def on_business(business):
+        enviados.append(business["name"])
+        if len(enviados) == 2:
+            raise RuntimeError("backend recusou a empresa: empresas.0.state (too_big)")
+        return True
+
+    metrics = run_collection(
+        max_results=3,
+        discover_candidates=lambda: candidates,
+        on_business=on_business,
+    )
+
+    assert metrics.validCount == 3
+    assert metrics.failedCount == 1
+    assert metrics.terminationReason == "TARGET_REACHED"
+    assert len(enviados) == 4
+
+
+def test_job_que_nao_e_mais_do_worker_interrompe_a_coleta_na_hora():
+    candidates = [href(i) for i in range(5)]
+    enviados = []
+
+    def on_business(business):
+        enviados.append(business["name"])
+        raise scraper.ScrapeAborted("results respondeu 409")
+
+    with pytest.raises(scraper.ScrapeAborted):
+        run_collection(
+            discover_candidates=lambda: candidates,
+            on_business=on_business,
+        )
+    assert len(enviados) == 1

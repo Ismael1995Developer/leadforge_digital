@@ -93,9 +93,31 @@ const optCnpj = z
     return isValidCnpj(digits) ? digits : undefined;
   });
 
-const scrapedEmpresaSchema = z.object({
-  externalId: z.string().trim().min(1).max(300),
-  name: z.string().trim().min(1).max(300),
+/** Proveniência só com chaves curtas e origens conhecidas — entrada fora
+ *  disso é descartada sozinha, sem levar as demais. */
+const lenientSources = z.preprocess(
+  (v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).filter(
+            ([key, source]) =>
+              key.length <= 60 &&
+              scrapeEvidenceSourceSchema.safeParse(source).success,
+          ),
+        )
+      : v,
+  z.record(z.string().max(60), scrapeEvidenceSourceSchema).optional(),
+);
+
+/**
+ * Campos OPCIONAIS da empresa — conteúdo de página de terceiro (Maps, site,
+ * JSON-LD). Cada um é validado sozinho antes do objeto: valor fora do
+ * formato (estado por extenso, link de "compartilhar" gigante, URL longa
+ * demais) é DESCARTADO e vira ausente, em vez de recusar a empresa inteira
+ * com 400 — que derrubava o job todo no worker. O nome do campo descartado
+ * vai em `droppedFields` (nunca o valor) para a trilha do job.
+ */
+const OPTIONAL_EMPRESA_FIELDS = {
   legalName: optStr(300),
   tradeName: optStr(300),
   cnpj: optCnpj,
@@ -120,10 +142,13 @@ const scrapedEmpresaSchema = z.object({
     emptyToUndef,
     z.string().trim().max(320).email().optional().catch(undefined),
   ),
+  // Site com mais de 20 e-mails (escritório de advocacia, por exemplo): fica
+  // com os 20 primeiros em vez de perder a empresa.
   emails: z
-    .array(z.string().trim().max(320).email().catch(""))
-    .max(20)
-    .optional()
+    .preprocess(
+      (v) => (Array.isArray(v) ? v.slice(0, 20) : v),
+      z.array(z.string().trim().max(320).email().catch("")).max(20).optional(),
+    )
     .transform((list) => list?.filter(Boolean) ?? []),
   website: optStr(500),
   instagram: optStr(300),
@@ -139,7 +164,7 @@ const scrapedEmpresaSchema = z.object({
    *  campos que ele mesmo reconhece e que de fato foram gravados nesta
    *  chamada — uma chave desconhecida aqui só é ignorada, não rejeita o
    *  lote inteiro. */
-  sources: z.record(z.string().max(60), scrapeEvidenceSourceSchema).optional(),
+  sources: lenientSources,
   /** Campos efetivamente verificados, inclusive quando nenhum valor foi
    * encontrado. Sem esta evidência, ausência continua significando apenas
    * "não verificado" na importação para o Diagnóstico. */
@@ -154,7 +179,40 @@ const scrapedEmpresaSchema = z.object({
     })
     .strict()
     .optional(),
-});
+};
+
+/** Tira do objeto cada campo opcional inválido e anota o nome dele. */
+function dropInvalidOptionalFields(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const empresa: Record<string, unknown> = { ...raw };
+  const dropped: string[] = [];
+  for (const [field, schema] of Object.entries(OPTIONAL_EMPRESA_FIELDS)) {
+    if (empresa[field] === undefined) continue;
+    if (!schema.safeParse(empresa[field]).success) {
+      delete empresa[field];
+      dropped.push(field);
+    }
+  }
+  // Calculado aqui, sempre — nunca o que o worker mandou com esse nome.
+  empresa.droppedFields = dropped;
+  return empresa;
+}
+
+const scrapedEmpresaSchema = z.preprocess(
+  dropInvalidOptionalFields,
+  z.object({
+    // Identidade: sem ela a empresa não existe — continua estrita.
+    externalId: z.string().trim().min(1).max(300),
+    // Nome gigante (ficha com palavra-chave enfiada) é cortado, não recusado.
+    name: z.preprocess(
+      (v) => (typeof v === "string" ? v.trim().slice(0, 300) : v),
+      z.string().min(1).max(300),
+    ),
+    ...OPTIONAL_EMPRESA_FIELDS,
+    /** Campos opcionais descartados por formato inválido (só os nomes). */
+    droppedFields: z.array(z.string()).optional(),
+  }),
+);
 
 export const appendScrapeResultsSchema = z.object({
   empresas: z.array(scrapedEmpresaSchema).min(1).max(100),

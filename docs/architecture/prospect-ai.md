@@ -286,6 +286,18 @@ coordenadas e endereço brasileiro estruturado com seletores alternativos e
 parsers cobertos por fixtures. Resultados mesclados continuam associados ao
 job atual por seus eventos, sem trocar a busca original da empresa.
 
+**Falhas de uma empresa não derrubam o job (2026-10-06).** Campo opcional
+fora do formato (estado por extenso do JSON-LD, link de "compartilhar" longo,
+mais de 20 e-mails) é descartado na validação e anotado em `droppedFields`
+— só o nome — no evento `results_appended`; antes virava 400 e o job inteiro
+caía. O que ainda recusa (identidade inválida) gera 400 com log técnico
+`results_rejected` contendo caminhos e códigos, nunca valores. No worker, o
+envio de cada empresa fica dentro do tratamento do candidato: recusa conta em
+`failedCount` e a coleta segue. 404/409 no envio, heartbeat ou `complete`
+significa job que não é mais do worker (expirado pelo reaper ou reivindicado
+por outro) e vira `ScrapeAborted`: a coleta para na hora, sem reportar, e a
+fila anda — antes o worker seguia coletando num job já expirado.
+
 O ambiente reproduzível está em `docker-compose.local.yml`, com bancos
 separados `leadforge_local` e `leadforge_test`, credenciais locais geradas e
 worker sem acesso ao banco. Veja `docs/prospect-local.md`.

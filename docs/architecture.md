@@ -227,6 +227,18 @@ Cada fronteira tem seu guard, e são estes:
 `requireMachineAuth` vive fora de `auth-guard.ts` de propósito: valida o header
 `x-n8n-machine-secret` e não depende de `@/auth` nem de sessão.
 
+**Chaves de API dos agentes de IA (decisão do proprietário, 2026-10-06).**
+Agente de IA (`User.kind = AI`) nunca entra pela tela de login; cada um tem
+a(s) sua(s) chave(s) (`UserApiKey`, `src/lib/usuarios/api-keys.ts`), gerada(s)
+e revogada(s) pelo dono da conta no cadastro do agente (`requireOwnerScope`).
+Só o SHA-256 da chave é gravado; o segredo aparece uma vez, na geração, com
+validade de 30/90/365 dias ou sem validade, por escolha explícita. Teto de 5
+chaves ativas por agente; geração e revogação vão para a trilha de auditoria.
+**Etapa atual: só gerar/listar/revogar — nenhuma rota aceita a chave ainda.**
+A etapa seguinte resolve "quem chama" por requisição (sessão OU chave) nos
+três pontos que hoje leem a sessão — `requireAuth`, `getCurrentTenantId`,
+`getAllowedSpaceIds` —, para a chamada por chave nunca cair no tenant padrão.
+
 ## Tratamento de erro
 
 `src/lib/api.ts` define as classes de erro do sistema — `NotFoundError` (404),

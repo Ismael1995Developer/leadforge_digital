@@ -30,7 +30,9 @@ import { ProjetoDetalheView } from "./ProjetoDetalheView";
 import { EtapasTimeline } from "./EtapasTimeline";
 import { ProjetoTarefasTab } from "./ProjetoTarefasTab";
 import { ProjetoTicketsTab } from "./ProjetoTicketsTab";
-import { makeDetail, makeStages } from "./fixtures.test-utils";
+import { makeCard, makeDetail, makeStages } from "./fixtures.test-utils";
+import { buildPlanningEstimate } from "@/lib/planejamentos/planning-finance";
+import type { ProjectWorkspaceDetailDTO } from "@/lib/planejamentos/workspace";
 
 const fetchMock = vi.fn();
 const SPACE = getSpace("myfamily");
@@ -435,5 +437,97 @@ describe("ProjetoDetalheView — C2.1", () => {
     expect(
       screen.getByRole("button", { name: /Vincular reunião existente/ }),
     ).toBeVisible();
+  });
+});
+
+// Planejamento técnico: as horas estimadas são a soma das estimativas das
+// tarefas — e a tarefa precisa poder ser criada dali, não só na aba Tarefas.
+describe("ProjetoDetalheView — tarefas da estimativa no Planejamento técnico", () => {
+  function planningDetail(planStatus: "IN_PROGRESS" | "IN_REVIEW") {
+    const lifecycle = {
+      plannedTaskMinutes: 120,
+      criticalPathSummary: null,
+      qaPlan: null,
+      betaActive: false,
+      betaDays: null,
+      betaMonitoringFeeCents: null,
+      warrantyDays: 30,
+      extendedWarrantyFeeCents: null,
+      finance: buildPlanningEstimate({
+        plannedMinutes: 120,
+        projectRate: { cents: 3000, source: "PROJECT_DEFAULT" },
+        betaActive: false,
+        betaDays: null,
+        betaMonitoringFeeCents: null,
+        warrantyDays: 30,
+        extendedWarrantyFeeCents: null,
+      }),
+      planningApprovalStatus: "DRAFT",
+      planningApprovedByClient: false,
+      clientEmailValid: null,
+      planningRevision: 1,
+      risks: [],
+      dependencies: [],
+    } as unknown as ProjectWorkspaceDetailDTO["lifecycle"];
+    return makeDetail({
+      project: makeCard({
+        planStatus,
+        currentStage: {
+          code: "PLANNING",
+          label: "Planejamento técnico",
+          status: "IN_PROGRESS",
+          number: 2,
+        },
+      }),
+      stages: makeStages("PLANNING"),
+      lifecycle,
+      tasks: [
+        {
+          id: "t1",
+          title: "Mapear APIs",
+          status: "TODO",
+          assigneeName: null,
+          estimatedMinutes: 120,
+          trackedSeconds: 0,
+          dueDate: null,
+          projectPlanStageId: "stage-DEVELOPMENT",
+          requiredForStageCompletion: true,
+          stageOutcome: null,
+          retestOfTaskId: null,
+          activeRetestTaskId: null,
+        },
+      ],
+    });
+  }
+
+  it("mostra as tarefas na Visão Geral e 'Adicionar tarefa' abre o formulário de sempre na etapa", async () => {
+    fetchMock.mockReturnValue(
+      respond({ detail: planningDetail("IN_PROGRESS") }),
+    );
+    renderView();
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+
+    const visao = screen.getByRole("tabpanel");
+    expect(
+      within(visao).getByRole("link", { name: "Mapear APIs" }),
+    ).toBeVisible();
+    fireEvent.click(
+      within(visao).getByRole("button", { name: "+ Adicionar tarefa" }),
+    );
+
+    expect(screen.getByTestId("tarefa-form")).toHaveTextContent(
+      "stage-DEVELOPMENT / DEVELOPMENT / Desenvolvimento",
+    );
+  });
+
+  it("projeto fora de andamento: lista visível, sem botão (mesma regra da aba Tarefas)", async () => {
+    fetchMock.mockReturnValue(respond({ detail: planningDetail("IN_REVIEW") }));
+    renderView();
+    await screen.findByRole("heading", { name: "Integração B2B/B2C" });
+
+    expect(screen.getByRole("link", { name: "Mapear APIs" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "+ Adicionar tarefa" }),
+    ).toBeNull();
   });
 });

@@ -258,9 +258,9 @@ describe("UmamiAnalyticsProvider", () => {
       expect(refreshLogins).toBe(1);
     });
 
-    it("para após o segundo 401 e classifica a falha como acesso ao website", async () => {
-      const provider = new UmamiAnalyticsProvider();
-      fetchMock()
+    /** login → 401 → novo login → 401 de novo: o caso do "sem acesso". */
+    function twoUnauthorizedThen(me: unknown) {
+      const chain = fetchMock()
         .mockResolvedValueOnce({
           ok: true,
           json: async () => ({ token: "old" }),
@@ -271,21 +271,56 @@ describe("UmamiAnalyticsProvider", () => {
           json: async () => ({ token: "new" }),
         })
         .mockResolvedValueOnce({ ok: false, status: 401 });
+      if (me instanceof Error) chain.mockRejectedValueOnce(me);
+      else chain.mockResolvedValueOnce(me);
+    }
+
+    it("para após o segundo 401; token aceito em /api/me = usuário sem acesso ao website", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      twoUnauthorizedThen({ ok: true, status: 200 });
 
       const error = await provider.testConnection("site-1").catch((e) => e);
 
-      expect(fetchMock()).toHaveBeenCalledTimes(4);
+      expect(fetchMock()).toHaveBeenCalledTimes(5);
+      // O diagnóstico usa o token NOVO, e só ele.
+      const [meUrl, meInit] = fetchMock().mock.calls[4]!;
+      expect(meUrl).toBe("https://umami.example.com/api/me");
+      expect(meInit.headers).toEqual({ Authorization: "Bearer new" });
       expect(error).toMatchObject({
         code: "AUTHORIZATION",
         phase: "STATS",
         statusCode: 401,
       });
+      // Diz o que conferir — e mantém "Sem acesso" que o selo do card lê.
+      expect(error.message).toMatch(/^Sem acesso ao website/);
+      expect(error.message).toContain("UMAMI_USERNAME");
       const logged = JSON.stringify(
         (logWarn as unknown as ReturnType<typeof vi.fn>).mock.calls,
       );
       expect(logged).not.toContain("old");
       expect(logged).not.toContain("new");
       expect(logged).not.toContain("Bearer");
+    });
+
+    it("token recusado também em /api/me = falha de autenticação, não de acesso ao site", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      twoUnauthorizedThen({ ok: false, status: 401 });
+
+      const error = await provider.testConnection("site-1").catch((e) => e);
+
+      expect(error).toMatchObject({ code: "AUTHENTICATION", statusCode: 401 });
+      expect(error.message).toMatch(/autentica/i);
+      expect(error.message).toContain("Authorization");
+    });
+
+    it("/api/me fora do ar não troca o diagnóstico nem lança outro erro", async () => {
+      const provider = new UmamiAnalyticsProvider();
+      twoUnauthorizedThen(new Error("ECONNRESET"));
+
+      const error = await provider.testConnection("site-1").catch((e) => e);
+
+      expect(error).toBeInstanceOf(AnalyticsProviderUnavailableError);
+      expect(error).toMatchObject({ code: "AUTHORIZATION", statusCode: 401 });
     });
 
     it("classifica 404 como website inexistente, sem confundir com autenticação", async () => {

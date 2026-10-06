@@ -85,7 +85,7 @@ export const INTEGRATION_PLATFORM_META: Record<
     label: "Umami Analytics",
     idLabel: "ID do site no Umami (website id)",
     placeholder: "3c1b1e2a-6f4d-4b8a-9c2e-8a1f0d7e5b3c",
-    hint: "Umami → Configurações → Sites → Editar (o id aparece na URL). Use o apelido abaixo para o domínio do site.",
+    hint: "Entre no Umami com o mesmo usuário configurado no servidor: Configurações → Sites → Editar (o id aparece na URL). Use o apelido abaixo para o domínio do site.",
   },
 };
 

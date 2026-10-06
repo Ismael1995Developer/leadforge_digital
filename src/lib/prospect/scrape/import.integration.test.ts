@@ -25,6 +25,7 @@
 import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+import { randomValidCnpj } from "../../../../test/random-documento";
 
 requireTestDatabaseUrl();
 
@@ -48,24 +49,6 @@ import { importScrapeCompaniesToCrm } from "./import";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
-
-/** Gera um CNPJ com dígito verificador válido a partir de dígitos
- *  aleatórios — nunca um valor fixo/conhecido (ver comentário do arquivo). */
-function randomValidCnpj(): string {
-  const base = Array.from({ length: 12 }, () => Math.floor(Math.random() * 10));
-  const checkDigit = (digits: number[]): number => {
-    const weights =
-      digits.length === 12
-        ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-        : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const sum = digits.reduce((acc, d, i) => acc + d * weights[i], 0);
-    const r = sum % 11;
-    return r < 2 ? 0 : 11 - r;
-  };
-  const dv1 = checkDigit(base);
-  const dv2 = checkDigit([...base, dv1]);
-  return [...base, dv1, dv2].join("");
-}
 
 const createdClientIds: string[] = [];
 const createdCompanyIds: string[] = [];
@@ -158,6 +141,36 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
     expect(client.whatsapp).toBeNull();
     const diagnosis = await getDealCommercialDiagnosis(result.dealId);
     expect(diagnosis.commercialDiagnosis).toBeNull();
+  });
+
+  it("1b. grava o ID do lugar do Maps no cliente (chave para a busca não recoletar)", async () => {
+    const hex = () => randomUUID().replace(/-/g, "").slice(0, 16);
+    const placeId = `0x${hex()}:0x${hex()}`;
+    const company = await createCompany({
+      externalId: placeId,
+      email: `${randomUUID()}@empresa.com`,
+    });
+    const semFeatureId = await createCompany({
+      externalId: `https://www.google.com/maps/place/x/${randomUUID()}`,
+      email: `${randomUUID()}@empresa.com`,
+    });
+
+    const results = await importScrapeCompaniesToCrm([
+      company.id,
+      semFeatureId.id,
+    ]);
+    results.forEach(trackClientForCleanup);
+
+    const byCompany = new Map(results.map((r) => [r.companyId, r.clientId]));
+    const client = await prisma.client.findUniqueOrThrow({
+      where: { id: byCompany.get(company.id) },
+    });
+    expect(client.googleMapsPlaceId).toBe(placeId);
+    // URL inteira (fallback do scraper) não é estável — não vira chave.
+    const other = await prisma.client.findUniqueOrThrow({
+      where: { id: byCompany.get(semFeatureId.id) },
+    });
+    expect(other.googleMapsPlaceId).toBeNull();
   });
 
   it("2. company.whatsapp confirmado (ex.: link wa.me no enriquecimento) vai em Client.whatsapp", async () => {

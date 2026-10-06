@@ -26,6 +26,11 @@ import { NotFoundError, ConflictError, ForbiddenError } from "@/lib/api";
 import { logError } from "@/lib/observability/logger";
 import { canTransitionScrapeJobStatus } from "./status";
 import {
+  canonicalPhoneDigits,
+  googleMapsPlaceId,
+  normalizeDomain,
+} from "./company-identity";
+import {
   getTenantScrapePolicy,
   countTenantJobsThisMonth,
   countTenantScrapedCompaniesThisMonth,
@@ -57,21 +62,6 @@ function onlyDigits(v: string | null | undefined): string | null {
 function normalizeEmail(v: string | null | undefined): string | null {
   const e = v?.trim().toLowerCase();
   return e ? e : null;
-}
-
-/** Host normalizado do site (sem protocolo/www) — chave de dedup, ver
- *  comentário de ProspectCompany.domain no schema. */
-function normalizeDomain(website: string | null | undefined): string | null {
-  if (!website?.trim()) return null;
-  try {
-    const withScheme = /^https?:\/\//i.test(website)
-      ? website
-      : `https://${website}`;
-    const host = new URL(withScheme).hostname.toLowerCase();
-    return host.replace(/^www\./, "") || null;
-  } catch {
-    return null;
-  }
 }
 
 function mergeEmails(
@@ -462,6 +452,102 @@ function scrapeEvidencePayload(
   };
 }
 
+/** Telefone sem máscara e sem DDI 55, calculado no banco — o CRM grava
+ *  telefone com máscara ou texto livre. Mesma regra de
+ *  `canonicalPhoneDigits`. `column` é sempre um nome fixo deste arquivo,
+ *  nunca entrada externa. */
+function canonicalPhoneSql(column: string): Prisma.Sql {
+  const d = `regexp_replace(coalesce(${column}, ''), '[^0-9]', '', 'g')`;
+  return Prisma.raw(
+    `(CASE WHEN length(${d}) IN (12, 13) AND left(${d}, 2) = '55' THEN substr(${d}, 3) ELSE ${d} END)`,
+  );
+}
+
+/** Host do site gravado no CRM (sem protocolo/`www`), calculado no banco. */
+const CLIENT_DOMAIN_SQL = Prisma.raw(
+  `substring(lower(coalesce("website", '')) from '^(?:[a-z][a-z0-9+.-]*://)?(?:www[.])?([^/:?#[:space:]]+)')`,
+);
+
+/**
+ * Camada 0 da deduplicação: a empresa já está no CRM? Procura Client e
+ * CrmContact (que pode existir sem empresa) do mesmo tenant+espaço, não
+ * excluídos, por qualquer sinal forte — ID do lugar no Maps, CNPJ, e-mail,
+ * telefone/WhatsApp ou domínio do site próprio. Sinais compartilhados
+ * (rede social, 0800) já chegam aqui como ausentes. Devolve o id
+ * encontrado (cliente, ou contato sem cliente) ou `null`.
+ */
+async function findCrmMatch(
+  tenantId: string,
+  space: string,
+  empresa: ScrapeResultInput,
+): Promise<string | null> {
+  const placeId = googleMapsPlaceId(empresa.externalId);
+  const cnpj = onlyDigits(empresa.cnpj);
+  const domain = normalizeDomain(empresa.website);
+  const emails = [
+    ...new Set(
+      [empresa.email, ...(empresa.emails ?? [])]
+        .map((e) => normalizeEmail(e))
+        .filter((e): e is string => Boolean(e)),
+    ),
+  ];
+  const phones = [
+    ...new Set(
+      [empresa.phone, empresa.whatsapp]
+        .map((p) => canonicalPhoneDigits(p))
+        .filter((p): p is string => Boolean(p)),
+    ),
+  ];
+
+  const clientConds: Prisma.Sql[] = [];
+  const contactConds: Prisma.Sql[] = [];
+  if (placeId) clientConds.push(Prisma.sql`"googleMapsPlaceId" = ${placeId}`);
+  if (cnpj) {
+    clientConds.push(
+      Prisma.sql`regexp_replace(coalesce("cpfCnpj", ''), '[^0-9]', '', 'g') = ${cnpj}`,
+    );
+  }
+  if (domain) clientConds.push(Prisma.sql`${CLIENT_DOMAIN_SQL} = ${domain}`);
+  if (emails.length > 0) {
+    clientConds.push(Prisma.sql`lower("email") = ANY(${emails}::text[])`);
+    contactConds.push(Prisma.sql`lower("email") = ANY(${emails}::text[])`);
+  }
+  if (phones.length > 0) {
+    for (const column of [`"phone"`, `"whatsapp"`]) {
+      clientConds.push(
+        Prisma.sql`${canonicalPhoneSql(column)} = ANY(${phones}::text[])`,
+      );
+    }
+    for (const column of [`"phone"`, `"phoneSecondary"`, `"whatsapp"`]) {
+      contactConds.push(
+        Prisma.sql`${canonicalPhoneSql(column)} = ANY(${phones}::text[])`,
+      );
+    }
+  }
+
+  const queries: Prisma.Sql[] = [];
+  if (clientConds.length > 0) {
+    queries.push(Prisma.sql`
+      SELECT "id" FROM "Client"
+      WHERE "tenantId" = ${tenantId} AND "space" = ${space}
+        AND "deletedAt" IS NULL
+        AND (${Prisma.join(clientConds, " OR ")})`);
+  }
+  if (contactConds.length > 0) {
+    queries.push(Prisma.sql`
+      SELECT coalesce("clientId", "id") AS "id" FROM "CrmContact"
+      WHERE "tenantId" = ${tenantId} AND "space" = ${space}
+        AND "deletedAt" IS NULL
+        AND (${Prisma.join(contactConds, " OR ")})`);
+  }
+  if (queries.length === 0) return null;
+
+  const rows = await prisma.$queryRaw<{ id: string }[]>(
+    Prisma.sql`${Prisma.join(queries, " UNION ALL ")} LIMIT 1`,
+  );
+  return rows[0]?.id ?? null;
+}
+
 export async function appendScrapeResults(
   jobId: string,
   workerId: string,
@@ -475,6 +561,9 @@ export async function appendScrapeResults(
   let created = 0;
   let merged = 0;
   const companyIds: string[] = [];
+  // Já no CRM: não vira prospecção nem conta para maxResults — o worker
+  // trata `created + merged = 0` como repetida e segue para a próxima.
+  const crmMatchIds: string[] = [];
   // Dois place ids podem cair na mesma identidade de negócio por domínio,
   // CNPJ, telefone ou e-mail. Só a primeira associação dentro deste job
   // conta para maxResults/resultCount.
@@ -493,6 +582,13 @@ export async function appendScrapeResults(
   );
 
   for (const empresa of empresas) {
+    // Camada 0 — a empresa já é cliente/contato no CRM.
+    const crmMatch = await findCrmMatch(job.tenantId, job.space, empresa);
+    if (crmMatch) {
+      crmMatchIds.push(crmMatch);
+      continue;
+    }
+
     const domain = normalizeDomain(empresa.website);
     const phone = onlyDigits(empresa.phone);
     const email = normalizeEmail(empresa.email);
@@ -516,7 +612,8 @@ export async function appendScrapeResults(
       const or: Prisma.ProspectCompanyWhereInput[] = [];
       if (cnpj) or.push({ cnpj });
       if (domain) or.push({ domain });
-      if (phone) or.push({ phone });
+      // 0800 e número sem DDD são de rede/franquia inteira, não de uma empresa.
+      if (phone && canonicalPhoneDigits(phone)) or.push({ phone });
       if (email) or.push({ email });
       if (or.length > 0) {
         existing = await prisma.prospectCompany.findFirst({
@@ -661,8 +758,16 @@ export async function appendScrapeResults(
   await logJobEvent({
     jobId: job.id,
     type: "results_appended",
-    message: `${created} nova(s), ${merged} já conhecida(s).`,
-    payload: { created, merged, companyIds },
+    message:
+      crmMatchIds.length > 0
+        ? `${created} nova(s), ${merged} já conhecida(s), ${crmMatchIds.length} já no CRM.`
+        : `${created} nova(s), ${merged} já conhecida(s).`,
+    payload: {
+      created,
+      merged,
+      companyIds,
+      ...(crmMatchIds.length > 0 ? { crmMatchIds } : {}),
+    },
   });
 
   return { created, merged };

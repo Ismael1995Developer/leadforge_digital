@@ -29,6 +29,7 @@ import {
   type UserSpaceRoleDTO,
 } from "@/lib/vinculos/types";
 import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
+import { AgentApiKeysPanel } from "./AgentApiKeysPanel";
 import { formatCurrencyValue } from "@/lib/currency";
 
 interface VinculoRow {
@@ -314,9 +315,14 @@ export function UsuarioForm({
       </div>
 
       {isAi ? (
-        <p className="rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs text-navy-100/70">
-          Sem senha: o acesso do agente ao sistema é por chave de API.
-        </p>
+        initial ? (
+          <AgentApiKeysPanel userId={initial.id} />
+        ) : (
+          <p className="rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs text-navy-100/70">
+            Sem senha: o acesso do agente ao sistema é por chave de API. Salve o
+            agente e, ao editá-lo, gere a chave aqui.
+          </p>
+        )
       ) : (
         <div>
           <label className={labelCls} htmlFor="u-pass">

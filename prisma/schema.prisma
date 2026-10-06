@@ -70,6 +70,35 @@ model User {
   notifications       Notification[]
   laborCostRates      LaborCostRate[]
   billableRates       BillableRate[]
+  apiKeys             UserApiKey[]
+}
+
+/// Chave de acesso à API de um agente de IA (`User.kind = AI`) — a IA não
+/// entra pela tela de login. Decisão do proprietário, 2026-10-06. Só o hash
+/// é gravado: o segredo aparece uma única vez, na geração. Revogar é
+/// definitivo (`revokedAt`); a linha fica para auditoria. Ver
+/// src/lib/usuarios/api-keys.ts.
+model UserApiKey {
+  id       String @id @default(cuid())
+  tenantId String
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Rótulo dado pelo admin ("Claude — tarefas", "n8n").
+  name        String
+  /// Começo visível da chave (`lfk_xxxxxxxx`): identifica na tela sem revelar.
+  prefix      String
+  /// SHA-256 (hex) da chave inteira — a autenticação procura por ele.
+  keyHash     String    @unique
+  /// null = sem validade (escolha explícita do admin na geração).
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  revokedById String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId, userId])
 }
 
 // ---------- SAAS / MULTI-TENANT ----------

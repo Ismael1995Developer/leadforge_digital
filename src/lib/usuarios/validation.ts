@@ -114,3 +114,16 @@ export const scheduleSchema = z.object({
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;
 export type ScheduleInput = z.infer<typeof scheduleSchema>;
+
+/** Validades oferecidas ao gerar a chave de API de um agente de IA. */
+export const API_KEY_VALIDITY_DAYS = [30, 90, 365] as const;
+
+export const createApiKeySchema = z.object({
+  name: z.string().trim().min(1, "Dê um nome à chave.").max(60),
+  /** Dias até expirar; `null` = sem validade (escolha explícita). */
+  expiresInDays: z
+    .union([z.literal(30), z.literal(90), z.literal(365), z.null()])
+    .default(90),
+});
+
+export type CreateApiKeyInput = z.infer<typeof createApiKeySchema>;

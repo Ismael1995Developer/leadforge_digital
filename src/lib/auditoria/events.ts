@@ -24,6 +24,8 @@ export const AUDIT_TYPES = [
   "USER_UPDATED",
   "USER_DELETED",
   "PERMISSION_CHANGED",
+  "API_KEY_CREATED",
+  "API_KEY_REVOKED",
   // Tarefas
   "TASK_CREATED",
   "TASK_UPDATED",
@@ -86,6 +88,8 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   USER_UPDATED: "Usuário alterado",
   USER_DELETED: "Usuário removido",
   PERMISSION_CHANGED: "Permissões alteradas",
+  API_KEY_CREATED: "Chave de API de agente gerada",
+  API_KEY_REVOKED: "Chave de API de agente revogada",
   TASK_CREATED: "Tarefa criada",
   TASK_UPDATED: "Tarefa alterada",
   TASK_COMPLETED: "Tarefa concluída",

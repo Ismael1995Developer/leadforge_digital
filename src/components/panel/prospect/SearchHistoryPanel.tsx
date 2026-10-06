@@ -1,21 +1,26 @@
 "use client";
 
 /**
- * Histórico de pesquisas de prospecção (Google Maps) — lista, arquiva e
- * restaura `ProspectSearch`. Painel próprio, separado da lista "Buscas" de
- * `GoogleMapsProspectingView` (que lista EXECUÇÕES/jobs, não pesquisas — uma
- * mesma pesquisa pode ter vários jobs ao longo do tempo).
+ * Histórico de pesquisas de prospecção (Google Maps) — lista, arquiva,
+ * restaura e (admin) exclui `ProspectSearch`. Painel próprio, separado da
+ * lista "Buscas" de `GoogleMapsProspectingView` (que lista EXECUÇÕES/jobs,
+ * não pesquisas — uma mesma pesquisa pode ter vários jobs ao longo do tempo).
  *
- * Só arquivamento (soft delete via `deletedAt`, reversível) — nunca exclusão
- * física. Ver o cabeçalho de `lib/prospect/scrape/repository.ts` (seção
- * "Histórico de pesquisas") para a auditoria de relacionamentos que embasa
- * essa decisão: `ProspectScrapeJob.searchId` é obrigatório e sem cascade, e
- * não há política de retenção definida em nenhum lugar do projeto que
- * autorize apagar histórico de execução.
+ * Arquivar é reversível e para qualquer usuário. Excluir é definitivo, só
+ * para admin, e leva junto as empresas coletadas, as execuções e os logs —
+ * clientes e negócios já importados pro CRM ficam. Ver o cabeçalho da seção
+ * "Histórico de pesquisas" em `lib/prospect/scrape/repository.ts`. `isAdmin`
+ * só decide o que mostrar; as rotas de exclusão exigem `requireAdmin`.
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Archive, ArchiveRestore, History, Loader2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  History,
+  Loader2,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
@@ -35,6 +40,29 @@ interface ProspectSearchListItemDTO {
   archivedAt: string | null;
   companiesCount: number;
   activeJobCount: number;
+  lastJobStatus:
+    | "AGENDADO"
+    | "PROCESSANDO"
+    | "CONCLUIDO"
+    | "FALHA"
+    | "CANCELADO"
+    | null;
+}
+
+interface DeleteResult {
+  companiesDeleted: number;
+  convertedCompanies: number;
+}
+
+/** Pesquisa que o "Excluir as com falha" leva: última execução em FALHA e
+ *  nada rodando agora (o servidor reconfere os dois). */
+function isFailed(search: ProspectSearchListItemDTO): boolean {
+  return search.lastJobStatus === "FALHA" && search.activeJobCount === 0;
+}
+
+async function errorMessage(res: Response, fallback: string): Promise<string> {
+  const payload = await res.json().catch(() => null);
+  return payload?.error || fallback;
 }
 
 function fmtDate(iso: string | null): string {
@@ -46,11 +74,12 @@ function fmtDate(iso: string | null): string {
   });
 }
 
-export function SearchHistoryPanel() {
+export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
   const [searches, setSearches] = useState<ProspectSearchListItemDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   const load = useCallback((includeArchived: boolean) => {
@@ -132,6 +161,81 @@ export function SearchHistoryPanel() {
     [load, showArchived],
   );
 
+  const remove = useCallback(
+    async (search: ProspectSearchListItemDTO) => {
+      if (
+        !window.confirm(
+          `EXCLUIR DEFINITIVAMENTE a pesquisa "${search.name}"?\n\nApaga a pesquisa, as execuções, os logs e as ${search.companiesCount} empresa(s) coletadas por ela. Clientes e negócios já importados para o CRM continuam lá.\n\nNão dá para desfazer.`,
+        )
+      ) {
+        return;
+      }
+      setBusyId(search.id);
+      try {
+        const res = await fetch(`/api/painel/prospect/searches/${search.id}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          toast.error(
+            await errorMessage(res, "Não foi possível excluir a pesquisa."),
+          );
+          return;
+        }
+        const result = (await res.json()) as DeleteResult;
+        toast.success(
+          result.convertedCompanies > 0
+            ? `Pesquisa excluída: ${result.companiesDeleted} empresa(s) apagada(s); ${result.convertedCompanies} continua(m) no CRM.`
+            : `Pesquisa excluída: ${result.companiesDeleted} empresa(s) apagada(s).`,
+        );
+        load(showArchived);
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [load, showArchived],
+  );
+
+  const failed = searches.filter(isFailed);
+
+  const removeFailed = useCallback(async () => {
+    const alvo = searches.filter(isFailed);
+    if (alvo.length === 0) return;
+    const empresas = alvo.reduce((n, s) => n + s.companiesCount, 0);
+    if (
+      !window.confirm(
+        `EXCLUIR DEFINITIVAMENTE ${alvo.length} pesquisa(s) cuja última busca falhou?\n\nApaga as pesquisas, as execuções, os logs e ${empresas} empresa(s) coletadas por elas. Clientes e negócios já importados para o CRM continuam lá.\n\nNão dá para desfazer.`,
+      )
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/painel/prospect/searches/excluir-falhas", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: alvo.map((s) => s.id) }),
+      });
+      if (!res.ok) {
+        toast.error(
+          await errorMessage(res, "Não foi possível excluir as pesquisas."),
+        );
+        return;
+      }
+      const result = (await res.json()) as {
+        deleted: unknown[];
+        skipped: unknown[];
+      };
+      toast.success(
+        result.skipped.length > 0
+          ? `${result.deleted.length} pesquisa(s) excluída(s); ${result.skipped.length} não se qualificava(m) mais e ficou(aram).`
+          : `${result.deleted.length} pesquisa(s) excluída(s).`,
+      );
+      load(showArchived);
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [searches, load, showArchived]);
+
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5">
       <button
@@ -144,7 +248,11 @@ export function SearchHistoryPanel() {
           Histórico de pesquisas
         </span>
         <span className="text-xs text-navy-100/40">
-          {expanded ? "Ocultar" : "Ver / arquivar pesquisas"}
+          {expanded
+            ? "Ocultar"
+            : isAdmin
+              ? "Ver / arquivar / excluir pesquisas"
+              : "Ver / arquivar pesquisas"}
         </span>
       </button>
 
@@ -160,6 +268,25 @@ export function SearchHistoryPanel() {
               />
               Mostrar arquivadas
             </label>
+            {isAdmin && failed.length > 0 && (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={bulkBusy || busyId !== null}
+                onClick={() => void removeFailed()}
+              >
+                {bulkBusy ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Excluir {failed.length} com falha
+              </Button>
+            )}
           </div>
 
           {loading ? (
@@ -191,56 +318,83 @@ export function SearchHistoryPanel() {
                         {s.activeJobCount} em andamento
                       </Badge>
                     )}
+                    {isFailed(s) && (
+                      <Badge variant="error" size="sm">
+                        Última busca falhou
+                      </Badge>
+                    )}
                     <span className="text-xs text-navy-100/40">
                       {s.companiesCount} empresa(s) coletada(s) · última busca
                       em {fmtDate(s.lastRunAt)}
                     </span>
                   </div>
-                  {s.archivedAt ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busyId === s.id}
-                      onClick={() => void restore(s)}
-                    >
-                      {busyId === s.id ? (
-                        <Loader2
-                          className="h-3.5 w-3.5 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <ArchiveRestore
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
-                      )}
-                      Restaurar
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busyId === s.id || s.activeJobCount > 0}
-                      title={
-                        s.activeJobCount > 0
-                          ? "Aguarde a busca em andamento terminar (ou cancele-a) antes de arquivar."
-                          : undefined
-                      }
-                      onClick={() => void archive(s)}
-                    >
-                      {busyId === s.id ? (
-                        <Loader2
-                          className="h-3.5 w-3.5 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      Arquivar
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-1">
+                    {s.archivedAt ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyId === s.id}
+                        onClick={() => void restore(s)}
+                      >
+                        {busyId === s.id ? (
+                          <Loader2
+                            className="h-3.5 w-3.5 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ArchiveRestore
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                        Restaurar
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyId === s.id || s.activeJobCount > 0}
+                        title={
+                          s.activeJobCount > 0
+                            ? "Aguarde a busca em andamento terminar (ou cancele-a) antes de arquivar."
+                            : undefined
+                        }
+                        onClick={() => void archive(s)}
+                      >
+                        {busyId === s.id ? (
+                          <Loader2
+                            className="h-3.5 w-3.5 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        Arquivar
+                      </Button>
+                    )}
+                    {isAdmin && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-300 hover:text-red-200"
+                        disabled={
+                          busyId === s.id || bulkBusy || s.activeJobCount > 0
+                        }
+                        title={
+                          s.activeJobCount > 0
+                            ? "Aguarde a busca em andamento terminar (ou cancele-a) antes de excluir."
+                            : "Excluir definitivamente (não dá para desfazer)"
+                        }
+                        onClick={() => void remove(s)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Excluir
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

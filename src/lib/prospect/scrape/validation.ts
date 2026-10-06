@@ -198,3 +198,9 @@ export type ScrapeMetrics = z.infer<typeof scrapeMetricsSchema>;
 export const importScrapeCompaniesSchema = z.object({
   companyIds: z.array(z.string().trim().min(1)).min(1).max(200),
 });
+
+/** "Excluir as com falha" — os ids vêm da tela; o critério (última execução
+ *  em FALHA) é reconferido no servidor, nunca confiado. */
+export const deleteFailedSearchesSchema = z.object({
+  ids: z.array(z.string().trim().min(1).max(40)).min(1).max(100),
+});

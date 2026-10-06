@@ -18,12 +18,11 @@
  * - Revogar é definitivo e idempotente; a linha fica para auditoria.
  */
 
-import { randomBytes } from "node:crypto";
 import type { UserApiKey } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
-import { sha256Hex } from "@/lib/shared/crypto";
 import { recordActivity } from "@/lib/auditoria/repository";
+import { generateApiKey, hashApiKey } from "@/lib/auth/api-key-format";
 import {
   assertCanManage,
   loadTenantMember,
@@ -31,8 +30,12 @@ import {
 } from "./tenant-scope";
 import type { CreateApiKeyInput } from "./validation";
 
-/** Toda chave começa assim — facilita reconhecer (e varrer) vazamentos. */
-export const API_KEY_PREFIX = "lfk_";
+// Formato e hash moram num módulo-folha compartilhado com a autenticação.
+export {
+  API_KEY_PREFIX,
+  generateApiKey,
+  hashApiKey,
+} from "@/lib/auth/api-key-format";
 
 /** Teto de chaves ATIVAS por agente: rotação cabe, chave esquecida não. */
 export const MAX_ACTIVE_KEYS_PER_AGENT = 5;
@@ -48,20 +51,6 @@ export interface ApiKeyDTO {
   expiresAt: string | null;
   lastUsedAt: string | null;
   revokedAt: string | null;
-}
-
-/**
- * `lfk_<8 hex>_<43 base64url>` — 32 bytes aleatórios de segredo. O trecho
- * hex é o `prefix` visível; o resto nunca sai do momento da geração.
- */
-export function generateApiKey(): { key: string; prefix: string } {
-  const prefix = `${API_KEY_PREFIX}${randomBytes(4).toString("hex")}`;
-  const secret = randomBytes(32).toString("base64url");
-  return { key: `${prefix}_${secret}`, prefix };
-}
-
-export function hashApiKey(key: string): string {
-  return sha256Hex(key);
 }
 
 export function apiKeyStatus(

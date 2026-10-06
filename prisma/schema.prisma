@@ -3949,7 +3949,10 @@ model ClientFunctionalEmailRecipient {
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, space, clientId, purpose])
+  // Nome real do índice em todos os bancos: a migration de criação usou o
+  // nome padrão (66 caracteres) e o Postgres truncou para 63. Sem o `map`, o
+  // Prisma espera outro nome e todo `migrate dev` gerava um rename inesperado.
+  @@unique([tenantId, space, clientId, purpose], map: "ClientFunctionalEmailRecipient_tenantId_space_clientId_purpose_")
   @@index([tenantId, space, clientId])
   @@index([tenantId, space, purpose])
 }

@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { absoluteUrl } from "@/lib/site";
+import { ATENDIMENTO_PATH, pathsRegionais } from "@/content/atendimento";
 
 /**
  * Sitemap com as rotas indexáveis do site.
@@ -45,6 +46,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     { path: "/politicas/termos", changeFrequency: "yearly", priority: 0.3 },
     { path: "/politicas/cookies", changeFrequency: "yearly", priority: 0.3 },
+    // "Onde atendemos": as MESMAS URLs que as rotas geram (fonte única em
+    // src/content/atendimento.ts) — localidade nova entra aqui sozinha.
+    ...pathsRegionais().map((path) => ({
+      path,
+      changeFrequency: "monthly" as const,
+      priority: path === ATENDIMENTO_PATH ? 0.7 : 0.6,
+    })),
   ];
 
   return rotas.map((rota) => ({

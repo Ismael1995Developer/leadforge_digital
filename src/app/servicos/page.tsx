@@ -9,7 +9,7 @@ import { MetaContactLink } from "@/components/shared/MetaContactLink";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Contact } from "../../components/sections/Contact";
-import { EMPRESA, absoluteUrl } from "@/lib/site";
+import { EMPRESA, SERVICOS_COM_PAGINA, absoluteUrl } from "@/lib/site";
 
 const PAGE_PATH = "/servicos";
 
@@ -47,47 +47,8 @@ export const metadata: Metadata = {
   },
 };
 
-/**
- * Serviços com página própria. Cada entrada é um destino real — nada aqui
- * aponta para página inexistente ou criada só para posicionar palavra-chave.
- */
-const SERVICOS = [
-  {
-    nome: "Gestão de tráfego pago",
-    path: "/servicos/gestor-trafego",
-    resumo:
-      "Campanhas de Google Ads e Meta Ads criadas, monitoradas e otimizadas para gerar leads qualificados.",
-    paraQuem: "Para quem precisa de uma fonte previsível de contatos.",
-  },
-  {
-    nome: "Criação de sites e landing pages",
-    path: "/servicos/desenvolvimento-moderno",
-    resumo:
-      "Sites institucionais e landing pages em Next.js e React, com foco em velocidade, SEO técnico e conversão.",
-    paraQuem: "Para quem não tem site ou tem um site lento e desatualizado.",
-  },
-  {
-    nome: "Sites em WordPress",
-    path: "/servicos/wordpress",
-    resumo:
-      "Sites institucionais, blogs e lojas em WordPress, otimizados para o Google e fáceis de atualizar sem depender de código.",
-    paraQuem: "Para quem quer autonomia para publicar conteúdo.",
-  },
-  {
-    nome: "LeadForge Flow: CRM com IA no WhatsApp",
-    path: "/crm-whatsapp-ia",
-    resumo:
-      "Produto próprio da LeadForge Digital: WhatsApp, inteligência artificial e CRM em uma só plataforma. A IA atende e qualifica os leads e o funil se organiza sozinho.",
-    paraQuem: "Para quem perde venda por demorar a responder no WhatsApp.",
-  },
-  {
-    nome: "Diagnóstico automático do site",
-    path: "/diagnostico",
-    resumo:
-      "Ferramenta gratuita que analisa o seu site na hora: segurança, velocidade, SEO, adaptação ao celular e canais de contato, com nota de 0 a 100. Não substitui a conversa com a equipe.",
-    paraQuem: "Para quem quer saber o que melhorar antes de contratar algo.",
-  },
-] as const;
+/** Serviços com página própria — mesma lista das páginas regionais. */
+const SERVICOS = SERVICOS_COM_PAGINA;
 
 export default function ServicosPage() {
   // ItemList: descreve para os buscadores que esta é a página-índice que

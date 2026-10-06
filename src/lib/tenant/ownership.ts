@@ -67,7 +67,9 @@ export interface AdminAccess {
  */
 export async function getAdminAccess(): Promise<AdminAccess | null> {
   const user = await requireAuth().catch(() => null);
-  return user?.id ? describeAccess(user) : null;
+  // Agente com chave de API nunca administra nada (ver request-principal).
+  if (!user?.id || user.via === "api-key") return null;
+  return describeAccess(user);
 }
 
 async function describeAccess(user: AuthUser): Promise<AdminAccess> {
@@ -122,6 +124,9 @@ export async function requireTenantAdmin(): Promise<AdminAccess> {
   // ("quem é você?"), não 403 ("você não pode") — confundir os dois faria a
   // tela de login virar tela de acesso negado.
   const user = await requireAuth();
+  // Agente com chave de API nunca é dono nem Master — mesmo que alguém o
+  // vincule como "owner" direto no banco.
+  if (user.via === "api-key") throw new ForbiddenError();
   const access = await describeAccess(user);
   if (!access.master && !access.owner) throw new ForbiddenError();
   return access;

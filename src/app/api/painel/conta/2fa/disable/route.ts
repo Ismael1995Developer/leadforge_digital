@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireSessionAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 
@@ -16,7 +16,7 @@ const schema = z.object({ password: z.string().min(1) });
  */
 export async function POST(req: NextRequest) {
   try {
-    const me = await requireAuth();
+    const me = await requireSessionAuth();
     const body = await req.json().catch(() => ({}));
     const parsed = schema.safeParse(body);
     if (!parsed.success) {

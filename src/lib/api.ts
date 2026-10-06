@@ -23,6 +23,7 @@ import {
   ConflictError,
   BadRequestError,
   ServiceUnavailableError,
+  TooManyRequestsError,
 } from "@/lib/api-errors";
 
 export {
@@ -32,6 +33,7 @@ export {
   ConflictError,
   BadRequestError,
   ServiceUnavailableError,
+  TooManyRequestsError,
 };
 
 /**
@@ -58,7 +60,8 @@ export async function handleApiError(error: unknown): Promise<NextResponse> {
     error instanceof ForbiddenError ||
     error instanceof ConflictError ||
     error instanceof BadRequestError ||
-    error instanceof ServiceUnavailableError
+    error instanceof ServiceUnavailableError ||
+    error instanceof TooManyRequestsError
   ) {
     return NextResponse.json(
       { error: error.message },

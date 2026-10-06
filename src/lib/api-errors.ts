@@ -63,3 +63,12 @@ export class ServiceUnavailableError extends Error {
     this.name = "ServiceUnavailableError";
   }
 }
+
+/** Limite de requisições estourado (ex.: chave de API de agente) → HTTP 429. */
+export class TooManyRequestsError extends Error {
+  status = 429;
+  constructor(message = "Muitas requisições. Tente de novo em instantes.") {
+    super(message);
+    this.name = "TooManyRequestsError";
+  }
+}

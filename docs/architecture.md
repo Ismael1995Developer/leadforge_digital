@@ -234,10 +234,25 @@ e revogada(s) pelo dono da conta no cadastro do agente (`requireOwnerScope`).
 Só o SHA-256 da chave é gravado; o segredo aparece uma vez, na geração, com
 validade de 30/90/365 dias ou sem validade, por escolha explícita. Teto de 5
 chaves ativas por agente; geração e revogação vão para a trilha de auditoria.
-**Etapa atual: só gerar/listar/revogar — nenhuma rota aceita a chave ainda.**
-A etapa seguinte resolve "quem chama" por requisição (sessão OU chave) nos
-três pontos que hoje leem a sessão — `requireAuth`, `getCurrentTenantId`,
-`getAllowedSpaceIds` —, para a chamada por chave nunca cair no tenant padrão.
+
+"Quem chama" é resolvido por requisição em `src/lib/auth/request-principal.ts`
+— sessão primeiro; sem sessão, `Authorization: Bearer lfk_…` — e é a fonte
+ÚNICA de `requireAuth`, `getCurrentTenantId` e `getAllowedSpaceIds`/
+`getActiveSpaceId`. Assim a chamada por chave nunca cai no tenant/espaço
+padrão:
+
+- a chave vale só se não foi revogada nem expirou, o usuário é agente de IA
+  ativo e o vínculo com o tenant DA CHAVE (e o tenant) estão ativos; papel
+  sempre colaborador;
+- tenant = o da chave; espaço = header `X-LeadForge-Space`, só dentre os
+  espaços do agente (403 fora deles; sem header e com mais de um espaço,
+  400 — nunca o padrão);
+- 300 requisições/min por chave (429), `lastUsedAt` no máximo 1x/min;
+- nunca atravessa `requireAdmin`, `requireMasterAdmin`, `requireTenantAdmin`
+  nem as rotas da própria conta (`/api/painel/conta/*`, com
+  `requireSessionAuth`); páginas `/dashboard` seguem exigindo login.
+
+Como o agente chama a API: `docs/agentes-ia-api.md`.
 
 ## Tratamento de erro
 

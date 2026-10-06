@@ -9,14 +9,13 @@ import { getDefaultTenantId } from "./default";
 export async function getCurrentTenantId(): Promise<string> {
   // Import tardio: utilitários de sync/teste podem usar o tenant padrão sem
   // inicializar NextAuth (que depende do runtime completo do Next.js).
-  const { auth } = await import("@/auth");
-  const session = await auth();
-  const sessionTenant = (
-    session?.user as { id?: string; tenantId?: string } | undefined
-  )?.tenantId;
-  if (sessionTenant) return sessionTenant;
+  // Sessão OU chave de API de agente — chave sempre traz o tenant DELA, então
+  // uma chamada por chave nunca chega ao padrão abaixo.
+  const { getRequestPrincipal } = await import("@/lib/auth/request-principal");
+  const principal = await getRequestPrincipal();
+  if (principal?.tenantId) return principal.tenantId;
 
-  const userId = (session?.user as { id?: string } | undefined)?.id;
+  const userId = principal?.via === "session" ? principal.id : undefined;
   if (userId) {
     const membership = await prisma.tenantMembership.findFirst({
       where: { userId, active: true, tenant: { active: true } },

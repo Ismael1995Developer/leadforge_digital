@@ -2,10 +2,20 @@
  * Resolução do espaço ativo no servidor (lê o cookie da requisição).
  * Usado por route handlers, server components e repositórios — todos em
  * escopo de requisição, onde `cookies()` está disponível.
+ *
+ * Chamada por chave de API de agente de IA não tem cookie: o espaço vem do
+ * header `X-LeadForge-Space`, sempre dentre os espaços do agente — e nunca
+ * cai no padrão por omissão (ver `resolveAgentSpace`).
  */
 
 import { cookies } from "next/headers";
-import { auth } from "@/auth";
+import { BadRequestError, ForbiddenError } from "@/lib/api-errors";
+import {
+  API_SPACE_HEADER,
+  getRequestPrincipal,
+  readRequestHeader,
+  type RequestPrincipal,
+} from "@/lib/auth/request-principal";
 import {
   DEFAULT_SPACE,
   SPACE_COOKIE,
@@ -16,28 +26,53 @@ import {
 import type { SpaceConfig, SpaceId } from "./config";
 
 /**
- * Espaços que o usuário logado pode acessar. Admin (ou sessão sem role
- * definido) vê todos; colaborador vê só os espaços atribuídos. Nunca vazio:
- * cai no espaço padrão para não travar o painel.
+ * Espaços de quem chama. Admin (ou sessão sem role definido) vê todos;
+ * colaborador vê só os espaços atribuídos, e sem nenhum cai no padrão para
+ * não travar o painel. Agente por chave vê SÓ os atribuídos — sem nenhum,
+ * nenhum.
  */
-export async function getAllowedSpaceIds(): Promise<SpaceId[]> {
-  const session = await auth();
-  const user = session?.user as
-    | { role?: string; spaces?: string[] }
-    | undefined;
+function allowedSpacesFor(user: RequestPrincipal | null): SpaceId[] {
   if (!user) return [DEFAULT_SPACE];
+  const assigned = (user.spaces ?? []).filter(isSpaceId) as SpaceId[];
+  if (user.via === "api-key") return assigned;
   if (user.role === "admin" || !user.role) return [...SPACE_IDS];
+  return assigned.length ? assigned : [DEFAULT_SPACE];
+}
 
-  const allowed = (user.spaces ?? []).filter(isSpaceId) as SpaceId[];
-  return allowed.length ? allowed : [DEFAULT_SPACE];
+export async function getAllowedSpaceIds(): Promise<SpaceId[]> {
+  return allowedSpacesFor(await getRequestPrincipal());
+}
+
+/**
+ * Espaço do agente: o do header, se for dele (senão 403); sem header, o
+ * único que ele tem; com mais de um, o header é obrigatório (400) —
+ * escolher por ele gravaria no espaço errado em silêncio.
+ */
+async function resolveAgentSpace(user: RequestPrincipal): Promise<SpaceId> {
+  const allowed = allowedSpacesFor(user);
+  if (allowed.length === 0) {
+    throw new ForbiddenError("Este agente não tem nenhum espaço liberado.");
+  }
+  const requested = (await readRequestHeader(API_SPACE_HEADER))?.trim();
+  if (requested) {
+    if (isSpaceId(requested) && allowed.includes(requested)) return requested;
+    throw new ForbiddenError("Espaço não liberado para este agente.");
+  }
+  if (allowed.length === 1) return allowed[0];
+  throw new BadRequestError(
+    `Informe o espaço no header X-LeadForge-Space (${allowed.join(", ")}).`,
+  );
 }
 
 /**
  * ID do espaço ativo: o do cookie, desde que permitido; senão o primeiro
  * espaço autorizado (impede um colaborador de forçar um espaço via cookie).
+ * Agente por chave: ver `resolveAgentSpace`.
  */
 export async function getActiveSpaceId(): Promise<SpaceId> {
-  const allowed = await getAllowedSpaceIds();
+  const user = await getRequestPrincipal();
+  if (user?.via === "api-key") return resolveAgentSpace(user);
+  const allowed = allowedSpacesFor(user);
   const value = (await cookies()).get(SPACE_COOKIE)?.value;
   if (isSpaceId(value) && allowed.includes(value)) return value;
   return allowed[0] ?? DEFAULT_SPACE;

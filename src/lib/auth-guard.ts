@@ -1,11 +1,16 @@
 /**
  * Guard de autenticação para route handlers do painel.
- * Lança `UnauthorizedError` (→ 401 via `handleApiError`) quando não há sessão.
+ * Lança `UnauthorizedError` (→ 401 via `handleApiError`) quando ninguém se
+ * identificou — nem sessão de login, nem chave de API de agente de IA (ver
+ * `lib/auth/request-principal.ts`).
  */
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { UnauthorizedError, ForbiddenError } from "@/lib/api";
+import {
+  getRequestPrincipal,
+  type PrincipalVia,
+} from "@/lib/auth/request-principal";
 
 export interface AuthUser {
   id: string;
@@ -15,20 +20,44 @@ export interface AuthUser {
   spaces?: string[];
   whatsappSpaces?: string[];
   tenantId?: string;
+  /** Como a requisição provou quem é: login no painel ou chave de agente. */
+  via?: PrincipalVia;
 }
 
-/** Exige sessão ativa; retorna o usuário ou lança UnauthorizedError. */
+/**
+ * Exige alguém identificado — sessão OU chave de API de agente de IA (que
+ * entra sempre como colaborador, no tenant e nos espaços dele). Conta a
+ * requisição no limite da chave.
+ */
 export async function requireAuth(): Promise<AuthUser> {
-  const session = await auth();
-  const user = session?.user as AuthUser | undefined;
+  const user = await getRequestPrincipal({ countUsage: true });
   if (!user?.id) throw new UnauthorizedError();
   return user;
 }
 
-/** Exige sessão de administrador; lança 403 se for colaborador. */
+/**
+ * Exige login no painel — recusa chave de API. Para o que é da PRÓPRIA
+ * conta de uma pessoa (2FA, vínculo pessoal do Telegram): um agente com
+ * chave nunca opera isso, mesmo sendo "ele mesmo".
+ */
+export async function requireSessionAuth(): Promise<AuthUser> {
+  const user = await requireAuth();
+  if (user.via === "api-key") {
+    throw new ForbiddenError("Esta operação exige login no painel.");
+  }
+  return user;
+}
+
+/**
+ * Exige sessão de administrador; lança 403 se for colaborador. Chave de API
+ * nunca passa — o principal dela já é colaborador; a recusa explícita é
+ * defesa em profundidade.
+ */
 export async function requireAdmin(): Promise<AuthUser> {
   const user = await requireAuth();
-  if (user.role !== "admin") throw new ForbiddenError();
+  if (user.via === "api-key" || user.role !== "admin") {
+    throw new ForbiddenError();
+  }
   return user;
 }
 
@@ -63,6 +92,7 @@ export async function isMasterAdmin(userId: string): Promise<boolean> {
  */
 export async function requireMasterAdmin(): Promise<AuthUser> {
   const user = await requireAuth();
+  if (user.via === "api-key") throw new ForbiddenError();
   if (!(await isMasterAdmin(user.id))) throw new ForbiddenError();
   return user;
 }

@@ -6,7 +6,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireSessionAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { getTelegramLinkStatus } from "@/lib/telegram/link";
 
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const user = await requireAuth();
+    const user = await requireSessionAuth();
     const status = await getTelegramLinkStatus(user.id);
     return NextResponse.json(status);
   } catch (error) {

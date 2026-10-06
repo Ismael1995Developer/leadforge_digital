@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireSessionAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError, ConflictError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import {
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST() {
   try {
-    const me = await requireAuth();
+    const me = await requireSessionAuth();
     const user = await prisma.user.findUnique({ where: { id: me.id } });
     if (!user) throw new NotFoundError("Usuário não encontrado");
     if (user.twoFactorEnabled)

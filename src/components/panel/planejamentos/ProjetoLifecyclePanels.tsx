@@ -19,7 +19,11 @@ import {
   RISK_LEVEL_LABEL,
 } from "@/lib/planejamentos/planning-approval-document";
 import { PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE } from "@/lib/planejamentos/planning-approval-rules";
-import type { ProjectCardDTO } from "@/lib/planejamentos/workspace";
+import type {
+  ProjectCardDTO,
+  ProjectTaskRowDTO,
+  StageWorkloadDTO,
+} from "@/lib/planejamentos/workspace";
 import type { UpdatePlanningDefinitionBody } from "@/lib/planejamentos/validation";
 import {
   PROJECT_COMPLEXITY_LABELS,
@@ -369,16 +373,126 @@ export function ProjetoDefinicaoPanel({
   );
 }
 
+/**
+ * As horas do planejamento são a soma das estimativas das tarefas planejadas
+ * (somadas no servidor, mesma lista — ver `plannedTaskMinutes` em
+ * workspace-repository). Antes o painel só mostrava o total: não dava para
+ * ver de onde vinha nem montar a lista daqui, e tarefa sem estimativa contava
+ * 0 sem aviso. A tarefa nova abre o MESMO formulário da aba Tarefas (quem
+ * chama passa `onCreateTask`); editar a estimativa é abrir a tarefa.
+ */
+function PlanningTaskEstimates({
+  tasks,
+  stages,
+  onCreateTask,
+}: {
+  tasks: ProjectTaskRowDTO[];
+  stages: StageWorkloadDTO[];
+  onCreateTask?: (stageId: string, stageLabel: string) => void;
+}) {
+  const defaultStage =
+    stages.find((s) => s.code === "DEVELOPMENT") ?? stages[0] ?? null;
+  const [stageId, setStageId] = useState(defaultStage?.id ?? "");
+  const stageLabel = new Map(stages.map((s) => [s.id, s.label]));
+  const withoutEstimate = tasks.filter((t) => !t.estimatedMinutes).length;
+  const selected = stages.find((s) => s.id === stageId);
+
+  return (
+    <div className="mb-3 rounded-lg border border-white/10 bg-black/20 p-3">
+      <p className="text-[11px] uppercase tracking-wider text-navy-100/40">
+        Tarefas da estimativa
+      </p>
+      {tasks.length === 0 ? (
+        <p className="mt-1 text-sm text-navy-100/60">
+          Nenhuma tarefa planejada ainda. As horas estimadas são a soma das
+          estimativas das tarefas — adicione as tarefas do projeto com o tempo
+          estimado de cada uma.
+        </p>
+      ) : (
+        <ul className="mt-1 divide-y divide-white/5 text-sm">
+          {tasks.map((t) => (
+            <li
+              key={t.id}
+              className="flex flex-wrap items-baseline justify-between gap-x-3 py-1"
+            >
+              <Link
+                href={`/dashboard/tarefas?taskId=${t.id}`}
+                className="text-navy-100/80 hover:text-white hover:underline"
+              >
+                {t.title}
+              </Link>
+              <span className="text-xs text-navy-100/50">
+                {(t.projectPlanStageId &&
+                  stageLabel.get(t.projectPlanStageId)) ||
+                  "Sem etapa"}
+                {" · "}
+                {t.estimatedMinutes ? (
+                  <span className="text-navy-100/80">
+                    {hoursFromMinutes(t.estimatedMinutes)}
+                  </span>
+                ) : (
+                  <span className="text-amber-300">sem estimativa</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {withoutEstimate > 0 && (
+        <p role="status" className="mt-2 text-xs text-amber-200">
+          {withoutEstimate === 1
+            ? "1 tarefa sem estimativa não entra nas horas"
+            : `${withoutEstimate} tarefas sem estimativa não entram nas horas`}{" "}
+          — abra a tarefa e preencha o tempo estimado.
+        </p>
+      )}
+      {onCreateTask && selected && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-navy-100/60">
+            Etapa
+            <select
+              value={stageId}
+              onChange={(e) => setStageId(e.target.value)}
+              className="rounded-md border border-white/10 bg-black/30 px-2 py-1 text-xs text-white"
+            >
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => onCreateTask(selected.id, selected.label)}
+            className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
+          >
+            + Adicionar tarefa
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProjetoPlanejamentoTecnicoPanel({
   lifecycle,
   project,
   isAdmin,
   onRefresh,
+  tasks,
+  stages,
+  onCreateTask,
 }: {
   lifecycle: ProjectLifecycleDTO;
   project: ProjectCardDTO;
   isAdmin?: boolean;
   onRefresh?: () => void;
+  /** Tarefas planejadas do projeto — a base das horas estimadas. */
+  tasks?: ProjectTaskRowDTO[];
+  stages?: StageWorkloadDTO[];
+  /** Ausente = sem botão de tarefa nova (projeto fora de andamento). */
+  onCreateTask?: (stageId: string, stageLabel: string) => void;
 }) {
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -499,6 +613,13 @@ export function ProjetoPlanejamentoTecnicoPanel({
           label="Horas estimadas de execução"
           value={hoursFromMinutes(lifecycle.plannedTaskMinutes)}
         />
+        {tasks && stages && (
+          <PlanningTaskEstimates
+            tasks={tasks}
+            stages={stages}
+            onCreateTask={onCreateTask}
+          />
+        )}
         <Field label="Caminho crítico" value={lifecycle.criticalPathSummary} />
         <Field label="Plano de QA" value={lifecycle.qaPlan} />
         <Field

@@ -86,10 +86,13 @@ export function ProjetoVisaoGeral({
   detail,
   onMeetingsChanged,
   isAdmin = false,
+  onCreateTask,
 }: {
   detail: ProjectWorkspaceDetailDTO;
   onMeetingsChanged?: () => void;
   isAdmin?: boolean;
+  /** Tarefa nova a partir do planejamento — o mesmo fluxo da aba Tarefas. */
+  onCreateTask?: (stageId: string, stageLabel: string) => void;
 }) {
   const p = detail.project;
   const stage = p.currentStage?.code;
@@ -153,6 +156,9 @@ export function ProjetoVisaoGeral({
             project={p}
             isAdmin={isAdmin}
             onRefresh={onMeetingsChanged}
+            tasks={detail.tasks}
+            stages={detail.stages}
+            onCreateTask={onCreateTask}
           />
         )}
       {p.currentStage?.code === "BETA" && <BetaPanel project={p} />}
@@ -504,6 +510,13 @@ export function ProjetoDetalheView({
             detail={detail}
             onMeetingsChanged={load}
             isAdmin={isAdmin}
+            // Mesma regra do "Nova tarefa" da aba Tarefas (o backend
+            // reconfere: só vincula tarefa a projeto em andamento).
+            onCreateTask={
+              p.planStatus === "IN_PROGRESS"
+                ? (stageId, stageLabel) => setNewTask({ stageId, stageLabel })
+                : undefined
+            }
           />
         )}
         {tab === "etapas" && (

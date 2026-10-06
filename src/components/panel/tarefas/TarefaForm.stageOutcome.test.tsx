@@ -119,6 +119,13 @@ describe("TarefaForm — Rodada 4", () => {
         />,
       );
       fireEvent.click(screen.getByRole("button", { name: "Concluir tarefa" }));
+      // Concluir valida o formulário inteiro (assíncrono) — espera a
+      // tentativa sem veredito terminar antes do próximo clique.
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Concluir tarefa" }),
+        ).not.toBeDisabled(),
+      );
       expect(
         fetchMock.mock.calls.filter(
           ([url]) => url === "/api/painel/tarefas/task-1",
@@ -142,10 +149,13 @@ describe("TarefaForm — Rodada 4", () => {
       const call = fetchMock.mock.calls.find(
         ([url]) => url === "/api/painel/tarefas/task-1",
       )!;
-      expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({
-        status: "DONE",
-        stageOutcome: verdict,
-      });
+      // Veredito e status no MESMO PATCH, junto com os demais campos.
+      expect(JSON.parse((call[1] as RequestInit).body as string)).toMatchObject(
+        {
+          status: "DONE",
+          stageOutcome: verdict,
+        },
+      );
     },
   );
 
@@ -443,7 +453,7 @@ describe("TarefaForm — bloco 'Resultado do teste'/'Resultado da homologação'
     expect(body.stageOutcome).toBe("REJECTED");
   });
 
-  it("Task avulsa: 'Concluir tarefa' (handleConclude) não envia stageOutcome — só {status}", async () => {
+  it("Task avulsa: 'Concluir tarefa' (handleConclude) não envia stageOutcome", async () => {
     render(
       <TarefaForm
         initial={makeInitial({ status: "TODO" })}
@@ -469,9 +479,9 @@ describe("TarefaForm — bloco 'Resultado do teste'/'Resultado da homologação'
       ([url]) => url === "/api/painel/tarefas/task-1",
     )!;
     const body = JSON.parse((call[1] as RequestInit).body as string);
-    // "Concluir" nunca vira aprovação automática — o corpo enviado é
-    // estritamente {status}, stageOutcome nem existe na chave.
-    expect(body).toEqual({ status: "DONE" });
-    expect(body.stageOutcome).toBeUndefined();
+    // "Concluir" nunca vira aprovação automática — leva os campos do
+    // formulário, mas stageOutcome nem existe na chave.
+    expect(body).toMatchObject({ status: "DONE", title: "Tarefa existente" });
+    expect("stageOutcome" in body).toBe(false);
   });
 });

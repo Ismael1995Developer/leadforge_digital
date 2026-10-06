@@ -11,7 +11,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
-import { advanceDueInstances } from "@/lib/whatsapp/flows/repository";
+import {
+  advanceDueInstances,
+  rescheduleFailedFlowStep,
+} from "@/lib/whatsapp/flows/repository";
+import { logWarn } from "@/lib/observability/logger";
 import type { WaMessage } from "@/lib/whatsapp/types";
 
 export const runtime = "nodejs";
@@ -36,6 +40,7 @@ export async function POST(req: NextRequest) {
     const jobs = await advanceDueInstances();
     let sent = 0;
     let failed = 0;
+    let lastError: string | undefined;
     for (const job of jobs) {
       try {
         await gwJson<{ message: WaMessage }>(`/sessions/${job.account}/send`, {
@@ -50,8 +55,21 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // Uma conta desconectada não deve travar o avanço das outras.
         if (!(err instanceof GatewayError)) throw err;
+        // O gateway respondeu com erro ou estava fora: o passo NÃO saiu.
+        // Devolve o passo à instância para o próximo ciclo tentar de novo —
+        // antes ele já estava marcado como enviado e se perdia.
+        await rescheduleFailedFlowStep(job);
         failed++;
+        lastError = err.message;
       }
+    }
+    if (failed > 0) {
+      await logWarn({
+        scope: "whatsapp.flows",
+        action: "cron-send",
+        message: `${failed} passo(s) de fluxo não enviados — nova tentativa agendada`,
+        metadata: { sent, failed, lastError },
+      });
     }
 
     return NextResponse.json({

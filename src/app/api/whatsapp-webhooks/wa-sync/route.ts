@@ -19,9 +19,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
 import {
   RECENT_INBOUND_WINDOW_MS,
+  releaseAwayReply,
   touchInboxOnChat,
   touchInboxOnMessage,
+  type WaAwayReplyJob,
 } from "@/lib/whatsapp/inbox/repository";
+import { logWarn } from "@/lib/observability/logger";
 import { ingestSyncBatch } from "@/lib/whatsapp/sync/repository";
 import type { WaSyncBatch } from "@/lib/whatsapp/sync/types";
 import type { WaMessage } from "@/lib/whatsapp/types";
@@ -36,6 +39,35 @@ export const dynamic = "force-dynamic";
 function liveMessages(messages: WaMessage[]): WaMessage[] {
   const cutoff = Date.now() - RECENT_INBOUND_WINDOW_MS;
   return messages.filter((m) => m.timestamp * 1000 >= cutoff);
+}
+
+/**
+ * Envia a mensagem de ausência. Efeito colateral: nunca derruba o sync, mas
+ * também não some em silêncio — em falha libera o cooldown (a próxima
+ * mensagem do cliente tenta de novo, em vez de esperar 12h) e registra no
+ * log técnico.
+ */
+async function sendAwayReply(away: WaAwayReplyJob): Promise<void> {
+  let tenantId: string | undefined;
+  try {
+    tenantId = await resolveTenantIdForChannelAccount(away.account);
+    const provider = await getWhatsAppProvider(away.account, tenantId);
+    await provider.sendText({
+      recipientId: away.jid,
+      text: away.text,
+      sender: { type: "away_message" },
+    });
+  } catch (error) {
+    await releaseAwayReply(away).catch(() => undefined);
+    await logWarn({
+      scope: "whatsapp.inbox",
+      action: "away-message",
+      message: "Falha ao enviar a mensagem de ausência — cooldown liberado",
+      error,
+      tenantId,
+      space: away.account,
+    });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -85,17 +117,7 @@ export async function POST(req: NextRequest) {
         const away = await touchInboxOnMessage(space, message).catch(
           () => null,
         );
-        if (away) {
-          const tenantId = await resolveTenantIdForChannelAccount(away.account);
-          const provider = await getWhatsAppProvider(away.account, tenantId);
-          await provider
-            .sendText({
-              recipientId: away.jid,
-              text: away.text,
-              sender: { type: "away_message" },
-            })
-            .catch(() => undefined);
-        }
+        if (away) await sendAwayReply(away);
       }
     }
 

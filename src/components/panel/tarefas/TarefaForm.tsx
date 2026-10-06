@@ -509,15 +509,16 @@ export function TarefaForm({
     setChecklist((prev) => (mode === "replace" ? items : [...prev, ...items]));
   };
 
-  const onSubmit = async (values: FormValues) => {
-    setServerError(null);
-
-    // Salvar NÃO é parar o cronômetro: TaskActiveSession é persistida no
-    // backend (sobrevive a reload/troca de dispositivo) e o PATCH desta
-    // tela nunca toca nela — não há "segundos a perder" aqui. Só a ação
-    // explícita "Concluir tarefa" (handleConclude) ou os controles de
-    // pausar/parar do próprio cronômetro encerram a sessão.
-
+  /**
+   * Valida o formulário e monta o payload do POST/PATCH — o mesmo para
+   * "Salvar" e para "Concluir" (que só sobrescreve o status e, com Ticket,
+   * acrescenta o parecer). Devolve `null` com os erros já na tela quando
+   * algo não passa; nada é enviado nesse caso.
+   */
+  const buildPayload = (
+    values: FormValues,
+    conclusion?: { status: TaskStatus; completionReport?: string },
+  ) => {
     const estimatedMinutes =
       (parseInt(values.estimatedH || "0", 10) || 0) * 60 +
       (parseInt(values.estimatedM || "0", 10) || 0);
@@ -529,7 +530,7 @@ export function TarefaForm({
       setError("dueDate", {
         message: "Defina o prazo para ativar a recorrência.",
       });
-      return;
+      return null;
     }
     // PR12: "Contexto da tarefa" é obrigatório na CRIAÇÃO nos espaços com a
     // política ligada; "Cliente" torna o Client também obrigatório. Checagem
@@ -539,13 +540,13 @@ export function TarefaForm({
       setError("workContext", {
         message: "Selecione o contexto da tarefa.",
       });
-      return;
+      return null;
     }
     if (values.workContext === "CLIENT_OPERATIONAL" && !values.clientId) {
       setError("clientId", {
         message: "Selecione o cliente para uma tarefa operacional.",
       });
-      return;
+      return null;
     }
     // Recorrência ativa: combina Prazo + Horário numa data+hora só (Fase 9).
     // Sem recorrência, `dueDate` continua exatamente como antes (data pura,
@@ -560,7 +561,7 @@ export function TarefaForm({
       description: values.description,
       clientId: values.clientId,
       assigneeId: values.assigneeId,
-      status: values.status,
+      status: conclusion?.status ?? values.status,
       priority: values.priority,
       type: values.type,
       recurrence: values.recurrence,
@@ -596,6 +597,9 @@ export function TarefaForm({
               : {}),
           }
         : {}),
+      ...(conclusion?.completionReport !== undefined
+        ? { completionReport: conclusion.completionReport }
+        : {}),
     };
 
     const schema = isEdit ? updateTaskSchema : createTaskSchema;
@@ -614,8 +618,21 @@ export function TarefaForm({
       if (!shown) {
         setServerError(parsed.error.issues[0]?.message ?? "Dados inválidos.");
       }
-      return;
+      return null;
     }
+    return parsed.data;
+  };
+
+  const onSubmit = async (values: FormValues) => {
+    setServerError(null);
+
+    // Salvar NÃO é parar o cronômetro: TaskActiveSession é persistida no
+    // backend (sobrevive a reload/troca de dispositivo) e o PATCH desta
+    // tela nunca toca nela — não há "segundos a perder" aqui. Só a ação
+    // explícita "Concluir tarefa" (handleConclude) ou os controles de
+    // pausar/parar do próprio cronômetro encerram a sessão.
+    const data = buildPayload(values);
+    if (!data) return;
 
     try {
       const res = await fetch(
@@ -623,7 +640,7 @@ export function TarefaForm({
         {
           method: isEdit ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(parsed.data),
+          body: JSON.stringify(data),
         },
       );
       const json = await res.json();
@@ -635,24 +652,21 @@ export function TarefaForm({
   };
 
   /**
-   * "Concluir tarefa" — ação EXPLÍCITA e distinta de "Salvar": não envia os
-   * campos editados no formulário, só muda o status. O backend
-   * (updateTask) garante atomicamente, na mesma transação: fechar a
-   * TaskActiveSession ativa (se houver), consolidar o tempo em
-   * TaskTimeEntry, carimbar completedAt e (no MyFamily) travar a tarefa pra
-   * somente-leitura — nada disso é decidido aqui no frontend.
-   *
-   * Task vinculada a Ticket: abre modal de parecer antes do PATCH.
+   * Payload de "Concluir tarefa": TODO o formulário (os mesmos campos de
+   * "Salvar") com o status concluído — concluir sem ter clicado antes em
+   * "Salvar alterações" não pode perder o que foi digitado, porque depois de
+   * concluída a tarefa pode ficar somente leitura (MyFamily). Devolve `null`
+   * com o erro já na tela quando algo não passa.
    */
-  const submitConclude = async (completionReport?: string) => {
-    if (!initial?.id || !doneStatuses?.length) return;
+  const prepareConclude = (values: FormValues, completionReport?: string) => {
+    if (!initial?.id || !doneStatuses?.length) return null;
     setServerError(null);
     // Rodada 4, §5: em QA/Beta o veredito selecionado vai NO MESMO PATCH da
     // conclusão — escolher "Reprovado" e clicar "Concluir" nunca pode
     // concluir sem gravar o veredito. Checagem local só poupa o round-trip;
     // o backend (updateTask) é a autoridade.
     const verdict = stageOutcomeOptions
-      ? getValues("stageOutcome") || null
+      ? values.stageOutcome || null
       : undefined;
     const verdictError = stageCompletionVerdictError(
       effectiveStageCode,
@@ -661,29 +675,52 @@ export function TarefaForm({
     );
     if (verdictError) {
       setServerError(verdictError);
-      return;
+      return null;
     }
+    return buildPayload(values, {
+      status: doneStatuses[0],
+      completionReport,
+    });
+  };
+
+  /**
+   * "Concluir tarefa" = salvar + concluir num único PATCH. O backend
+   * (updateTask) grava os campos e a conclusão na mesma transação — junto
+   * com fechar a TaskActiveSession ativa (se houver), consolidar o tempo em
+   * TaskTimeEntry, carimbar completedAt e (no MyFamily) travar a tarefa pra
+   * somente-leitura: ou tudo persiste, ou nada.
+   *
+   * Task vinculada a Ticket: abre modal de parecer antes do PATCH.
+   */
+  const submitConclude = async (
+    payload: NonNullable<ReturnType<typeof prepareConclude>>,
+  ) => {
+    if (!initial?.id || !doneStatuses?.length) return;
     setConcluding(true);
     try {
       const res = await fetch(`/api/painel/tarefas/${initial.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          status: doneStatuses[0],
-          ...(verdict !== undefined ? { stageOutcome: verdict } : {}),
-          ...(completionReport !== undefined ? { completionReport } : {}),
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const json = await res.json().catch(() => null);
-        // 409 = já concluída (duplo clique, retry de rede após resposta
-        // perdida, ou outra aba) — backend já é idempotente por trás disso
-        // (ver ConflictError em updateTask), a UI só reflete o estado atual
-        // em vez de mostrar um erro assustador por algo que já deu certo.
+        // 409 pode ser "já concluída" (duplo clique, retry de rede após
+        // resposta perdida, outra aba) — aí a UI só reflete o estado atual
+        // em vez de um erro assustador por algo que já deu certo. Mas 409
+        // também é chamado não liberado para execução, veredito congelado…:
+        // relê a tarefa e só fecha se ela está mesmo concluída; senão mostra
+        // o erro e mantém o formulário aberto, com o que foi digitado.
         if (res.status === 409) {
-          setShowCompletionReportModal(false);
-          onSuccess(initial);
-          return;
+          const current = await fetch(`/api/painel/tarefas/${initial.id}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          const task = (current as { task?: TaskDTO } | null)?.task;
+          if (task && doneStatuses.includes(task.status)) {
+            setShowCompletionReportModal(false);
+            onSuccess(task);
+            return;
+          }
         }
         throw new Error(json?.error || "Erro ao concluir tarefa");
       }
@@ -707,16 +744,20 @@ export function TarefaForm({
     }
   };
 
-  const handleConclude = async () => {
+  // Valida o formulário inteiro ANTES de pedir o parecer: o modal só abre
+  // quando a conclusão de fato vai poder ser gravada.
+  const handleConclude = handleSubmit(async (values) => {
     if (!initial?.id || !doneStatuses?.length) return;
+    const payload = prepareConclude(values);
+    if (!payload) return;
     if (initial.ticketId) {
       setCompletionReportDraft("");
       setCompletionReportError(null);
       setShowCompletionReportModal(true);
       return;
     }
-    await submitConclude();
-  };
+    await submitConclude(payload);
+  });
 
   const handleConfirmCompletionReport = async () => {
     const report = completionReportDraft.trim();
@@ -733,7 +774,14 @@ export function TarefaForm({
       return;
     }
     setCompletionReportError(null);
-    await submitConclude(report);
+    const payload = prepareConclude(getValues(), report);
+    if (!payload) {
+      setCompletionReportError(
+        "Revise os campos destacados no formulário e tente de novo.",
+      );
+      return;
+    }
+    await submitConclude(payload);
   };
 
   /**
@@ -1885,9 +1933,8 @@ export function TarefaForm({
             Iniciar Kickoff
           </button>
         )}
-        {/* SALVAR != CONCLUIR: duas ações explícitas e independentes — uma
-         *  não substitui nem dispara a outra. Salvar nunca muda o status;
-         *  Concluir nunca envia os campos editados no formulário. */}
+        {/* Salvar nunca muda o status. Concluir = salvar + concluir: leva
+         *  todos os campos do formulário no mesmo PATCH da conclusão. */}
         {!isLocked && isEdit && Boolean(doneStatuses?.length) && (
           <button
             type="button"
@@ -1904,7 +1951,7 @@ export function TarefaForm({
             disabled={isSubmitting || concluding}
             className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] disabled:opacity-50"
           >
-            {isSubmitting
+            {isSubmitting && !concluding
               ? "Salvando..."
               : isEdit
                 ? "Salvar alterações"

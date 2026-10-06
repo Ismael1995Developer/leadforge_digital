@@ -121,6 +121,10 @@ describe("TarefaForm — parecer da execução (Ticket)", () => {
       />,
     );
 
+    // Edita sem salvar: o parecer e a edição vão juntos na conclusão.
+    fireEvent.change(screen.getByLabelText("Título *"), {
+      target: { value: "Tarefa do chamado (revisada)" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Concluir tarefa" }));
     expect(
       await screen.findByRole("button", {
@@ -143,10 +147,14 @@ describe("TarefaForm — parecer da execução (Ticket)", () => {
         ),
       ).toBe(true),
     );
-    const patch = fetchMock.mock.calls.find((c) => c[1]?.method === "PATCH");
-    expect(JSON.parse(String(patch![1].body))).toEqual({
+    const patches = fetchMock.mock.calls.filter(
+      (c) => c[1]?.method === "PATCH",
+    );
+    expect(patches).toHaveLength(1);
+    expect(JSON.parse(String(patches[0]![1].body))).toMatchObject({
       status: "DONE",
       completionReport: "Correção aplicada e validada.",
+      title: "Tarefa do chamado (revisada)",
     });
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
   });

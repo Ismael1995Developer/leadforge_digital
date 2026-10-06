@@ -404,6 +404,24 @@ Os domínios comerciais se encadeiam num fluxo único, registrado em trilha
 recebendo o resultado. Nenhuma cobrança nasce antes do contrato assinado, e
 proposta sem recorrência é avulsa (cobrança de 24h, sem contrato).
 
+### Exclusão definitiva na Prospecção (decisão do proprietário, 2026-10-06)
+
+Exceção consciente à regra geral de soft delete: uma **pesquisa de
+prospecção** pode ser excluída de vez, por admin (`requireAdmin`), uma a uma
+ou em lote ("Excluir as com falha"). Motivo: depois que a empresa foi para o
+CRM, o registro de prospecção é redundante, e pesquisa que falhou é só ruído.
+
+- Sai junto, numa transação: as empresas coletadas pela pesquisa, as
+  execuções, a trilha delas e os logs técnicos do worker.
+- **O CRM nunca é tocado.** Antes de apagar, a chave da empresa convertida
+  vai para o cliente (`Client.googleMapsPlaceId`; o CNPJ já está em
+  `cpfCnpj`), e a camada 0 da busca consulta o CRM — quem já é cliente não
+  volta como prospecção. Empresa coletada e não importada pode reaparecer.
+- Fica registrado na trilha de auditoria (`PROSPECT_SEARCH_DELETED`), só com
+  contagens. Arquivar continua existindo, reversível, para qualquer usuário.
+
+Vale só para `ProspectSearch` e o que ela gerou — nenhum outro módulo.
+
 ## Helpers estruturais
 
 Usados em todo o sistema. Antes de escrever equivalente, use estes:

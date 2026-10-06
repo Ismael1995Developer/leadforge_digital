@@ -24,6 +24,7 @@ import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { NotFoundError, ConflictError, ForbiddenError } from "@/lib/api";
 import { logError } from "@/lib/observability/logger";
+import { recordActivity } from "@/lib/auditoria/repository";
 import { canTransitionScrapeJobStatus } from "./status";
 import {
   canonicalPhoneDigits,
@@ -1187,28 +1188,25 @@ export async function reapStaleScrapeJobs(graceSeconds = 60): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
-// Histórico de pesquisas (painel) — listar, arquivar, restaurar.
+// Histórico de pesquisas (painel) — listar, arquivar, restaurar e excluir.
 //
-// Só ARQUIVAMENTO (soft delete via `deletedAt`, já existente no schema
-// desde sempre — nunca usado por nenhuma rota até agora). Exclusão FÍSICA
-// nunca foi implementada aqui, de propósito, depois de auditar os
-// relacionamentos:
+// ARQUIVAR (soft delete via `deletedAt`) é reversível e nunca apaga nada —
+// qualquer usuário do espaço. EXCLUIR é definitivo e só para admin
+// (decisão do proprietário, 2026-10-06, ver docs/architecture.md): depois
+// que a empresa foi para o CRM, a prospecção é redundante. A exclusão leva
+// junto, numa transação, tudo o que a pesquisa gerou:
 //
-//   - `ProspectCompany.searchId` é opcional com `onDelete: SetNull` — uma
-//     empresa (e o Client/Deal que ela gerou no CRM, se convertida) NUNCA
-//     desaparece com a pesquisa, mesmo numa exclusão física hipotética.
-//   - `ProspectScrapeJob.searchId` é OBRIGATÓRIO (`String`, não `String?`) e
-//     SEM `onDelete` — apagar a `ProspectSearch` fisicamente enquanto
-//     existir qualquer `ProspectScrapeJob` apontando pra ela quebra a FK no
-//     Postgres (erro técnico de banco, não uma mensagem de negócio) ou
-//     exige apagar o job junto, destruindo o histórico de execução
-//     (tentativas, erros, eventos) sem nenhuma regra de retenção definida
-//     em lugar nenhum do projeto que autorize isso.
+//   - as empresas coletadas por ela (`ProspectCompany.searchId`), com
+//     enriquecimento, análises e trilha (cascade). Client/Deal no CRM NUNCA
+//     são tocados — antes de apagar, a chave da empresa convertida
+//     (`Client.googleMapsPlaceId`) é garantida no cliente, para a camada 0
+//     de `appendScrapeResults` não recoletá-la depois;
+//   - as execuções (`ProspectScrapeJob.searchId` é obrigatório e sem
+//     cascade — por isso os jobs saem explicitamente antes da pesquisa), com
+//     a trilha delas (cascade) e os logs técnicos do worker (`requestId`).
 //
-// Sem uma política de retenção documentada, a decisão certa é a mais
-// conservadora: arquivar (reversível, nada é perdido) e não decidir
-// silenciosamente uma exclusão física que o esquema atual nem suporta com
-// segurança. Ver o relatório desta auditoria para a decisão pendente.
+// Empresa coletada e NÃO importada volta a aparecer numa busca futura —
+// é o comportamento esperado, não há lista de bloqueio.
 // ---------------------------------------------------------------------------
 
 /** Status de `ProspectScrapeJob` que ainda podem rodar/já estão rodando —
@@ -1234,6 +1232,23 @@ export interface ProspectSearchListItemDTO {
   companiesCount: number;
   /** Jobs AGENDADO/PROCESSANDO agora — > 0 impede arquivar. */
   activeJobCount: number;
+  /** Status da execução mais recente (`null` = nunca rodou) — base do
+   *  "Excluir as com falha" do painel. */
+  lastJobStatus: ProspectScrapeJobStatus | null;
+}
+
+/** Status da execução mais recente de cada pesquisa — uma consulta só. */
+async function lastJobStatusBySearch(
+  searchIds: string[],
+): Promise<Map<string, ProspectScrapeJobStatus>> {
+  if (searchIds.length === 0) return new Map();
+  const jobs = await prisma.prospectScrapeJob.findMany({
+    where: { searchId: { in: searchIds } },
+    orderBy: { createdAt: "desc" },
+    distinct: ["searchId"],
+    select: { searchId: true, status: true },
+  });
+  return new Map(jobs.map((j) => [j.searchId, j.status]));
 }
 
 function toSearchListItemDTO(
@@ -1253,6 +1268,7 @@ function toSearchListItemDTO(
     _count: { companies: number };
   },
   activeJobCount: number,
+  lastJobStatus: ProspectScrapeJobStatus | null,
 ): ProspectSearchListItemDTO {
   return {
     id: search.id,
@@ -1269,7 +1285,21 @@ function toSearchListItemDTO(
     archivedAt: search.deletedAt ? search.deletedAt.toISOString() : null,
     companiesCount: search._count.companies,
     activeJobCount,
+    lastJobStatus,
   };
+}
+
+/** DTO de UMA pesquisa (arquivar/restaurar), com o status da última execução. */
+async function searchItemWithStatus(
+  search: Parameters<typeof toSearchListItemDTO>[0],
+  activeJobCount: number,
+): Promise<ProspectSearchListItemDTO> {
+  const statuses = await lastJobStatusBySearch([search.id]);
+  return toSearchListItemDTO(
+    search,
+    activeJobCount,
+    statuses.get(search.id) ?? null,
+  );
 }
 
 /**
@@ -1308,9 +1338,16 @@ export async function listProspectSearches(
   const activeBySearch = new Map(
     activeCounts.map((c) => [c.searchId, c._count._all]),
   );
+  const lastStatusBySearch = await lastJobStatusBySearch(
+    searches.map((s) => s.id),
+  );
 
   return searches.map((s) =>
-    toSearchListItemDTO(s, activeBySearch.get(s.id) ?? 0),
+    toSearchListItemDTO(
+      s,
+      activeBySearch.get(s.id) ?? 0,
+      lastStatusBySearch.get(s.id) ?? null,
+    ),
   );
 }
 
@@ -1334,7 +1371,7 @@ export async function archiveProspectSearch(
   if (!search) throw new NotFoundError("Pesquisa não encontrada.");
 
   if (search.deletedAt) {
-    return toSearchListItemDTO(search, 0);
+    return searchItemWithStatus(search, 0);
   }
 
   const activeJobs = await prisma.prospectScrapeJob.count({
@@ -1351,7 +1388,7 @@ export async function archiveProspectSearch(
     data: { deletedAt: new Date() },
     include: { _count: { select: { companies: true } } },
   });
-  return toSearchListItemDTO(updated, 0);
+  return searchItemWithStatus(updated, 0);
 }
 
 /** Restaura (desarquiva) uma pesquisa — só limpa `deletedAt`. Idempotente. */
@@ -1368,7 +1405,7 @@ export async function restoreProspectSearch(
   if (!search) throw new NotFoundError("Pesquisa não encontrada.");
 
   if (!search.deletedAt) {
-    return toSearchListItemDTO(search, 0);
+    return searchItemWithStatus(search, 0);
   }
 
   const updated = await prisma.prospectSearch.update({
@@ -1379,5 +1416,177 @@ export async function restoreProspectSearch(
   const activeJobs = await prisma.prospectScrapeJob.count({
     where: { searchId: id, status: { in: [...ACTIVE_JOB_STATUSES] } },
   });
-  return toSearchListItemDTO(updated, activeJobs);
+  return searchItemWithStatus(updated, activeJobs);
+}
+
+export interface DeleteProspectSearchResult {
+  searchId: string;
+  companiesDeleted: number;
+  /** Destas, quantas já tinham ido para o CRM — o cliente/negócio fica lá. */
+  convertedCompanies: number;
+  jobsDeleted: number;
+}
+
+/**
+ * Exclui DEFINITIVAMENTE uma pesquisa e tudo o que ela gerou (ver o
+ * cabeçalho da seção). Tudo-ou-nada numa transação; recusa com
+ * `ConflictError` (409) enquanto houver busca AGENDADA/PROCESSANDO — o
+ * worker ainda gravaria resultado num job que sumiu. A checagem roda dentro
+ * da transação, junto com a exclusão.
+ */
+export async function deleteProspectSearch(
+  id: string,
+  deletedById?: string,
+): Promise<DeleteProspectSearchResult> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const search = await tx.prospectSearch.findFirst({
+        where: { id, tenantId, space },
+        select: { id: true },
+      });
+      if (!search) throw new NotFoundError("Pesquisa não encontrada.");
+
+      const activeJobs = await tx.prospectScrapeJob.count({
+        where: { searchId: id, status: { in: [...ACTIVE_JOB_STATUSES] } },
+      });
+      if (activeJobs > 0) {
+        throw new ConflictError(
+          "Esta pesquisa tem uma busca em andamento. Aguarde concluir ou cancele antes de excluir.",
+        );
+      }
+
+      const companies = await tx.prospectCompany.findMany({
+        where: { searchId: id, tenantId, space },
+        select: {
+          id: true,
+          source: true,
+          externalId: true,
+          convertedClientId: true,
+        },
+      });
+
+      // Empresa que já virou cliente: a chave dela fica no Client antes de
+      // a prospecção sumir — sem isso, a próxima busca a recoletaria.
+      let convertedCompanies = 0;
+      for (const company of companies) {
+        if (!company.convertedClientId) continue;
+        convertedCompanies += 1;
+        const placeId =
+          company.source === "GOOGLE_MAPS_SCRAPER"
+            ? googleMapsPlaceId(company.externalId)
+            : null;
+        if (placeId) {
+          await tx.client.updateMany({
+            where: {
+              id: company.convertedClientId,
+              tenantId,
+              space,
+              googleMapsPlaceId: null,
+            },
+            data: { googleMapsPlaceId: placeId },
+          });
+        }
+      }
+
+      const { count: companiesDeleted } = await tx.prospectCompany.deleteMany({
+        where: { id: { in: companies.map((c) => c.id) } },
+      });
+
+      const jobs = await tx.prospectScrapeJob.findMany({
+        where: { searchId: id },
+        select: { id: true },
+      });
+      const jobIds = jobs.map((j) => j.id);
+      if (jobIds.length > 0) {
+        await tx.technicalLogEvent.deleteMany({
+          where: {
+            requestId: { in: jobIds },
+            scope: { startsWith: "prospect.scrape" },
+          },
+        });
+      }
+      const { count: jobsDeleted } = await tx.prospectScrapeJob.deleteMany({
+        where: { searchId: id },
+      });
+
+      await tx.prospectSearch.delete({ where: { id } });
+      return {
+        searchId: id,
+        companiesDeleted,
+        convertedCompanies,
+        jobsDeleted,
+      };
+    },
+    { timeout: 30_000 },
+  );
+
+  // Trilha de auditoria: quem excluiu e quanto saiu — só contagens, nunca
+  // dado da empresa. `recordActivity` engole a própria falha: a exclusão já
+  // foi confirmada e não é desfeita por causa do registro.
+  await recordActivity({
+    tenantId,
+    userId: deletedById ?? null,
+    space,
+    type: "PROSPECT_SEARCH_DELETED",
+    module: "prospeccao",
+    entity: "ProspectSearch",
+    entityId: id,
+    changes: [
+      { field: "empresas", from: result.companiesDeleted, to: 0 },
+      { field: "execucoes", from: result.jobsDeleted, to: 0 },
+    ],
+  });
+  return result;
+}
+
+/**
+ * "Excluir as com falha": exclui, uma a uma, as pesquisas cuja execução
+ * mais recente terminou em FALHA. Os ids vêm da tela, mas o critério é
+ * reconferido aqui — id que não se qualifica (outra pesquisa, busca em
+ * andamento, última execução sem falha) é pulado com o motivo, nunca
+ * excluído.
+ */
+export async function deleteFailedProspectSearches(
+  ids: string[],
+  deletedById?: string,
+): Promise<{
+  deleted: DeleteProspectSearchResult[];
+  skipped: { id: string; reason: string }[];
+}> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  const uniqueIds = [...new Set(ids)];
+
+  const owned = await prisma.prospectSearch.findMany({
+    where: { id: { in: uniqueIds }, tenantId, space },
+    select: { id: true },
+  });
+  const ownedIds = new Set(owned.map((s) => s.id));
+  const lastStatus = await lastJobStatusBySearch([...ownedIds]);
+
+  const deleted: DeleteProspectSearchResult[] = [];
+  const skipped: { id: string; reason: string }[] = [];
+  for (const id of uniqueIds) {
+    if (!ownedIds.has(id)) {
+      skipped.push({ id, reason: "Pesquisa não encontrada." });
+      continue;
+    }
+    if (lastStatus.get(id) !== "FALHA") {
+      skipped.push({ id, reason: "A última busca desta pesquisa não falhou." });
+      continue;
+    }
+    try {
+      deleted.push(await deleteProspectSearch(id, deletedById));
+    } catch (err) {
+      if (err instanceof ConflictError || err instanceof NotFoundError) {
+        skipped.push({ id, reason: err.message });
+        continue;
+      }
+      throw err;
+    }
+  }
+  return { deleted, skipped };
 }

@@ -189,7 +189,7 @@ describe("appendScrapeResultsSchema — payload que o worker Python devolve", ()
     expect(parsed.empresas[0].email).toBeUndefined();
   });
 
-  it("aceita evidência de campo verificado e rejeita fonte desconhecida", () => {
+  it("aceita evidência de campo verificado; fonte desconhecida nunca é gravada (descarta o campo, não a empresa)", () => {
     const parsed = appendScrapeResultsSchema.parse({
       empresas: [
         {
@@ -203,11 +203,23 @@ describe("appendScrapeResultsSchema — payload que o worker Python devolve", ()
       instagram: "WEBSITE",
     });
 
-    expect(() =>
-      appendScrapeResultsSchema.parse({
-        empresas: [{ ...base, checked: { instagram: "MODELO_INVENTADO" } }],
-      }),
-    ).toThrow();
+    const comFonteInventada = appendScrapeResultsSchema.parse({
+      empresas: [{ ...base, checked: { instagram: "MODELO_INVENTADO" } }],
+    });
+    expect(comFonteInventada.empresas[0].checked).toBeUndefined();
+    expect(comFonteInventada.empresas[0].droppedFields).toEqual(["checked"]);
+  });
+
+  it("proveniência: entrada com origem desconhecida sai sozinha, as válidas ficam", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [
+        {
+          ...base,
+          sources: { website: "GOOGLE_MAPS", instagram: "INSTAGRAM_API" },
+        },
+      ],
+    });
+    expect(parsed.empresas[0].sources).toEqual({ website: "GOOGLE_MAPS" });
   });
 
   it("rejeita empresa sem externalId ou sem name", () => {
@@ -223,15 +235,82 @@ describe("appendScrapeResultsSchema — payload que o worker Python devolve", ()
     ).toThrow();
   });
 
-  it("rejeita latitude/longitude fora do intervalo geográfico válido", () => {
+  it("latitude/longitude fora do intervalo nunca são gravadas — descartadas e anotadas", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [{ ...base, latitude: 200, longitude: -200 }],
+    });
+    expect(parsed.empresas[0].latitude).toBeUndefined();
+    expect(parsed.empresas[0].longitude).toBeUndefined();
+    expect(parsed.empresas[0].droppedFields).toEqual(["latitude", "longitude"]);
+  });
+});
+
+/**
+ * Casos reais que davam 400 e derrubavam o job inteiro no worker
+ * (reproduzidos no diagnóstico de 2026-10-06): um campo opcional fora do
+ * formato agora sai sozinho; a empresa é aceita com o resto.
+ */
+describe("appendScrapeResultsSchema — campo inválido não derruba a empresa", () => {
+  const base = { externalId: "0x1:0x2", name: "Empresa" };
+
+  it("estado por extenso do JSON-LD (passa de 10 caracteres)", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [{ ...base, state: "Rio Grande do Sul", city: "Caxias" }],
+    });
+    expect(parsed.empresas[0].state).toBeUndefined();
+    expect(parsed.empresas[0].city).toBe("Caxias");
+    expect(parsed.empresas[0].droppedFields).toEqual(["state"]);
+  });
+
+  it("link de 'compartilhar' do Facebook acima de 300 caracteres", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [
+        {
+          ...base,
+          facebook: `https://www.facebook.com/sharer/sharer.php?u=${"x".repeat(400)}`,
+          instagram: "https://instagram.com/empresa",
+        },
+      ],
+    });
+    expect(parsed.empresas[0].facebook).toBeUndefined();
+    expect(parsed.empresas[0].instagram).toBe("https://instagram.com/empresa");
+    expect(parsed.empresas[0].droppedFields).toEqual(["facebook"]);
+  });
+
+  it("mais de 20 e-mails no site: fica com os 20 primeiros", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [
+        {
+          ...base,
+          emails: Array.from(
+            { length: 25 },
+            (_, i) => `adv${i}@escritorio.com`,
+          ),
+        },
+      ],
+    });
+    expect(parsed.empresas[0].emails).toHaveLength(20);
+    expect(parsed.empresas[0].droppedFields).toEqual([]);
+  });
+
+  it("nome gigante é cortado em 300, não recusado", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [{ ...base, name: "Móveis ".repeat(80) }],
+    });
+    expect(parsed.empresas[0].name).toHaveLength(300);
+  });
+
+  it("droppedFields vem sempre do servidor — nunca o que o worker mandou", () => {
+    const parsed = appendScrapeResultsSchema.parse({
+      empresas: [{ ...base, droppedFields: ["inventado"] }],
+    });
+    expect(parsed.empresas[0].droppedFields).toEqual([]);
+  });
+
+  it("identidade continua estrita: externalId acima de 300 recusa a empresa", () => {
     expect(() =>
       appendScrapeResultsSchema.parse({
-        empresas: [{ ...base, latitude: 200 }],
-      }),
-    ).toThrow();
-    expect(() =>
-      appendScrapeResultsSchema.parse({
-        empresas: [{ ...base, longitude: -200 }],
+        empresas: [{ ...base, externalId: "x".repeat(301) }],
       }),
     ).toThrow();
   });

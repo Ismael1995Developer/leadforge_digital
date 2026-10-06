@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 import httpx
 from playwright.sync_api import sync_playwright
 
-from scraper import ScrapeCancelled, ScrapeMetrics, scrape
+from scraper import ScrapeAborted, ScrapeCancelled, ScrapeMetrics, scrape
 
 logging.basicConfig(
     level=os.environ.get("PROSPECT_WORKER_LOG_LEVEL", "INFO"),
@@ -55,16 +55,46 @@ if not WORKER_KEY:
     )
 
 
+class CandidateRejected(Exception):
+    """O backend recusou UMA empresa (400). Conta como falha dela e a coleta
+    segue — nunca derruba o job."""
+
+
+# Job que sumiu ou não é mais deste worker: o reaper o expirou (409 "não
+# está em processamento") ou outro worker o reivindicou (409), ou foi
+# excluído (404).
+JOB_GONE_STATUSES = {404, 409}
+
+
+def _rejection_summary(resp: httpx.Response) -> str:
+    """Só caminhos e códigos dos campos recusados — nunca valores (são dado
+    de página de terceiro) nem o corpo cru da resposta."""
+    try:
+        issues = resp.json().get("issues") or []
+    except ValueError:
+        issues = []
+    parts = []
+    for issue in issues[:5]:
+        if not isinstance(issue, dict):
+            continue
+        path = ".".join(str(p) for p in issue.get("path") or [])
+        parts.append(f"{path or '?'} ({issue.get('code', '?')})")
+    return ", ".join(parts) or "sem detalhe"
+
+
 class ApiClient:
     """Cliente HTTP pras rotas internas — nunca loga a chave nem o corpo cru
     de resposta de erro (pode conter detalhe interno)."""
 
-    def __init__(self, worker_id: str):
+    def __init__(
+        self, worker_id: str, transport: Optional[httpx.BaseTransport] = None
+    ):
         self.worker_id = worker_id
         self._client = httpx.Client(
             base_url=API_BASE_URL,
             headers={"X-Prospect-Worker-Key": WORKER_KEY},
             timeout=30.0,
+            transport=transport,
         )
 
     def claim_job(self) -> Optional[Dict]:
@@ -82,14 +112,24 @@ class ApiClient:
             f"/api/internal/prospect/scrape-jobs/{job_id}/results",
             json={"workerId": self.worker_id, "empresas": empresas},
         )
+        if resp.status_code in JOB_GONE_STATUSES:
+            raise ScrapeAborted(f"results respondeu {resp.status_code}")
+        if resp.status_code == 400:
+            raise CandidateRejected(
+                f"backend recusou a empresa: {_rejection_summary(resp)}"
+            )
         resp.raise_for_status()
         return resp.json()
 
     def heartbeat(self, job_id: str) -> bool:
+        """True = usuário pediu cancelamento. Job que não é mais deste worker
+        levanta ScrapeAborted; falha de rede levanta httpx.HTTPError."""
         resp = self._client.post(
             f"/api/internal/prospect/scrape-jobs/{job_id}/heartbeat",
             json={"workerId": self.worker_id},
         )
+        if resp.status_code in JOB_GONE_STATUSES:
+            raise ScrapeAborted(f"heartbeat respondeu {resp.status_code}")
         resp.raise_for_status()
         return bool(resp.json().get("cancelRequested"))
 
@@ -98,6 +138,8 @@ class ApiClient:
             f"/api/internal/prospect/scrape-jobs/{job_id}/complete",
             json={"workerId": self.worker_id, "metrics": metrics},
         )
+        if resp.status_code in JOB_GONE_STATUSES:
+            raise ScrapeAborted(f"complete respondeu {resp.status_code}")
         resp.raise_for_status()
 
     def fail_job(self, job_id: str, message: str) -> None:
@@ -146,8 +188,9 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
         try:
             return api.heartbeat(job_id)
         except httpx.HTTPError as exc:
-            # Falha de rede no heartbeat não derruba a coleta em andamento —
-            # só tenta de novo na próxima empresa.
+            # Falha de REDE no heartbeat não derruba a coleta em andamento —
+            # só tenta de novo na próxima empresa. Job que não é mais deste
+            # worker (404/409) já saiu como ScrapeAborted, sem passar aqui.
             logger.warning("Heartbeat falhou para job %s: %s", job_id, exc)
             return False
 
@@ -189,6 +232,15 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
         payload = metrics_payload(exc.metrics)
         _safe_call(lambda: api.cancel_job(job_id, payload), "cancelar", job_id)
         logger.info("Job %s cancelado: %s", job_id, payload)
+    except ScrapeAborted as exc:
+        # O job já não é deste worker (expirado pelo reaper ou reivindicado
+        # por outro): para na hora, libera a fila e não reporta nada — um
+        # complete/failed agora só levaria outro 409.
+        logger.warning(
+            "Job %s não é mais deste worker (%s) — coleta interrompida.",
+            job_id,
+            exc,
+        )
     except Exception as exc:  # noqa: BLE001 — job individual não pode matar o worker
         logger.exception("Job %s falhou", job_id)
         error_message = str(exc)

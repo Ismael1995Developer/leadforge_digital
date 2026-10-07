@@ -121,6 +121,15 @@ Etapas `BACKLOG → PLANNING → DEVELOPMENT → QA → BETA → WARRANTY → CL
   expirado, substituído por solicitação mais nova, de revisão antiga ou se o
   Client do projeto mudou. Pedir ajustes exige comentário.
 - Projeto sem Client: liberação interna, só admin.
+- Cancelamento (decisão do proprietário, 2026-10-07; `cancelProjectPlan`):
+  só admin, motivo obrigatório; cancela as tarefas planejadas abertas (as de
+  chamado seguem o chamado) e fecha cronômetro aberto delas depois do
+  commit. Cancelado não avança, não volta etapa, não envia nem aceita
+  aprovação de planejamento e não recebe chamado de correção; aparece só na
+  aba "Cancelados". Nenhum e-mail ao Client. Reativar volta à mesma etapa,
+  sem reabrir tarefas. Só projeto cancelado pode ser excluído — exclusão
+  lógica (`deletedAt`). Trilha em `ProjectPlanStageTransition`
+  (CANCEL/REACTIVATE).
 - Finanças estimadas (`summarizePlanningFinance`): horas = só Tasks; dias de
   Beta/Garantia nunca viram horas; taxas fixas de Beta e de garantia
   estendida (acima de 30 dias) somam em centavos. `executionValueCents`

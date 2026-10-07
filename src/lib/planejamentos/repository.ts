@@ -24,13 +24,15 @@ import type {
   ProjectComplexity,
   ProjectPlanOrigin,
   ProjectPlanStageCode,
+  ProjectPlanStageTransitionKind,
   TaskStageOutcome,
+  TaskStatus,
 } from "@prisma/client";
 import { BadRequestError, NotFoundError, ConflictError } from "@/lib/api";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpace } from "@/lib/spaces/server";
 import { getSpace, type SpaceConfig, type SpaceId } from "@/lib/spaces/config";
-import { logInfo } from "@/lib/observability/logger";
+import { logInfo, logWarn } from "@/lib/observability/logger";
 import { summarizeTaskStatuses, planPendingCount } from "@/lib/relatorios/calc";
 // Tipo apenas (sem valor em runtime) — `reunioes/types.ts` não importa nada
 // deste módulo, então isso não fecha ciclo nenhum.
@@ -46,10 +48,13 @@ import {
 } from "./stages";
 import { assertEstimateWithinLimit, type TemplateTaskInput } from "./templates";
 import {
+  PROJECT_CANCELLED_MESSAGE,
   STAGE_REVERT_MESSAGES,
   STAGE_TRANSITION_MESSAGES,
   StageGateBlockedError,
+  currentStage as currentStageOf,
   normalizeRevertReason,
+  projectCancellationError,
   planStageRevert,
   planStageTransition,
   STAGE_GATE_TASK_ORDER,
@@ -739,6 +744,7 @@ export async function completeProjectPlanStageInTx(
     include: { stages: { where: { deletedAt: null } } },
   });
   if (!plan) throw new NotFoundError("Projeto não encontrado");
+  if (plan.cancelledAt) throw new ConflictError(PROJECT_CANCELLED_MESSAGE);
 
   const decision = planStageTransition(
     plan.stages.map((s) => ({
@@ -993,6 +999,7 @@ export async function revertProjectPlanStage(
       include: { stages: { where: { deletedAt: null } } },
     });
     if (!plan) throw new NotFoundError("Projeto não encontrado");
+    if (plan.cancelledAt) throw new ConflictError(PROJECT_CANCELLED_MESSAGE);
 
     const decision = planStageRevert(
       plan.stages.map((s) => ({
@@ -1059,6 +1066,241 @@ export async function revertProjectPlanStage(
   });
 }
 
+// ---------------------------------------------------------------------------
+// Cancelamento, reativação e exclusão (decisão do proprietário, 2026-10-07)
+// ---------------------------------------------------------------------------
+
+export interface CancelProjectResult {
+  cancelledAt: Date;
+  /** Tarefas planejadas abertas que o cancelamento encerrou. */
+  cancelledTaskCount: number;
+}
+
+/**
+ * Cancela o projeto — só admin (rota), motivo obrigatório. Sob o lock do
+ * projeto, numa transação: marca o projeto, cancela as tarefas PLANEJADAS
+ * abertas (as de chamado seguem o chamado) e grava a trilha. As etapas ficam
+ * como estavam: reativar volta ao mesmo ponto.
+ *
+ * Cronômetro aberto nessas tarefas fecha DEPOIS do commit, uma transação por
+ * tarefa: concluir tarefa pega o lock do timer e depois o do projeto, então
+ * pegar projeto → timer aqui abriria espaço para deadlock.
+ */
+export async function cancelProjectPlan(
+  planId: string,
+  reason: string,
+  actorId?: string,
+): Promise<CancelProjectResult> {
+  const justification = normalizeRevertReason(reason);
+  if (!justification) {
+    throw new BadRequestError("Informe o motivo do cancelamento.");
+  }
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpace();
+  const closedStatuses: TaskStatus[] = [
+    ...space.board.doneStatuses,
+    "CANCELLED",
+  ];
+
+  const { cancelledAt, taskIds } = await prisma.$transaction(async (tx) => {
+    await acquireProjectPlanLock(tx, tenantId, planId);
+    const plan = await tx.projectPlan.findFirst({
+      where: { id: planId, tenantId, space: space.id, deletedAt: null },
+      include: { stages: { where: { deletedAt: null } } },
+    });
+    if (!plan) throw new NotFoundError("Projeto não encontrado");
+    const refusal = projectCancellationError("CANCEL", {
+      cancelled: plan.cancelledAt != null,
+      stages: plan.stages,
+    });
+    if (refusal) throw new ConflictError(refusal);
+
+    const now = new Date();
+    const open = await tx.task.findMany({
+      where: {
+        tenantId,
+        space: space.id,
+        projectPlanId: planId,
+        ticketId: null,
+        deletedAt: null,
+        status: { notIn: closedStatuses },
+      },
+      select: { id: true },
+    });
+    const ids = open.map((t) => t.id);
+    if (ids.length > 0) {
+      await tx.task.updateMany({
+        where: { id: { in: ids } },
+        data: { status: "CANCELLED", cancelledAt: now },
+      });
+    }
+
+    await tx.projectPlan.update({
+      where: { id: planId },
+      data: {
+        cancelledAt: now,
+        cancelReason: justification,
+        cancelledById: actorId ?? null,
+      },
+    });
+    await tx.projectPlanStageTransition.create({
+      data: {
+        tenantId,
+        space: space.id,
+        projectPlanId: planId,
+        kind: "CANCEL",
+        fromCode: currentStageOf(plan.stages)?.code ?? null,
+        toCode: null,
+        reason: justification,
+        actorId: actorId ?? null,
+        createdAt: now,
+      },
+    });
+    await logInfo({
+      scope: "planejamentos",
+      action: "project-plan-cancelled",
+      message: "Projeto cancelado.",
+      tenantId,
+      space: space.id,
+      userId: actorId,
+      metadata: { projectPlanId: planId, cancelledTasks: ids.length },
+    });
+    return { cancelledAt: now, taskIds: ids };
+  });
+
+  await closeTimersOfCancelledTasks(taskIds, { tenantId, space: space.id });
+  return { cancelledAt, cancelledTaskCount: taskIds.length };
+}
+
+/** Falha aqui não desfaz o cancelamento: o cronômetro pode ser parado à mão. */
+async function closeTimersOfCancelledTasks(
+  taskIds: string[],
+  scope: { tenantId: string; space: string },
+): Promise<void> {
+  if (taskIds.length === 0) return;
+  const running = await prisma.taskActiveSession.findMany({
+    where: { taskId: { in: taskIds } },
+    select: { taskId: true },
+  });
+  if (running.length === 0) return;
+  // Import dinâmico: tarefas/repository importa este módulo.
+  const { closeActiveSessionOnConclusion } = await import(
+    "@/lib/tarefas/repository"
+  );
+  for (const { taskId } of running) {
+    try {
+      await prisma.$transaction((tx) =>
+        closeActiveSessionOnConclusion(tx, taskId),
+      );
+    } catch (error) {
+      await logWarn({
+        scope: "planejamentos",
+        action: "project-plan-cancel-timer",
+        message: "Cronômetro de tarefa cancelada não foi fechado.",
+        tenantId: scope.tenantId,
+        space: scope.space,
+        error: error instanceof Error ? error : undefined,
+        metadata: { taskId },
+      }).catch(() => undefined);
+    }
+  }
+}
+
+/**
+ * Reativa um projeto cancelado — volta à etapa em que parou. As tarefas
+ * canceladas pelo cancelamento NÃO voltam sozinhas (decisão do proprietário):
+ * quem retoma decide o que reabrir.
+ */
+export async function reactivateProjectPlan(
+  planId: string,
+  actorId?: string,
+): Promise<void> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpace();
+
+  await prisma.$transaction(async (tx) => {
+    await acquireProjectPlanLock(tx, tenantId, planId);
+    const plan = await tx.projectPlan.findFirst({
+      where: { id: planId, tenantId, space: space.id, deletedAt: null },
+      include: { stages: { where: { deletedAt: null } } },
+    });
+    if (!plan) throw new NotFoundError("Projeto não encontrado");
+    const refusal = projectCancellationError("REACTIVATE", {
+      cancelled: plan.cancelledAt != null,
+      stages: plan.stages,
+    });
+    if (refusal) throw new ConflictError(refusal);
+
+    const now = new Date();
+    await tx.projectPlan.update({
+      where: { id: planId },
+      data: { cancelledAt: null, cancelReason: null, cancelledById: null },
+    });
+    await tx.projectPlanStageTransition.create({
+      data: {
+        tenantId,
+        space: space.id,
+        projectPlanId: planId,
+        kind: "REACTIVATE",
+        fromCode: null,
+        toCode: currentStageOf(plan.stages)?.code ?? null,
+        actorId: actorId ?? null,
+        createdAt: now,
+      },
+    });
+    await logInfo({
+      scope: "planejamentos",
+      action: "project-plan-reactivated",
+      message: "Projeto reativado.",
+      tenantId,
+      space: space.id,
+      userId: actorId,
+      metadata: { projectPlanId: planId },
+    });
+  });
+}
+
+/**
+ * Exclui um projeto CANCELADO. Exclusão lógica (`deletedAt`), como o resto
+ * dos módulos: some de todas as listas e do portal, e o histórico (tarefas,
+ * horas, chamados, trilha) continua no banco.
+ */
+export async function deleteCancelledProjectPlan(
+  planId: string,
+  actorId?: string,
+): Promise<void> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpace();
+
+  await prisma.$transaction(async (tx) => {
+    await acquireProjectPlanLock(tx, tenantId, planId);
+    const plan = await tx.projectPlan.findFirst({
+      where: { id: planId, tenantId, space: space.id, deletedAt: null },
+      include: { stages: { where: { deletedAt: null } } },
+    });
+    if (!plan) throw new NotFoundError("Projeto não encontrado");
+    const refusal = projectCancellationError("DELETE", {
+      cancelled: plan.cancelledAt != null,
+      stages: plan.stages,
+    });
+    if (refusal) throw new ConflictError(refusal);
+
+    await tx.projectPlan.update({
+      where: { id: planId },
+      data: { deletedAt: new Date() },
+    });
+    await logInfo({
+      scope: "planejamentos",
+      action: "project-plan-deleted",
+      message: "Projeto cancelado excluído.",
+      tenantId,
+      space: space.id,
+      userId: actorId,
+      metadata: { projectPlanId: planId },
+    });
+  });
+}
+
 /**
  * Cria as 7 etapas padrão num projeto LEGADO (anterior às etapas), todas
  * pendentes — o mesmo estado de um projeto recém-criado. Não adivinha em que
@@ -1081,9 +1323,14 @@ export async function initializeProjectPlanStages(
     await acquireProjectPlanLock(tx, tenantId, planId);
     const plan = await tx.projectPlan.findFirst({
       where: { id: planId, tenantId, space: space.id, deletedAt: null },
-      select: { id: true, _count: { select: { stages: true } } },
+      select: {
+        id: true,
+        cancelledAt: true,
+        _count: { select: { stages: true } },
+      },
     });
     if (!plan) throw new NotFoundError("Projeto não encontrado");
+    if (plan.cancelledAt) throw new ConflictError(PROJECT_CANCELLED_MESSAGE);
     if (plan._count.stages > 0) {
       throw new ConflictError("Este projeto já tem etapas.");
     }
@@ -1128,7 +1375,7 @@ export async function initializeProjectPlanStages(
 
 export interface ProjectStageTransitionDTO {
   id: string;
-  kind: "FORWARD" | "BACKWARD" | "INITIALIZE";
+  kind: ProjectPlanStageTransitionKind;
   fromCode: ProjectPlanStageCode | null;
   toCode: ProjectPlanStageCode | null;
   reason: string | null;

@@ -17,12 +17,13 @@ async function send(
   url: string,
   body: unknown,
   fallback: string,
+  method: "POST" | "DELETE" = "POST",
 ): Promise<StageActionResult> {
   try {
     const res = await fetch(url, {
-      method: "POST",
+      method,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: method === "DELETE" ? undefined : JSON.stringify(body),
     });
     if (res.ok) return { ok: true };
     const j = await res.json().catch(() => null);
@@ -68,5 +69,37 @@ export function requestStageInitialize(
     `/api/painel/planejamentos/${projectId}/inicializar-etapas`,
     {},
     "Não foi possível inicializar as etapas.",
+  );
+}
+
+export function requestProjectCancel(
+  projectId: string,
+  reason: string,
+): Promise<StageActionResult> {
+  return send(
+    `/api/painel/planejamentos/${projectId}/cancelar`,
+    { reason },
+    "Não foi possível cancelar o projeto.",
+  );
+}
+
+export function requestProjectReactivate(
+  projectId: string,
+): Promise<StageActionResult> {
+  return send(
+    `/api/painel/planejamentos/${projectId}/reativar`,
+    {},
+    "Não foi possível reativar o projeto.",
+  );
+}
+
+export function requestProjectDelete(
+  projectId: string,
+): Promise<StageActionResult> {
+  return send(
+    `/api/painel/planejamentos/${projectId}`,
+    null,
+    "Não foi possível excluir o projeto.",
+    "DELETE",
   );
 }

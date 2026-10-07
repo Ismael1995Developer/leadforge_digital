@@ -17,6 +17,7 @@ export const FILTER_LABELS: Record<ProjectStageFilter, string> = {
   BETA: "Beta",
   WARRANTY: "Garantia",
   COMPLETED: "Concluídos",
+  CANCELLED: "Cancelados",
 };
 
 export const OVERALL_STATUS_VIEW: Record<
@@ -38,6 +39,10 @@ export const OVERALL_STATUS_VIEW: Record<
   COMPLETED: {
     label: "Concluído",
     className: "border-white/15 bg-white/5 text-navy-100/70",
+  },
+  CANCELLED: {
+    label: "Cancelado",
+    className: "border-red-400/30 bg-red-400/10 text-red-200",
   },
 };
 

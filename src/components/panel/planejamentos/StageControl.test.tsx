@@ -446,3 +446,166 @@ describe("ProjetoTarefasTab — classificação", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 });
+
+describe("StageControl — cancelamento", () => {
+  const cancelled = (reason: string | null = "Cliente desistiu") =>
+    planning({
+      overallStatus: "CANCELLED",
+      stageGate: null,
+      cancellation: { cancelledAt: "2026-10-07T15:00:00.000Z", reason },
+    });
+
+  it("exige motivo e cancela pela rota; 'Voltar' fecha sem cancelar", async () => {
+    const onChanged = vi.fn();
+    fetchMock.mockReturnValue(respond({ cancelledTaskCount: 2 }));
+    render(
+      <StageControl
+        project={planning()}
+        stages={makeStages("PLANNING")}
+        pendingRequiredTitles={[]}
+        isAdmin
+        onChanged={onChanged}
+      />,
+    );
+
+    // Com o diálogo aberto, o botão dele é o último com o mesmo nome (o
+    // cabeçalho também tem "Voltar" e "Cancelar projeto").
+    const last = (name: string) =>
+      screen.getAllByRole("button", { name }).at(-1)!;
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar projeto" }));
+    expect(screen.getByLabelText("Motivo *")).toBeVisible();
+    fireEvent.click(last("Voltar"));
+    expect(screen.queryByLabelText("Motivo *")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar projeto" }));
+    const confirmar = last("Cancelar projeto");
+    expect(confirmar).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Motivo *"), {
+      target: { value: "cliente desistiu" },
+    });
+    fireEvent.click(confirmar);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(lastBody("/api/painel/planejamentos/plan-1/cancelar")).toEqual({
+      reason: "cliente desistiu",
+    });
+  });
+
+  it("projeto concluído não oferece cancelar", () => {
+    render(
+      <StageControl
+        project={planning({ overallStatus: "COMPLETED", stageGate: null })}
+        stages={makeStages("PLANNING")}
+        pendingRequiredTitles={[]}
+        isAdmin
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Cancelar projeto" }),
+    ).toBeNull();
+  });
+
+  it("cancelado: aviso com motivo e etapa; sem avançar nem voltar", () => {
+    render(
+      <StageControl
+        project={cancelled()}
+        stages={makeStages("PLANNING")}
+        pendingRequiredTitles={[]}
+        isAdmin
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Cancelado")).toBeVisible();
+    expect(screen.getByText("Motivo: Cliente desistiu")).toBeVisible();
+    expect(screen.getByText(/parou em Planejamento técnico/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Próxima etapa/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Voltar$/ })).toBeNull();
+  });
+
+  it("reativar e excluir chamam as rotas; excluir sai da tela", async () => {
+    const onChanged = vi.fn();
+    const onDeleted = vi.fn();
+    fetchMock.mockReturnValue(respond({ ok: true }));
+    render(
+      <StageControl
+        project={cancelled()}
+        stages={makeStages("PLANNING")}
+        pendingRequiredTitles={[]}
+        isAdmin
+        onChanged={onChanged}
+        onDeleted={onDeleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Reativar projeto/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reativar" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/painel/planejamentos/plan-1/reativar",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Excluir projeto/ }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Excluir projeto" }).at(-1)!,
+    );
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/painel/planejamentos/plan-1",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("colaborador vê o aviso de cancelado, sem ações", () => {
+    render(
+      <StageControl
+        project={cancelled(null)}
+        stages={makeStages("PLANNING")}
+        pendingRequiredTitles={[]}
+        isAdmin={false}
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Cancelado")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("StageHistory — cancelamento", () => {
+  it("mostra cancelado (com motivo) e reativado", () => {
+    render(
+      <StageHistory
+        stages={makeStages("PLANNING")}
+        transitions={[
+          {
+            id: "t2",
+            kind: "REACTIVATE",
+            fromCode: null,
+            toCode: "PLANNING",
+            reason: null,
+            actorName: "Ana",
+            createdAt: "2026-10-08T12:00:00.000Z",
+          },
+          {
+            id: "t1",
+            kind: "CANCEL",
+            fromCode: "PLANNING",
+            toCode: null,
+            reason: "Cliente pausou",
+            actorName: "Ana",
+            createdAt: "2026-10-07T12:00:00.000Z",
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText("Projeto cancelado (em Planejamento técnico)"),
+    ).toBeVisible();
+    expect(screen.getByText("Motivo: Cliente pausou")).toBeVisible();
+    expect(
+      screen.getByText("Projeto reativado (Planejamento técnico)"),
+    ).toBeVisible();
+  });
+});

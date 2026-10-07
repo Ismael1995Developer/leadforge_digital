@@ -126,6 +126,8 @@ export async function getProjectOperationalSummaries(input: {
       startDate: true,
       endDate: true,
       warrantyDaysSnapshot: true,
+      cancelledAt: true,
+      cancelReason: true,
       stages: {
         where: { deletedAt: null },
         orderBy: { position: "asc" },
@@ -394,10 +396,12 @@ export async function getProjectOperationalSummaries(input: {
       daysRemaining: window ? window.daysRemaining : null,
       status: !window ? "NOT_STARTED" : window.active ? "ACTIVE" : "EXPIRED",
     };
+    const cancelled = plan.cancelledAt != null;
     const overallStatus = projectOverallStatus({
       stages: snapshots,
       warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
       now,
+      cancelled,
     });
 
     const card: ProjectCardDTO = {
@@ -412,8 +416,15 @@ export async function getProjectOperationalSummaries(input: {
       endDate: toDateOnly(plan.endDate),
       overdue:
         overallStatus !== "COMPLETED" &&
+        !cancelled &&
         plan.endDate.getTime() < today.getTime(),
       overallStatus,
+      cancellation: plan.cancelledAt
+        ? {
+            cancelledAt: plan.cancelledAt.toISOString(),
+            reason: plan.cancelReason,
+          }
+        : null,
       currentStage: currentRow
         ? {
             code: currentRow.code,
@@ -427,7 +438,9 @@ export async function getProjectOperationalSummaries(input: {
         : null,
       stageCount: plan.stages.length,
       stageGate: (() => {
-        if (!currentRow || overallStatus === "COMPLETED") return null;
+        if (!currentRow || overallStatus === "COMPLETED" || cancelled) {
+          return null;
+        }
         const w = stages.find((s) => s.id === currentRow.id);
         return w
           ? {
@@ -465,6 +478,7 @@ export async function getProjectOperationalSummaries(input: {
         stages: snapshots,
         warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
         now,
+        cancelled,
       }).eligible,
     };
   });

@@ -566,13 +566,16 @@ export function warrantyWindow(input: {
  * Só em duas situações: o Beta está em andamento, ou a garantia ainda vale.
  * Fora disso o trabalho é novo e segue o fluxo faturável normal — oferecer o
  * projeto em BACKLOG/PLANNING/DEVELOPMENT/QA convidaria a carimbar como
- * "correção de garantia" algo que nem foi entregue ainda.
+ * "correção de garantia" algo que nem foi entregue ainda. Projeto cancelado
+ * não aceita nenhum.
  */
 export function projectAcceptsCorrectionTickets(input: {
   stages: readonly StageSnapshot[];
   warrantyDaysSnapshot: number | null;
   now: Date;
+  cancelled?: boolean;
 }): { eligible: boolean; reason: "BETA" | "WARRANTY" | null } {
+  if (input.cancelled) return { eligible: false, reason: null };
   const current = currentStage(input.stages);
   if (current?.code === "BETA" && current.status !== "SKIPPED") {
     return { eligible: true, reason: "BETA" };
@@ -587,4 +590,36 @@ export function projectAcceptsCorrectionTickets(input: {
   if (window?.active) return { eligible: true, reason: "WARRANTY" };
 
   return { eligible: false, reason: null };
+}
+
+// ---------------------------------------------------------------------------
+// Cancelamento do projeto (decisão do proprietário, 2026-10-07)
+// ---------------------------------------------------------------------------
+
+export const PROJECT_CANCELLED_MESSAGE =
+  "Projeto cancelado — reative o projeto para continuar.";
+
+export type ProjectCancellationAction = "CANCEL" | "REACTIVATE" | "DELETE";
+
+/**
+ * Cancelar, reativar ou excluir é permitido AGORA? Devolve o motivo da recusa
+ * ou `null`. Projeto concluído é histórico e não se cancela. Reativar e
+ * excluir só existem para projeto cancelado: excluir sem cancelar antes
+ * pularia o registro do motivo.
+ */
+export function projectCancellationError(
+  action: ProjectCancellationAction,
+  input: { cancelled: boolean; stages: readonly StageSnapshot[] },
+): string | null {
+  if (action === "CANCEL") {
+    if (input.cancelled) return "Este projeto já está cancelado.";
+    if (input.stages.length > 0 && input.stages.every(isClosed)) {
+      return "Projeto concluído não pode ser cancelado.";
+    }
+    return null;
+  }
+  if (input.cancelled) return null;
+  return action === "REACTIVATE"
+    ? "Só um projeto cancelado pode ser reativado."
+    : "Cancele o projeto antes de excluí-lo.";
 }

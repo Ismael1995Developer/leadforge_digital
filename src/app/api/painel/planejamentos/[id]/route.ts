@@ -2,12 +2,19 @@
  * GET /api/painel/planejamentos/:id — detalhe do projeto: etapas, tarefas
  * planejadas, chamados relacionados, reserva do Beta, garantia e reuniões.
  * Projeto de outro tenant/espaço responde 404, igual a inexistente.
+ *
+ * DELETE — exclui um projeto CANCELADO (exclusão lógica). Admin; projeto não
+ * cancelado responde 409.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireAdmin, requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
-import { getProjectWorkspaceDetail } from "@/lib/planejamentos/workspace-repository";
+import { deleteCancelledProjectPlan } from "@/lib/planejamentos/repository";
+import {
+  getProjectWorkspaceDetail,
+  requireProjectWorkspaceSpace,
+} from "@/lib/planejamentos/workspace-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +28,18 @@ export async function GET(_req: NextRequest, { params }: Params) {
     const detail = await getProjectWorkspaceDetail(id);
     if (!detail) throw new NotFoundError("Projeto não encontrado");
     return NextResponse.json({ detail });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(_req: NextRequest, { params }: Params) {
+  try {
+    const me = await requireAdmin();
+    await requireProjectWorkspaceSpace();
+    const { id } = await params;
+    await deleteCancelledProjectPlan(id, me.id);
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);
   }

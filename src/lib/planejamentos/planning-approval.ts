@@ -19,7 +19,7 @@ import {
   acquireProjectPlanLock,
   completeProjectPlanStageInTx,
 } from "./repository";
-import { currentStage } from "./stage-flow";
+import { PROJECT_CANCELLED_MESSAGE, currentStage } from "./stage-flow";
 import {
   PLANNING_APPROVAL_STAGE_CHANGED_MESSAGE,
   PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE,
@@ -99,6 +99,7 @@ export async function requestPlanningApproval(
       },
     });
     if (!plan) throw new NotFoundError("Projeto não encontrado");
+    if (plan.cancelledAt) throw new ConflictError(PROJECT_CANCELLED_MESSAGE);
 
     const stage = await tx.projectPlanStage.findFirst({
       where: {
@@ -428,6 +429,11 @@ async function respondInTransaction(
     });
     if (!plan) {
       throw new NotFoundError("Link de aprovação inválido ou já utilizado.");
+    }
+    if (plan.cancelledAt) {
+      throw new ConflictError(
+        "Este projeto foi cancelado — o link de aprovação deixou de valer.",
+      );
     }
     // Reenvio cria outra solicitação: o link anterior deixa de valer, mesmo
     // na mesma revision.

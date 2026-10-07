@@ -4862,6 +4862,15 @@ model ProjectPlan {
   updatedAt           DateTime  @updatedAt
   deletedAt           DateTime?
 
+  /// Cancelamento (decisão do proprietário, 2026-10-07): só admin, com
+  /// motivo; trava avanço/retorno de etapa, aprovação e chamados de
+  /// correção. Reativar limpa os três; a trilha fica em
+  /// `ProjectPlanStageTransition` (CANCEL/REACTIVATE). Só projeto cancelado
+  /// pode ser excluído (soft delete, `deletedAt`).
+  cancelledAt   DateTime?
+  cancelReason  String?
+  cancelledById String? // soft-FK
+
   stages             ProjectPlanStage[]
   /// N reuniões → 1 projeto. Substitui o `meetingId @unique` de mão única.
   meetings           Meeting[]
@@ -4971,6 +4980,10 @@ enum ProjectPlanStageTransitionKind {
   FORWARD
   BACKWARD
   INITIALIZE
+  /// Projeto cancelado — `fromCode` = etapa em que parou, `reason` obrigatório.
+  CANCEL
+  /// Projeto reativado — volta à mesma etapa (`toCode`).
+  REACTIVATE
 }
 
 /// Etapa OPERACIONAL do desenvolvimento — não confundir com

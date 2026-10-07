@@ -57,6 +57,7 @@ export function makeCard(
     endDate: "2026-12-01",
     overdue: false,
     overallStatus: "IN_PROGRESS",
+    cancellation: null,
     currentStage: {
       code: "BETA",
       label: "Beta / Homologação",

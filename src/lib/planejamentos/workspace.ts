@@ -16,6 +16,7 @@ import type {
   ProjectPlanOrigin,
   ProjectPlanStageCode,
   ProjectPlanStageStatus,
+  ProjectPlanStageTransitionKind,
   ProjectPlanStatus,
   TaskStageOutcome,
   TaskStatus,
@@ -48,6 +49,7 @@ export const PROJECT_STAGE_FILTERS = [
   "BETA",
   "WARRANTY",
   "COMPLETED",
+  "CANCELLED",
 ] as const;
 
 export type ProjectStageFilter = (typeof PROJECT_STAGE_FILTERS)[number];
@@ -58,7 +60,7 @@ export type ProjectStageFilter = (typeof PROJECT_STAGE_FILTERS)[number];
  * BACKLOG: projeto recém-criado começa ali e ainda está sendo planejado.
  */
 const FILTER_CODES: Record<
-  Exclude<ProjectStageFilter, "ALL" | "COMPLETED">,
+  Exclude<ProjectStageFilter, "ALL" | "COMPLETED" | "CANCELLED">,
   readonly ProjectPlanStageCode[]
 > = {
   PLANNING: ["BACKLOG", "PLANNING"],
@@ -115,11 +117,13 @@ export type ProjectOverallStatus =
   | "IN_PROGRESS"
   | "IN_WARRANTY"
   | "WARRANTY_ENDED"
-  | "COMPLETED";
+  | "COMPLETED"
+  | "CANCELLED";
 
 /**
  * Status geral a partir das ETAPAS — não do ciclo de revisão do planejamento
- * (`ProjectPlanStatus`), que é outro eixo.
+ * (`ProjectPlanStatus`), que é outro eixo. Cancelado vence tudo: as etapas
+ * ficam como estavam, para a reativação voltar ao mesmo ponto.
  *
  * Concluído = todas as etapas concluídas ou dispensadas. Na etapa de
  * garantia, a própria janela decide entre "em garantia" e "garantia
@@ -129,8 +133,10 @@ export function projectOverallStatus(input: {
   stages: readonly StageSnapshot[];
   warrantyDaysSnapshot: number | null;
   now: Date;
+  cancelled?: boolean;
 }): ProjectOverallStatus {
   const { stages } = input;
+  if (input.cancelled) return "CANCELLED";
   if (
     stages.length > 0 &&
     stages.every((s) => s.status === "DONE" || s.status === "SKIPPED")
@@ -156,6 +162,10 @@ export function matchesStageFilter(
     overallStatus: ProjectOverallStatus;
   },
 ): boolean {
+  // Cancelado só aparece na própria aba — nem em "Todos" nem no Kanban,
+  // onde arrastar um card cancelado seria recusado pelo servidor.
+  if (filter === "CANCELLED") return project.overallStatus === "CANCELLED";
+  if (project.overallStatus === "CANCELLED") return false;
   if (filter === "ALL") return true;
   if (filter === "COMPLETED") return project.overallStatus === "COMPLETED";
   // Projeto concluído não aparece como "em QA" só porque a última etapa
@@ -417,6 +427,8 @@ export interface ProjectCardDTO {
   /** Prazo vencido com o projeto ainda não concluído. */
   overdue: boolean;
   overallStatus: ProjectOverallStatus;
+  /** Presente só com o projeto cancelado. */
+  cancellation: { cancelledAt: string; reason: string | null } | null;
   currentStage: ProjectCurrentStageDTO | null;
   /** 0 = projeto legado sem etapas (precisa inicializar). */
   stageCount: number;
@@ -452,7 +464,7 @@ export interface ProjectTaskRowDTO {
 
 export interface ProjectStageTransitionRowDTO {
   id: string;
-  kind: "FORWARD" | "BACKWARD" | "INITIALIZE";
+  kind: ProjectPlanStageTransitionKind;
   fromCode: ProjectPlanStageCode | null;
   toCode: ProjectPlanStageCode | null;
   reason: string | null;

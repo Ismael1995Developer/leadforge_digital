@@ -89,6 +89,23 @@ describe("status geral do projeto", () => {
       ).toBe("IN_PROGRESS");
     }
   });
+
+  it("cancelado vence qualquer etapa, inclusive garantia e concluído", () => {
+    for (const s of [
+      stagesAt("BETA"),
+      stagesAt("WARRANTY", new Date(NOW.getTime() - 5 * DAY)),
+      stagesAt("ALL_DONE"),
+    ]) {
+      expect(
+        projectOverallStatus({
+          stages: s,
+          warrantyDaysSnapshot: 30,
+          now: NOW,
+          cancelled: true,
+        }),
+      ).toBe("CANCELLED");
+    }
+  });
 });
 
 describe("filtro por etapa — por code, nunca por rótulo", () => {
@@ -133,6 +150,22 @@ describe("filtro por etapa — por code, nunca por rótulo", () => {
       BETA: 2,
       COMPLETED: 1,
       QA: 0,
+    });
+  });
+
+  it("cancelado só aparece em 'Cancelados' — fora de 'Todos' e das etapas", () => {
+    const cancelled = {
+      currentStageCode: "BETA" as const,
+      overallStatus: "CANCELLED" as const,
+    };
+    expect(matchesStageFilter("CANCELLED", cancelled)).toBe(true);
+    expect(matchesStageFilter("ALL", cancelled)).toBe(false);
+    expect(matchesStageFilter("BETA", cancelled)).toBe(false);
+    expect(matchesStageFilter("CANCELLED", at("BETA"))).toBe(false);
+    expect(countByStageFilter([at("BETA"), cancelled])).toMatchObject({
+      ALL: 1,
+      BETA: 1,
+      CANCELLED: 1,
     });
   });
 });

@@ -205,6 +205,7 @@ export async function decideTicketProjectLink(
       select: {
         id: true,
         warrantyDaysSnapshot: true,
+        cancelledAt: true,
         stages: {
           where: { deletedAt: null },
           select: {
@@ -217,6 +218,11 @@ export async function decideTicketProjectLink(
       },
     });
     if (!plan) throw new NotFoundError("Projeto não encontrado neste espaço");
+    if (plan.cancelledAt) {
+      throw new ConflictError(
+        "Este projeto foi cancelado — não pode receber um chamado como correção.",
+      );
+    }
 
     const verdict = projectAcceptsCorrectionTickets({
       stages: plan.stages,

@@ -60,12 +60,22 @@ export function StageHistory({
               <div className="min-w-0">
                 <p
                   className={
-                    t.kind === "BACKWARD" ? "text-amber-100" : "text-white"
+                    t.kind === "BACKWARD"
+                      ? "text-amber-100"
+                      : t.kind === "CANCEL"
+                        ? "text-red-200"
+                        : t.kind === "REACTIVATE"
+                          ? "text-emerald-200"
+                          : "text-white"
                   }
                 >
                   {t.kind === "INITIALIZE"
                     ? `Etapas inicializadas (${labelOf(t.toCode, "Backlog")})`
-                    : `${labelOf(t.fromCode, "Concluído")} → ${labelOf(t.toCode, "Concluído")}`}
+                    : t.kind === "CANCEL"
+                      ? `Projeto cancelado (em ${labelOf(t.fromCode, "projeto sem etapas")})`
+                      : t.kind === "REACTIVATE"
+                        ? `Projeto reativado (${labelOf(t.toCode, "projeto sem etapas")})`
+                        : `${labelOf(t.fromCode, "Concluído")} → ${labelOf(t.toCode, "Concluído")}`}
                 </p>
                 {t.reason && (
                   <p className="text-xs text-navy-100/70">Motivo: {t.reason}</p>

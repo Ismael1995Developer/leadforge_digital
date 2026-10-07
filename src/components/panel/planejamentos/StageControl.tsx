@@ -7,10 +7,21 @@
  *
  * O botão bloqueado é só aviso: o servidor recusa o avanço de qualquer jeito
  * enquanto houver obrigatória aberta.
+ *
+ * Admin também cancela o projeto (com motivo); cancelado, o controle vira um
+ * aviso com o motivo e as ações Reativar / Excluir.
  */
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Layers, Lock } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Layers,
+  Lock,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import type {
   ProjectCardDTO,
   StageWorkloadDTO,
@@ -21,17 +32,30 @@ import {
   stageGateMessage,
 } from "@/lib/planejamentos/stage-flow";
 import {
+  ProjectCancelDialog,
+  ProjectConfirmDialog,
   StageAdvanceDialog,
   StageInitializeDialog,
   StageRevertDialog,
 } from "./StageDialogs";
 import {
+  requestProjectCancel,
+  requestProjectDelete,
+  requestProjectReactivate,
   requestStageAdvance,
   requestStageInitialize,
   requestStageRevert,
 } from "./stage-actions";
+import { fmtInstantDate } from "./labels";
 
-type Dialog = "advance" | "revert" | "initialize" | null;
+type Dialog =
+  | "advance"
+  | "revert"
+  | "initialize"
+  | "cancel"
+  | "reactivate"
+  | "delete"
+  | null;
 
 export function StageControl({
   project,
@@ -40,6 +64,7 @@ export function StageControl({
   awaitingClientApproval = false,
   isAdmin,
   onChanged,
+  onDeleted,
 }: {
   project: ProjectCardDTO;
   stages: StageWorkloadDTO[];
@@ -49,6 +74,8 @@ export function StageControl({
   awaitingClientApproval?: boolean;
   isAdmin: boolean;
   onChanged: () => void;
+  /** Depois de excluir o projeto (a tela atual deixa de existir). */
+  onDeleted?: () => void;
 }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const moves = describeStageMoves(stages);
@@ -61,6 +88,119 @@ export function StageControl({
     setDialog(null);
     onChanged();
   };
+
+  const cancelDialog = dialog === "cancel" && (
+    <ProjectCancelDialog
+      projectName={project.name}
+      onCancel={() => setDialog(null)}
+      onConfirm={(reason) => requestProjectCancel(project.id, reason)}
+      onDone={done}
+    />
+  );
+  const cancelButton = isAdmin && !completed && (
+    <button
+      type="button"
+      onClick={() => setDialog("cancel")}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-red-400/30 px-3 py-2 text-sm font-medium text-red-200/80 hover:bg-red-500/10 hover:text-red-100"
+    >
+      <Ban className="h-4 w-4" aria-hidden />
+      Cancelar projeto
+    </button>
+  );
+
+  if (project.cancellation) {
+    return (
+      <section
+        aria-label="Projeto cancelado"
+        className="rounded-xl border border-red-400/30 bg-red-400/5 p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[11px] uppercase tracking-wider text-red-200/70">
+              Projeto
+            </p>
+            <p className="text-2xl font-bold uppercase tracking-wide text-white">
+              Cancelado
+            </p>
+            <p className="text-xs text-navy-100/60">
+              Em {fmtInstantDate(project.cancellation.cancelledAt)}
+              {project.currentStage
+                ? ` · parou em ${project.currentStage.label}`
+                : ""}
+            </p>
+            {project.cancellation.reason && (
+              <p className="mt-1 text-sm text-red-100">
+                Motivo: {project.cancellation.reason}
+              </p>
+            )}
+          </div>
+          {isAdmin && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDialog("delete")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-400/30 px-3 py-2 text-sm font-medium text-red-200/80 hover:bg-red-500/10 hover:text-red-100"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden />
+                Excluir projeto
+              </button>
+              <button
+                type="button"
+                onClick={() => setDialog("reactivate")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden />
+                Reativar projeto
+              </button>
+            </div>
+          )}
+        </div>
+        {dialog === "reactivate" && (
+          <ProjectConfirmDialog
+            title="Reativar projeto"
+            confirmLabel="Reativar"
+            tone="positive"
+            onCancel={() => setDialog(null)}
+            onConfirm={() => requestProjectReactivate(project.id)}
+            onDone={done}
+          >
+            <p>
+              O projeto volta para{" "}
+              <strong className="text-white">
+                {project.currentStage?.label ?? "a etapa em que parou"}
+              </strong>
+              .
+            </p>
+            <p className="text-xs text-navy-100/60">
+              As tarefas canceladas junto com o projeto continuam canceladas —
+              reabra as que forem retomadas.
+            </p>
+          </ProjectConfirmDialog>
+        )}
+        {dialog === "delete" && (
+          <ProjectConfirmDialog
+            title="Excluir projeto"
+            confirmLabel="Excluir projeto"
+            tone="danger"
+            onCancel={() => setDialog(null)}
+            onConfirm={() => requestProjectDelete(project.id)}
+            onDone={() => {
+              setDialog(null);
+              (onDeleted ?? onChanged)();
+            }}
+          >
+            <p>
+              Excluir <strong className="text-white">{project.name}</strong>?
+            </p>
+            <p className="text-xs text-navy-100/60">
+              O projeto some de todas as listas. O histórico (tarefas, horas e
+              chamados) continua guardado.
+            </p>
+          </ProjectConfirmDialog>
+        )}
+      </section>
+    );
+  }
 
   if (project.stageCount === 0) {
     return (
@@ -80,13 +220,16 @@ export function StageControl({
             </p>
           </div>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setDialog("initialize")}
-              className="rounded-lg bg-emerald-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
-            >
-              Inicializar etapas padrão
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {cancelButton}
+              <button
+                type="button"
+                onClick={() => setDialog("initialize")}
+                className="rounded-lg bg-emerald-500/90 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                Inicializar etapas padrão
+              </button>
+            </div>
           )}
         </div>
         {dialog === "initialize" && (
@@ -96,6 +239,7 @@ export function StageControl({
             onDone={done}
           />
         )}
+        {cancelDialog}
       </section>
     );
   }
@@ -135,6 +279,7 @@ export function StageControl({
 
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2">
+            {cancelButton}
             <button
               type="button"
               onClick={() => setDialog("revert")}
@@ -235,6 +380,7 @@ export function StageControl({
           onDone={done}
         />
       )}
+      {cancelDialog}
     </section>
   );
 }

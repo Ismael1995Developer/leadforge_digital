@@ -253,6 +253,17 @@ export const revertStageSchema = z
   })
   .strict();
 
+/** Cancelamento do projeto: motivo obrigatório (vai para a trilha). */
+export const cancelProjectSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(3, "Informe o motivo do cancelamento.")
+      .max(1000),
+  })
+  .strict();
+
 /** Classificação manual de tarefa planejada: etapa e/ou obrigatoriedade. */
 export const classifyProjectTaskSchema = z
   .object({

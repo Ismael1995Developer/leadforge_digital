@@ -74,6 +74,7 @@ export async function listProjectWorkspace(
     select: {
       id: true,
       warrantyDaysSnapshot: true,
+      cancelledAt: true,
       stages: {
         where: { deletedAt: null },
         select: { code: true, status: true, completedAt: true },
@@ -87,6 +88,7 @@ export async function listProjectWorkspace(
       stages: r.stages,
       warrantyDaysSnapshot: r.warrantyDaysSnapshot,
       now,
+      cancelled: r.cancelledAt != null,
     }),
   }));
 

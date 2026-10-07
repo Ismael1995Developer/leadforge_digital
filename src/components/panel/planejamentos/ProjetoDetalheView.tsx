@@ -477,6 +477,7 @@ export function ProjetoDetalheView({
         awaitingClientApproval={awaitingClientApproval}
         isAdmin={isAdmin}
         onChanged={load}
+        onDeleted={() => window.location.assign("/dashboard/planejamentos")}
       />
 
       <div

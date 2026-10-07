@@ -93,6 +93,7 @@ const OVERALL_LABELS: Record<ProjectOverallStatus, string> = {
   IN_WARRANTY: "Em garantia",
   WARRANTY_ENDED: "Garantia encerrada",
   COMPLETED: "Concluído",
+  CANCELLED: "Cancelado",
 };
 
 const SLA_LABELS: Record<TicketSlaState, string> = {

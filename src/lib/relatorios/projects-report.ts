@@ -46,6 +46,7 @@ const STAGE_FILTER_LABELS: Record<string, string> = {
   BETA: "Beta",
   WARRANTY: "Garantia",
   COMPLETED: "Concluídos",
+  CANCELLED: "Cancelados",
 };
 
 interface PeriodTicketTally {

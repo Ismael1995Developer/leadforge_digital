@@ -17,6 +17,7 @@ import {
   stageGateBlockers,
   stageGateMessage,
   projectAcceptsCorrectionTickets,
+  projectCancellationError,
   stagePosition,
   warrantyWindow,
   type StageSnapshot,
@@ -380,5 +381,51 @@ describe("stageGateBlockers", () => {
   it("mensagem no singular e no plural", () => {
     expect(stageGateMessage(1)).toContain("falta 1 tarefa obrigatória");
     expect(stageGateMessage(2)).toContain("faltam 2 tarefas obrigatórias");
+  });
+});
+
+describe("cancelamento do projeto", () => {
+  const emBeta = stages(["BACKLOG", "PLANNING", "DEVELOPMENT", "QA"]);
+  const concluido = stages(STAGE_ORDER as ProjectPlanStageCode[]);
+
+  it("cancelar: projeto em andamento sim; concluído ou já cancelado não", () => {
+    expect(
+      projectCancellationError("CANCEL", { cancelled: false, stages: emBeta }),
+    ).toBeNull();
+    expect(
+      projectCancellationError("CANCEL", {
+        cancelled: false,
+        stages: concluido,
+      }),
+    ).toMatch(/concluído/);
+    expect(
+      projectCancellationError("CANCEL", { cancelled: true, stages: emBeta }),
+    ).toMatch(/já está cancelado/);
+    // Legado sem etapas também pode ser cancelado.
+    expect(
+      projectCancellationError("CANCEL", { cancelled: false, stages: [] }),
+    ).toBeNull();
+  });
+
+  it("reativar e excluir só existem para projeto cancelado", () => {
+    for (const action of ["REACTIVATE", "DELETE"] as const) {
+      expect(
+        projectCancellationError(action, { cancelled: true, stages: emBeta }),
+      ).toBeNull();
+      expect(
+        projectCancellationError(action, { cancelled: false, stages: emBeta }),
+      ).not.toBeNull();
+    }
+  });
+
+  it("projeto cancelado não aceita chamado de correção, mesmo em Beta", () => {
+    expect(
+      projectAcceptsCorrectionTickets({
+        stages: emBeta,
+        warrantyDaysSnapshot: null,
+        now: NOW,
+        cancelled: true,
+      }),
+    ).toEqual({ eligible: false, reason: null });
   });
 });

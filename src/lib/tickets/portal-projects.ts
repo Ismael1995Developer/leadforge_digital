@@ -57,6 +57,7 @@ export async function findProjectsAcceptingCorrection(input: {
       name: true,
       warrantyDaysSnapshot: true,
       ticketPortalRef: true,
+      cancelledAt: true,
       stages: {
         where: { deletedAt: null },
         select: { code: true, status: true, completedAt: true },
@@ -72,6 +73,7 @@ export async function findProjectsAcceptingCorrection(input: {
       stages,
       warrantyDaysSnapshot: plan.warrantyDaysSnapshot,
       now,
+      cancelled: plan.cancelledAt != null,
     });
     if (!verdict.eligible || !verdict.reason) continue;
 

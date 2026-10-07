@@ -380,6 +380,7 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 | Meta Pixel + CAPI | tracking de conversão | `src/lib/tracking` |
 | Google Analytics | analytics | `src/lib/tracking` |
 | Postiz Cloud | provider opcional de publicação social | `src/lib/social-publications/postiz-*` |
+| Bolten (CRM white label) | **somente leitura** por enquanto: projetos, módulos e schema de Contacts/Opportunities; a LeadForge segue fonte da verdade de cobrança e licença | `src/lib/integracoes/bolten` — ver `docs/architecture/bolten.md` |
 | Anthropic (Claude) | geração de conteúdo e sugestões | `src/lib/ai` |
 | SMTP / Nodemailer | e-mail transacional + Central de E-mails por Space | `src/lib/email` — ver `docs/central-de-emails.md` |
 | Cloudflare Turnstile | anti-bot em formulários públicos | `src/lib/turnstile.ts` |

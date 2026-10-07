@@ -7,6 +7,10 @@
  * renderizar SVG nem depender de canvas. Fonte padrão Helvetica: texto fora
  * do conjunto WinAnsi (emoji, setas) é trocado ou removido antes de
  * desenhar, para um nome de projeto com emoji nunca derrubar o PDF.
+ *
+ * `renderDocumentPdf` usa o MESMO escritor para documentos de texto longo
+ * (ex.: documentação do projeto enviada ao Client): outro cabeçalho e a
+ * seção `text`, que quebra linha em vez de truncar.
  */
 
 import {
@@ -46,7 +50,8 @@ class PdfWriter {
     readonly pdf: PDFDocument,
     readonly regular: PDFFont,
     readonly bold: PDFFont,
-    readonly snapshot: ReportSnapshot,
+    /** Linha repetida no topo da 2ª página em diante. */
+    readonly runningHeader: string,
   ) {
     this.charset = new Set(regular.getCharacterSet());
     this.newPage();
@@ -74,10 +79,7 @@ class PdfWriter {
     this.page = this.pdf.addPage([A4.w, A4.h]);
     this.y = A4.h - MARGIN;
     if (this.pdf.getPageCount() > 1) {
-      this.text(
-        `${this.snapshot.spaceName} · Relatório ${this.snapshot.title} · ${this.snapshot.periodLabel}`,
-        { size: 8, color: MUTED },
-      );
+      this.text(this.runningHeader, { size: 8, color: MUTED });
       this.y -= 6;
     }
   }
@@ -116,12 +118,20 @@ class PdfWriter {
   }
 
   /** Parágrafo curto fica inteiro na mesma página (sem linha órfã). */
-  wrapped(value: string, size: number, color: RGB) {
+  wrapped(
+    value: string,
+    size: number,
+    color: RGB,
+    opts: { font?: PDFFont; indent?: number } = {},
+  ) {
+    const font = opts.font ?? this.regular;
+    const indent = opts.indent ?? 0;
+    const maxW = CONTENT_W - indent;
     const lines: string[] = [];
     let line = "";
     for (const w of this.safe(value).split(" ")) {
       const next = line ? `${line} ${w}` : w;
-      if (this.regular.widthOfTextAtSize(next, size) > CONTENT_W && line) {
+      if (font.widthOfTextAtSize(next, size) > maxW && line) {
         lines.push(line);
         line = w;
       } else {
@@ -133,7 +143,7 @@ class PdfWriter {
     if (lines.length * lineH <= A4.h / 4) this.ensure(lines.length * lineH);
     for (const l of lines) {
       this.ensure(lineH);
-      this.text(l, { size, color });
+      this.text(l, { size, color, font, x: MARGIN + indent, maxW });
     }
   }
 
@@ -145,8 +155,7 @@ class PdfWriter {
   }
 }
 
-function drawHeader(w: PdfWriter) {
-  const s = w.snapshot;
+function drawHeader(w: PdfWriter, s: ReportSnapshot) {
   w.text(s.spaceName, { size: 10, color: MUTED });
   w.text(`Relatório ${s.title}`, { size: 20, font: w.bold });
   w.y -= 2;
@@ -155,6 +164,10 @@ function drawHeader(w: PdfWriter) {
   if (s.filterLabels.length) {
     w.text(s.filterLabels.join(" · "), { size: 9, color: MUTED });
   }
+  drawHeaderRule(w);
+}
+
+function drawHeaderRule(w: PdfWriter) {
   w.y -= 4;
   w.page.drawRectangle({
     x: MARGIN,
@@ -339,40 +352,129 @@ function drawTable(
   }
 }
 
-export async function renderReportPdf(
-  snapshot: ReportSnapshot,
-): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(`Relatório ${snapshot.title} — ${snapshot.periodLabel}`);
-  pdf.setCreator(snapshot.spaceName);
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const w = new PdfWriter(pdf, regular, bold, snapshot);
+/** Item de uma seção de texto: título em negrito, linha de apoio e campos. */
+export interface DocumentTextEntry {
+  heading?: string;
+  meta?: string;
+  /** Campos rotulados; mais de uma linha vira lista com marcador. */
+  fields: { label: string; lines: string[] }[];
+}
 
-  drawHeader(w);
-  for (const section of snapshot.sections) {
-    if (section.type === "kpis") drawKpis(w, section);
-    else if (section.type === "bars") drawBars(w, section);
-    else if (section.type === "table") drawTable(w, section);
-    else {
-      w.y -= 8;
-      w.wrapped(section.text, 8, MUTED);
+export type DocumentPdfSection =
+  | SnapshotSection
+  | { type: "text"; title: string; entries: DocumentTextEntry[] };
+
+export interface DocumentPdfSpec {
+  /** Linha pequena acima do título (ex.: nome do espaço). */
+  eyebrow: string;
+  title: string;
+  /** Linhas de identificação sob o título. */
+  headerLines: string[];
+  /** Topo da 2ª página em diante e início do rodapé. */
+  runningHeader: string;
+  /** Metadado Title do arquivo. */
+  pdfTitle: string;
+  sections: DocumentPdfSection[];
+}
+
+function drawTextSection(
+  w: PdfWriter,
+  section: Extract<DocumentPdfSection, { type: "text" }>,
+) {
+  w.sectionTitle(section.title);
+  for (const entry of section.entries) {
+    if (entry.heading) {
+      w.ensure(32);
+      w.y -= 2;
+      w.wrapped(entry.heading, 10, TEXT, { font: w.bold });
     }
+    if (entry.meta) w.wrapped(entry.meta, 8, MUTED);
+    for (const field of entry.fields) {
+      if (field.lines.length === 0) continue;
+      w.ensure(26);
+      w.text(field.label, { size: 8, font: w.bold, color: MUTED });
+      const list = field.lines.length > 1;
+      for (const line of field.lines) {
+        w.wrapped(list ? `• ${line}` : line, 9, TEXT, {
+          indent: list ? 8 : 0,
+        });
+      }
+      w.y -= 3;
+    }
+    w.y -= 6;
   }
+}
 
-  const pages = pdf.getPages();
+function drawSection(w: PdfWriter, section: DocumentPdfSection) {
+  if (section.type === "kpis") drawKpis(w, section);
+  else if (section.type === "bars") drawBars(w, section);
+  else if (section.type === "table") drawTable(w, section);
+  else if (section.type === "text") drawTextSection(w, section);
+  else {
+    w.y -= 8;
+    w.wrapped(section.text, 8, MUTED);
+  }
+}
+
+function stampFooters(w: PdfWriter, prefix: string) {
+  const pages = w.pdf.getPages();
   pages.forEach((page, i) => {
-    const footer = w.safe(
-      `${snapshot.spaceName} · Gerado em ${snapshot.generatedAtLabel} · Página ${i + 1} de ${pages.length}`,
-    );
+    const footer = w.safe(`${prefix} · Página ${i + 1} de ${pages.length}`);
     page.drawText(footer, {
       x: MARGIN,
       y: MARGIN / 2,
       size: 8,
-      font: regular,
+      font: w.regular,
       color: MUTED,
     });
   });
+}
 
-  return pdf.save();
+async function createWriter(
+  creator: string,
+  title: string,
+  runningHeader: string,
+): Promise<PdfWriter> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(title);
+  pdf.setCreator(creator);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  return new PdfWriter(pdf, regular, bold, runningHeader);
+}
+
+export async function renderReportPdf(
+  snapshot: ReportSnapshot,
+): Promise<Uint8Array> {
+  const w = await createWriter(
+    snapshot.spaceName,
+    `Relatório ${snapshot.title} — ${snapshot.periodLabel}`,
+    `${snapshot.spaceName} · Relatório ${snapshot.title} · ${snapshot.periodLabel}`,
+  );
+
+  drawHeader(w, snapshot);
+  for (const section of snapshot.sections) drawSection(w, section);
+
+  stampFooters(
+    w,
+    `${snapshot.spaceName} · Gerado em ${snapshot.generatedAtLabel}`,
+  );
+  return w.pdf.save();
+}
+
+export async function renderDocumentPdf(
+  spec: DocumentPdfSpec,
+): Promise<Uint8Array> {
+  const w = await createWriter(spec.eyebrow, spec.pdfTitle, spec.runningHeader);
+
+  w.text(spec.eyebrow, { size: 10, color: MUTED });
+  w.wrapped(spec.title, 20, TEXT, { font: w.bold });
+  w.y -= 2;
+  for (const line of spec.headerLines) w.text(line, { size: 10 });
+  drawHeaderRule(w);
+
+  for (const section of spec.sections) drawSection(w, section);
+
+  stampFooters(w, spec.runningHeader);
+  return w.pdf.save();
 }

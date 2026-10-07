@@ -51,6 +51,8 @@ export const EMAIL_EVENT_KEYS = [
   "project.stage_completed",
   "project.created",
   "project.planning_approval_requested",
+  /** PDF da documentação do projeto ao Client, ao concluir o Beta. */
+  "project.documentation_delivered",
   /** Legados — registry Etapa 15 (envio existente; CC/sender centralizados). */
   "auth.password_reset",
   "activity.missing_task",
@@ -557,6 +559,20 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     templateCapability: "SYSTEM_ONLY",
     /** Token de ação — não pode aguardar segunda-feira. */
     deliveryPolicy: "IMMEDIATE_ALLOWED",
+  },
+  "project.documentation_delivered": {
+    status: "AVAILABLE",
+    module: "planejamentos",
+    group: "Projetos",
+    label: "Documentação do projeto",
+    description:
+      "Envia ao Client o PDF da documentação do projeto (definição, planejamento técnico e tarefas) quando o Beta é concluído. O mesmo PDF fica na aba Arquivos.",
+    toRole: "cliente",
+    toDescription: "Client.email do projeto",
+    defaultSenderProfile: "CONTACT",
+    ccClass: "SAFE_CC",
+    previewSupported: true,
+    templateCapability: "SYSTEM_ONLY",
   },
   "auth.password_reset": {
     status: "AVAILABLE",

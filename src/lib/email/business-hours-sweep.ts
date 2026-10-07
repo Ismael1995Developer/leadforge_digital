@@ -8,6 +8,7 @@ import { resolveEmailDispatch } from "./resolve-dispatch";
 import { isEmailEventKey } from "./events";
 import { describeEmailFailure } from "./test-message";
 import { shouldSendNow, resolveToAtSendTime } from "./automatic-delivery";
+import { loadEmailAttachments } from "./attachments";
 import {
   claimEmailDelivery,
   listDueEmailDeliveries,
@@ -33,6 +34,7 @@ function asPayload(raw: unknown): EmailQueuePayload {
     revalidate: p?.revalidate,
     actionToken: p?.actionToken,
     sideEffects: Array.isArray(p?.sideEffects) ? p.sideEffects : undefined,
+    attachments: Array.isArray(p?.attachments) ? p.attachments : undefined,
   };
 }
 
@@ -183,6 +185,7 @@ export async function processEmailDeliveryById(
   }
 
   try {
+    const attachments = await loadEmailAttachments(payload.attachments);
     const result = await sendEmail({
       to,
       subject: payload.subject,
@@ -196,6 +199,7 @@ export async function processEmailDeliveryById(
           }
         : {}),
       ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+      ...(attachments ? { attachments } : {}),
     });
     if (!result.success) {
       const cat = describeEmailFailure(result.error ?? "smtp_failed");

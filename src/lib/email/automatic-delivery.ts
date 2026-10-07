@@ -11,9 +11,11 @@ import {
   isBusinessHoursGated,
   type EmailEventKey,
 } from "./events";
+import { loadEmailAttachments } from "./attachments";
 import {
   enqueueEmailDelivery,
   type EmailQueueActionToken,
+  type EmailQueueAttachment,
   type EmailQueuePayload,
   type EmailQueueRecipientHint,
   type EmailQueueRevalidate,
@@ -59,6 +61,8 @@ export type SendAutomaticEmailInput = {
    * eventos BUSINESS_HOURS_ONLY passam pelo worker que faz a troca.
    */
   actionToken?: EmailQueueActionToken;
+  /** Arquivos do volume de uploads, lidos só no envio (ver `EmailQueueAttachment`). */
+  attachments?: EmailQueueAttachment[];
   now?: Date;
 };
 
@@ -137,6 +141,7 @@ export async function sendAutomaticEmail(
           : {}),
     ...(input.actionToken ? { actionToken: input.actionToken } : {}),
     ...(input.sideEffects?.length ? { sideEffects: input.sideEffects } : {}),
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
   };
 
   // Interno / IMMEDIATE_ALLOWED: SMTP direto (claim do chamador, se houver).
@@ -242,6 +247,13 @@ async function flushSend(
       })
     : { cc: [] as string[], senderProfile: input.senderProfile };
 
+  let attachments: Awaited<ReturnType<typeof loadEmailAttachments>>;
+  try {
+    attachments = await loadEmailAttachments(input.attachments);
+  } catch (error) {
+    return { kind: "FAILED", error: describeEmailFailure(error) };
+  }
+
   const result = await sendEmail({
     to,
     subject: input.subject,
@@ -255,6 +267,7 @@ async function flushSend(
         }
       : {}),
     ...(dispatch.cc.length > 0 ? { cc: dispatch.cc } : {}),
+    ...(attachments ? { attachments } : {}),
   });
 
   if (!result.success) {

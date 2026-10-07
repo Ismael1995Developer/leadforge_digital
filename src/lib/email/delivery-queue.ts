@@ -63,6 +63,18 @@ export type EmailQueuePayload = {
   actionToken?: EmailQueueActionToken;
   /** Efeitos após SMTP OK (chargeSentAt, TicketEmailDelivery, etc.). */
   sideEffects?: EmailQueueSideEffect[];
+  attachments?: EmailQueueAttachment[];
+};
+
+/**
+ * Anexo por REFERÊNCIA a um arquivo do volume de uploads (`saveUpload`): o
+ * JSON da fila nunca carrega os bytes; o arquivo é lido na hora do SMTP
+ * (`loadEmailAttachments`, em `attachments.ts`).
+ */
+export type EmailQueueAttachment = {
+  filename: string;
+  uploadPath: string;
+  contentType: string;
 };
 
 export type EnqueueEmailInput = {

@@ -709,6 +709,21 @@ export async function completeProjectPlanStage(
     );
   }
 
+  // Fim do Beta: documentação do projeto (PDF na aba Arquivos + e-mail ao
+  // Client). Depois do commit e sem await — falha ali nunca desfaz isto.
+  if (result.completedCode === "BETA") {
+    void import("./project-documentation-delivery").then(
+      ({ deliverProjectDocumentation }) =>
+        deliverProjectDocumentation({
+          tenantId,
+          space: space.id,
+          projectPlanId: result.plan.id,
+          betaCompletedAt: result.stageCompletedAt,
+          actorId: actorId ?? null,
+        }),
+    );
+  }
+
   return result;
 }
 

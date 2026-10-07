@@ -71,6 +71,7 @@ Hoje só `FINANCE` é ALLOWED (billing). Tickets mantêm regra própria
 | `project.review_requested` | equipe (abertura OS) | UPDATES | SAFE_CC | IN_REVIEW |
 | `project.approved` | equipe | UPDATES | SAFE_CC | APPROVED |
 | `project.stage_completed` | equipe | UPDATES | SAFE_CC | QA\|BETA\|WARRANTY |
+| `project.documentation_delivered` | Client.email | CONTACT | SAFE_CC | PDF anexo ao concluir o Beta |
 | `ticket.execution_completed` | solicitante | UPDATES | SAFE_CC | Parecer da Task; **não** encerra OS |
 
 ### Legados no registry (Etapa 15)
@@ -128,6 +129,29 @@ Etapas `BACKLOG → PLANNING → DEVELOPMENT → QA → BETA → WARRANTY → CL
   e sem Invoice automática.
 - Triagem de chamado vinculado a projeto em garantia mostra "Projeto em
   garantia" (nome, início, fim previsto, dias) — só contexto.
+
+### Documentação do projeto (fim do Beta)
+
+Concluir o Beta (`completeProjectPlanStage`, depois do commit) chama
+`deliverProjectDocumentation` (`planejamentos/project-documentation-delivery.ts`):
+
+- PDF montado por `buildProjectDocumentation` (puro) e desenhado por
+  `renderDocumentPdf` (`relatorios/report-pdf.ts`): definição do Backlog,
+  planejamento técnico, riscos, dependências relevantes ao Client (sem
+  descrição) e as tarefas de todas as etapas com descrição e resultado.
+  Só horas estimadas — nenhum valor em R$, nenhuma hora apontada. Canceladas
+  e tarefas de chamado ficam de fora (decisão do proprietário, 2026-10-07).
+- Arquivado na aba Arquivos do espaço (`SpaceFile`, título "Documentação do
+  projeto — {nome}") e enviado ao Client por `project.documentation_delivered`,
+  com o PDF anexo. Projeto sem Client: só arquiva.
+- Anexo da fila por referência (`EmailQueueAttachment` → caminho no volume
+  de uploads), lido no SMTP por `loadEmailAttachments`; o JSON da fila nunca
+  guarda os bytes. Arquivo ausente conta como tentativa falha.
+- Idempotência por conclusão do Beta: claim `project.documentation_generated`
+  (`projectPlanId` + `betaCompletedAt`). Reabrir o Beta e concluí-lo de novo
+  gera uma versão nova. Falha em qualquer etapa (pdf, arquivo, e-mail, Client
+  sem e-mail) vira `project.documentation_failed` na trilha — a conclusão do
+  Beta nunca é desfeita.
 
 ### Parecer da Task (`completionReport`)
 
@@ -207,7 +231,7 @@ negócio. Entrega é "pelo menos uma vez": SMTP aceito e queda antes de
 
 | Política | Eventos |
 | --- | --- |
-| `BUSINESS_HOURS_ONLY` (pela fila) | `client.welcome`, `project.created`, `billing.charge_issued`, `billing.payment_confirmed`, `ticket.queue_entered`, `ticket.execution_started`, `ticket.execution_completed` |
+| `BUSINESS_HOURS_ONLY` (pela fila) | `client.welcome`, `project.created`, `project.documentation_delivered`, `billing.charge_issued`, `billing.payment_confirmed`, `ticket.queue_entered`, `ticket.execution_started`, `ticket.execution_completed` |
 | `IMMEDIATE_ALLOWED` (explícito no registry) | `ticket.approval_requested`, `ticket.approval_escalated`, `project.planning_approval_requested` |
 | `INTERNAL_UNRESTRICTED` | `ticket.opened` (equipe), `project.review_requested`, `project.approved`, `project.stage_completed` e demais `toRole` de equipe/admin |
 | Manual (ação humana, fora da fila) | `proposal.sent`, `contract.sent` — tokens e NO_CC inalterados |

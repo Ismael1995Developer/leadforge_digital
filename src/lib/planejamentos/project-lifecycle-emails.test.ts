@@ -3,8 +3,10 @@ import { EMAIL_EVENTS } from "@/lib/email/events";
 import {
   buildPlanningApprovalPreviewDocument,
   buildProjectCreatedPreview,
+  buildProjectDocumentationPreview,
   buildProjectPlanningApprovalPreview,
   projectCreatedEmail,
+  projectDocumentationEmail,
   projectPlanningApprovalEmail,
 } from "./project-lifecycle-emails";
 import {
@@ -183,5 +185,46 @@ describe("project.planning_approval_requested — e-mail ao Client", () => {
     expect(old).not.toContain(PLANNING_APPROVAL_SECTIONS.risks);
     expect(old).not.toContain(PLANNING_APPROVAL_SECTIONS.dependencies);
     expect(old).toContain("Revisão 2");
+  });
+});
+
+describe("project.documentation_delivered — e-mail ao Client", () => {
+  const { subject, html } = buildProjectDocumentationPreview("MyFamily");
+  const text = norm(html);
+
+  it("resume a entrega e cita o anexo", () => {
+    expect(subject).toBe("Documentação do projeto — Integração CRM");
+    expect(text).toContain("Concluímos a homologação (Beta) do seu projeto.");
+    expect(text).toContain("20/10/2026");
+    expect(text).toContain("30 dias (até 19/11/2026)");
+    expect(text).toContain("documentacao-integracao-crm-2026-10-20.pdf");
+    expect(visible(html)).toContain("Garantia (etapa atual)");
+  });
+
+  it("sem custo, sem link para o painel interno", () => {
+    expect(html).not.toMatch(/R\$/);
+    expect(html).not.toContain("/dashboard");
+  });
+
+  it("escapa texto vindo de pessoa", () => {
+    const { html: out } = projectDocumentationEmail({
+      brandName: "MyFamily",
+      projectName: "<b>x</b>",
+      clientName: "A & B",
+      betaCompletedAt: new Date("2026-10-20T15:00:00.000Z"),
+      warrantyDays: 30,
+      warrantyEndsAt: new Date("2026-11-19T15:00:00.000Z"),
+      fileName: "<img>.pdf",
+    });
+    expect(out).not.toContain("<b>x</b>");
+    expect(out).not.toContain("<img>");
+    expect(out).toContain("A &amp; B");
+  });
+
+  it("evento ao Client, em horário comercial, preview disponível", () => {
+    const ev = EMAIL_EVENTS["project.documentation_delivered"];
+    expect(ev.toRole).toBe("cliente");
+    expect(ev.previewSupported).toBe(true);
+    expect(ev.deliveryPolicy).toBeUndefined();
   });
 });

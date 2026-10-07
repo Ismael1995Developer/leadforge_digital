@@ -1,6 +1,7 @@
 /**
- * CODE_RENDERER — project.created e project.planning_approval_requested
- * (e-mails ao Client). Todo texto vindo de pessoa passa por `escapeHtml`.
+ * CODE_RENDERER — project.created, project.planning_approval_requested e
+ * project.documentation_delivered (e-mails ao Client). Todo texto vindo de
+ * pessoa passa por `escapeHtml`.
  * Layout de e-mail: tabelas e estilos inline, sem grid, script ou imagem.
  */
 
@@ -311,6 +312,71 @@ export function projectPlanningApprovalEmail(params: {
   };
 }
 
+// ---- project.documentation_delivered ----
+
+export function projectDocumentationSubject(params: {
+  projectName: string;
+}): string {
+  return `Documentação do projeto — ${params.projectName}`;
+}
+
+const DOCUMENTATION_CONTENTS = [
+  "Definição do projeto: problema, objetivo e escopo",
+  "Planejamento técnico, riscos e dependências",
+  "Tarefas de cada etapa, com o que foi decidido e entregue",
+];
+
+/** O PDF vai anexado; o corpo só resume e diz o que tem nele. */
+export function projectDocumentationEmail(params: {
+  brandName: string;
+  projectName: string;
+  clientName?: string | null;
+  betaCompletedAt: Date;
+  warrantyDays: number;
+  warrantyEndsAt: Date;
+  fileName: string;
+  timeZone?: string;
+}): { subject: string; html: string } {
+  const timeZone = params.timeZone ?? "America/Sao_Paulo";
+  const date = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone });
+  const summary = [
+    params.clientName?.trim()
+      ? emailInfoRow("Cliente", esc(params.clientName.trim()))
+      : "",
+    emailInfoRow("Beta concluído em", date(params.betaCompletedAt)),
+    emailInfoRow(
+      "Garantia",
+      `${params.warrantyDays} dias (até ${date(params.warrantyEndsAt)})`,
+    ),
+    emailInfoRow("Arquivo anexo", esc(params.fileName)),
+  ].join("");
+
+  const inner = `
+    ${heading(params.projectName, "Concluímos a homologação (Beta) do seu projeto. A documentação completa segue anexa a este e-mail, em PDF.")}
+    ${emailSectionTitle("Resumo")}
+    ${emailInfoTable(summary)}
+    ${emailSectionTitle("O que está no documento")}
+    <ul style="margin:0 0 16px;padding-left:22px;font-size:14px;line-height:1.7;color:#1f2937;">
+      ${DOCUMENTATION_CONTENTS.map((s) => `<li>${s}</li>`).join("")}
+    </ul>
+    ${emailSectionTitle("Etapa atual")}
+    ${stagesBlock("WARRANTY")}
+    <p style="${MUTED}">
+      Guarde este documento: ele registra o que foi planejado e entregue.
+      Durante a garantia, fale conosco se encontrar algum problema no que foi
+      entregue.
+    </p>`;
+
+  return {
+    subject: projectDocumentationSubject({ projectName: params.projectName }),
+    html: emailShell(
+      brandHeader(params.brandName),
+      "Documentação do projeto",
+      inner,
+    ),
+  };
+}
+
 // ---- Previews (Central de e-mails) — fixture fictícia, sem PII nem token ----
 
 export function buildProjectCreatedPreview(brandName?: string) {
@@ -409,5 +475,17 @@ export function buildProjectPlanningApprovalPreview(brandName?: string) {
     brandName: brandName?.trim() || "LeadForge Digital",
     approvalUrl: PLANNING_APPROVAL_PREVIEW_URL,
     document: buildPlanningApprovalPreviewDocument(),
+  });
+}
+
+export function buildProjectDocumentationPreview(brandName?: string) {
+  return projectDocumentationEmail({
+    brandName: brandName?.trim() || "LeadForge Digital",
+    projectName: "Integração CRM",
+    clientName: "Cliente Exemplo Ltda",
+    betaCompletedAt: new Date("2026-10-20T15:00:00.000Z"),
+    warrantyDays: 30,
+    warrantyEndsAt: new Date("2026-11-19T15:00:00.000Z"),
+    fileName: "documentacao-integracao-crm-2026-10-20.pdf",
   });
 }

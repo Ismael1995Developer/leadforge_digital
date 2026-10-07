@@ -8,6 +8,9 @@
  */
 
 import { randomUUID } from "crypto";
+import { mkdtemp, rm } from "fs/promises";
+import os from "os";
+import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/email/sender", async (importOriginal) => {
@@ -33,6 +36,7 @@ import { evaluateBusinessHours } from "@/lib/email/business-hours";
 import { sendAutomaticEmail } from "./automatic-delivery";
 import { processEmailDeliveryById } from "./business-hours-sweep";
 import { listDueEmailDeliveries } from "./delivery-queue";
+import { saveUpload } from "@/lib/uploads/storage";
 
 const TENANT_ID = "c-email-queue";
 const SPACE = "marketing";
@@ -423,5 +427,94 @@ describe("falha de SMTP", () => {
     ).not.toBeNull();
     await varrer(new Date(now.getTime() + 60 * 60_000));
     expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("anexo por referência ao volume de uploads", () => {
+  let dir = "";
+  const anterior = process.env.UPLOAD_DIR;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "lf-anexo-"));
+    process.env.UPLOAD_DIR = dir;
+  });
+
+  afterEach(async () => {
+    if (anterior === undefined) delete process.env.UPLOAD_DIR;
+    else process.env.UPLOAD_DIR = anterior;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function documentacao(
+    clientId: string,
+    to: string,
+    uploadPath: string,
+  ) {
+    return sendAutomaticEmail({
+      eventKey: "project.documentation_delivered",
+      tenantId: TENANT_ID,
+      space: SPACE,
+      idempotencyKey: `project.documentation:${clientId}`,
+      eventOccurredAt: new Date("2026-09-25T01:00:00.000Z"),
+      clientId,
+      to,
+      subject: "Documentação do projeto — X",
+      html: "<p>Segue</p>",
+      recipientHint: { kind: "client_email", clientId },
+      attachments: [
+        { filename: "doc.pdf", uploadPath, contentType: "application/pdf" },
+      ],
+      now: new Date("2026-09-25T01:00:00.000Z"),
+    });
+  }
+
+  it("enfileirado à noite, sai na reabertura com os bytes lidos do disco", async () => {
+    const c = await novoCliente();
+    const saved = await saveUpload(
+      new File([Buffer.from("%PDF-1.7 teste")], "doc.pdf", {
+        type: "application/pdf",
+      }),
+      "arquivos/teste",
+    );
+    const abertura = new Date("2026-09-29T11:00:00.000Z");
+    fechadoAte(abertura);
+
+    const r = await documentacao(c.id, c.email!, saved.filePath);
+    expect(r.kind).toBe("QUEUED");
+    if (r.kind !== "QUEUED") return;
+    // Na fila só a referência — nunca os bytes.
+    expect(JSON.stringify((await linha(r.queueId)).payload)).not.toContain(
+      "%PDF",
+    );
+
+    aberto();
+    expect((await varrer(abertura)).sent).toBe(1);
+    const [opts] = vi.mocked(sendEmail).mock.calls[0];
+    expect(opts.attachments).toEqual([
+      {
+        filename: "doc.pdf",
+        content: Buffer.from("%PDF-1.7 teste"),
+        contentType: "application/pdf",
+      },
+    ]);
+  });
+
+  it("arquivo sumiu do volume: não envia e conta a tentativa como falha", async () => {
+    const c = await novoCliente();
+    const abertura = new Date("2026-09-29T11:00:00.000Z");
+    fechadoAte(abertura);
+    const r = await documentacao(
+      c.id,
+      c.email!,
+      "arquivos/teste/nao-existe.pdf",
+    );
+    if (r.kind !== "QUEUED") throw new Error("esperava QUEUED");
+
+    aberto();
+    expect(await processEmailDeliveryById(r.queueId, abertura)).toBe("failed");
+    expect(sendEmail).not.toHaveBeenCalled();
+    const row = await linha(r.queueId);
+    expect(row.attempts).toBe(1);
+    expect(row.status).toBe("WAITING");
   });
 });

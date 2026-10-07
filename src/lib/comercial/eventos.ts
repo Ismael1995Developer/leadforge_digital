@@ -162,6 +162,11 @@ export type CommercialEventType =
   | "ticket.execution_completed"
   | "project.created"
   | "project.planning_approval_requested"
+  // Documentação do projeto ao concluir o Beta: o `generated` é o claim de
+  // idempotência (um por conclusão do Beta); o `failed` registra a etapa que
+  // não se completou (pdf, arquivo ou e-mail). Metadata só com ids.
+  | "project.documentation_generated"
+  | "project.documentation_failed"
   // Reclassificação de prioridade depois da entrada na fila (2C, etapa 5,
   // D9) — só admin, com motivo. De/para e o efeito no prazo (se algum) vão
   // no metadata; nunca PII.

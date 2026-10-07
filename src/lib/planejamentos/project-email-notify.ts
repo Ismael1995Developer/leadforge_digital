@@ -39,7 +39,8 @@ type ProjectFlowEventType =
   | "project.approved"
   | "project.stage_completed"
   | "project.created"
-  | "project.planning_approval_requested";
+  | "project.planning_approval_requested"
+  | "project.documentation_generated";
 
 async function findFlowEvent(input: {
   tenantId: string;
@@ -64,7 +65,8 @@ async function findFlowEvent(input: {
   return Boolean(existing);
 }
 
-async function claimFlowEvent(input: {
+/** Grava o evento se ainda não existe; `false` = alguém já fez (idempotência). */
+export async function claimFlowEvent(input: {
   tenantId: string;
   space: string;
   type: ProjectFlowEventType;

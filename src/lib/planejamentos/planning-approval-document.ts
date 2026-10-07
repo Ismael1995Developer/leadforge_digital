@@ -41,6 +41,14 @@ const CLIENT_DEPENDENCY_TYPES = new Set<ProjectPlanDependencyType>([
   "EXTERNAL_SERVICE",
 ]);
 
+/** Dependência que pode aparecer num documento do Client. */
+export function isClientRelevantDependency(d: {
+  type: ProjectPlanDependencyType;
+  critical: boolean;
+}): boolean {
+  return d.critical || CLIENT_DEPENDENCY_TYPES.has(d.type);
+}
+
 /** Títulos e ordem das seções — iguais no e-mail e na página. */
 export const PLANNING_APPROVAL_SECTIONS = {
   stages: "Etapas do projeto",
@@ -209,7 +217,7 @@ export function buildPlanningApprovalSnapshot(input: {
       contingencyPlan: r.contingencyPlan,
     })),
     dependencies: input.dependencies
-      .filter((d) => d.critical || CLIENT_DEPENDENCY_TYPES.has(d.type))
+      .filter(isClientRelevantDependency)
       .map((d) => ({ type: d.type, name: d.name, critical: d.critical })),
   };
 }

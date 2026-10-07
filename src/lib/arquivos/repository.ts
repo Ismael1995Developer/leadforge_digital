@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { BadRequestError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import type { SpaceId } from "@/lib/spaces/config";
 import { deleteUpload, readUpload, saveUpload } from "@/lib/uploads/storage";
 
 const TENANT_ID = "leadforge";
@@ -57,11 +58,12 @@ export async function listSpaceFiles(): Promise<SpaceFileDTO[]> {
   return files.map(toDTO);
 }
 
-export async function createSpaceFile(
+async function storeSpaceFile(
+  space: string,
   file: File,
-  createdById: string,
-): Promise<SpaceFileDTO> {
-  const space = await getActiveSpaceId();
+  title: string | null,
+  createdById: string | null,
+): Promise<{ file: SpaceFileDTO; filePath: string }> {
   if (file.size <= 0) throw new BadRequestError("Arquivo vazio.");
   if (file.size > MAX_FILE_BYTES) {
     throw new BadRequestError("Arquivo acima do limite de 25 MB.");
@@ -72,7 +74,7 @@ export async function createSpaceFile(
     data: {
       tenantId: TENANT_ID,
       space,
-      title: saved.fileName,
+      title: title ?? saved.fileName,
       fileName: saved.fileName,
       filePath: saved.filePath,
       mimeType: saved.mimeType,
@@ -89,7 +91,35 @@ export async function createSpaceFile(
       createdAt: true,
     },
   });
-  return toDTO(created);
+  return { file: toDTO(created), filePath: saved.filePath };
+}
+
+export async function createSpaceFile(
+  file: File,
+  createdById: string,
+): Promise<SpaceFileDTO> {
+  const space = await getActiveSpaceId();
+  return (await storeSpaceFile(space, file, null, createdById)).file;
+}
+
+/**
+ * Arquivo gerado pelo sistema (ex.: documentação do projeto). Roda fora do
+ * contexto da tela, então o espaço vem explícito — nunca do cookie. Devolve
+ * também o caminho no volume para quem precisa anexá-lo a um e-mail; o DTO
+ * continua sem ele.
+ */
+export async function createGeneratedSpaceFile(input: {
+  space: SpaceId;
+  file: File;
+  title: string;
+  createdById: string | null;
+}): Promise<{ file: SpaceFileDTO; filePath: string }> {
+  return storeSpaceFile(
+    input.space,
+    input.file,
+    input.title,
+    input.createdById,
+  );
 }
 
 export async function getSpaceFileForDownload(id: string): Promise<{

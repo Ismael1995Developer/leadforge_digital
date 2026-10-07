@@ -171,7 +171,8 @@ async function renderSystemPreview(
   }
   if (
     eventKey === "project.created" ||
-    eventKey === "project.planning_approval_requested"
+    eventKey === "project.planning_approval_requested" ||
+    eventKey === "project.documentation_delivered"
   ) {
     let brandName: string | undefined;
     try {
@@ -179,12 +180,17 @@ async function renderSystemPreview(
     } catch {
       brandName = undefined;
     }
-    const { buildProjectCreatedPreview, buildProjectPlanningApprovalPreview } =
-      await import("@/lib/planejamentos/project-lifecycle-emails");
+    const {
+      buildProjectCreatedPreview,
+      buildProjectDocumentationPreview,
+      buildProjectPlanningApprovalPreview,
+    } = await import("@/lib/planejamentos/project-lifecycle-emails");
     const rendered =
       eventKey === "project.created"
         ? buildProjectCreatedPreview(brandName)
-        : buildProjectPlanningApprovalPreview(brandName);
+        : eventKey === "project.documentation_delivered"
+          ? buildProjectDocumentationPreview(brandName)
+          : buildProjectPlanningApprovalPreview(brandName);
     return { subject: rendered.subject, html: rendered.html };
   }
   throw new BadRequestError(

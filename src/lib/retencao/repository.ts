@@ -2,16 +2,27 @@
  * Retenção de cards concluídos + aba "Arquivos".
  *
  * runRetention() roda FORA de escopo de requisição (acionado pelo cron/N8N):
- * para cada espaço, acha os cards concluídos há mais de 30 dias, gera 1
- * relatório, envia por e-mail, salva o relatório (aba Arquivos) e APAGA os
- * cards do banco. Itens com anexo/documento são preservados (hoje: projetos da
- * Ultratech com documentos). As funções de leitura (lista/abrir/excluir) rodam
- * no painel e usam o espaço ativo.
+ * para cada espaço, acha os cards concluídos há mais de 30 dias, APAGA os
+ * cards do banco, salva o relatório (aba Arquivos) e envia por e-mail. As
+ * funções de leitura (lista/abrir/excluir) rodam no painel e usam o espaço
+ * ativo.
+ *
+ * DESLIGADA por padrão (contenção do achado C1, 2026-10-06): só apaga com
+ * `RETENTION_HARD_DELETE=on`. Desligada, a rotina continua agendada e
+ * respondendo 200, mas não lê, não grava, não envia e não apaga nada. Motivo:
+ * apagar a tarefa levava junto, em cascata, as horas apontadas nela — que o
+ * fechamento de horas (dia 1, 06:00) e os relatórios leem.
+ *
+ * Mesmo ligada, nunca apaga card que tenha dependente: tarefa com horas,
+ * sessão de cronômetro, follow-up comercial ou taxa faturável; projeto com
+ * documento. Apagamento e relatório vão numa transação só, e o e-mail sai
+ * depois dela — nada fica pela metade.
  *
  * "Concluído há 30 dias" usa `updatedAt` como aproximação da data de conclusão
  * (não-destrutivo: um card editado recentemente NÃO é removido).
  */
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEmailConfig, sendEmail } from "@/lib/email";
 import { getSpace, SPACE_IDS } from "@/lib/spaces/config";
@@ -48,9 +59,52 @@ export interface RetentionSpaceResult {
   reportId: string | null;
 }
 
-/** Coleta os cards concluídos de um espaço (Tarefas ou Projetos) já filtrando
- *  os que têm anexo/documento. Devolve os itens (p/ relatório) e os ids. */
+/** Liga a retenção destrutiva. Só o valor exato "on" (como `INTERNAL_SCHEDULER`). */
+export function retentionHardDeleteEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.RETENTION_HARD_DELETE === "on";
+}
+
+/**
+ * Tarefa apagável: concluída antes do corte e SEM dependente — nada que o
+ * apagamento levaria junto em cascata (horas apontadas, sessão de cronômetro,
+ * follow-up comercial) nem que o banco recusaria (taxa faturável, `Restrict`).
+ * O mesmo filtro serve à leitura e ao apagamento.
+ */
+function expiredTaskWhere(space: SpaceId, cutoff: Date): Prisma.TaskWhereInput {
+  return {
+    tenantId: TENANT_ID,
+    space,
+    deletedAt: null,
+    status: { in: getSpace(space).board.doneStatuses },
+    updatedAt: { lt: cutoff },
+    timeEntries: { none: {} },
+    activeSession: { is: null },
+    followUp: { is: null },
+    billableRates: { none: {} },
+  };
+}
+
+/** Projeto apagável: concluído antes do corte e sem anexo/documento. */
+function expiredProjectWhere(
+  space: SpaceId,
+  cutoff: Date,
+): Prisma.ProjectWhereInput {
+  return {
+    tenantId: TENANT_ID,
+    space,
+    deletedAt: null,
+    stage: { in: DONE_STAGE_IDS },
+    updatedAt: { lt: cutoff },
+    documents: { none: {} },
+  };
+}
+
+/** Coleta os cards apagáveis de um espaço (Tarefas ou Projetos). Devolve os
+ *  itens (p/ relatório) e os ids. */
 async function collectExpired(
+  db: Prisma.TransactionClient,
   space: SpaceId,
   cutoff: Date,
 ): Promise<{
@@ -61,14 +115,8 @@ async function collectExpired(
 }> {
   // Ultratech usa Projetos (model Project); demais usam Tarefas (Task).
   if (space === "solar") {
-    const rows = await prisma.project.findMany({
-      where: {
-        tenantId: TENANT_ID,
-        space,
-        deletedAt: null,
-        stage: { in: DONE_STAGE_IDS },
-        updatedAt: { lt: cutoff },
-      },
+    const rows = await db.project.findMany({
+      where: expiredProjectWhere(space, cutoff),
       select: {
         id: true,
         title: true,
@@ -76,17 +124,14 @@ async function collectExpired(
         concessionaria: true,
         uf: true,
         updatedAt: true,
-        _count: { select: { documents: true } },
       },
       orderBy: { updatedAt: "asc" },
     });
-    // Preserva projetos com anexo/documento.
-    const keep = rows.filter((r) => r._count.documents === 0);
     return {
       kindLabel: "projetos",
-      projectIds: keep.map((r) => r.id),
+      projectIds: rows.map((r) => r.id),
       taskIds: [],
-      items: keep.map((r) => ({
+      items: rows.map((r) => ({
         label: r.code ? `${r.code} — ${r.title}` : r.title,
         sub: [r.concessionaria, r.uf].filter(Boolean).join(" / ") || undefined,
         date: r.updatedAt.toISOString(),
@@ -94,15 +139,8 @@ async function collectExpired(
     };
   }
 
-  const doneStatuses = getSpace(space).board.doneStatuses;
-  const rows = await prisma.task.findMany({
-    where: {
-      tenantId: TENANT_ID,
-      space,
-      deletedAt: null,
-      status: { in: doneStatuses },
-      updatedAt: { lt: cutoff },
-    },
+  const rows = await db.task.findMany({
+    where: expiredTaskWhere(space, cutoff),
     select: {
       id: true,
       title: true,
@@ -129,32 +167,87 @@ async function runForSpace(
   now: Date,
 ): Promise<RetentionSpaceResult> {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
-  const { items, taskIds, projectIds, kindLabel } = await collectExpired(
-    space,
-    cutoff,
+
+  // Leitura, apagamento e relatório numa transação só: falhou qualquer passo,
+  // nada é apagado e nenhum relatório fica gravado.
+  const archived = await prisma.$transaction(
+    async (tx) => {
+      const { items, taskIds, projectIds, kindLabel } = await collectExpired(
+        tx,
+        space,
+        cutoff,
+      );
+      if (items.length === 0) return null;
+
+      // Apaga com o MESMO filtro da leitura. Se algo mudou no meio (tarefa
+      // reaberta, hora apontada, taxa criada), a contagem não bate e tudo é
+      // desfeito: o relatório nunca lista o que não saiu do banco.
+      const deleted =
+        (taskIds.length
+          ? (
+              await tx.task.deleteMany({
+                where: {
+                  id: { in: taskIds },
+                  ...expiredTaskWhere(space, cutoff),
+                },
+              })
+            ).count
+          : 0) +
+        (projectIds.length
+          ? (
+              await tx.project.deleteMany({
+                where: {
+                  id: { in: projectIds },
+                  ...expiredProjectWhere(space, cutoff),
+                },
+              })
+            ).count
+          : 0);
+      if (deleted !== items.length) {
+        throw new Error(
+          `Retenção de "${space}": ${items.length} card(s) lidos, ${deleted} apagáveis — algo mudou durante a execução. Nada foi apagado.`,
+        );
+      }
+
+      const meta: RetentionReportMeta = {
+        spaceName: getSpace(space).name,
+        itemKindLabel: kindLabel,
+        cutoffISO: cutoff.toISOString(),
+        generatedISO: now.toISOString(),
+      };
+      const html = renderRetentionHtml(items, meta);
+      const summary = `${items.length} ${kindLabel} concluídas antes de ${cutoff.toLocaleDateString(
+        "pt-BR",
+      )}.`;
+      const report = await tx.archivedReport.create({
+        data: {
+          tenantId: TENANT_ID,
+          space,
+          title: retentionTitle(meta),
+          kind: "retention",
+          itemCount: items.length,
+          cutoff,
+          summary,
+          html,
+        },
+        select: { id: true },
+      });
+      return { reportId: report.id, items, meta, html };
+    },
+    { timeout: 30_000 },
   );
-  if (items.length === 0) return { space, archived: 0, reportId: null };
+  if (!archived) return { space, archived: 0, reportId: null };
 
-  const meta: RetentionReportMeta = {
-    spaceName: getSpace(space).name,
-    itemKindLabel: kindLabel,
-    cutoffISO: cutoff.toISOString(),
-    generatedISO: now.toISOString(),
-  };
-  const html = renderRetentionHtml(items, meta);
-  const summary = `${items.length} ${kindLabel} concluídas antes de ${cutoff.toLocaleDateString(
-    "pt-BR",
-  )}.`;
-
-  // E-mail (best-effort — não bloqueia o arquivamento).
+  // E-mail (best-effort) só depois do commit: nunca anuncia um arquivamento
+  // que foi desfeito.
   try {
     const to = getEmailConfig().from.address;
     if (to) {
       await sendEmail({
         to,
-        subject: retentionSubject(meta, items.length),
-        html,
-        text: renderRetentionText(items, meta),
+        subject: retentionSubject(archived.meta, archived.items.length),
+        html: archived.html,
+        text: renderRetentionText(archived.items, archived.meta),
         senderProfile: "UPDATES",
       });
     }
@@ -162,41 +255,35 @@ async function runForSpace(
     /* segue mesmo sem e-mail */
   }
 
-  // Salva o relatório e apaga os cards (cascade cuida de filhos).
-  const report = await prisma.archivedReport.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      title: retentionTitle(meta),
-      kind: "retention",
-      itemCount: items.length,
-      cutoff,
-      summary,
-      html,
-    },
-    select: { id: true },
-  });
-
-  if (taskIds.length) {
-    await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
-  }
-  if (projectIds.length) {
-    await prisma.project.deleteMany({ where: { id: { in: projectIds } } });
-  }
-
-  return { space, archived: items.length, reportId: report.id };
+  return {
+    space,
+    archived: archived.items.length,
+    reportId: archived.reportId,
+  };
 }
 
-/** Roda a retenção em todos os espaços. Acionado pelo cron/N8N. */
+/**
+ * Roda a retenção em todos os espaços. Acionado pelo cron/N8N. Desligada
+ * (padrão — ver `retentionHardDeleteEnabled`), devolve `enabled: false` sem
+ * tocar no banco.
+ */
 export async function runRetention(
-  opts: { now?: Date } = {},
-): Promise<{ results: RetentionSpaceResult[]; totalArchived: number }> {
+  opts: { now?: Date; env?: Record<string, string | undefined> } = {},
+): Promise<{
+  enabled: boolean;
+  results: RetentionSpaceResult[];
+  totalArchived: number;
+}> {
+  if (!retentionHardDeleteEnabled(opts.env)) {
+    return { enabled: false, results: [], totalArchived: 0 };
+  }
   const now = opts.now ?? new Date();
   const results: RetentionSpaceResult[] = [];
   for (const space of SPACE_IDS) {
     results.push(await runForSpace(space, now));
   }
   return {
+    enabled: true,
     results,
     totalArchived: results.reduce((s, r) => s + r.archived, 0),
   };

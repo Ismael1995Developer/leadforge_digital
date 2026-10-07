@@ -6,6 +6,10 @@
  *
  * Sem CRON_SECRET configurado o endpoint fica desligado (responde 503) para
  * nunca apagar nada sem proteção.
+ *
+ * O apagamento em si só acontece com `RETENTION_HARD_DELETE=on` (desligado por
+ * padrão — ver `lib/retencao/repository.ts`). Desligado, responde 200 com
+ * `enabled: false`: o agendador registra a execução e nada é tocado.
  */
 
 import { NextRequest, NextResponse } from "next/server";

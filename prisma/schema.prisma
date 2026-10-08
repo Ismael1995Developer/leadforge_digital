@@ -2871,6 +2871,22 @@ model Invoice {
   dueDate            DateTime
   status             InvoiceStatus       @default(PENDING)
   paidAt             DateTime?
+  // Valor EFETIVAMENTE pago, acumulado. Nulo num lançamento PAID = pago pelo
+  // valor integral (todo o histórico anterior a esta coluna). Preenchido e
+  // menor que `amount` num PENDING = pagamento parcial, com o saldo em aberto
+  // — não há status próprio: PENDING/PAID é lido por cobrança, CRM e
+  // fechamento. Regras em `lib/financeiro/payment.ts`.
+  paidAmount         Decimal?            @db.Decimal(10, 2)
+  // Forma do último pagamento registrado à mão (pix, transferencia, dinheiro,
+  // boleto, cartao, cheque — mesmo contrato do painel da Karine). Texto,
+  // validado no Zod, como `Proposal.paymentMethod`. A paga pelo gateway fica
+  // em `Payment.method`.
+  paymentMethod      String?
+  // Cancelamento lógico: o lançamento continua existindo com valores e datas
+  // de pagamento intactos; só deixa de contar nos totais. Motivo obrigatório.
+  cancelledAt        DateTime?
+  cancelledById      String? // soft-FK — a trilha sobrevive à exclusão do usuário
+  cancelReason       String?
   recurring          Boolean             @default(false) // cobrança recorrente
   recurringSpawned   Boolean             @default(false) // já gerou a próxima ocorrência
   recurrenceCadence  Recurrence? // intervalo entre ocorrências (null/ausente = mensal)

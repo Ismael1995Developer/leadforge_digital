@@ -1,0 +1,69 @@
+/**
+ * Quem exclui lançamento (exclusão lógica, só para duplicidade) — decisão do
+ * proprietário de 2026-10-08: dono, Master ou administrador LOGADOS. Chave de
+ * agente nunca, mesmo que um dia tenha escrita no Financeiro.
+ */
+
+import { describe, expect, it, vi } from "vitest";
+import { ForbiddenError } from "@/lib/api";
+import { SPACES } from "@/lib/spaces/config";
+
+vi.mock("@/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
+vi.mock("@/lib/spaces/server", () => ({ getActiveSpace: vi.fn() }));
+vi.mock("@/lib/tenant/ownership", () => ({ getAdminAccess: vi.fn() }));
+vi.mock("./tenant", () => ({ assertFinanceTenantId: vi.fn() }));
+vi.mock("@/lib/auditoria/repository", () => ({ recordActivity: vi.fn() }));
+
+import { assertCanDeleteInvoice, type FinanceAccess } from "./authz";
+
+function acesso(
+  user: FinanceAccess["user"],
+  extra: Partial<FinanceAccess> = {},
+): FinanceAccess {
+  return {
+    user,
+    tenantId: "t1",
+    space: SPACES.marketing,
+    master: false,
+    owner: false,
+    sensitive: false,
+    ...extra,
+  };
+}
+
+describe("assertCanDeleteInvoice", () => {
+  it("dono e administrador logados excluem", () => {
+    expect(() =>
+      assertCanDeleteInvoice(
+        acesso(
+          { id: "u1", role: "colaborador", via: "session" },
+          { owner: true },
+        ),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertCanDeleteInvoice(
+        acesso({ id: "u2", role: "admin", via: "session" }),
+      ),
+    ).not.toThrow();
+  });
+
+  it("chave de agente nunca exclui, nem como dona", () => {
+    expect(() =>
+      assertCanDeleteInvoice(
+        acesso(
+          { id: "a1", role: "colaborador", via: "api-key" },
+          { owner: true },
+        ),
+      ),
+    ).toThrow(ForbiddenError);
+  });
+
+  it("colaborador não exclui", () => {
+    expect(() =>
+      assertCanDeleteInvoice(
+        acesso({ id: "u3", role: "colaborador", via: "session" }),
+      ),
+    ).toThrow(/Cancelar com motivo/);
+  });
+});

@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarClock, Check, Plus, Trash2 } from "lucide-react";
+import { Ban, CalendarClock, Check, Plus } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
-import { INVOICE_STATUS_LABELS, type InvoiceDTO } from "@/lib/financeiro/types";
+import { PagamentoDialog } from "./PagamentoDialog";
+import { CancelarLancamentoDialog } from "./CancelarLancamentoDialog";
+import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import type { InvoiceDTO } from "@/lib/financeiro/types";
 import { groupByMonth } from "@/lib/financeiro/dateGroups";
 import { brl, fmtDate } from "@/lib/financeiro/format";
 import { PanelPage } from "@/components/panel/PanelPage";
@@ -23,6 +26,8 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
   const firstLoad = useRef(true);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
+  const [paying, setPaying] = useState<InvoiceDTO | null>(null);
+  const [cancelling, setCancelling] = useState<InvoiceDTO | null>(null);
 
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
@@ -43,16 +48,6 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
-
-  const markPaid = async (id: string) => {
-    await fetch(`/api/painel/financeiro/${id}/pagar`, { method: "POST" });
-    fetchData();
-  };
-  const remove = async (id: string) => {
-    setEditing(null);
-    await fetch(`/api/painel/financeiro/${id}`, { method: "DELETE" });
-    fetchData();
-  };
 
   const groups = groupByMonth(invoices);
 
@@ -122,30 +117,23 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
                           Vence em {fmtDate(i.dueDate)}
                         </p>
                       </div>
-                      <span className="shrink-0 text-sm text-navy-100/70">
+                      <span className="shrink-0 text-right text-sm text-navy-100/70">
                         {brl.format(i.amount)}
-                      </span>
-                      <span className="shrink-0">
-                        {i.status === "PAID" ? (
-                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-                            Paga
-                          </span>
-                        ) : i.overdue ? (
-                          <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
-                            Em atraso
-                          </span>
-                        ) : (
-                          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
-                            {INVOICE_STATUS_LABELS[i.status]}
+                        {i.partial && (
+                          <span className="block text-[11px] text-amber-200/80">
+                            saldo {brl.format(i.remainingAmount)}
                           </span>
                         )}
+                      </span>
+                      <span className="shrink-0">
+                        <InvoiceStatusBadge invoice={i} paidLabel="Paga" />
                       </span>
                       {i.status === "PENDING" && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            markPaid(i.id);
+                            setPaying(i);
                           }}
                           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
                         >
@@ -176,18 +164,41 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-      {editing && (
+      {paying && (
+        <PagamentoDialog
+          invoice={paying}
+          onClose={() => setPaying(null)}
+          onDone={() => {
+            setPaying(null);
+            fetchData();
+          }}
+        />
+      )}
+      {cancelling && (
+        <CancelarLancamentoDialog
+          invoice={cancelling}
+          onClose={() => setCancelling(null)}
+          onDone={() => {
+            setCancelling(null);
+            setEditing(null);
+            fetchData();
+          }}
+        />
+      )}
+      {editing && !cancelling && (
         <Modal title="Editar conta" onClose={() => setEditing(null)}>
-          <div className="mb-3 flex justify-end">
-            <button
-              type="button"
-              onClick={() => remove(editing.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Excluir
-            </button>
-          </div>
+          {editing.status !== "CANCELLED" && (
+            <div className="mb-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setCancelling(editing)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                Cancelar com motivo
+              </button>
+            </div>
+          )}
           <InvoiceForm
             initial={editing}
             categories={space.categories}

@@ -48,6 +48,9 @@ export function groupByMonth(invoices: InvoiceDTO[]): MonthGroup[] {
       groups.push(group);
     }
     group.items.push(inv);
+    // Cancelado continua na lista (é histórico), mas não soma no mês — senão
+    // cancelar, que substituiu "excluir", inflaria o subtotal.
+    if (inv.status === "CANCELLED") continue;
     if (inv.type === "RECEIVABLE") group.totalReceivable += inv.amount;
     else group.totalPayable += inv.amount;
   }

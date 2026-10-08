@@ -6,7 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { randomUUID } from "crypto";
 import type { Invoice, Prisma } from "@prisma/client";
-import { NotFoundError, BadRequestError } from "@/lib/api";
+import { NotFoundError, BadRequestError, ConflictError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
@@ -18,16 +18,62 @@ import type { InvoiceDTO, InvoiceListFilters, FinanceScope } from "./types";
 // Reexportado: os chamadores do repositório montam o escopo junto com a
 // chamada, e não devem precisar saber que o tipo nasce em types.ts.
 export type { FinanceScope } from "./types";
-import type { InvoiceCreateInput, InvoiceUpdateInput } from "./validation";
+import type {
+  InvoiceCreateInput,
+  InvoiceUpdateInput,
+  PayInvoiceInput,
+} from "./validation";
 import { systemFinanceTenantId } from "./tenant";
 import { applySensitiveScope, isSensitiveInvoice } from "./sensitive";
 import {
   assertBillingRunInvoiceEditable,
   assertBillingRunInvoiceRemovable,
 } from "./billing-run-invoice";
+import {
+  applyPayment,
+  HALF_CENT,
+  isPartial,
+  paymentFieldsError,
+  remainingOf,
+} from "./payment";
+
+const PAYMENT_STALE =
+  "Outro pagamento foi registrado neste lançamento agora há pouco (ou este já entrou) — atualize a página e confira o saldo.";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 import { logError, logWarn } from "@/lib/observability/logger";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
+import { recordActivity } from "@/lib/auditoria/repository";
+import type { AuditChange } from "@/lib/auditoria/events";
+
+/** Quem fez a ação — sempre resolvido da sessão (ou da chave) pelo chamador. */
+export interface FinanceActor {
+  id: string | null;
+  name?: string | null;
+}
+
+/**
+ * Trilha de um lançamento. Nunca valor nem descrição: a trilha é lida por
+ * administradores que podem não ver remuneração, e o valor de um salário
+ * vazaria por aqui.
+ */
+async function auditInvoice(
+  inv: { id: string; tenantId: string; space: string },
+  type: "INVOICE_PAID" | "INVOICE_CANCELLED" | "INVOICE_DELETED",
+  actor: FinanceActor | undefined,
+  changes: AuditChange[],
+): Promise<void> {
+  await recordActivity({
+    tenantId: inv.tenantId,
+    userId: actor?.id ?? null,
+    actorName: actor?.name ?? null,
+    space: inv.space,
+    type,
+    module: "financeiro",
+    entity: "Invoice",
+    entityId: inv.id,
+    changes,
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Sincronização com o Precifica: as despesas recorrentes da EMPRESA (PAYABLE,
@@ -93,16 +139,23 @@ function addOneMonth(date: Date): Date {
 }
 
 export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
+  const amount = Number(i.amount);
+  const paidAmount = i.paidAmount == null ? null : Number(i.paidAmount);
+  const payment = { status: i.status, amount, paidAmount };
   return {
     ...i,
-    amount: Number(i.amount),
+    amount,
+    paidAmount,
     dueDate: i.dueDate.toISOString(),
     paidAt: i.paidAt ? i.paidAt.toISOString() : null,
+    cancelledAt: i.cancelledAt ? i.cancelledAt.toISOString() : null,
     chargeSentAt: i.chargeSentAt ? i.chargeSentAt.toISOString() : null,
     createdAt: i.createdAt.toISOString(),
     updatedAt: i.updatedAt.toISOString(),
     deletedAt: i.deletedAt ? i.deletedAt.toISOString() : null,
     overdue: i.status === "PENDING" && i.dueDate < startOfToday(),
+    partial: isPartial(payment),
+    remainingAmount: remainingOf(payment),
     clientName: i.client?.companyName ?? null,
     clientBillingBlocked: i.client?.billingBlocked ?? false,
   };
@@ -268,21 +321,108 @@ export async function createInvoice(
   });
 }
 
+/** A edição mexeria em dinheiro ou em data de um lançamento? */
+function changesMoneyFacts(
+  existing: InvoiceDTO,
+  fields: Omit<InvoiceUpdateInput, "cancelReason">,
+): boolean {
+  const cents = (v: number) => Math.round(v * 100);
+  return (
+    (fields.amount !== undefined &&
+      cents(fields.amount) !== cents(existing.amount)) ||
+    (fields.type !== undefined && fields.type !== existing.type) ||
+    (fields.dueDate !== undefined &&
+      fields.dueDate !== existing.dueDate.slice(0, 10)) ||
+    (fields.clientId !== undefined && fields.clientId !== existing.clientId) ||
+    (fields.recurring !== undefined &&
+      fields.recurring !== existing.recurring) ||
+    (fields.recurrenceCadence !== undefined &&
+      fields.recurrenceCadence !== existing.recurrenceCadence) ||
+    fields.paidAt !== undefined ||
+    fields.paidAmount !== undefined ||
+    fields.paymentMethod !== undefined
+  );
+}
+
 export async function updateInvoice(
   id: string,
   input: InvoiceUpdateInput,
   scope: FinanceScope,
+  /** Quem edita — grava autoria do cancelamento e entra na trilha. */
+  actor?: FinanceActor,
 ): Promise<InvoiceDTO> {
   // `getInvoice` devolve null para remuneração sem permissão — então editar
   // salário conhecendo o id vira "não encontrado", não uma edição silenciosa.
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   assertBillingRunInvoiceEditable(existing, input);
+
+  const { cancelReason, ...fields } = input;
+  const nextStatus = fields.status ?? existing.status;
+  // Cancelamento é lógico e definitivo: reabrir apagaria quem cancelou e por
+  // quê, que é justamente o histórico que ele preserva.
+  if (existing.status === "CANCELLED" && nextStatus !== "CANCELLED") {
+    throw new BadRequestError(
+      "Lançamento cancelado não é reaberto — o cancelamento fica no histórico. Se precisar, crie um lançamento novo.",
+    );
+  }
+  // ...e preserva os valores: num cancelado só muda o que é anotação
+  // (descrição, categoria, tipo de linha, observações).
+  if (existing.status === "CANCELLED" && changesMoneyFacts(existing, fields)) {
+    throw new BadRequestError(
+      "Lançamento cancelado não muda valor, tipo, cliente, vencimento, recorrência nem pagamento — o cancelamento preserva o que estava lá.",
+    );
+  }
+  const cancelling =
+    nextStatus === "CANCELLED" && existing.status !== "CANCELLED";
+  if (cancelling && !cancelReason) {
+    throw new BadRequestError("Informe o motivo do cancelamento.");
+  }
+  // Voltar um pago para pendente pela edição desfaz a baixa, como "adiar" —
+  // sem isso ele ficaria pendente com o valor todo pago. Mandar `paidAmount`
+  // junto é outra coisa: é registrar que só parte foi paga.
+  const undoingPayment =
+    existing.status === "PAID" &&
+    nextStatus === "PENDING" &&
+    fields.paidAmount === undefined;
+  if (!cancelling) {
+    const paymentError = paymentFieldsError({
+      status: nextStatus,
+      amount: fields.amount ?? existing.amount,
+      paidAmount:
+        fields.paidAmount !== undefined
+          ? fields.paidAmount
+          : undoingPayment
+            ? null
+            : existing.paidAmount,
+    });
+    if (paymentError) throw new BadRequestError(paymentError);
+  }
+
   const i = await prisma.invoice.update({
     where: { id },
-    data: toPrismaData(input) as Prisma.InvoiceUncheckedUpdateInput,
+    data: {
+      ...(toPrismaData(fields) as Prisma.InvoiceUncheckedUpdateInput),
+      ...(undoingPayment
+        ? { paidAt: null, paidAmount: null, paymentMethod: null }
+        : {}),
+      // Cancelar não mexe em valor, vencimento nem datas de pagamento: só
+      // registra quem, quando e por quê.
+      ...(cancelling
+        ? {
+            cancelledAt: new Date(),
+            cancelledById: actor?.id ?? null,
+            cancelReason,
+          }
+        : {}),
+    },
     include: includeClient,
   });
+  if (cancelling) {
+    await auditInvoice(i, "INVOICE_CANCELLED", actor, [
+      { field: "status", from: existing.status, to: "CANCELLED" },
+    ]);
+  }
 
   // Edição que muda o que compõe o custo (valor, vencimento, cancelamento,
   // virar/deixar de ser despesa da empresa) → sincroniza o catálogo. Compara
@@ -332,17 +472,43 @@ export async function updateInvoice(
  * `cobranca/repository.ts` importa de `contratos/repository.ts` — um
  * import estático de volta pra cá fecharia o ciclo. Como só é usada dentro
  * do corpo da função (nunca no topo do módulo), o import tardio é seguro.
+ *
+ * Registro de pagamento completo: `payment` traz data, valor DESTE pagamento
+ * e forma (diálogo "Pago"). Valor que não cobre o saldo deixa o lançamento
+ * PENDING com `paidAmount` acumulado ("Pendente · Parcial") — e só a
+ * quitação dispara a trilha comercial e `afterInvoiceSettled`: desbloquear
+ * cliente ou ganhar Deal com metade paga seria errado. Sem `payment`, quita
+ * o saldo com data de agora, como o clique antigo.
  */
 export async function markPaid(
   id: string,
   scope: FinanceScope,
   userId?: string,
+  opts: { payment?: PayInvoiceInput; actorName?: string | null } = {},
 ): Promise<InvoiceDTO> {
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
 
   const { tenantId } = scope;
-  const paidAt = new Date();
+  const payment = opts.payment ?? {};
+  // Repetição (duplo envio, replay do agente): quem registra diz quanto viu
+  // já pago; se o banco já tem outro valor, este pagamento já entrou — ou
+  // outro entrou antes — e somar de novo seria cobrar duas vezes.
+  if (
+    existing.status === "PENDING" &&
+    payment.expectedPaidAmount !== undefined &&
+    Math.abs((existing.paidAmount ?? 0) - payment.expectedPaidAmount) >
+      HALF_CENT
+  ) {
+    throw new ConflictError(PAYMENT_STALE);
+  }
+  const step = applyPayment(existing, payment.paidAmount);
+  if (!step.ok) throw new BadRequestError(step.error);
+  const paidAt = payment.paidAt ? new Date(payment.paidAt) : new Date();
+  // Quitação pelo clique antigo (sem valor, sem parcial antes) mantém
+  // `paidAmount` nulo = pago integral, como todo o histórico.
+  const recordAmount =
+    payment.paidAmount !== undefined || existing.paidAmount !== null;
   const claim = await prisma.invoice.updateMany({
     where: {
       id,
@@ -351,8 +517,18 @@ export async function markPaid(
       status: "PENDING",
       paymentId: null,
       deletedAt: null,
+      // Dois pagamentos ao mesmo tempo (duplo clique, duas abas): só grava
+      // quem leu o mesmo valor pago — o outro não soma em cima.
+      paidAmount: existing.paidAmount,
     },
-    data: { status: "PAID", paidAt },
+    data: {
+      paidAt,
+      ...(recordAmount ? { paidAmount: step.paidAmount } : {}),
+      ...(payment.paymentMethod
+        ? { paymentMethod: payment.paymentMethod }
+        : {}),
+      ...(step.settles ? { status: "PAID" as const } : {}),
+    },
   });
 
   if (claim.count !== 1) {
@@ -387,6 +563,13 @@ export async function markPaid(
         "Esta fatura foi cancelada e não pode receber uma baixa manual.",
       );
     }
+    if (
+      current?.status === "PENDING" &&
+      !current.paymentId &&
+      !current.deletedAt
+    ) {
+      throw new ConflictError(PAYMENT_STALE);
+    }
     throw new BadRequestError(
       "Esta fatura não pode receber uma baixa manual agora.",
     );
@@ -396,6 +579,24 @@ export async function markPaid(
     where: { id },
     include: includeClient,
   });
+
+  await auditInvoice(
+    settled,
+    "INVOICE_PAID",
+    { id: userId ?? null, name: opts.actorName },
+    [
+      { field: "status", from: "PENDING", to: settled.status },
+      {
+        field: "pagamento",
+        from: null,
+        to: step.settles ? "integral" : "parcial",
+      },
+      ...(payment.paymentMethod
+        ? [{ field: "paymentMethod", from: null, to: payment.paymentMethod }]
+        : []),
+    ],
+  );
+  if (!step.settles) return toInvoiceDTO(settled);
 
   await logCommercialEvent({
     tenantId: settled.tenantId,
@@ -426,13 +627,21 @@ export async function postponeInvoice(
   // Adiar volta a fatura para PENDING — numa de fechamento cancelada, isso
   // a reativaria.
   assertBillingRunInvoiceEditable(existing, { status: "PENDING" });
+  // Mesmo motivo, para qualquer lançamento: cancelado não reabre.
+  if (existing.status === "CANCELLED") {
+    throw new BadRequestError("Lançamento cancelado não pode ser adiado.");
+  }
   const i = await prisma.invoice.update({
     where: { id },
     data: {
       dueDate: addOneMonth(new Date(existing.dueDate)),
       status: "PENDING",
-      paidAt: null,
       recurringSpawned: false,
+      // Adiar desfaz uma baixa ("não foi paga"), mas não apaga o que já foi
+      // pago de um parcial: o saldo é que vai para o mês seguinte.
+      ...(existing.partial
+        ? {}
+        : { paidAt: null, paidAmount: null, paymentMethod: null }),
     },
     include: includeClient,
   });
@@ -443,17 +652,26 @@ export async function postponeInvoice(
   return toInvoiceDTO(i);
 }
 
+/**
+ * Exclusão LÓGICA (`deletedAt`) — nada de lançamento é apagado do banco. É a
+ * saída para lançamento duplicado; o resto se cancela com motivo. Quem pode
+ * chamar é decidido na rota (`assertCanDeleteInvoice`).
+ */
 export async function softDeleteInvoice(
   id: string,
   scope: FinanceScope,
+  actor?: FinanceActor,
 ): Promise<void> {
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   assertBillingRunInvoiceRemovable(existing);
-  await prisma.invoice.update({
+  const removed = await prisma.invoice.update({
     where: { id },
     data: { deletedAt: new Date() },
   });
+  await auditInvoice(removed, "INVOICE_DELETED", actor, [
+    { field: "deletedAt", from: null, to: removed.deletedAt?.toISOString() },
+  ]);
   // Excluir despesa da empresa muda o custo/hora → sincroniza o catálogo.
   if (affectsOperationalCost(existing)) {
     await recalcPricesForSpace(existing.space);

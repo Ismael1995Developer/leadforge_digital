@@ -3,6 +3,8 @@
  */
 
 import { z } from "zod";
+import { isFuturePaymentDate, paymentFieldsError } from "./payment";
+import { PAYMENT_METHODS } from "./types";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -23,12 +25,31 @@ const reqDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Informe a data de vencimento");
 
-/** Valor obrigatório (> 0). Aceita texto mascarado pt-BR (ex.: "1.234,56"). */
-const reqNum = z.preprocess((v) => {
+/** Texto mascarado pt-BR ("1.234,56") vira número; número passa direto. */
+const toMoney = (v: unknown): unknown => {
   if (typeof v === "string")
     return Number(v.replace(/\./g, "").replace(",", "."));
   return v;
-}, z.number().positive("Informe um valor válido"));
+};
+
+/** Valor obrigatório (> 0). Aceita texto mascarado pt-BR (ex.: "1.234,56"). */
+const reqNum = z.preprocess(
+  toMoney,
+  z.number().positive("Informe um valor válido"),
+);
+
+/** Valor opcional (> 0), mesmo parse de `reqNum`; vazio = ausente. */
+const optNum = z.preprocess(
+  (v) => (v === "" || v == null ? undefined : toMoney(v)),
+  z.number().positive("Informe um valor pago maior que zero").optional(),
+);
+
+const optMethod = z.preprocess(
+  emptyToUndef,
+  z.enum(PAYMENT_METHODS, { error: "Forma de pagamento inválida" }).optional(),
+);
+
+const FUTURE_PAYMENT = "A data do pagamento não pode ser futura.";
 
 const invoiceObject = z.object({
   type: z.preprocess(
@@ -54,6 +75,10 @@ const invoiceObject = z.object({
     z.enum(["PENDING", "PAID", "CANCELLED"]).optional(),
   ),
   paidAt: optDate,
+  // Valor efetivamente pago (acumulado). Menor que o valor num PENDING =
+  // parcial; ausente num PAID = pago integral. Regras em `./payment.ts`.
+  paidAmount: optNum,
+  paymentMethod: optMethod,
   category: optStr(120),
   notes: optStr(2000),
   // Classificação comercial da linha (Fase 9 — §16). Opcional — origens
@@ -73,9 +98,113 @@ const invoiceObject = z.object({
   ),
 });
 
-export const createInvoiceSchema = invoiceObject;
-// No update tudo é opcional (inclusive valor/vencimento/descrição).
-export const updateInvoiceSchema = invoiceObject.partial();
+export const createInvoiceSchema = invoiceObject.superRefine((v, ctx) => {
+  // Cancelar exige motivo e quem cancelou — coisa de um lançamento que já
+  // existe. Nascer cancelado não tem nem uma coisa nem outra.
+  if (v.status === "CANCELLED") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["status"],
+      message:
+        "Lançamento novo não nasce cancelado — lance e depois use “Cancelar com motivo”.",
+    });
+  }
+  if (v.paidAt && isFuturePaymentDate(v.paidAt)) {
+    ctx.addIssue({ code: "custom", path: ["paidAt"], message: FUTURE_PAYMENT });
+  }
+  const paymentError = paymentFieldsError({
+    status: v.status ?? "PENDING",
+    amount: v.amount,
+    paidAmount: v.paidAmount ?? null,
+  });
+  if (paymentError) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["paidAmount"],
+      message: paymentError,
+    });
+  }
+});
+
+/**
+ * Edição. Tudo é opcional (inclusive valor/vencimento/descrição).
+ *
+ * Cancelar pela API segue o contrato do painel da Karine: `canceled: true` +
+ * `cancelReason`. `cancel: true` é aceito como sinônimo. Os dois viram
+ * `status: "CANCELLED"` na saída — e `status: "CANCELLED"` direto também
+ * exige o motivo. Reabrir um cancelado não existe: `canceled: false` é
+ * ignorado e o repositório recusa sair de CANCELLED.
+ *
+ * A coerência entre status, valor e valor pago depende do lançamento atual
+ * (a edição pode mandar só um dos campos) — fica no repositório.
+ */
+export const updateInvoiceSchema = invoiceObject
+  .partial()
+  .extend({
+    canceled: z.boolean().optional(),
+    cancel: z.boolean().optional(),
+    cancelReason: optStr(500),
+  })
+  .superRefine((v, ctx) => {
+    const asked = v.canceled === true || v.cancel === true;
+    if ((asked || v.status === "CANCELLED") && !v.cancelReason) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cancelReason"],
+        message: "Informe o motivo do cancelamento.",
+      });
+    }
+    if (asked && v.status !== undefined && v.status !== "CANCELLED") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["status"],
+        message: "Não é possível cancelar e mudar o status na mesma operação.",
+      });
+    }
+    if (v.paidAt && isFuturePaymentDate(v.paidAt)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["paidAt"],
+        message: FUTURE_PAYMENT,
+      });
+    }
+  })
+  .transform(({ canceled, cancel, ...rest }) =>
+    canceled === true || cancel === true
+      ? { ...rest, status: "CANCELLED" as const }
+      : rest,
+  );
+
+/**
+ * Corpo de `POST /api/painel/financeiro/[id]/pagar`. Corpo vazio continua
+ * quitando o saldo com data de agora — é o clique antigo, sem diálogo.
+ * `paidAmount` é o valor DESTE pagamento (não o acumulado).
+ *
+ * `expectedPaidAmount` (opcional) é o valor já pago que quem registra viu
+ * (0 se nada). Torna o pagamento parcial seguro contra repetição: reenviar a
+ * mesma requisição, depois que a primeira entrou, encontra outro valor pago e
+ * é recusado (409) em vez de somar duas vezes. O diálogo sempre manda.
+ */
+export const payInvoiceSchema = z
+  .object({
+    paidAt: optDate,
+    paidAmount: optNum,
+    paymentMethod: optMethod,
+    expectedPaidAmount: z.preprocess(
+      (v) => (v === "" || v == null ? undefined : toMoney(v)),
+      z.number().min(0).optional(),
+    ),
+  })
+  .superRefine((v, ctx) => {
+    if (v.paidAt && isFuturePaymentDate(v.paidAt)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["paidAt"],
+        message: FUTURE_PAYMENT,
+      });
+    }
+  });
 
 export type InvoiceCreateInput = z.infer<typeof createInvoiceSchema>;
 export type InvoiceUpdateInput = z.infer<typeof updateInvoiceSchema>;
+export type PayInvoiceInput = z.infer<typeof payInvoiceSchema>;

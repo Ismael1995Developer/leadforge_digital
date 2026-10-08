@@ -10,11 +10,15 @@ import {
   INVOICE_STATUS_LABELS,
   INVOICE_LINE_TYPES,
   INVOICE_LINE_TYPE_LABELS,
+  PAYMENT_METHODS,
+  PAYMENT_METHOD_LABELS,
   type InvoiceType,
   type InvoiceStatus,
   type InvoiceDTO,
 } from "@/lib/financeiro/types";
 import { formatCurrencyValue } from "@/lib/currency";
+import { fmtDate } from "@/lib/financeiro/format";
+import { toDateInputValue } from "@/lib/shared/dates";
 import { CurrencyField } from "@/components/panel/shared/CurrencyField";
 
 interface ClientOption {
@@ -34,6 +38,9 @@ interface FormValues {
   category: string;
   lineType: string;
   notes: string;
+  paidAt: string;
+  paidAmount: string;
+  paymentMethod: string;
 }
 
 const EMPTY: FormValues = {
@@ -49,6 +56,9 @@ const EMPTY: FormValues = {
   category: "",
   lineType: "",
   notes: "",
+  paidAt: "",
+  paidAmount: "",
+  paymentMethod: "",
 };
 
 function dtoToForm(i: InvoiceDTO): FormValues {
@@ -65,6 +75,9 @@ function dtoToForm(i: InvoiceDTO): FormValues {
     category: i.category ?? "",
     lineType: i.lineType ?? "",
     notes: i.notes ?? "",
+    paidAt: i.paidAt ? i.paidAt.slice(0, 10) : "",
+    paidAmount: i.paidAmount != null ? formatCurrencyValue(i.paidAmount) : "",
+    paymentMethod: i.paymentMethod ?? "",
   };
 }
 
@@ -94,10 +107,13 @@ export function InvoiceForm({
   // snapshot do fechamento. Os campos saem da tela (os valores originais
   // seguem no formulário) e o servidor recusa mudança de qualquer forma.
   const lockedByRun = Boolean(initial?.billingRunId);
-  const statusOptions =
-    lockedByRun && initial?.status !== "CANCELLED"
-      ? INVOICE_STATUSES.filter((s) => s !== "CANCELLED")
-      : INVOICE_STATUSES;
+  // Cancelar é ação própria ("Cancelar com motivo"), nunca uma troca de
+  // status no formulário — e um cancelado não reabre.
+  const isCancelled = initial?.status === "CANCELLED";
+  const statusOptions = INVOICE_STATUSES.filter((s) => s !== "CANCELLED");
+  // Cancelado preserva os valores: mesmos campos travados da fatura de
+  // fechamento (o servidor recusa mudança de qualquer forma).
+  const lockedMoney = lockedByRun || isCancelled;
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
 
@@ -113,6 +129,7 @@ export function InvoiceForm({
     handleSubmit,
     setError,
     setValue,
+    getValues,
     watch,
     control,
     formState: { errors, isSubmitting },
@@ -146,7 +163,18 @@ export function InvoiceForm({
       }
       return;
     }
-    const parsed = createInvoiceSchema.safeParse(values);
+    // Cancelado não troca de status. Pagamento só vai junto com o bloco de
+    // pagamento à vista: fora dele a edição não mexe no que já foi pago (e
+    // voltar um pago para pendente desfaz a baixa no servidor).
+    const status = isCancelled ? undefined : values.status;
+    const withPayment = paymentBlockFor(status);
+    const parsed = createInvoiceSchema.safeParse({
+      ...values,
+      status,
+      paidAt: withPayment ? values.paidAt : "",
+      paidAmount: withPayment ? values.paidAmount : "",
+      paymentMethod: withPayment ? values.paymentMethod : "",
+    });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
@@ -179,9 +207,31 @@ export function InvoiceForm({
     isEdit && initial?.type === "PAYABLE" && initial.status !== "CANCELLED";
   const skipThisMonth = watch("skipThisMonth");
   const missedThisMonth = watch("missedThisMonth");
+  const watchedStatus = watch("status");
+
+  /** Bloco "Pagamento": pago, ou pendente que já é parcial. */
+  function paymentBlockFor(status: InvoiceStatus | undefined): boolean {
+    if (!status || isCancelled) return false;
+    return status === "PAID" || (status === "PENDING" && !!initial?.partial);
+  }
+  const showPayment = paymentBlockFor(watchedStatus);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      {isCancelled && initial && (
+        <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-xs text-navy-100/70">
+          <p className="font-medium text-white">
+            Cancelado
+            {initial.cancelledAt ? ` em ${fmtDate(initial.cancelledAt)}` : ""}
+            {` — ${INVOICE_TYPE_LABELS[initial.type]} de R$ ${formatCurrencyValue(initial.amount)}`}
+          </p>
+          <p className="mt-1">
+            Motivo: {initial.cancelReason ?? "não registrado"}. O lançamento
+            fica no histórico, com valores e datas de pagamento, e não conta nos
+            totais.
+          </p>
+        </div>
+      )}
       {lockedByRun && initial && (
         <div className="rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs text-cyan-100/80">
           <p className="font-medium text-cyan-200">
@@ -198,7 +248,7 @@ export function InvoiceForm({
         </div>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {!lockedByRun && (
+        {!lockedMoney && (
           <div>
             <label className={labelCls} htmlFor="type">
               Tipo
@@ -212,23 +262,30 @@ export function InvoiceForm({
             </select>
           </div>
         )}
-        <div>
-          <label className={labelCls} htmlFor="status">
-            Status
-          </label>
-          <select
-            id="status"
-            className={inputCls}
-            disabled={lockedByRun && initial?.status === "CANCELLED"}
-            {...register("status")}
-          >
-            {statusOptions.map((s) => (
-              <option key={s} value={s} className="bg-navy-950">
-                {INVOICE_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!isCancelled && (
+          <div>
+            <label className={labelCls} htmlFor="status">
+              Status
+            </label>
+            <select
+              id="status"
+              className={inputCls}
+              {...register("status", {
+                onChange: (e) => {
+                  if (e.target.value === "PAID" && !getValues("paidAt")) {
+                    setValue("paidAt", toDateInputValue(new Date()));
+                  }
+                },
+              })}
+            >
+              {statusOptions.map((s) => (
+                <option key={s} value={s} className="bg-navy-950">
+                  {INVOICE_STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       <div>
@@ -249,7 +306,7 @@ export function InvoiceForm({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {!lockedByRun && (
+        {!lockedMoney && (
           <CurrencyField
             control={control}
             name="amount"
@@ -266,6 +323,7 @@ export function InvoiceForm({
             id="dueDate"
             type="date"
             className={inputCls}
+            readOnly={isCancelled}
             {...register("dueDate")}
           />
           {errors.dueDate && (
@@ -276,7 +334,63 @@ export function InvoiceForm({
         </div>
       </div>
 
-      {showClientField && !lockedByRun && (
+      {showPayment && (
+        <div className="rounded-lg border border-emerald-400/20 bg-emerald-500/5 p-3">
+          <p className="mb-2 text-xs font-medium text-emerald-200">Pagamento</p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className={labelCls} htmlFor="paidAt">
+                Data do pagamento
+              </label>
+              <input
+                id="paidAt"
+                type="date"
+                className={inputCls}
+                {...register("paidAt")}
+              />
+              {errors.paidAt && (
+                <p className="mt-1 text-xs text-red-400">
+                  {errors.paidAt.message}
+                </p>
+              )}
+            </div>
+            <CurrencyField
+              control={control}
+              name="paidAmount"
+              label="Valor pago"
+              placeholder={watchedStatus === "PAID" ? "vazio = total" : "0,00"}
+              error={errors.paidAmount?.message}
+            />
+            <div>
+              <label className={labelCls} htmlFor="paymentMethod">
+                Forma de pagamento
+              </label>
+              <select
+                id="paymentMethod"
+                className={inputCls}
+                {...register("paymentMethod")}
+              >
+                <option value="" className="bg-navy-950">
+                  Não informada
+                </option>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m} value={m} className="bg-navy-950">
+                    {PAYMENT_METHOD_LABELS[m]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {watchedStatus === "PENDING" && (
+            <p className="mt-2 text-xs text-navy-100/50">
+              Pago em parte: o saldo continua em aberto. Para registrar mais um
+              pagamento, use o botão “Pago” na lista.
+            </p>
+          )}
+        </div>
+      )}
+
+      {showClientField && !lockedMoney && (
         <div>
           <label className={labelCls} htmlFor="clientId">
             Cliente
@@ -328,7 +442,7 @@ export function InvoiceForm({
         </select>
       </div>
 
-      {!lockedByRun && (
+      {!lockedMoney && (
         <label className="flex items-center gap-2 text-sm text-navy-100/70">
           <input
             type="checkbox"

@@ -663,6 +663,7 @@ enum IntegrationPlatform {
   GOOGLE_ADS // conta do Google Ads (customer id)
   UMAMI // site do cliente rastreado no Umami Analytics (self-hosted, isolado) — externalId = website id do Umami
   POSTIZ // externalId = group/customer id no Postiz; config controla rollout LEGACY/POSTIZ
+  BOLTEN // externalId = project_id da Bolten, validado na API antes de gravar; somente leitura na Bolten
 }
 
 enum IntegrationStatus {

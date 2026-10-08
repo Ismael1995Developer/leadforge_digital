@@ -1,12 +1,16 @@
-# Integração Bolten — adapter somente leitura (PR 1)
+# Integração Bolten — somente leitura (PR 1 e PR 2)
 
-Base da integração LeadForge ↔ Bolten. Este PR só **lê** a API da Bolten:
-projetos, módulos de um projeto e a estrutura dinâmica de Contacts e
-Opportunities. Não há escrita, vínculo com cliente, sincronização, cobrança,
-licença, usuários ou ferramentas. O objetivo é confirmar a documentação na
-prática antes de qualquer operação de escrita.
+Base da integração LeadForge ↔ Bolten. Até aqui a LeadForge só **lê** a API
+da Bolten: projetos, módulos de um projeto e a estrutura dinâmica de
+Contacts e Opportunities (PR 1, adapter), e vincula cada cliente a um
+projeto (PR 2, ver [Vínculo Cliente ↔ Projeto](#vínculo-cliente--projeto-pr-2)).
+Não há escrita na Bolten, sincronização, cobrança, licença, usuários ou
+ferramentas. O objetivo é confirmar a documentação na prática antes de
+qualquer operação de escrita.
 
-Código: `src/lib/integracoes/bolten/`. Teste real: `scripts/bolten-smoke.ts`.
+Código: `src/lib/integracoes/bolten/` (adapter) e
+`src/lib/integracoes/bolten-link.ts` (vínculo). Teste real:
+`scripts/bolten-smoke.ts`.
 
 ## Fonte da verdade
 
@@ -241,22 +245,114 @@ O que o teste precisa responder:
 
 ### Resultados
 
-**Pendente** — sem chave e sem projeto demo disponíveis em 2026-10-07. O PR
-não depende disso; a escrita (PRs seguintes) depende.
+**Parcial** — passos 2 e 3 feitos em 2026-10-07 com a chave da LeadForge
+(só GET). Não há projeto "demo" na conta; os módulos foram lidos de um
+projeto existente. Os schemas de Contacts e Opportunities (passos 4 e 5)
+continuam pendentes — a escrita (PRs seguintes) depende deles.
 
-| Data | Passo | Resultado | Divergência da doc |
-| ---- | ----- | --------- | ------------------ |
-| —    | —     | —         | —                  |
+| Data       | Passo                 | Resultado                                                                                              | Divergência da doc |
+| ---------- | --------------------- | ------------------------------------------------------------------------------------------------------ | ------------------ |
+| 2026-10-07 | 2. projetos           | 5 itens, total 5; Zod aceitou; sem `truncated`; sem 429                                                | nenhuma            |
+| 2026-10-07 | 3. módulos (1 projeto) | 8 itens, total 8; Zod aceitou; sem `truncated`                                                        | nenhuma            |
+| 2026-10-07 | vínculo pela tela      | lista real exibida; vínculo gravado e removido no banco de teste; nenhuma escrita na Bolten            | —                  |
+
+`category` observadas nos módulos: `automation`, `whatsapp`, `conversions`,
+`chatbot`, `product_management`, `task_management`,
+`opportunity_management` (Funil de vendas) e `contact_management`
+(Contatos). É evidência de UM projeto: antes de gravar ids de módulo
+(PR seguinte), confirmar que cada projeto tem no máximo um módulo de cada
+categoria.
+
+## Vínculo Cliente ↔ Projeto (PR 2)
+
+Cada cliente da LeadForge pode ser ligado a um projeto da Bolten. O vínculo
+mora em `ClientIntegration` com plataforma `BOLTEN` — nenhuma tabela nova.
+
+| Campo          | Conteúdo                                                        |
+| -------------- | --------------------------------------------------------------- |
+| `externalId`   | `project_id` da Bolten, confirmado na lista real antes de gravar |
+| `externalName` | nome do projeto, lido da Bolten (nunca do navegador)            |
+| `status`       | `CONNECTED` ao vincular                                         |
+| `config`       | só `{ validatedAt }`: quando o projeto foi confirmado na Bolten |
+
+Os ids dos módulos de Contacts e Opportunities **não** são gravados: os
+valores de `category` que os identificam ainda não foram confirmados no teste
+real, e deduzir pelo nome seria frágil. Entram quando forem usados.
+
+### Unicidade
+
+- Um vínculo por cliente: o unique `(clientId, platform)` que já existia.
+  Vínculo removido é soft delete; religar revive a mesma linha.
+- Um cliente por projeto: índice parcial
+  `ClientIntegration_bolten_project_key` em `externalId` onde
+  `platform = 'BOLTEN'` e `deletedAt IS NULL` — o mesmo desenho da Postiz.
+  Removido o vínculo, o projeto fica livre para outro cliente. A unicidade é
+  global (a chave Bolten é uma só, da LeadForge), não por tenant.
+- A checagem antes de gravar dá a mensagem; o índice é o árbitro da corrida
+  (violação vira 409).
+
+### Segurança
+
+- Todas as ações exigem `requireAdmin`; o estado é visível a qualquer
+  usuário autenticado (sem ações). Chave de API de agente não gerencia.
+- O cliente é carregado por id + tenant + espaço da **sessão**; cliente de
+  outro tenant ou espaço responde 404 sem consultar a Bolten.
+- O `projectId` do navegador só é gravado se aparecer na resposta real de
+  `listProjects()`. Id malformado é recusado antes de qualquer rede; id que
+  não está na lista é recusado. Com a lista truncada e o projeto fora dela, a
+  LeadForge recusa em vez de aceitar sem confirmar.
+- A tela não tem campo livre de id: só a lista lida da Bolten. Projeto de
+  outro cliente aparece indisponível, sem dizer de qual cliente.
+- A rota genérica de integrações não lê nem grava `BOLTEN`: o `PUT` tem lista
+  fechada de plataformas e o `DELETE` recusa `BOLTEN` (ele só exige login).
+- Log (scope `bolten`): cliente e project_id mascarado; nunca a chave nem o
+  header `Authorization`.
+
+### Rotas
+
+| Método | Rota                                         | Acesso | O que faz                               |
+| ------ | -------------------------------------------- | ------ | --------------------------------------- |
+| GET    | `/api/painel/clientes/[id]/bolten`           | login  | Estado do vínculo (só banco)            |
+| GET    | `/api/painel/clientes/[id]/bolten/projects`  | admin  | Projetos da conta, marcando os vinculados |
+| POST   | `/api/painel/clientes/[id]/bolten/link`      | admin  | Vincula ou troca (`{ projectId }`)      |
+| DELETE | `/api/painel/clientes/[id]/bolten/link`      | admin  | Remove o vínculo só na LeadForge        |
+
+Falha da Bolten vira erro HTTP com a mensagem fixa do adapter: 429 no
+limite de requisições, 400 em parâmetro recusado e 503 nos demais
+(credencial, indisponível, resposta inesperada).
+
+### Como vincular e desvincular
+
+Na ficha do cliente, aba **Integrações**, seção **Bolten**:
+
+- **Conectar / Trocar vínculo**: a tela lê os projetos da Bolten e o admin
+  escolhe um da lista. Trocar libera o projeto anterior.
+- **Desvincular**: remove o vínculo só na LeadForge (soft delete). Não chama
+  a Bolten — o projeto, os contatos e as oportunidades lá não mudam.
+
+Sem `BOLTEN_API_KEY` a seção avisa que a integração está desabilitada e não
+oferece conectar; o vínculo já gravado continua visível e pode ser removido.
+Nenhuma operação deste PR escreve na Bolten.
+
+### Migrations e reversão
+
+`20261007210000_bolten_platform` acrescenta `BOLTEN` ao enum
+`IntegrationPlatform`; `20261007210100_bolten_project_unique` cria o índice
+parcial (separadas porque o Postgres não usa valor novo de enum na mesma
+transação). Ambas aditivas, sem tocar dados.
+
+Reversão: remover o código; se for preciso desfazer no banco, soft delete
+dos vínculos (`deletedAt`) e `DROP INDEX "ClientIntegration_bolten_project_key"`.
+O valor `BOLTEN` do enum pode ficar: o Postgres não remove valor de enum sem
+recriar o tipo, e um valor sem uso não afeta nada.
 
 ## Fora deste PR (fases seguintes, separadas)
 
-1. Vínculo cliente ↔ projeto: `ClientIntegration` com plataforma `BOLTEN`
-   (migration aditiva), escopado por tenant e espaço.
-2. Catálogo: `ExternalAddon` das ferramentas Bolten ligados aos combos.
-3. Estado de licença calculado na LeadForge + fila de ações manuais na
+1. Catálogo: `ExternalAddon` das ferramentas Bolten ligados aos combos.
+2. Estado de licença calculado na LeadForge + fila de ações manuais na
    Bolten (a API não ativa nem desativa projeto).
-4. Reconciliação somente leitura (projetos e módulos × vínculos).
-5. CRM espelho (Contacts/Opportunities), só se aprovado e depois do teste
+3. Reconciliação somente leitura (projetos e módulos × vínculos).
+4. CRM espelho (Contacts/Opportunities), só se aprovado e depois do teste
    real, com idempotência e o resultado incerto tratado como na Postiz.
 
 Bloqueio de cliente, plano, usuários e ferramentas **via API** só quando a

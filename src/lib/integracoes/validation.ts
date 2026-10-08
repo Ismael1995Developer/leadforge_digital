@@ -60,3 +60,11 @@ export const integrationConnectionTestSchema = z
     platform: z.literal("UMAMI"),
   })
   .strict();
+
+/** Vínculo Bolten: só o project_id escolhido na lista — o servidor confere
+ *  na API da Bolten antes de gravar. */
+export const boltenLinkSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(64),
+  })
+  .strict();

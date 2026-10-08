@@ -24,6 +24,7 @@ import {
   type ConfigurableIntegrationPlatform,
   type IntegrationStatus,
 } from "@/lib/integracoes/types";
+import { BoltenSection } from "./BoltenSection";
 import { PostizSection } from "./PostizSection";
 
 const PLATFORM_ICON: Record<
@@ -425,6 +426,7 @@ export function IntegracoesTab({ clientId }: { clientId: string }) {
       </div>
 
       <PostizSection clientId={clientId} />
+      <BoltenSection clientId={clientId} />
     </div>
   );
 }

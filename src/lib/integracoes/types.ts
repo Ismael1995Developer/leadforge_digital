@@ -13,12 +13,12 @@ import type {
 
 export type { IntegrationPlatform, IntegrationStatus };
 
-/** Plataformas editáveis na ficha genérica. POSTIZ usa fluxo próprio porque
- * o ID do grupo é validado na API do provider e não deve ser digitado como
- * uma integração social comum. */
+/** Plataformas editáveis na ficha genérica. POSTIZ e BOLTEN usam fluxo
+ * próprio porque o ID externo é validado na API do provider e não deve ser
+ * digitado como uma integração social comum. */
 export type ConfigurableIntegrationPlatform = Exclude<
   IntegrationPlatform,
-  "POSTIZ"
+  "POSTIZ" | "BOLTEN"
 >;
 
 /** Ordem de exibição das plataformas na aba. */

@@ -8,7 +8,7 @@
 
 import { prisma } from "@/lib/prisma";
 import type { ClientIntegration, Prisma } from "@prisma/client";
-import { NotFoundError } from "@/lib/api";
+import { BadRequestError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getClient } from "@/lib/clientes/repository";
@@ -124,6 +124,13 @@ export async function deleteIntegration(
   clientId: string,
   platform: string,
 ): Promise<void> {
+  // O vínculo Bolten só se desfaz pela rota própria, que exige admin; esta
+  // rota genérica aceita qualquer usuário autenticado.
+  if (platform === "BOLTEN") {
+    throw new BadRequestError(
+      "O vínculo Bolten é removido pela seção Bolten da aba Integrações.",
+    );
+  }
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
   const existing = await prisma.clientIntegration.findFirst({

@@ -42,6 +42,8 @@ export function DistribuicaoModal({
   const [base, setBase] = useState<Base>("month");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 403: falta de permissão é explicada como tal, não como "erro". */
+  const [denied, setDenied] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -52,9 +54,19 @@ export function DistribuicaoModal({
           setSummary(j);
           // Pré-seleciona a base que tem valor: mês se >0, senão acumulado.
           setBase(j.lucroMes > 0 ? "month" : "accumulated");
-        } else {
-          setError("Não foi possível carregar o resumo.");
+          return;
         }
+        const j = await res.json().catch(() => null);
+        if (res.status === 403) {
+          setDenied(
+            j?.error ||
+              "Distribuição de lucro é restrita ao responsável pela conta e a quem ele liberar.",
+          );
+        } else {
+          setError(j?.error || "Não foi possível carregar o resumo.");
+        }
+      } catch {
+        setError("Não foi possível carregar o resumo — verifique a conexão.");
       } finally {
         setLoading(false);
       }
@@ -102,6 +114,15 @@ export function DistribuicaoModal({
     <Modal title="Distribuir lucro aos sócios" onClose={onClose}>
       {loading ? (
         <p className="text-sm text-navy-100/50">Carregando resumo...</p>
+      ) : denied ? (
+        <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
+          <p className="font-medium">Sem permissão</p>
+          <p className="mt-1 text-amber-100/80">{denied}</p>
+          <p className="mt-2 text-xs text-amber-100/60">
+            O responsável pela conta libera em Configurações › Usuários › Acesso
+            ao Financeiro.
+          </p>
+        </div>
       ) : !summary ? (
         <p className="text-sm text-red-300">
           {error || "Resumo indisponível."}

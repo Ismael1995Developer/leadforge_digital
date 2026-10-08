@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { handleApiError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
 import {
   generatePartnerPayouts,
+  listTenantPartners,
   type PayoutBase,
 } from "@/lib/vinculos/repository";
 import {
@@ -42,10 +42,7 @@ export async function GET() {
       getRealizedProfit({ space, month, year, tenantId }),
       getDistributableProfit(space, tenantId),
       getCashBalance(space, tenantId),
-      prisma.userSpaceRole.findMany({
-        where: { space, tipo: "SOCIO" },
-        include: { user: { select: { name: true } } },
-      }),
+      listTenantPartners(space, tenantId),
     ]);
 
     const socios = roles

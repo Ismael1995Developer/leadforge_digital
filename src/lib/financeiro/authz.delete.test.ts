@@ -26,6 +26,7 @@ function acesso(
     space: SPACES.marketing,
     master: false,
     owner: false,
+    grants: new Set(),
     sensitive: false,
     ...extra,
   };
@@ -59,10 +60,18 @@ describe("assertCanDeleteInvoice", () => {
     ).toThrow(ForbiddenError);
   });
 
-  it("colaborador não exclui", () => {
+  it("colaborador não exclui — nem com escrita concedida no Financeiro", () => {
     expect(() =>
       assertCanDeleteInvoice(
         acesso({ id: "u3", role: "colaborador", via: "session" }),
+      ),
+    ).toThrow(/Cancelar com motivo/);
+    expect(() =>
+      assertCanDeleteInvoice(
+        acesso(
+          { id: "u4", role: "colaborador", via: "session" },
+          { grants: new Set(["READ", "WRITE"]) },
+        ),
       ),
     ).toThrow(/Cancelar com motivo/);
   });

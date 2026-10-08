@@ -21,7 +21,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     // PR9B: access.user.id é o ator persistido na trilha (invoice.paid_manually) —
     // sempre resolvido da sessão aqui, nunca aceito do corpo da requisição.
-    const access = await requireFinance("write");
+    // Aceita a chave de agente com concessão de escrita no espaço.
+    const access = await requireFinance("write", { apiKey: true });
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const parsed = payInvoiceSchema.safeParse(body ?? {});

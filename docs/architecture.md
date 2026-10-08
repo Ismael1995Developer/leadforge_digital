@@ -150,7 +150,8 @@ Três distinções que a regra pressupõe:
 1. **Disponibilizar ≠ autorizar.** A flag controla a VISIBILIDADE (nav e
    página). Quem autoriza continua sendo o guard de cada domínio — papel,
    tenant e espaço. O Financeiro, por exemplo, segue recusando colaborador
-   mesmo com o módulo à vista (`lib/financeiro/authz.ts`). Esconder aba nunca
+   mesmo com o módulo à vista, salvo concessão explícita do dono
+   (`lib/financeiro/authz.ts`, `access-grants.ts`). Esconder aba nunca
    foi controle de acesso: a maioria das rotas de painel já era alcançável por
    URL em qualquer espaço, e o que impede o vazamento é o filtro
    `tenantId` + `space` que todo repositório aplica.
@@ -251,6 +252,17 @@ padrão:
 - nunca atravessa `requireAdmin`, `requireMasterAdmin`, `requireTenantAdmin`
   nem as rotas da própria conta (`/api/painel/conta/*`, com
   `requireSessionAuth`); páginas `/dashboard` seguem exigindo login.
+
+**Acesso delegado ao Financeiro (decisão do proprietário, 2026-10-08).** O
+dono da conta concede, por usuário (pessoa ou agente) e por espaço, ver /
+lançar / salários-pró-labore-distribuição (`FinanceAccessGrant`,
+`src/lib/financeiro/access-grants.ts`; tela em Configurações → Usuários →
+Acesso ao Financeiro). `requireFinance` (`src/lib/financeiro/authz.ts`) soma a
+concessão ao papel de quem entra com login; pela chave, vale SÓ a concessão e
+só nas rotas marcadas `{ apiKey: true }` — lançamentos (`GET`/`POST`/`PATCH`)
+e pagamento. Cobrança, recorrentes, adiar, fechamento por horas e
+distribuição seguem recusando chave. A chave nunca exclui lançamento
+(`assertCanDeleteInvoice`). Concessão, revogação e escritas vão para a trilha.
 
 Como o agente chama a API: `docs/agentes-ia-api.md`.
 

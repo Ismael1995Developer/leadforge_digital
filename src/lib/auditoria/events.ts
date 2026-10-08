@@ -48,6 +48,8 @@ export const AUDIT_TYPES = [
   "BILLING_RUN_INVOICED",
   // Lançamentos do Financeiro (lib/financeiro) — sem valor no `changes`: a
   // trilha é lida por quem pode não ver remuneração.
+  "INVOICE_CREATED",
+  "INVOICE_UPDATED",
   "INVOICE_PAID",
   "INVOICE_CANCELLED",
   "INVOICE_DELETED",
@@ -111,6 +113,8 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   BILLING_RUN_FINALIZED: "Fechamento por horas finalizado",
   BILLING_RUN_CANCELLED: "Fechamento por horas cancelado",
   BILLING_RUN_INVOICED: "Cobrança gerada a partir do fechamento",
+  INVOICE_CREATED: "Lançamento criado",
+  INVOICE_UPDATED: "Lançamento alterado",
   INVOICE_PAID: "Pagamento de lançamento registrado",
   INVOICE_CANCELLED: "Lançamento cancelado",
   INVOICE_DELETED: "Lançamento excluído (duplicidade)",
@@ -175,6 +179,19 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "invoiceId",
     "invoiceStatus",
     "cancelReason",
+  ],
+  // Sem valor, valor pago, descrição, observação nem categoria: a trilha é
+  // lida por administradores que podem não ver remuneração, e o valor de um
+  // salário, o nome de quem recebe ou um "Folha de pagamento" vazariam aqui.
+  Invoice: [
+    "type",
+    "status",
+    "dueDate",
+    "paidAt",
+    "paymentMethod",
+    "lineType",
+    "recurring",
+    "clientId",
   ],
 };
 

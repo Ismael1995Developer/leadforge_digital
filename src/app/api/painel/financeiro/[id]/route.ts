@@ -19,7 +19,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   try {
-    const access = await requireFinance("read");
+    const access = await requireFinance("read", { apiKey: true });
     const { id } = await params;
     const invoice = await getInvoice(id, financeScope(access));
     if (!invoice) throw new NotFoundError("Lançamento não encontrado");
@@ -35,11 +35,12 @@ export async function GET(_req: NextRequest, { params }: Params) {
  * Cancelar: `{ canceled: true, cancelReason }` (contrato do painel da
  * Karine; `cancel: true` também é aceito). Motivo obrigatório; valores e
  * datas de pagamento ficam como estão, e grava quem cancelou e quando.
- * Cancelado não reabre.
+ * Cancelado não reabre. Aceita a chave de agente com concessão de escrita no
+ * espaço.
  */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    const access = await requireFinance("write");
+    const access = await requireFinance("write", { apiKey: true });
     const { id } = await params;
     const body = await req.json();
     const parsed = updateInvoiceSchema.safeParse(body);

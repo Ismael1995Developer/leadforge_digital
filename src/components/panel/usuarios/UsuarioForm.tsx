@@ -30,6 +30,7 @@ import {
 } from "@/lib/vinculos/types";
 import { CurrencyInput } from "@/components/panel/shared/CurrencyField";
 import { AgentApiKeysPanel } from "./AgentApiKeysPanel";
+import { FinanceAccessPanel } from "./FinanceAccessPanel";
 import { formatCurrencyValue } from "@/lib/currency";
 
 interface VinculoRow {
@@ -476,6 +477,15 @@ export function UsuarioForm({
             espaço.
           </p>
         </div>
+      )}
+
+      {/* Financeiro delegado (salários/pró-labore/lucro, escopo da chave do
+          agente). Só na edição: concede sobre o cadastro já salvo. */}
+      {initial && (
+        <FinanceAccessPanel
+          userId={initial.id}
+          isAdmin={!isAi && initial.role === "admin"}
+        />
       )}
 
       {/* Vínculos profissionais — independente do controle de acesso acima

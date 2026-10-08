@@ -473,10 +473,18 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
             <button
               type="button"
               onClick={() => setShowDistribuicao(true)}
-              title="Distribuir lucro aos sócios (por lucro do mês ou lucro acumulado)"
+              title={
+                stats?.partial
+                  ? "Restrito ao responsável pela conta e a quem ele liberar"
+                  : "Distribuir lucro aos sócios (por lucro do mês ou lucro acumulado)"
+              }
               className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
             >
-              <Users className="h-4 w-4" />
+              {stats?.partial ? (
+                <Lock className="h-4 w-4" />
+              ) : (
+                <Users className="h-4 w-4" />
+              )}
               Distribuir lucro
             </button>
           )}
@@ -511,9 +519,10 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           remuneração recebe números que a excluem, e precisa saber disso. */}
       {stats?.partial && (
         <p className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-amber-200/90">
-          Estes números não incluem salários nem distribuição de lucro — eles
-          são restritos a quem responde pela conta. Os totais abaixo são
-          parciais.
+          Estes números não incluem salários, pró-labore nem distribuição de
+          lucro — eles são restritos ao responsável pela conta e a quem ele
+          liberar (Configurações › Usuários › Acesso ao Financeiro). Os totais
+          abaixo são parciais.
         </p>
       )}
 

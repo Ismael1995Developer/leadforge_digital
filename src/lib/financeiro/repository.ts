@@ -43,7 +43,7 @@ import { startOfDay as startOfToday } from "@/lib/shared/dates";
 import { logError, logWarn } from "@/lib/observability/logger";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { recordActivity } from "@/lib/auditoria/repository";
-import type { AuditChange } from "@/lib/auditoria/events";
+import { diffFields, type AuditChange } from "@/lib/auditoria/events";
 
 /** Quem fez a ação — sempre resolvido da sessão (ou da chave) pelo chamador. */
 export interface FinanceActor {
@@ -58,7 +58,12 @@ export interface FinanceActor {
  */
 async function auditInvoice(
   inv: { id: string; tenantId: string; space: string },
-  type: "INVOICE_PAID" | "INVOICE_CANCELLED" | "INVOICE_DELETED",
+  type:
+    | "INVOICE_CREATED"
+    | "INVOICE_UPDATED"
+    | "INVOICE_PAID"
+    | "INVOICE_CANCELLED"
+    | "INVOICE_DELETED",
   actor: FinanceActor | undefined,
   changes: AuditChange[],
 ): Promise<void> {
@@ -73,6 +78,54 @@ async function auditInvoice(
     entityId: inv.id,
     changes,
   });
+}
+
+/** Comparável de um lançamento para a trilha: datas como dia, sem valor. */
+function auditFacts(i: InvoiceDTO): Record<string, unknown> {
+  return {
+    type: i.type,
+    status: i.status,
+    dueDate: i.dueDate.slice(0, 10),
+    paidAt: i.paidAt ? i.paidAt.slice(0, 10) : null,
+    paymentMethod: i.paymentMethod,
+    lineType: i.lineType,
+    recurring: i.recurring,
+    clientId: i.clientId,
+  };
+}
+
+/**
+ * O que a edição mudou, para a trilha. Campos da allowlist com antes e
+ * depois; valor, valor pago e descrição só como "alterado" — o quê mudou
+ * fica registrado, o conteúdo não.
+ */
+function invoiceEditChanges(before: InvoiceDTO, after: InvoiceDTO) {
+  const changes = diffFields("Invoice", auditFacts(before), auditFacts(after));
+  const marca = (field: string, mudou: boolean) =>
+    mudou ? [{ field, from: null, to: "alterado" }] : [];
+  return [
+    ...changes,
+    ...marca("amount", before.amount !== after.amount),
+    ...marca("paidAmount", before.paidAmount !== after.paidAmount),
+    ...marca("description", before.description !== after.description),
+  ];
+}
+
+/**
+ * Trilha do lançamento criado pela tela ou pela chave de agente — em nome de
+ * quem fez. As origens automáticas (proposta, contrato, recorrência, folha)
+ * chamam `createInvoice` direto e não passam por aqui.
+ */
+export async function recordInvoiceCreated(
+  invoice: InvoiceDTO,
+  actor: FinanceActor,
+): Promise<void> {
+  await auditInvoice(
+    invoice,
+    "INVOICE_CREATED",
+    actor,
+    diffFields("Invoice", {}, auditFacts(invoice)),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +475,11 @@ export async function updateInvoice(
     await auditInvoice(i, "INVOICE_CANCELLED", actor, [
       { field: "status", from: existing.status, to: "CANCELLED" },
     ]);
+  } else {
+    const changes = invoiceEditChanges(existing, toInvoiceDTO(i));
+    if (changes.length) {
+      await auditInvoice(i, "INVOICE_UPDATED", actor, changes);
+    }
   }
 
   // Edição que muda o que compõe o custo (valor, vencimento, cancelamento,

@@ -152,6 +152,23 @@ export async function replaceUserSpaceRoles(
   return results;
 }
 
+/**
+ * Sócios do espaço DENTRO do tenant. `UserSpaceRole` não tem `tenantId` (o
+ * vínculo é da pessoa, por espaço): o tenant se prova pelo vínculo ativo da
+ * pessoa com ele. Sem isso, o resumo e a distribuição de um tenant listariam
+ * — e lançariam pagamento para — sócios de outro tenant com o mesmo espaço.
+ */
+export async function listTenantPartners(space: string, tenantId: string) {
+  return prisma.userSpaceRole.findMany({
+    where: {
+      space,
+      tipo: "SOCIO",
+      user: { tenantMemberships: { some: { tenantId, active: true } } },
+    },
+    include: { user: { select: { name: true } } },
+  });
+}
+
 /** Base de cálculo da distribuição de lucro aos sócios. */
 export type PayoutBase =
   | { mode: "month"; year: number; month: number }
@@ -184,9 +201,7 @@ export async function generatePartnerPayouts(
       : await getDistributableProfit(space, tenantId);
   if (profit <= 0) return 0;
 
-  const socios = await prisma.userSpaceRole.findMany({
-    where: { space, tipo: "SOCIO" },
-  });
+  const socios = await listTenantPartners(space, tenantId);
   if (!socios.length) return 0;
 
   // Marcador do período distribuído, gravado no início da descrição (a fatura

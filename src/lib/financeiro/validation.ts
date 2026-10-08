@@ -205,6 +205,18 @@ export const payInvoiceSchema = z
     }
   });
 
+/**
+ * Corpo de `PUT /api/painel/usuarios/[id]/acesso-financeiro`: o conjunto
+ * COMPLETO de capacidades daquele espaço (lista vazia revoga tudo). As regras
+ * de combinação ficam em `access-grants.ts` (`normalizeFinanceGrants`).
+ */
+export const setFinanceGrantsSchema = z.object({
+  space: z.string().trim().min(1, "Informe o espaço"),
+  capabilities: z
+    .array(z.enum(["READ", "WRITE", "SENSITIVE"]))
+    .max(3, "Capacidades demais"),
+});
+
 export type InvoiceCreateInput = z.infer<typeof createInvoiceSchema>;
 export type InvoiceUpdateInput = z.infer<typeof updateInvoiceSchema>;
 export type PayInvoiceInput = z.infer<typeof payInvoiceSchema>;

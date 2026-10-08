@@ -1,5 +1,5 @@
 /**
- * Autorização do Financeiro — política mínima e temporária.
+ * Autorização do Financeiro.
  *
  * Existe porque as rotas de `/api/painel/financeiro/*` eram protegidas só por
  * `requireAuth`: qualquer usuário com acesso ao espaço lia e escrevia
@@ -12,12 +12,19 @@
  * | Capacidade  | O que protege                                   |
  * |-------------|-------------------------------------------------|
  * | `read`      | ver lançamentos e saldos do espaço              |
- * | `write`     | criar, pagar, adiar, cobrar                     |
- * | `sensitive` | salário e distribuição de lucro entre sócios    |
+ * | `write`     | criar, pagar, adiar, cobrar, cancelar           |
+ * | `sensitive` | salário, pró-labore e distribuição de lucro     |
  *
- * NÃO é o RBAC da G2. Quando `PermissionGrant` existir, este módulo vira a
- * tradução de uma concessão — a superfície de chamada (`requireFinance`)
- * continua a mesma, e é por isso que ela é centralizada agora.
+ * De onde vem cada uma (2026-10-08):
+ * - PAPEL, para quem entra com login: dono e Master têm as três; administrador
+ *   operacional lê e escreve; colaborador nada — como sempre foi.
+ * - CONCESSÃO (`./access-grants.ts`), dada pelo dono por usuário e espaço:
+ *   soma ao papel. É o que deixa a conta do financeiro ver pró-labore sem ser
+ *   dona, e um colaborador operar o caixa de um espaço só.
+ * - CHAVE DE API de agente: SÓ a concessão — papel nunca vale pela chave — e
+ *   só nas rotas que aceitam chave explicitamente (`{ apiKey: true }`). As
+ *   demais rotas do Financeiro (cobrança, recorrentes, fechamento por horas,
+ *   distribuição) continuam recusando chave, mesmo com concessão.
  *
  * Regra que o briefing fixa e o código honra: ter acesso ao Space NÃO dá
  * acesso a salário nem a lucro.
@@ -30,6 +37,10 @@ import { getActiveSpace } from "@/lib/spaces/server";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import { getAdminAccess } from "@/lib/tenant/ownership";
 import { assertFinanceTenantId } from "./tenant";
+import {
+  activeFinanceGrants,
+  type FinanceGrantCapability,
+} from "./access-grants";
 import type { FinanceScope } from "./types";
 
 export type FinanceCapability = "read" | "write" | "sensitive";
@@ -41,7 +52,9 @@ export interface FinanceAccess {
   space: SpaceConfig;
   master: boolean;
   owner: boolean;
-  /** Pode ver salário e distribuição de lucro. */
+  /** Concessões ativas desta pessoa (ou agente) neste espaço. */
+  grants: Set<FinanceGrantCapability>;
+  /** Pode ver salário, pró-labore e distribuição de lucro. */
   sensitive: boolean;
 }
 
@@ -54,22 +67,53 @@ export interface FinanceAccess {
  * Quem protege é sempre `requireFinance`; esconder botão não é controle de
  * acesso.
  */
-async function getFinanceAccess(): Promise<FinanceAccess | null> {
+async function getFinanceAccess(user: AuthUser): Promise<FinanceAccess | null> {
+  const space = await getActiveSpace();
+  // Sem o módulo no espaço, nada a conceder: nem consulta concessão.
+  const grantsOf = (tenantId: string) =>
+    space.showFinance
+      ? activeFinanceGrants(tenantId, user.id, space.id)
+      : Promise.resolve(new Set<FinanceGrantCapability>());
+
+  if (user.via === "api-key") {
+    // Agente nunca administra (ver request-principal): sem dono, sem Master.
+    // O tenant é o DA CHAVE, já provado na autenticação — e reconferido aqui
+    // como o da sessão, para nenhuma consulta receber um tenant não visto.
+    if (!user.tenantId) return null;
+    const tenantId = await assertFinanceTenantId({
+      user,
+      tenantId: user.tenantId,
+      master: false,
+    });
+    const grants = await grantsOf(tenantId);
+    return {
+      user,
+      tenantId,
+      space,
+      master: false,
+      owner: false,
+      grants,
+      sensitive: grants.has("SENSITIVE"),
+    };
+  }
+
   const admin = await getAdminAccess();
   if (!admin) return null;
-  const space = await getActiveSpace();
   // Único ponto do módulo que confere o tenant no banco. O resultado desce
   // por parâmetro até as consultas — nenhuma delas volta a perguntar.
   const tenantId = await assertFinanceTenantId(admin);
+  const grants = await grantsOf(tenantId);
   return {
     user: admin.user,
     tenantId,
     space,
     master: admin.master,
     owner: admin.owner,
-    // Salário e lucro ficam com quem responde pela conta. Administrador
-    // operacional toca o caixa do dia a dia, não a remuneração de sócio.
-    sensitive: admin.master || admin.owner,
+    grants,
+    // Salário e lucro ficam com quem responde pela conta — e com quem ela
+    // liberar. Administrador operacional toca o caixa do dia a dia, não a
+    // remuneração de sócio, a menos que o dono conceda.
+    sensitive: admin.master || admin.owner || grants.has("SENSITIVE"),
   };
 }
 
@@ -82,6 +126,13 @@ async function getFinanceAccess(): Promise<FinanceAccess | null> {
  */
 export function financeScope(access: FinanceAccess): FinanceScope {
   return { tenantId: access.tenantId, canSeeSensitive: access.sensitive };
+}
+
+/** Acesso sem lançar — para os booleanos abaixo, que só escondem valor. */
+async function peekFinanceAccess(): Promise<FinanceAccess | null> {
+  const user = await requireAuth().catch(() => null);
+  if (!user?.id) return null;
+  return getFinanceAccess(user).catch(() => null);
 }
 
 /**
@@ -97,8 +148,8 @@ export function financeScope(access: FinanceAccess): FinanceScope {
  * Falha fechada: sem sessão utilizável, `false`.
  */
 export async function canSeeFinanceSensitive(): Promise<boolean> {
-  const access = await getFinanceAccess().catch(() => null);
-  return access?.sensitive ?? false;
+  const access = await peekFinanceAccess();
+  return access ? permitido(access, "sensitive") : false;
 }
 
 /**
@@ -109,29 +160,38 @@ export async function canSeeFinanceSensitive(): Promise<boolean> {
  * Falha fechada: sem sessão utilizável, `false`.
  */
 export async function canReadFinance(): Promise<boolean> {
-  const access = await getFinanceAccess().catch(() => null);
+  const access = await peekFinanceAccess();
   return access ? permitido(access, "read") : false;
 }
 
-/** `true` quando o perfil pode operar o caixa (ler/escrever lançamento). */
-function podeOperar(access: FinanceAccess): boolean {
-  // Administrador operacional mantém o Financeiro do dia a dia: é o trabalho
-  // dele, e tirá-lo quebraria contas a pagar/receber. Colaborador não entra —
-  // hoje entrava só por ter acesso ao espaço.
+/**
+ * Pelo PAPEL (só com login): dono, Master e administrador operam o caixa.
+ * Administrador operacional mantém o Financeiro do dia a dia: é o trabalho
+ * dele, e tirá-lo quebraria contas a pagar/receber. Colaborador não entra
+ * pelo papel — só por concessão. Pela chave, papel nunca vale.
+ */
+function operaPeloPapel(access: FinanceAccess): boolean {
+  if (access.user.via === "api-key") return false;
   return access.master || access.owner || access.user.role === "admin";
 }
 
 function permitido(access: FinanceAccess, cap: FinanceCapability): boolean {
   if (!access.space.showFinance) return false;
-  if (cap === "sensitive") return access.sensitive;
-  return podeOperar(access);
+  const le =
+    operaPeloPapel(access) ||
+    access.grants.has("READ") ||
+    access.grants.has("WRITE");
+  if (cap === "read") return le;
+  if (cap === "write")
+    return operaPeloPapel(access) || access.grants.has("WRITE");
+  return access.sensitive && le;
 }
 
 /**
  * Excluir lançamento (exclusão lógica) é a saída para DUPLICIDADE — o resto
  * se cancela com motivo. Decisão do proprietário (2026-10-08): só dono,
- * Master ou administrador, LOGADOS. Chave de agente nunca exclui, ainda que
- * venha a ter escrita no Financeiro. Chamar depois de `requireFinance("write")`.
+ * Master ou administrador, LOGADOS. Concessão de escrita não basta, e chave
+ * de agente nunca exclui. Chamar depois de `requireFinance("write")`.
  */
 export function assertCanDeleteInvoice(access: FinanceAccess): void {
   if (access.user.via === "api-key") {
@@ -139,28 +199,53 @@ export function assertCanDeleteInvoice(access: FinanceAccess): void {
       "Chave de API não exclui lançamentos — cancele com motivo.",
     );
   }
-  if (!podeOperar(access)) {
+  if (!operaPeloPapel(access)) {
     throw new ForbiddenError(
       "Só o responsável pela conta ou um administrador exclui lançamento duplicado. Use “Cancelar com motivo”.",
     );
   }
 }
 
+function mensagemDeRecusa(
+  access: FinanceAccess,
+  cap: FinanceCapability,
+  rotaAceitaChave: boolean,
+): string {
+  if (access.user.via === "api-key") {
+    if (!rotaAceitaChave)
+      return "Esta rota do Financeiro não aceita chave de API.";
+    if (cap === "sensitive")
+      return "Salários, pró-labore e distribuição de lucro exigem permissão concedida a este agente pelo responsável pela conta.";
+    return "Esta chave não tem acesso ao Financeiro deste espaço — peça ao responsável pela conta.";
+  }
+  if (cap === "sensitive")
+    return "Salários, pró-labore e distribuição de lucro são restritos ao responsável pela conta e a quem ele liberar.";
+  return "Você não tem acesso ao Financeiro deste espaço.";
+}
+
 /**
  * Exige a capacidade pedida. Sem sessão é 401; sem permissão é 403, e a
  * recusa entra na trilha — tentativa negada em dado financeiro é justamente
  * o que se quer enxergar depois.
+ *
+ * `apiKey: true` marca a rota como aceita pela chave de agente (lista curta e
+ * explícita: lançamentos e pagamento — ver `docs/agentes-ia-api.md`). Sem
+ * isso, a chave é recusada aqui mesmo com concessão.
  */
 export async function requireFinance(
   cap: FinanceCapability,
+  opts: { apiKey?: boolean } = {},
 ): Promise<FinanceAccess> {
   // `requireAuth` primeiro: sem sessão a resposta é "quem é você?" (401), não
-  // "você não pode" (403).
-  await requireAuth();
-  const access = await getFinanceAccess();
+  // "você não pode" (403). Chamado UMA vez: pela chave, cada chamada conta no
+  // limite por minuto.
+  const user = await requireAuth();
+  const access = await getFinanceAccess(user);
   if (!access) throw new ForbiddenError();
 
-  if (!permitido(access, cap)) {
+  const rotaAceitaChave = opts.apiKey === true;
+  const chaveFora = user.via === "api-key" && !rotaAceitaChave;
+  if (chaveFora || !permitido(access, cap)) {
     await recordActivity({
       tenantId: access.tenantId,
       userId: access.user.id,
@@ -170,18 +255,15 @@ export async function requireFinance(
       module: "configuracoes",
       entity: "Financeiro",
       result: "DENIED",
-      // Só o necessário para investigar: quem tentou o quê. Nunca valor,
-      // nunca dado bancário.
+      // Só o necessário para investigar: quem tentou o quê, e por onde.
+      // Nunca valor, nunca dado bancário.
       changes: [
         { field: "capacidade", from: null, to: cap },
         { field: "papel", from: null, to: access.user.role ?? "?" },
+        { field: "via", from: null, to: user.via ?? "session" },
       ],
     });
-    throw new ForbiddenError(
-      cap === "sensitive"
-        ? "Salários e distribuição de lucro são restritos ao responsável pela conta."
-        : "Você não tem acesso ao Financeiro deste espaço.",
-    );
+    throw new ForbiddenError(mensagemDeRecusa(access, cap, rotaAceitaChave));
   }
 
   return access;

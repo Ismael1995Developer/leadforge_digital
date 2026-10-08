@@ -4,6 +4,7 @@ import {
   listInvoices,
   createInvoice,
   getFinanceStats,
+  recordInvoiceCreated,
 } from "@/lib/financeiro/repository";
 import { createInvoiceSchema } from "@/lib/financeiro/validation";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
@@ -19,9 +20,12 @@ export const maxDuration = 60;
 const TYPES: InvoiceType[] = ["RECEIVABLE", "PAYABLE"];
 const STATUSES: InvoiceStatus[] = ["PENDING", "PAID", "CANCELLED"];
 
+// Lançamentos aceitam a chave de agente (com concessão no espaço): ler,
+// criar e — em `[id]` e `[id]/pagar` — editar, cancelar e pagar. Ver
+// `docs/agentes-ia-api.md`.
 export async function GET(req: NextRequest) {
   try {
-    const access = await requireFinance("read");
+    const access = await requireFinance("read", { apiKey: true });
     const { searchParams } = new URL(req.url);
     const q = searchParams.get("q")?.trim() || undefined;
     const typeParam = searchParams.get("type");
@@ -55,7 +59,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const access = await requireFinance("write");
+    const access = await requireFinance("write", { apiKey: true });
     const body = await req.json();
     const parsed = createInvoiceSchema.safeParse(body);
     if (!parsed.success) {
@@ -74,6 +78,13 @@ export async function POST(req: NextRequest) {
       undefined,
       access.tenantId,
     );
+    // Lançamento feito pela tela ou pela chave entra na trilha em nome de
+    // quem fez. As origens automáticas (proposta, contrato, recorrência)
+    // chamam `createInvoice` direto e têm a própria trilha.
+    await recordInvoiceCreated(invoice, {
+      id: access.user.id,
+      name: access.user.name,
+    });
     return NextResponse.json({ invoice }, { status: 201 });
   } catch (error) {
     return handleApiError(error);

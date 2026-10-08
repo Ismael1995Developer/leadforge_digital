@@ -101,6 +101,37 @@ model UserApiKey {
   @@index([tenantId, userId])
 }
 
+/// Capacidade delegável no Financeiro. Espelha `FinanceCapability` de
+/// src/lib/financeiro/authz.ts: WRITE inclui ler; SENSITIVE (salário,
+/// pró-labore, distribuição de lucro) só vale junto de READ ou WRITE.
+enum FinanceGrantCapability {
+  READ
+  WRITE
+  SENSITIVE
+}
+
+/// Concessão de acesso ao Financeiro a um usuário — pessoa ou agente de IA —
+/// num espaço. Decisão do proprietário, 2026-10-08: só o dono da conta (ou
+/// Master) concede e revoga, por espaço, e tudo vai para a trilha. Revogar é
+/// definitivo (`revokedAt`); a linha fica como histórico. Uma concessão ATIVA
+/// por (tenant, usuário, espaço, capacidade) — índice parcial único, só na
+/// migration (o Prisma não representa índice com WHERE). Soft-FK em `userId`:
+/// o histórico sobrevive à exclusão do usuário. Ver
+/// src/lib/financeiro/access-grants.ts.
+model FinanceAccessGrant {
+  id          String                 @id @default(cuid())
+  tenantId    String
+  userId      String
+  space       String
+  capability  FinanceGrantCapability
+  grantedById String
+  grantedAt   DateTime               @default(now())
+  revokedAt   DateTime?
+  revokedById String?
+
+  @@index([tenantId, userId, space])
+}
+
 // ---------- SAAS / MULTI-TENANT ----------
 // Tenant é a fronteira de isolamento dos dados. O tenant legado é criado pela
 // migration da Fase 1 e os usuários atuais recebem membership nele.

@@ -128,6 +128,25 @@ function permitido(access: FinanceAccess, cap: FinanceCapability): boolean {
 }
 
 /**
+ * Excluir lançamento (exclusão lógica) é a saída para DUPLICIDADE — o resto
+ * se cancela com motivo. Decisão do proprietário (2026-10-08): só dono,
+ * Master ou administrador, LOGADOS. Chave de agente nunca exclui, ainda que
+ * venha a ter escrita no Financeiro. Chamar depois de `requireFinance("write")`.
+ */
+export function assertCanDeleteInvoice(access: FinanceAccess): void {
+  if (access.user.via === "api-key") {
+    throw new ForbiddenError(
+      "Chave de API não exclui lançamentos — cancele com motivo.",
+    );
+  }
+  if (!podeOperar(access)) {
+    throw new ForbiddenError(
+      "Só o responsável pela conta ou um administrador exclui lançamento duplicado. Use “Cancelar com motivo”.",
+    );
+  }
+}
+
+/**
  * Exige a capacidade pedida. Sem sessão é 401; sem permissão é 403, e a
  * recusa entra na trilha — tentativa negada em dado financeiro é justamente
  * o que se quer enxergar depois.

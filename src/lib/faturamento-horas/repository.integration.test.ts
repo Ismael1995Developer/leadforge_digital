@@ -1030,13 +1030,18 @@ describe("fatura vinculada ao fechamento", () => {
       SPACE,
       TENANT,
     );
+    // Desde 2026-10-08 cancelar exige motivo (cancelamento lógico, com
+    // autoria) — a regra vale para a fatura comum igual.
     const edited = await updateInvoice(
       inv.id,
-      { amount: 250, status: "CANCELLED" },
+      { amount: 250, status: "CANCELLED", cancelReason: "Lançada em dobro" },
       financeScope(),
+      { id: "user-teste", name: "Teste" },
     );
     expect(edited.amount).toBe(250);
     expect(edited.status).toBe("CANCELLED");
+    expect(edited.cancelReason).toBe("Lançada em dobro");
+    expect(edited.cancelledById).toBe("user-teste");
     await softDeleteInvoice(inv.id, financeScope());
     const row = await prisma.invoice.findUniqueOrThrow({
       where: { id: inv.id },

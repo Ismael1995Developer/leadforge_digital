@@ -46,12 +46,37 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   CANCELLED: "Cancelado",
 };
 
+/**
+ * Formas de pagamento registráveis à mão. Mesmos valores do painel da Karine,
+ * para o agente financeiro falar o mesmo contrato nas duas APIs.
+ */
+export const PAYMENT_METHODS = [
+  "pix",
+  "transferencia",
+  "dinheiro",
+  "boleto",
+  "cartao",
+  "cheque",
+] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  pix: "Pix",
+  transferencia: "Transferência",
+  dinheiro: "Dinheiro",
+  boleto: "Boleto",
+  cartao: "Cartão",
+  cheque: "Cheque",
+};
+
 export interface InvoiceDTO
   extends Omit<
     Invoice,
     | "amount"
     | "dueDate"
     | "paidAt"
+    | "paidAmount"
+    | "cancelledAt"
     | "chargeSentAt"
     | "createdAt"
     | "updatedAt"
@@ -60,6 +85,9 @@ export interface InvoiceDTO
   amount: number;
   dueDate: string;
   paidAt: string | null;
+  /** Valor pago acumulado; `null` num PAID = pago pelo valor integral. */
+  paidAmount: number | null;
+  cancelledAt: string | null;
   /** Quando a cobrança (link de pagamento) foi enviada ao cliente. */
   chargeSentAt: string | null;
   createdAt: string;
@@ -67,6 +95,10 @@ export interface InvoiceDTO
   deletedAt: string | null;
   /** Derivado: pendente e vencido. */
   overdue: boolean;
+  /** Derivado: pendente com parte já paga ("Pendente · Parcial"). */
+  partial: boolean;
+  /** Derivado: quanto falta pagar (0 fora de PENDING). */
+  remainingAmount: number;
   clientName?: string | null;
   /** Derivado: o cliente vinculado está bloqueado por inadimplência. */
   clientBillingBlocked?: boolean;
@@ -84,9 +116,13 @@ export interface FinanceStats {
   /** `true` quando os números excluem remuneração — a tela precisa dizer
    *  isso ao usuário em vez de chamar de "total". Ver getFinanceStats. */
   partial?: boolean;
+  /** Saldo em aberto das contas a receber (parcial conta só o que falta). */
   aReceber: number;
+  /** Valor efetivamente recebido, inclusive a parte paga de um parcial. */
   recebido: number;
+  /** Saldo em aberto das contas a pagar (parcial conta só o que falta). */
   aPagar: number;
+  /** Valor efetivamente pago, inclusive a parte paga de um parcial. */
   pago: number;
   emAtrasoCount: number;
   emAtrasoTotal: number;

@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useState, useRef } from "react";
 import {
   Wallet,
   Plus,
-  Trash2,
+  Ban,
   Check,
   RefreshCw,
   ArrowUp,
@@ -18,10 +18,12 @@ import {
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import { DistribuicaoModal } from "./DistribuicaoModal";
+import { PagamentoDialog } from "./PagamentoDialog";
+import { CancelarLancamentoDialog } from "./CancelarLancamentoDialog";
+import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { CobrancasView } from "./CobrancasView";
 import { FaturamentoHorasView } from "./FaturamentoHorasView";
 import {
-  INVOICE_STATUS_LABELS,
   INVOICE_LINE_TYPE_LABELS,
   type InvoiceDTO,
   type InvoiceType,
@@ -82,6 +84,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [yearFilter, setYearFilter] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
+  const [paying, setPaying] = useState<InvoiceDTO | null>(null);
+  const [cancelling, setCancelling] = useState<InvoiceDTO | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
   const [showDistribuicao, setShowDistribuicao] = useState(false);
@@ -130,11 +134,6 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     fetchData();
   }, [fetchData]);
 
-  const markPaid = async (id: string) => {
-    await fetch(`/api/painel/financeiro/${id}/pagar`, { method: "POST" });
-    fetchData();
-  };
-
   const flashCharge = (msg: string) => {
     setChargeMsg(msg);
     setTimeout(() => setChargeMsg(null), 5000);
@@ -179,18 +178,6 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       setChargingId(null);
     }
   };
-  const remove = async (id: string) => {
-    setEditing(null);
-    const res = await fetch(`/api/painel/financeiro/${id}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
-      const j = await res.json().catch(() => null);
-      flashCharge(j?.error || "Não foi possível excluir o lançamento.");
-    }
-    fetchData();
-  };
-
   const generateRecurring = async () => {
     setGenerating(true);
     setGenMsg(null);
@@ -359,26 +346,21 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           </span>
         </td>
       )}
-      <td className="px-4 py-3 text-navy-100/70">{brl.format(i.amount)}</td>
+      <td className="px-4 py-3 text-navy-100/70">
+        {brl.format(i.amount)}
+        {i.partial && (
+          <span className="block text-[11px] text-amber-200/80">
+            saldo {brl.format(i.remainingAmount)}
+          </span>
+        )}
+      </td>
       <td
         className={`px-4 py-3 ${i.overdue ? "font-medium text-red-300" : "text-navy-100/60"}`}
       >
         {fmtDate(i.dueDate)}
       </td>
       <td className="px-4 py-3">
-        {i.status === "PAID" ? (
-          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-            Pago
-          </span>
-        ) : i.overdue ? (
-          <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] text-red-300">
-            Em atraso
-          </span>
-        ) : (
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-navy-100/60">
-            {INVOICE_STATUS_LABELS[i.status]}
-          </span>
-        )}
+        <InvoiceStatusBadge invoice={i} />
       </td>
       <td className="px-4 py-3 text-right">
         <div className="flex items-center justify-end gap-1.5">
@@ -420,7 +402,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                markPaid(i.id);
+                setPaying(i);
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/10"
             >
@@ -741,18 +723,41 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           />
         </Modal>
       )}
-      {editing && (
+      {paying && (
+        <PagamentoDialog
+          invoice={paying}
+          onClose={() => setPaying(null)}
+          onDone={() => {
+            setPaying(null);
+            fetchData();
+          }}
+        />
+      )}
+      {cancelling && (
+        <CancelarLancamentoDialog
+          invoice={cancelling}
+          onClose={() => setCancelling(null)}
+          onDone={() => {
+            setCancelling(null);
+            setEditing(null);
+            fetchData();
+          }}
+        />
+      )}
+      {editing && !cancelling && (
         <Modal title="Editar lançamento" onClose={() => setEditing(null)}>
-          <div className="mb-3 flex justify-end">
-            <button
-              type="button"
-              onClick={() => remove(editing.id)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Excluir
-            </button>
-          </div>
+          {editing.status !== "CANCELLED" && (
+            <div className="mb-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setCancelling(editing)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                Cancelar com motivo
+              </button>
+            </div>
+          )}
           <InvoiceForm
             initial={editing}
             categories={space.categories}

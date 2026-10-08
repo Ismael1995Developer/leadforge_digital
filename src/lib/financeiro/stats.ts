@@ -16,8 +16,13 @@ import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
-import type { FinanceStats, FinanceScope } from "./types";
+import type { FinanceStats, FinanceScope, InvoiceType } from "./types";
 import { applySensitiveScope } from "./sensitive";
+import {
+  combinePaymentTotals,
+  roundCents,
+  type PaymentTotals,
+} from "./payment";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
 
 function monthRangeUTC(year: number, month: number) {
@@ -68,6 +73,45 @@ async function dueDateRangeFilter(
   };
 }
 
+const toNumber = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
+
+/**
+ * Saldo em aberto e valor pago DE FATO, por tipo, sob `where` — a mesma
+ * leitura do DTO (`./payment.ts`): parcial conta o que falta em "a pagar" e
+ * o que entrou em "pago"; PAID sem `paidAmount` vale o valor integral;
+ * CANCELLED não conta. Dois agrupamentos porque o pago de um PAID é
+ * `COALESCE(paidAmount, amount)` linha a linha, e o Prisma não soma expressão.
+ */
+async function paymentTotals(
+  where: Prisma.InvoiceWhereInput,
+): Promise<Record<InvoiceType, PaymentTotals>> {
+  const [groups, withPaid] = await Promise.all([
+    prisma.invoice.groupBy({
+      by: ["type", "status"],
+      where,
+      _sum: { amount: true, paidAmount: true },
+    }),
+    prisma.invoice.groupBy({
+      by: ["type", "status"],
+      where: { AND: [where, { paidAmount: { not: null } }] },
+      _sum: { amount: true },
+    }),
+  ]);
+  return combinePaymentTotals(
+    groups.map((g) => ({
+      type: g.type,
+      status: g.status,
+      amount: toNumber(g._sum.amount),
+      paidAmount: toNumber(g._sum.paidAmount),
+    })),
+    withPaid.map((g) => ({
+      type: g.type,
+      status: g.status,
+      amount: toNumber(g._sum.amount),
+    })),
+  );
+}
+
 /**
  * Indicadores do Financeiro.
  *
@@ -101,68 +145,32 @@ export async function getFinanceStats(
     filters.year,
   );
 
+  const vencidos: Prisma.InvoiceWhereInput = {
+    AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
+  };
   const [
-    aReceber,
-    recebido,
-    aPagar,
-    pago,
-    despesaOperPaga,
+    geral,
+    operacional,
     emAtraso,
+    emAtrasoCount,
     saldoCaixa,
     lucroAcumulado,
   ] = await Promise.all([
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PENDING" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "RECEIVABLE", status: "PAID" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "PAYABLE", status: "PENDING" }],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [base, dateFilter, { type: "PAYABLE", status: "PAID" }],
-      },
-    }),
+    paymentTotals({ AND: [base, dateFilter] }),
     // Despesa OPERACIONAL paga no período (exclui distribuições de lucro) — pro
     // cálculo do lucro do período, que não deve descontar o pagamento a sócio.
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        AND: [
-          base,
-          dateFilter,
-          { type: "PAYABLE", status: "PAID" },
-          NOT_PAYOUT,
-        ],
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      _count: { _all: true },
-      where: {
-        AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
-      },
-    }),
+    paymentTotals({ AND: [base, dateFilter, { type: "PAYABLE" }, NOT_PAYOUT] }),
+    // Em atraso conta o SALDO vencido: a parte já paga de um parcial não está
+    // atrasada.
+    paymentTotals(vencidos),
+    prisma.invoice.count({ where: vencidos }),
     getCashBalance(space, tenantId),
     getDistributableProfit(space, tenantId),
   ]);
 
-  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
-  const aReceberV = n(aReceber._sum.amount);
-  const aPagarV = n(aPagar._sum.amount);
-  const recebidoV = n(recebido._sum.amount);
+  const aReceberV = geral.RECEIVABLE.open;
+  const aPagarV = geral.PAYABLE.open;
+  const recebidoV = geral.RECEIVABLE.paid;
 
   return {
     // Sinaliza que os números acima excluem remuneração — a tela rotula,
@@ -171,17 +179,17 @@ export async function getFinanceStats(
     aReceber: aReceberV,
     recebido: recebidoV,
     aPagar: aPagarV,
-    pago: n(pago._sum.amount),
-    emAtrasoCount: emAtraso._count._all,
-    emAtrasoTotal: n(emAtraso._sum.amount),
-    saldoPrevisto: aReceberV - aPagarV,
+    pago: geral.PAYABLE.paid,
+    emAtrasoCount,
+    emAtrasoTotal: roundCents(emAtraso.RECEIVABLE.open + emAtraso.PAYABLE.open),
+    saldoPrevisto: roundCents(aReceberV - aPagarV),
     // Saldo de caixa e lucro acumulado embutem remuneração por definição:
     // devolvê-los a quem não pode vê-la deixaria deduzir a folha por
     // diferença — foi assim que o payout vazou em `lucroAcumulado`. Sem
     // permissão eles vêm NULOS, não zerados: zero seria uma informação
     // falsa.
     saldoCaixa: scope.canSeeSensitive ? saldoCaixa : null,
-    lucroPeriodo: recebidoV - n(despesaOperPaga._sum.amount),
+    lucroPeriodo: roundCents(recebidoV - operacional.PAYABLE.paid),
     lucroAcumulado: scope.canSeeSensitive ? lucroAcumulado : null,
   };
 }
@@ -192,36 +200,15 @@ export async function getFinanceStats(
  * distribuições de lucro já pagas aos sócios (diferente de
  * `getRealizedProfit`, que as exclui de propósito pra não gerar um cálculo
  * circular no lucro operacional do mês). Representa o dinheiro que realmente
- * ficou "dentro" da empresa.
+ * ficou "dentro" da empresa — por isso soma o valor efetivamente pago,
+ * inclusive a parte já paga de um parcial.
  */
 export async function getCashBalance(
   space: SpaceId,
   tenantId: string,
 ): Promise<number> {
-  const [receitas, despesas] = await Promise.all([
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        tenantId,
-        space,
-        deletedAt: null,
-        type: "RECEIVABLE",
-        status: "PAID",
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        tenantId,
-        space,
-        deletedAt: null,
-        type: "PAYABLE",
-        status: "PAID",
-      },
-    }),
-  ]);
-  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
-  return n(receitas._sum.amount) - n(despesas._sum.amount);
+  const t = await paymentTotals({ tenantId, space, deletedAt: null });
+  return roundCents(t.RECEIVABLE.paid - t.PAYABLE.paid);
 }
 
 /** Categoria usada nos lançamentos de distribuição de lucro — excluída do
@@ -249,28 +236,14 @@ export async function getDistributableProfit(
   space: SpaceId,
   tenantId: string,
 ): Promise<number> {
-  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
   const [receitas, despesasOper, payouts] = await Promise.all([
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        tenantId,
-        space,
-        deletedAt: null,
-        type: "RECEIVABLE",
-        status: "PAID",
-      },
-    }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        tenantId,
-        space,
-        deletedAt: null,
-        type: "PAYABLE",
-        status: "PAID",
-        ...NOT_PAYOUT,
-      },
+    paymentTotals({ tenantId, space, deletedAt: null, type: "RECEIVABLE" }),
+    paymentTotals({
+      tenantId,
+      space,
+      deletedAt: null,
+      type: "PAYABLE",
+      ...NOT_PAYOUT,
     }),
     // Tudo que já foi comprometido aos sócios (pago ou pendente).
     prisma.invoice.aggregate({
@@ -284,10 +257,10 @@ export async function getDistributableProfit(
       },
     }),
   ]);
-  return (
-    n(receitas._sum.amount) -
-    n(despesasOper._sum.amount) -
-    n(payouts._sum.amount)
+  return roundCents(
+    receitas.RECEIVABLE.paid -
+      despesasOper.PAYABLE.paid -
+      toNumber(payouts._sum.amount),
   );
 }
 
@@ -311,36 +284,24 @@ export async function getRealizedProfit({
 }): Promise<number> {
   const range = monthRangeUTC(year, month);
   const [receitas, despesas] = await Promise.all([
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        tenantId,
-        space,
-        deletedAt: null,
-        type: "RECEIVABLE",
-        status: "PAID",
-        dueDate: range,
-      },
+    paymentTotals({
+      tenantId,
+      space,
+      deletedAt: null,
+      type: "RECEIVABLE",
+      dueDate: range,
     }),
-    prisma.invoice.aggregate({
-      _sum: { amount: true },
-      where: {
-        tenantId,
-        space,
-        deletedAt: null,
-        type: "PAYABLE",
-        status: "PAID",
-        dueDate: range,
-        // `category: { not: X }` no Prisma/SQL exclui linhas com category
-        // NULL (lógica de 3 valores do SQL) — a maioria das despesas não tem
-        // categoria, então precisa do OR explícito pra não zerar a despesa.
-        OR: [
-          { category: null },
-          { category: { not: PARTNER_PAYOUT_CATEGORY } },
-        ],
-      },
+    paymentTotals({
+      tenantId,
+      space,
+      deletedAt: null,
+      type: "PAYABLE",
+      dueDate: range,
+      // `category: { not: X }` no Prisma/SQL exclui linhas com category
+      // NULL (lógica de 3 valores do SQL) — a maioria das despesas não tem
+      // categoria, então precisa do OR explícito pra não zerar a despesa.
+      OR: [{ category: null }, { category: { not: PARTNER_PAYOUT_CATEGORY } }],
     }),
   ]);
-  const n = (v: Prisma.Decimal | null) => (v == null ? 0 : Number(v));
-  return n(receitas._sum.amount) - n(despesas._sum.amount);
+  return roundCents(receitas.RECEIVABLE.paid - despesas.PAYABLE.paid);
 }

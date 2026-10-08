@@ -46,6 +46,11 @@ export const AUDIT_TYPES = [
   "BILLING_RUN_FINALIZED",
   "BILLING_RUN_CANCELLED",
   "BILLING_RUN_INVOICED",
+  // Lançamentos do Financeiro (lib/financeiro) — sem valor no `changes`: a
+  // trilha é lida por quem pode não ver remuneração.
+  "INVOICE_PAID",
+  "INVOICE_CANCELLED",
+  "INVOICE_DELETED",
   // Relatórios e configuração
   "REPORT_SENT",
   "REPORT_EXPORTED",
@@ -106,6 +111,9 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   BILLING_RUN_FINALIZED: "Fechamento por horas finalizado",
   BILLING_RUN_CANCELLED: "Fechamento por horas cancelado",
   BILLING_RUN_INVOICED: "Cobrança gerada a partir do fechamento",
+  INVOICE_PAID: "Pagamento de lançamento registrado",
+  INVOICE_CANCELLED: "Lançamento cancelado",
+  INVOICE_DELETED: "Lançamento excluído (duplicidade)",
   REPORT_SENT: "Relatório enviado",
   REPORT_EXPORTED: "Relatório exportado",
   SETTINGS_CHANGED: "Configuração alterada",

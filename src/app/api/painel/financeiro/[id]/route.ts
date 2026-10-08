@@ -6,7 +6,11 @@ import {
   softDeleteInvoice,
 } from "@/lib/financeiro/repository";
 import { updateInvoiceSchema } from "@/lib/financeiro/validation";
-import { requireFinance, financeScope } from "@/lib/financeiro/authz";
+import {
+  requireFinance,
+  financeScope,
+  assertCanDeleteInvoice,
+} from "@/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +29,14 @@ export async function GET(_req: NextRequest, { params }: Params) {
   }
 }
 
+/**
+ * PATCH /api/painel/financeiro/[id] — edita o lançamento.
+ *
+ * Cancelar: `{ canceled: true, cancelReason }` (contrato do painel da
+ * Karine; `cancel: true` também é aceito). Motivo obrigatório; valores e
+ * datas de pagamento ficam como estão, e grava quem cancelou e quando.
+ * Cancelado não reabre.
+ */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     const access = await requireFinance("write");
@@ -37,18 +49,31 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         { status: 400 },
       );
     }
-    const invoice = await updateInvoice(id, parsed.data, financeScope(access));
+    const invoice = await updateInvoice(id, parsed.data, financeScope(access), {
+      id: access.user.id,
+      name: access.user.name,
+    });
     return NextResponse.json({ invoice });
   } catch (error) {
     return handleApiError(error);
   }
 }
 
+/**
+ * DELETE /api/painel/financeiro/[id] — exclusão LÓGICA, só para lançamento
+ * duplicado: dono, Master ou administrador logado, nunca chave de agente.
+ * Fica na trilha (`INVOICE_DELETED`). A tela não oferece mais "Excluir" —
+ * o caminho normal é cancelar com motivo.
+ */
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {
     const access = await requireFinance("write");
+    assertCanDeleteInvoice(access);
     const { id } = await params;
-    await softDeleteInvoice(id, financeScope(access));
+    await softDeleteInvoice(id, financeScope(access), {
+      id: access.user.id,
+      name: access.user.name,
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

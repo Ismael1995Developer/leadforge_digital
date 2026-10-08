@@ -1,10 +1,13 @@
 /**
  * Importa o catálogo comercial do ClickUp (planilha leadforge_clickup_migracao)
  * para o espaço "marketing": serviços e combos. Idempotente (checa por nome).
+ * Também cria os recursos externos Bolten (custo de Repasse, inativos) que
+ * ainda não existirem — ver src/lib/external-addons/bolten-catalog.ts.
  * Rodar: npx tsx prisma/seed-comercial.ts   (em prod, roda sozinho? não — é
  * dado de catálogo; rodar uma vez manualmente ou via npm run db:seed-comercial)
  */
 import { PrismaClient, ServiceType, ComboStatus } from "@prisma/client";
+import { ensureBoltenExternalAddons } from "../src/lib/external-addons/bolten-catalog";
 
 const prisma = new PrismaClient();
 const SPACE = "marketing";
@@ -302,6 +305,20 @@ async function main() {
     });
     createdC++;
     console.log(`  ✅ combo: ${c.name}`);
+  }
+
+  // Só o catálogo: a composição dos combos Bolten (quais ferramentas e
+  // quantas) ainda não foi decidida e não é preenchida aqui.
+  const bolten = await ensureBoltenExternalAddons(prisma, {
+    tenantId: "leadforge",
+    space: SPACE,
+  });
+  for (const key of bolten.created) console.log(`  ✅ recurso Bolten: ${key}`);
+  for (const key of bolten.existing) {
+    console.log(`  ↩  recurso Bolten já existe: ${key}`);
+  }
+  for (const key of bolten.slugConflicts) {
+    console.log(`  ⚠  recurso Bolten não criado (slug em uso): ${key}`);
   }
 
   const [ts, tc] = await Promise.all([

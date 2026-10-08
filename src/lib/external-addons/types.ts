@@ -61,6 +61,10 @@ export interface ExternalAddonCapacityMetricsDTO {
   costAmount: number;
   costCurrency: string;
   exchangeRateToBRL: number;
+  /**
+   * Custo do mês pago ao fornecedor: o plano cheio na assinatura com
+   * capacidade; a soma dos custos alocados nos modos por unidade/cliente.
+   */
   costBRL: number;
   capacityUnits: number | null;
   capacityUnit: ExternalAddonCapacityUnit | null;
@@ -89,6 +93,7 @@ export interface ExternalAddonCapacityMetricsDTO {
 export interface ExternalAddonClientUsageDTO {
   clientId: string;
   clientName: string;
+  /** Unidades em uso: canais configurados (Postiz); unidades contratadas (Bolten). */
   channelsUsed: number;
   allocatedCost: number;
   attributedRevenue: number | null;

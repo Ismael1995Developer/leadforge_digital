@@ -164,6 +164,38 @@ export async function getBoltenStatus(
   };
 }
 
+export interface BoltenLinkedClient {
+  clientId: string;
+  clientName: string;
+}
+
+/**
+ * Clientes do tenant/espaço com projeto Bolten vinculado (vínculo vivo, cliente
+ * não excluído) — a ponta operacional das métricas de custo. Só banco: a API
+ * da Bolten não informa usuários nem ferramentas em uso.
+ */
+export async function listLinkedBoltenClients(scope: {
+  tenantId: string;
+  space: string;
+}): Promise<BoltenLinkedClient[]> {
+  const rows = await prisma.clientIntegration.findMany({
+    where: {
+      tenantId: scope.tenantId,
+      space: scope.space,
+      platform: "BOLTEN",
+      status: "CONNECTED",
+      deletedAt: null,
+      externalId: { not: null },
+      client: { deletedAt: null },
+    },
+    select: { clientId: true, client: { select: { companyName: true } } },
+  });
+  return rows.map((row) => ({
+    clientId: row.clientId,
+    clientName: row.client.companyName,
+  }));
+}
+
 /**
  * Projetos que a chave alcança, marcando os já vinculados. Projeto de outro
  * cliente aparece como indisponível, sem dizer qual cliente (pode ser de

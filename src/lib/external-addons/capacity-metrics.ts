@@ -5,7 +5,11 @@
  *
  * Regras que este módulo materializa:
  *
- * - custo do fornecedor é FIXO no mês; não cresce por cliente;
+ * - assinatura com capacidade (Postiz): custo do fornecedor é FIXO no mês;
+ *   não cresce por cliente;
+ * - nos demais modos (Repasse da Bolten: por usuário ou por projeto) o
+ *   fornecedor cobra por unidade em uso, então o custo do mês é a soma dos
+ *   custos alocados aos clientes ativos;
  * - o rateio é por unidade de capacidade (`plano / teto`), nunca `plano /
  *   nº de clientes` — senão o custo de cada cliente mudaria a cada cliente novo;
  * - "clientes ativos" exige as DUAS pontas: entitlement comercial ativo (com
@@ -16,6 +20,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { listLinkedBoltenClients } from "@/lib/integracoes/bolten-link";
 import { getPostizChannelUsage } from "@/lib/social-publications/postiz-usage";
 import { PostizProvider } from "@/lib/social-publications/postiz-provider";
 import {
@@ -24,6 +29,7 @@ import {
   externalAddonUnitCost,
   externalAddonUtilizationPercent,
 } from "./pricing";
+import { isBoltenProvider } from "./bolten-catalog";
 import type {
   ExternalAddonCapacityMetricsDTO,
   ExternalAddonClientUsageDTO,
@@ -45,14 +51,26 @@ export interface CapacityUsageRow {
 }
 
 /**
- * De onde vem o consumo de cada provedor. Hoje só o Postiz mede capacidade;
- * outro fornecedor com teto entra aqui em vez de espalhar regra pelo módulo.
+ * De onde vem o consumo de cada provedor. Postiz mede canais configurados;
+ * outro fornecedor entra aqui em vez de espalhar regra pelo módulo.
+ *
+ * Bolten: a API não informa usuários nem ferramentas em uso. O consumo é o
+ * CONTRATADO (`quantity` dos entitlements: usuários no CRM, 1 por projeto nas
+ * demais), e só de quem tem projeto vinculado — a ponta operacional.
  */
 async function resolveUsage(
   provider: string,
   scope: { tenantId: string; space: string },
+  contractedUnits: ReadonlyMap<string, number>,
 ): Promise<CapacityUsageRow[]> {
   if (isPostiz(provider)) return getPostizChannelUsage(scope);
+  if (isBoltenProvider(provider)) {
+    const linked = await listLinkedBoltenClients(scope);
+    return linked.map((client) => ({
+      ...client,
+      channelsUsed: contractedUnits.get(client.clientId) ?? 0,
+    }));
+  }
   return [];
 }
 
@@ -63,7 +81,8 @@ function isPostiz(provider: string): boolean {
 /**
  * Credencial do fornecedor no servidor — booleano local, sem rede e sem
  * expor a chave. `null` para fornecedor cuja credencial a LeadForge não
- * gerencia (aí a pergunta não se aplica).
+ * gerencia (aí a pergunta não se aplica). A Bolten fica `null` por ora: o
+ * botão "Testar conexão" do painel chama o teste da Postiz.
  */
 function credentialConfiguredFor(provider: string): boolean | null {
   return isPostiz(provider) ? new PostizProvider().isConfigured() : null;
@@ -80,25 +99,33 @@ export async function getExternalAddonCapacityMetrics(
   if (!addon) return null;
 
   const scope = { tenantId: TENANT_ID, space };
-  const [usage, entitlements] = await Promise.all([
-    usageOverride ?? resolveUsage(addon.provider, scope),
-    // Só contrato ASSINADO e vivo concede acesso — cancelado/rascunho não
-    // entra em cliente ativo nem em receita.
-    prisma.clientFeatureEntitlement.findMany({
-      where: {
-        tenantId: TENANT_ID,
-        space,
-        externalAddonId,
-        active: true,
-        client: { deletedAt: null },
-        contract: { status: "SIGNED", deletedAt: null },
-      },
-      select: {
-        clientId: true,
-        attributedMonthlyPrice: true,
-      },
-    }),
-  ]);
+  // Só contrato ASSINADO e vivo concede acesso — cancelado/rascunho não
+  // entra em cliente ativo nem em receita.
+  const entitlements = await prisma.clientFeatureEntitlement.findMany({
+    where: {
+      tenantId: TENANT_ID,
+      space,
+      externalAddonId,
+      active: true,
+      client: { deletedAt: null },
+      contract: { status: "SIGNED", deletedAt: null },
+    },
+    select: {
+      clientId: true,
+      quantity: true,
+      attributedMonthlyPrice: true,
+    },
+  });
+  const contractedUnits = new Map<string, number>();
+  for (const row of entitlements) {
+    contractedUnits.set(
+      row.clientId,
+      (contractedUnits.get(row.clientId) ?? 0) + decimal(row.quantity),
+    );
+  }
+  const usage =
+    usageOverride ??
+    (await resolveUsage(addon.provider, scope, contractedUnits));
 
   const costBRL = decimal(addon.costAmount) * decimal(addon.exchangeRateToBRL);
   const capacity = {
@@ -163,13 +190,24 @@ export async function getExternalAddonCapacityMetrics(
         100,
     ) / 100;
 
+  // Com capacidade o fornecedor cobra o plano cheio, use-se ou não; nos
+  // demais modos cobra por unidade em uso (soma dos custos alocados).
+  const supplierCostBRL =
+    Math.round(
+      ((capacity.costBillingMode === "MONTHLY_FIXED_WITH_CAPACITY"
+        ? costBRL
+        : clients.reduce((total, client) => total + client.allocatedCost, 0)) +
+        Number.EPSILON) *
+        100,
+    ) / 100;
+
   const utilizationPercent = externalAddonUtilizationPercent(
     usedUnits,
     addon.capacityUnits,
   );
   const { grossProfit, effectiveMarginPercent } = externalAddonEffectiveMargin(
     addonRevenue,
-    Math.round((costBRL + Number.EPSILON) * 100) / 100,
+    supplierCostBRL,
   );
 
   return {
@@ -180,7 +218,7 @@ export async function getExternalAddonCapacityMetrics(
     costAmount: decimal(addon.costAmount),
     costCurrency: addon.costCurrency,
     exchangeRateToBRL: decimal(addon.exchangeRateToBRL),
-    costBRL: Math.round((costBRL + Number.EPSILON) * 100) / 100,
+    costBRL: supplierCostBRL,
     capacityUnits: addon.capacityUnits,
     capacityUnit: addon.capacityUnit,
     unitCostBRL,

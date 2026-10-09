@@ -40,7 +40,10 @@ import { notifyPaymentConfirmedAfterSettlement } from "@/lib/cobranca/payment-co
 
 const TENANT_ID = "leadforge";
 
-/** Bloqueia o cliente após a fatura passar deste nº de dias vencida. */
+/** Bloqueia o cliente após a fatura passar deste nº de dias vencida.
+ *  Vale para quem está fora do ciclo de vida SaaS (contratos da agência,
+ *  Ultratech). O cliente do ciclo é bloqueado antes, ao ficar suspenso —
+ *  prazos em `LIFECYCLE_POLICY` (lib/ciclo-vida/types.ts). */
 export const BILLING_BLOCK_GRACE_DAYS = 15;
 /** Dias antes do vencimento em que o link de cobrança já pode ser enviado. */
 export const CHARGE_LEAD_DAYS = 3;
@@ -525,6 +528,36 @@ export async function afterInvoiceSettled(
     }
   }
 
+  // Ciclo de vida do cliente SaaS (PR 4A): o pagamento confirmado recalcula
+  // o estado na hora — volta a Ativo, solta o bloqueio, move o card e avisa
+  // o cliente. Import dinâmico: lib/ciclo-vida importa este módulo. Mesmo
+  // princípio dos passos acima: nunca desfaz nem derruba a baixa.
+  if (inv.clientId) {
+    try {
+      const { recomputeCustomerLifecycleForClient } = await import(
+        "@/lib/ciclo-vida/repository"
+      );
+      await recomputeCustomerLifecycleForClient({
+        tenantId: inv.tenantId,
+        space: inv.space,
+        clientId: inv.clientId,
+      });
+    } catch (err) {
+      try {
+        await logCritical({
+          scope: "pagamentos",
+          action: "lifecycle-recompute",
+          error: err,
+          message: `Fatura ${inv.id} liquidada, mas o ciclo de vida do cliente não foi recalculado (o job horário corrige).`,
+          space: isSpaceId(inv.space) ? inv.space : undefined,
+          metadata: { invoiceId: inv.id, clientId: inv.clientId },
+        });
+      } catch {
+        // logCritical não pode propagar — a baixa já aconteceu.
+      }
+    }
+  }
+
   // Liberação do serviço avulso: a fatura veio de uma proposta SEM
   // recorrência (não tem contrato) e foi paga dentro da validade de 24h →
   // libera o serviço e cria as tarefas de atividade dos responsáveis. Fora
@@ -788,6 +821,25 @@ export async function settleInvoiceFromApprovedPayment(
   return true;
 }
 
+/** E-mail de fim de teste do ciclo de vida (lib/ciclo-vida) — a 1ª cobrança. */
+const LIFECYCLE_CHARGE_EMAIL_EVENT = "lifecycle.awaiting_payment";
+
+/** Ainda pode sair: aguardando, em envio ou em nova tentativa (WAITING). */
+async function lifecycleChargeEmailInFlight(
+  clientId: string | null,
+): Promise<boolean> {
+  if (!clientId) return false;
+  const inFlight = await prisma.emailDeliveryQueue.findFirst({
+    where: {
+      clientId,
+      eventKey: LIFECYCLE_CHARGE_EMAIL_EVENT,
+      status: { in: ["WAITING", "PROCESSING"] },
+    },
+    select: { id: true },
+  });
+  return Boolean(inFlight);
+}
+
 /** Bloqueia/desbloqueia manualmente um cliente (override do painel). */
 export async function setClientBillingBlock(
   clientId: string,
@@ -829,11 +881,11 @@ export async function runBillingCycle(
       dueDate: { lte: chargeLimit },
       clientId: { not: null },
     },
-    select: { id: true, contractId: true },
+    select: { id: true, contractId: true, clientId: true },
   });
   let charged = 0;
   let blockedByContract = 0;
-  for (const { id, contractId } of toCharge) {
+  for (const { id, contractId, clientId } of toCharge) {
     // Contrato ainda não assinado (ou cancelado) não é erro — é a regra. Filtra
     // antes de chamar `sendChargeEmail` pra não encher o log de exceções
     // esperadas a cada rodada do cron.
@@ -842,6 +894,11 @@ export async function runBillingCycle(
       blockedByContract++;
       continue;
     }
+    // O aviso de fim de teste do ciclo de vida JÁ é a cobrança desta fatura:
+    // enquanto ele está na fila, esta rodada espera. Se ele morrer (FAILED)
+    // ou for cancelado sem sair, a fatura continua sem `chargeSentAt` e esta
+    // cobrança assume na rodada seguinte — nunca fica sem aviso.
+    if (await lifecycleChargeEmailInFlight(clientId)) continue;
     try {
       await sendChargeEmail(id);
       charged++;

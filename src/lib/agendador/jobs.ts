@@ -36,6 +36,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "comercial-expiracao", schedule: { every: 60 } },
   { key: "comercial-reconciliacao", schedule: { every: 60 } },
   { key: "lembretes-editorial", schedule: { every: 60 } },
+  // Fim do teste e atrasos se medem em dias; de hora em hora basta. O
+  // pagamento não espera esta rotina: recalcula na hora (afterInvoiceSettled).
+  { key: "ciclo-vida", schedule: { every: 60 } },
   // Diárias.
   { key: "retencao", schedule: { daily: "02:00" } },
   { key: "financeiro-recorrentes", schedule: { daily: "03:00" } },

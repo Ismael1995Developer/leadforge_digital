@@ -39,6 +39,13 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
   };
 });
 
+// O lead TRIAL dispara o e-mail de boas-vindas do ciclo de vida (PR 4A):
+// nunca alcança o SMTP real.
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+  return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
+});
+
 import { prisma } from "@/lib/prisma";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { submitSitePackageLead } from "./leads";
@@ -119,10 +126,16 @@ function testLeadInput(sitePackageId: string) {
 afterEach(async () => {
   const dealIds = createdDealIds.splice(0);
   if (dealIds.length) {
+    await prisma.commercialFlowEvent.deleteMany({
+      where: { dealId: { in: dealIds } },
+    });
     await prisma.deal.deleteMany({ where: { id: { in: dealIds } } });
   }
   const clientIds = createdClientIds.splice(0);
   if (clientIds.length) {
+    await prisma.emailDeliveryQueue.deleteMany({
+      where: { clientId: { in: clientIds } },
+    });
     await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   }
   const packageIds = createdPackageIds.splice(0);

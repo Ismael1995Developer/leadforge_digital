@@ -12,7 +12,8 @@
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError } from "@/lib/api";
 import { isValidCpfCnpj } from "@/utils/documento";
-import { startOfDay as startOfToday } from "@/lib/shared/dates";
+import { startOfOperationDayUtc } from "@/lib/shared/dates";
+import { getBusinessHours } from "@/lib/empresa/repository";
 
 export async function isClientBlocked(
   clientId: string | null | undefined,
@@ -85,9 +86,15 @@ export async function isClientBillingReady(
  * nenhuma fatura a receber vencida e pendente. Chamada sempre que uma fatura
  * dele deixa de estar vencida — pagamento aprovado (webhook), baixa manual
  * ("Pago") ou adiamento ("Adiar"). No-op se o cliente não estiver bloqueado.
+ *
+ * "Vencida" é contada no dia da OPERAÇÃO (`CompanyInfo.timezone`), não no do
+ * servidor — a mesma referência do ciclo de vida (lib/ciclo-vida), que decide
+ * suspender e reativar. `now` é injetável para testes e para o ciclo passar o
+ * mesmo instante com que decidiu o estado.
  */
 export async function reevaluateClientBillingBlock(
   clientId: string | null | undefined,
+  opts: { now?: Date } = {},
 ): Promise<void> {
   if (!clientId) return;
   const client = await prisma.client.findUnique({
@@ -95,13 +102,16 @@ export async function reevaluateClientBillingBlock(
     select: { billingBlocked: true },
   });
   if (!client?.billingBlocked) return;
+  const { timezone } = await getBusinessHours();
   const stillOverdue = await prisma.invoice.count({
     where: {
       clientId,
       type: "RECEIVABLE",
       status: "PENDING",
       deletedAt: null,
-      dueDate: { lt: startOfToday() },
+      dueDate: {
+        lt: startOfOperationDayUtc(opts.now ?? new Date(), timezone),
+      },
     },
   });
   if (stillOverdue === 0) {

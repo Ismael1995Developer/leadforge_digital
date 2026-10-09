@@ -3,6 +3,7 @@
  * Atomicidade: SEND XOR QUEUE via EmailDeliveryQueue.idempotencyKey.
  */
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sendEmail, type EmailResult } from "./sender";
 import { resolveEmailDispatch } from "./resolve-dispatch";
@@ -95,16 +96,10 @@ async function resolveToAtSendTime(
   return client?.email?.trim() || null;
 }
 
-/**
- * Envia imediato se política permitir / dentro do expediente;
- * caso contrário enfileira WAITING (uma única decisão atômica por chave).
- */
-export async function sendAutomaticEmail(
+function recipientHintFor(
   input: SendAutomaticEmailInput,
-): Promise<AutomaticEmailOutcome> {
-  const now = input.now ?? new Date();
-  const eventOccurredAt = input.eventOccurredAt ?? now;
-  const hint: EmailQueueRecipientHint =
+): EmailQueueRecipientHint {
+  return (
     input.recipientHint ??
     (input.clientId
       ? {
@@ -114,9 +109,12 @@ export async function sendAutomaticEmail(
         }
       : input.ticketId
         ? { kind: "ticket_requester", ticketId: input.ticketId }
-        : { kind: "fixed", to: input.to });
+        : { kind: "fixed", to: input.to })
+  );
+}
 
-  const payload: EmailQueuePayload = {
+function queuePayloadFor(input: SendAutomaticEmailInput): EmailQueuePayload {
+  return {
     subject: input.subject,
     html: input.html,
     text: input.text,
@@ -143,6 +141,19 @@ export async function sendAutomaticEmail(
     ...(input.sideEffects?.length ? { sideEffects: input.sideEffects } : {}),
     ...(input.attachments?.length ? { attachments: input.attachments } : {}),
   };
+}
+
+/**
+ * Envia imediato se política permitir / dentro do expediente;
+ * caso contrário enfileira WAITING (uma única decisão atômica por chave).
+ */
+export async function sendAutomaticEmail(
+  input: SendAutomaticEmailInput,
+): Promise<AutomaticEmailOutcome> {
+  const now = input.now ?? new Date();
+  const eventOccurredAt = input.eventOccurredAt ?? now;
+  const hint = recipientHintFor(input);
+  const payload = queuePayloadFor(input);
 
   // Interno / IMMEDIATE_ALLOWED: SMTP direto (claim do chamador, se houver).
   if (!isBusinessHoursGated(input.eventKey)) {
@@ -221,6 +232,63 @@ export async function sendAutomaticEmail(
     queueId: queued.id,
     scheduledFor: now.toISOString(),
   };
+}
+
+/**
+ * Mesma decisão do `sendAutomaticEmail` para evento do horário comercial, mas
+ * a linha da fila é criada com o `tx` de quem chama: nasce junto com o fato
+ * que a motivou, ou não nasce. Nada é enviado aqui — depois do commit, quem
+ * chama usa `flushQueuedAutomaticEmail`; se o processo cair antes disso, a
+ * varredura da fila (`email-horario-comercial`) envia. A chave de
+ * idempotência continua única no banco: nunca duas linhas, nunca dois envios.
+ */
+export async function enqueueAutomaticEmailTx(
+  tx: Prisma.TransactionClient,
+  input: SendAutomaticEmailInput,
+): Promise<{ queueId: string; created: boolean; sendNow: boolean }> {
+  if (!isBusinessHoursGated(input.eventKey)) {
+    throw new Error(
+      `O evento ${input.eventKey} não passa pela fila: use sendAutomaticEmail.`,
+    );
+  }
+  const now = input.now ?? new Date();
+  const hours = await evaluateBusinessHours(now);
+  const queued = await enqueueEmailDelivery(
+    {
+      tenantId: input.tenantId,
+      space: input.space,
+      eventKey: input.eventKey,
+      idempotencyKey: input.idempotencyKey,
+      scheduledFor: hours.open ? now : hours.nextOpening,
+      eventOccurredAt: input.eventOccurredAt ?? now,
+      clientId: input.clientId,
+      ticketId: input.ticketId,
+      payload: queuePayloadFor(input),
+      recipientHint: recipientHintFor(input),
+    },
+    tx,
+  );
+  return {
+    queueId: queued.id,
+    created: queued.created,
+    sendNow: hours.open && queued.status === "WAITING",
+  };
+}
+
+/**
+ * Tenta enviar agora uma linha já enfileirada (depois do commit). Nunca
+ * lança: o que não sair aqui fica na fila para a varredura.
+ */
+export async function flushQueuedAutomaticEmail(
+  queueId: string,
+  now: Date = new Date(),
+): Promise<"sent" | "queued" | "failed" | "cancelled" | "skipped"> {
+  try {
+    const { processEmailDeliveryById } = await import("./business-hours-sweep");
+    return await processEmailDeliveryById(queueId, now);
+  } catch {
+    return "queued";
+  }
 }
 
 async function flushSend(

@@ -99,6 +99,15 @@ export type CommercialEventType =
   | "client.welcome_sent"
   | "client.welcome_skipped"
   | "client.welcome_failed"
+  // Ciclo de vida do cliente SaaS (PR 4A, lib/ciclo-vida). `state_changed` é
+  // gravado na MESMA transação da troca de etapa: uma por transição real.
+  | "lifecycle.trial_started"
+  | "lifecycle.state_changed"
+  | "lifecycle.charge_created"
+  | "lifecycle.email_failed"
+  // Ação manual na Bolten a fazer (DEACTIVATE_PROJECT / REACTIVATE_PROJECT) —
+  // registrada para a fila do PR 4B; nenhuma chamada à Bolten.
+  | "lifecycle.bolten_action_required"
   // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
   | "client.functional_email_set"
   | "client.functional_email_cleared"

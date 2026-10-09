@@ -293,7 +293,9 @@ continuam aceitando chamada externa (manual, `curl`), que é idempotente.
 
 As rotinas:
 
-`cobrancas`, `comercial-expiracao`, `comercial-reconciliacao`,
+`ciclo-vida` (ciclo de vida do cliente SaaS — ver
+`docs/architecture/ciclo-vida-cliente.md`), `cobrancas`,
+`comercial-expiracao`, `comercial-reconciliacao`,
 `contratos-renovacao`, `crm-inatividade`, `distribuicao-socios`,
 `email-horario-comercial` (fila `EmailDeliveryQueue`, global — ver
 `docs/central-de-emails.md`), `fechamento-horas` (rascunho e, se ligado,
@@ -426,6 +428,7 @@ até ser removida.
 | **Campanhas** | `src/lib/campanhas` | tráfego pago: orçamento, metas, diário, monitoramento e relatório |
 | **Analytics** | `src/lib/analytics` | tráfego do site do cliente via Umami self-hosted isolado (provider desacoplado); aba Analytics dentro de Campanhas — ver `docs/architecture/umami-analytics.md` |
 | **Calendário Editorial** | `src/lib/calendario-editorial`, `src/lib/planejamento-editorial`, `src/lib/social-publications` | planejamento de conteúdo, geração assistida, mídias e publicação agendada |
+| **Ciclo de vida SaaS** | `src/lib/ciclo-vida` | estado do cliente do produto (teste, aguardando pagamento, ativo, carência, somente leitura, suspenso, cancelado) DERIVADO de teste e faturas; espelhado no pipeline "Aquisição Digital", com cobrança do fim do teste, bloqueio ao suspender e um e-mail por transição — ver `docs/architecture/ciclo-vida-cliente.md` |
 | **Pagamentos** | `src/lib/pagamentos` | gateway provider-agnóstico (hoje Mercado Pago): criação, webhook, cancelamento |
 | **Tracking** | `src/lib/tracking` | Meta Pixel + Conversions API com hash, atribuição, eventos de compra do CRM |
 | **Usuários** | `src/lib/usuarios`, `src/lib/auth`, `src/lib/2fa`, `src/lib/vinculos` | contas, papéis, permissões por espaço, 2FA, vínculos societários |
@@ -442,7 +445,10 @@ templates; `docs/central-de-emails.md`).
 Os domínios comerciais se encadeiam num fluxo único, registrado em trilha
 (`logCommercialEvent`): **proposta → contrato → cobrança**, com o CRM à margem
 recebendo o resultado. Nenhuma cobrança nasce antes do contrato assinado, e
-proposta sem recorrência é avulsa (cobrança de 24h, sem contrato).
+proposta sem recorrência é avulsa (cobrança de 24h, sem contrato). Exceções
+do produto self-service, sem proposta nem contrato: o checkout dos pacotes
+do site (pagamento direto) e a 1ª mensalidade ao fim do teste grátis
+(`src/lib/ciclo-vida`).
 
 ### Exclusão definitiva na Prospecção (decisão do proprietário, 2026-10-06)
 

@@ -6,6 +6,8 @@ import {
   addCalendarMonths,
   parseDateStr,
   nextDateStr,
+  dateKeyInTimeZone,
+  startOfOperationDayUtc,
 } from "./dates";
 
 describe("startOfDay", () => {
@@ -175,5 +177,32 @@ describe("nextDateStr", () => {
       if (ORIGINAL_TZ === undefined) delete process.env.TZ;
       else process.env.TZ = ORIGINAL_TZ;
     }
+  });
+});
+
+describe("dia da operação (fuso da empresa, não do servidor)", () => {
+  const TZ = "America/Sao_Paulo";
+
+  it("22h30 em São Paulo ainda é o mesmo dia, mesmo já sendo o dia seguinte em UTC", () => {
+    const lateEvening = new Date("2026-10-21T01:30:00Z"); // 20/10 22:30 em SP
+    expect(dateKeyInTimeZone(lateEvening, TZ)).toBe("2026-10-20");
+    expect(startOfOperationDayUtc(lateEvening, TZ).toISOString()).toBe(
+      "2026-10-20T00:00:00.000Z",
+    );
+  });
+
+  it("00h30 em São Paulo já é o dia seguinte", () => {
+    const afterMidnight = new Date("2026-10-21T03:30:00Z"); // 21/10 00:30 em SP
+    expect(dateKeyInTimeZone(afterMidnight, TZ)).toBe("2026-10-21");
+    expect(startOfOperationDayUtc(afterMidnight, TZ).toISOString()).toBe(
+      "2026-10-21T00:00:00.000Z",
+    );
+  });
+
+  it("corte de vencida: vencimento de hoje não está vencido; o de ontem está", () => {
+    const now = new Date("2026-10-21T01:30:00Z"); // 20/10 22:30 em SP
+    const cut = startOfOperationDayUtc(now, TZ);
+    expect(new Date("2026-10-20T00:00:00Z") < cut).toBe(false);
+    expect(new Date("2026-10-19T00:00:00Z") < cut).toBe(true);
   });
 });

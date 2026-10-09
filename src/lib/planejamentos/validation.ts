@@ -413,3 +413,14 @@ export const createProjectDependencySchema = z
     critical: z.boolean().optional(),
   })
   .strict();
+
+/**
+ * "Enviar planejamento para aprovação": corpo vazio = envio ao Client.
+ * `internalRelease: true` é a liberação de projeto INTERNO (sem Client) —
+ * ação separada na tela, recusada pelo service se o projeto tiver Client.
+ */
+export const requestPlanningApprovalSchema = z
+  .object({
+    internalRelease: z.boolean().optional(),
+  })
+  .strict();

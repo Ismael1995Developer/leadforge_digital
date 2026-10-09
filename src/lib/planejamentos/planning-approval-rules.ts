@@ -10,6 +10,17 @@ export const PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE =
   "Este cliente não possui um e-mail válido. Cadastre o e-mail do cliente antes de enviar o planejamento para aprovação.";
 
 /**
+ * "Enviar planejamento para aprovação" nunca aprova sozinho (decisão do dono,
+ * 2026-10-09): sem Client vinculado, recusa em vez de liberar internamente.
+ */
+export const PLANNING_CLIENT_REQUIRED_MESSAGE =
+  "Este projeto não tem cliente vinculado. Vincule o cliente ao projeto para enviar o planejamento para aprovação dele.";
+
+/** A liberação sem cliente é só para projeto interno, por ação separada. */
+export const PLANNING_INTERNAL_RELEASE_HAS_CLIENT_MESSAGE =
+  "Este projeto tem cliente vinculado: o planejamento precisa da aprovação dele.";
+
+/**
  * O link de aprovação só vai ao Client.email — sem e-mail válido a solicitação
  * ficaria PENDING para sempre. Mesmo critério do cadastro de Clientes.
  */

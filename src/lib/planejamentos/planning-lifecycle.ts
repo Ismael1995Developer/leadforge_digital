@@ -170,6 +170,19 @@ export type ProjectLifecycleDTO = {
   planningApprovedByClient: boolean;
   /** `null` = projeto sem Client. Sem e-mail válido não há como pedir aprovação. */
   clientEmailValid: boolean | null;
+  /**
+   * Último pedido de aprovação (qualquer revisão), para a tela contar a
+   * história: enviado → visualizado pelo cliente → respondido. `null` =
+   * nunca enviado. Datas em ISO.
+   */
+  planningApprovalLatest: {
+    revision: number;
+    status: ProjectPlanningApprovalStatus;
+    internalRelease: boolean;
+    requestedAt: string;
+    viewedAt: string | null;
+    respondedAt: string | null;
+  } | null;
   projectConclusion: string | null;
   risks: ProjectRiskDTO[];
   dependencies: ProjectDependencyDTO[];

@@ -18,7 +18,10 @@ import {
   DEPENDENCY_TYPE_LABEL,
   RISK_LEVEL_LABEL,
 } from "@/lib/planejamentos/planning-approval-document";
-import { PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE } from "@/lib/planejamentos/planning-approval-rules";
+import {
+  PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+  PLANNING_CLIENT_REQUIRED_MESSAGE,
+} from "@/lib/planejamentos/planning-approval-rules";
 import type {
   ProjectCardDTO,
   ProjectTaskRowDTO,
@@ -276,6 +279,42 @@ const APPROVAL_LABEL: Record<string, string> = {
   CHANGES_REQUESTED: "Ajustes solicitados",
 };
 
+function dateTimeBr(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * A história do último pedido de aprovação: enviado → visualizado pelo
+ * cliente → respondido. Pedido de revisão antiga avisa que está desatualizado.
+ */
+function approvalTimeline(lifecycle: ProjectLifecycleDTO): string | null {
+  const latest = lifecycle.planningApprovalLatest ?? null;
+  if (!latest) return null;
+  if (latest.internalRelease) {
+    return `Liberado internamente (sem cliente) em ${dateTimeBr(latest.requestedAt)}.`;
+  }
+  if (latest.revision !== lifecycle.planningRevision) {
+    return `Último envio ao cliente foi da rev. ${latest.revision}; o planejamento mudou depois — envie de novo.`;
+  }
+  const parts = [`Enviado ao cliente em ${dateTimeBr(latest.requestedAt)}`];
+  parts.push(
+    latest.viewedAt
+      ? `visualizado em ${dateTimeBr(latest.viewedAt)}`
+      : "ainda não visualizado",
+  );
+  if (latest.respondedAt && latest.status === "APPROVED") {
+    parts.push(`aprovado em ${dateTimeBr(latest.respondedAt)}`);
+  } else if (latest.respondedAt && latest.status === "CHANGES_REQUESTED") {
+    parts.push(`ajustes pedidos em ${dateTimeBr(latest.respondedAt)}`);
+  }
+  return `${parts.join(" · ")}.`;
+}
+
 function centsBrl(cents: number | null | undefined): string {
   if (cents == null) return "—";
   return (cents / 100).toLocaleString("pt-BR", {
@@ -496,6 +535,7 @@ export function ProjetoPlanejamentoTecnicoPanel({
 }) {
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [confirmInternal, setConfirmInternal] = useState(false);
   const [editing, setEditing] = useState(false);
   const [riskTitle, setRiskTitle] = useState("");
   const [riskProbability, setRiskProbability] = useState("MEDIUM");
@@ -509,26 +549,40 @@ export function ProjetoPlanejamentoTecnicoPanel({
   const clientEmailMissing = Boolean(
     project.client && lifecycle.clientEmailValid === false,
   );
+  // Sem cliente o envio não existe: o botão nunca aprova sozinho. Projeto
+  // interno usa a liberação separada, com confirmação.
+  const clientMissing = !project.client;
+  const releasedInternally =
+    lifecycle.planningApprovalStatus === "APPROVED" &&
+    lifecycle.planningApprovalLatest?.internalRelease === true;
+  const timeline = approvalTimeline(lifecycle);
 
-  async function sendApproval() {
+  async function sendApproval(internalRelease = false) {
     setSending(true);
     setMsg(null);
     try {
       const res = await fetch(
         `/api/painel/planejamentos/${project.id}/enviar-aprovacao-planejamento`,
-        { method: "POST" },
+        internalRelease
+          ? {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ internalRelease: true }),
+            }
+          : { method: "POST" },
       );
       const j = await res.json().catch(() => null);
       if (!res.ok) {
         setMsg(j?.error || "Não foi possível enviar.");
         return;
       }
+      setConfirmInternal(false);
       setMsg(
-        !project.client
-          ? "Planejamento liberado internamente (sem cliente)."
+        internalRelease
+          ? "Planejamento liberado sem cliente (projeto interno)."
           : j?.emailSent === false
             ? "Solicitação registrada, mas o e-mail não saiu. Tente enviar de novo — o novo link substitui o anterior."
-            : "Link enviado ao e-mail do cliente. Um novo envio desta revisão fica liberado em 24 horas — o novo link substitui o anterior.",
+            : "Planejamento enviado ao cliente para aprovação. Ele recebe o link por e-mail; um novo envio desta revisão fica liberado em 24 horas.",
       );
       onRefresh?.();
     } catch {
@@ -682,14 +736,68 @@ export function ProjetoPlanejamentoTecnicoPanel({
           {isAdmin && project.currentStage?.code === "PLANNING" && (
             <button
               type="button"
-              disabled={sending || rateMissing || clientEmailMissing}
-              onClick={sendApproval}
+              disabled={
+                sending || rateMissing || clientEmailMissing || clientMissing
+              }
+              onClick={() => sendApproval()}
               className="rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-50"
             >
               {sending ? "Enviando…" : "Enviar planejamento para aprovação"}
             </button>
           )}
         </div>
+        {timeline && (
+          <p className="mt-1 text-xs text-navy-100/60">{timeline}</p>
+        )}
+        {clientMissing && (
+          <div
+            role="alert"
+            className="mt-3 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100"
+          >
+            <p>{PLANNING_CLIENT_REQUIRED_MESSAGE}</p>
+            <p className="mt-1 text-amber-100/80">
+              O cliente é escolhido no campo &ldquo;Cliente&rdquo;, no topo do
+              projeto.
+            </p>
+            {isAdmin &&
+              project.currentStage?.code === "PLANNING" &&
+              !releasedInternally &&
+              (confirmInternal ? (
+                <div className="mt-2 rounded-md border border-amber-300/40 bg-black/20 p-2">
+                  <p>
+                    Liberar o planejamento sem aprovação de cliente? Use só para
+                    projeto interno: o Desenvolvimento fica liberado.
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmInternal(false)}
+                      disabled={sending}
+                      className="rounded-md border border-white/20 px-2.5 py-1 font-medium text-white hover:bg-white/10 disabled:opacity-50"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sendApproval(true)}
+                      disabled={sending || rateMissing}
+                      className="rounded-md bg-amber-500/80 px-2.5 py-1 font-semibold text-navy-950 hover:bg-amber-400 disabled:opacity-50"
+                    >
+                      Confirmar liberação
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmInternal(true)}
+                  className="mt-2 rounded-md border border-amber-300/40 px-2.5 py-1 font-medium text-amber-100 hover:bg-amber-500/20"
+                >
+                  Liberar sem cliente (projeto interno)
+                </button>
+              ))}
+          </div>
+        )}
         {rateMissing && (
           <div
             role="alert"

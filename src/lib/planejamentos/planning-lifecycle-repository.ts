@@ -435,6 +435,19 @@ export async function loadProjectLifecycle(
       })
     : null;
 
+  const latest = await prisma.projectPlanningApproval.findFirst({
+    where: { projectPlanId, tenantId, space: spaceId },
+    orderBy: { requestedAt: "desc" },
+    select: {
+      revision: true,
+      status: true,
+      internalRelease: true,
+      requestedAt: true,
+      viewedAt: true,
+      respondedAt: true,
+    },
+  });
+
   return {
     problemStatement: plan.problemStatement,
     objective: plan.objective,
@@ -460,6 +473,16 @@ export async function loadProjectLifecycle(
     ),
     clientEmailValid: plan.clientId
       ? clientEmailIsValid(plan.client?.email)
+      : null,
+    planningApprovalLatest: latest
+      ? {
+          revision: latest.revision,
+          status: latest.status,
+          internalRelease: latest.internalRelease,
+          requestedAt: latest.requestedAt.toISOString(),
+          viewedAt: latest.viewedAt?.toISOString() ?? null,
+          respondedAt: latest.respondedAt?.toISOString() ?? null,
+        }
       : null,
     projectConclusion: plan.projectConclusion,
     risks: plan.risks,

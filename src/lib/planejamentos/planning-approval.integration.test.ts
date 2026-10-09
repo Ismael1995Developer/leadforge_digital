@@ -41,10 +41,13 @@ import {
   PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE,
   PLANNING_CLIENT_APPROVAL_PENDING_MESSAGE,
   PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+  PLANNING_CLIENT_REQUIRED_MESSAGE,
+  PLANNING_INTERNAL_RELEASE_HAS_CLIENT_MESSAGE,
   planningAwaitsClientApproval,
 } from "./planning-approval-rules";
 import {
   getPlanningApprovalPreview,
+  recordPlanningApprovalView,
   requestPlanningApproval,
   respondPlanningApproval,
 } from "./planning-approval";
@@ -984,7 +987,7 @@ describe("avanço manual PLANNING → DEVELOPMENT", () => {
       where: { id: plan.id },
       data: { clientId: null },
     });
-    await requestPlanningApproval(plan.id, ACTOR);
+    await requestPlanningApproval(plan.id, ACTOR, { internalRelease: true });
     expect((await revisao(plan.id)).planningApprovalStatus).toBe("APPROVED");
 
     const cliente = await novoCliente();
@@ -1031,14 +1034,14 @@ describe("avanço manual PLANNING → DEVELOPMENT", () => {
     expect(await transicoesParaDev(plan.id)).toBe(1);
   });
 
-  it("projeto sem Client: liberação interna sem token e avanço manual preservados", async () => {
+  it("projeto sem Client: liberação interna (pedida de forma explícita) sem token e avanço manual preservados", async () => {
     const plan = await projetoEmPlanejamento();
     await prisma.projectPlan.update({
       where: { id: plan.id },
       data: { clientId: null },
     });
 
-    await requestPlanningApproval(plan.id, ACTOR);
+    await requestPlanningApproval(plan.id, ACTOR, { internalRelease: true });
 
     const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
       where: { projectPlanId: plan.id },
@@ -1057,6 +1060,92 @@ describe("avanço manual PLANNING → DEVELOPMENT", () => {
     await completeProjectPlanStage(plan.id, "PLANNING", ACTOR);
     expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
     expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+});
+
+describe("o envio nunca aprova sozinho (decisão do dono, 2026-10-09)", () => {
+  it("projeto sem Client: o envio comum recusa e não grava nada — nem libera o Desenvolvimento", async () => {
+    const plan = await projetoEmPlanejamento();
+    await prisma.projectPlan.update({
+      where: { id: plan.id },
+      data: { clientId: null },
+    });
+    const antes = await revisao(plan.id);
+
+    await expect(requestPlanningApproval(plan.id, ACTOR)).rejects.toThrow(
+      PLANNING_CLIENT_REQUIRED_MESSAGE,
+    );
+
+    expect(await solicitacoes(plan.id)).toBe(0);
+    expect(await revisao(plan.id)).toEqual(antes);
+    expect(await etapaAtual(plan.id)).toBe("PLANNING");
+    await expect(
+      completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
+    ).rejects.toThrow();
+    expect(await transicoesParaDev(plan.id)).toBe(0);
+  });
+
+  it("projeto com Client: a liberação interna é recusada e não grava nada", async () => {
+    const plan = await projetoEmPlanejamento();
+    const antes = await revisao(plan.id);
+
+    await expect(
+      requestPlanningApproval(plan.id, ACTOR, { internalRelease: true }),
+    ).rejects.toThrow(PLANNING_INTERNAL_RELEASE_HAS_CLIENT_MESSAGE);
+
+    expect(await solicitacoes(plan.id)).toBe(0);
+    expect(await revisao(plan.id)).toEqual(antes);
+  });
+});
+
+describe("cliente visualizou o link", () => {
+  it("grava só a primeira abertura; a tela recebe enviado → visualizado → aprovado", async () => {
+    const plan = await projetoEmPlanejamento();
+    const token = await solicitar(plan.id);
+
+    let lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.planningApprovalLatest).toMatchObject({
+      status: "PENDING",
+      internalRelease: false,
+      viewedAt: null,
+      respondedAt: null,
+    });
+
+    const primeira = new Date("2026-10-09T13:00:00.000Z");
+    await recordPlanningApprovalView(token, primeira);
+    await recordPlanningApprovalView(
+      token,
+      new Date("2026-10-09T15:30:00.000Z"),
+    );
+    lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.planningApprovalLatest?.viewedAt).toBe(primeira.toISOString());
+
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+    lc = await loadProjectLifecycle(plan.id, TENANT_ID, SPACE, 0);
+    expect(lc?.planningApprovalLatest).toMatchObject({
+      status: "APPROVED",
+      viewedAt: primeira.toISOString(),
+    });
+    expect(lc?.planningApprovalLatest?.respondedAt).not.toBeNull();
+  });
+
+  it("token inválido, já usado ou de outro formato não grava nada nem lança", async () => {
+    const plan = await projetoEmPlanejamento();
+    const token = await solicitar(plan.id);
+
+    await expect(recordPlanningApprovalView("nao-e-token")).resolves.toBe(
+      undefined,
+    );
+    await expect(
+      recordPlanningApprovalView("a".repeat(64)),
+    ).resolves.toBeUndefined();
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+    await recordPlanningApprovalView(token);
+
+    const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+    });
+    expect(approval.viewedAt).toBeNull();
   });
 });
 

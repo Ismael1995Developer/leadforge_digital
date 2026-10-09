@@ -5203,6 +5203,9 @@ model ProjectPlanningApproval {
   requestedAt     DateTime                      @default(now())
   requestedById   String?
   respondedAt     DateTime?
+  /// Primeira vez que o Client abriu a página pública do link (não o
+  /// e-mail: abertura de e-mail não é confiável). Nulo = ainda não abriu.
+  viewedAt        DateTime?
   clientComment   String?
   /// Liberação interna (projeto sem Client) — admin.
   internalRelease Boolean                       @default(false)

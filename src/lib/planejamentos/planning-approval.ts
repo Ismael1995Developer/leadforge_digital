@@ -24,6 +24,8 @@ import {
   PLANNING_APPROVAL_STAGE_CHANGED_MESSAGE,
   PLANNING_APPROVAL_TRANSITION_FAILED_MESSAGE,
   PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+  PLANNING_CLIENT_REQUIRED_MESSAGE,
+  PLANNING_INTERNAL_RELEASE_HAS_CLIENT_MESSAGE,
   approvalSnapshotClientMatches,
   clientEmailIsValid,
   planningApprovalResendBlock,
@@ -99,7 +101,13 @@ async function lastClientRequest(
 }
 
 /**
- * Envia planejamento para aprovação do Client (ou libera internamente).
+ * Envia planejamento para aprovação do Client — ou, só quando pedido de forma
+ * explícita (`internalRelease`), libera projeto INTERNO (sem Client).
+ *
+ * Decisão do dono (2026-10-09): o envio normal nunca aprova sozinho. Sem
+ * Client vinculado ele recusa; a liberação sem cliente é outra ação, e é
+ * recusada em projeto que tem Client.
+ *
  * Sobe revision se já havia PENDING na mesma revision (nova solicitação).
  * Client sem e-mail válido: recusa antes de gravar qualquer coisa.
  * Reenvio da mesma revisão sem resposta: só 24 h depois do último envio que
@@ -110,6 +118,7 @@ async function lastClientRequest(
 export async function requestPlanningApproval(
   projectPlanId: string,
   actorId?: string,
+  opts: { internalRelease?: boolean } = {},
 ): Promise<{
   approvalId: string;
   publicToken: string | null;
@@ -150,6 +159,12 @@ export async function requestPlanningApproval(
     });
     if (!plan) throw new NotFoundError("Projeto não encontrado");
     if (plan.cancelledAt) throw new ConflictError(PROJECT_CANCELLED_MESSAGE);
+    if (opts.internalRelease && plan.clientId) {
+      throw new ConflictError(PLANNING_INTERNAL_RELEASE_HAS_CLIENT_MESSAGE);
+    }
+    if (!opts.internalRelease && !plan.clientId) {
+      throw new BadRequestError(PLANNING_CLIENT_REQUIRED_MESSAGE);
+    }
 
     const stage = await tx.projectPlanStage.findFirst({
       where: {
@@ -412,6 +427,51 @@ export async function getPlanningApprovalPreview(
       revision: row.approval.revision,
     }),
   };
+}
+
+/**
+ * "Cliente visualizou": grava a PRIMEIRA abertura da página pública de um
+ * link válido (aberto, não usado, não expirado). Reabrir não muda a data.
+ * Mede a página, não o e-mail — abertura de e-mail não é confiável (o
+ * provedor carrega a imagem sozinho, ou bloqueia). Ressalva: filtro de
+ * segurança de e-mail corporativo pode abrir o link antes da pessoa.
+ *
+ * Best-effort: falhar aqui nunca derruba a página do Client.
+ */
+export async function recordPlanningApprovalView(
+  token: string,
+  now: Date = new Date(),
+): Promise<void> {
+  if (!/^[a-f0-9]{64}$/.test(token)) return;
+  try {
+    const row = await prisma.projectPlanningApprovalToken.findUnique({
+      where: { tokenHash: hashToken(token) },
+      select: {
+        usedAt: true,
+        expiresAt: true,
+        approval: { select: { id: true, status: true } },
+      },
+    });
+    if (
+      !row ||
+      row.usedAt ||
+      row.expiresAt.getTime() < now.getTime() ||
+      row.approval.status !== "PENDING"
+    ) {
+      return;
+    }
+    await prisma.projectPlanningApproval.updateMany({
+      where: { id: row.approval.id, viewedAt: null },
+      data: { viewedAt: now },
+    });
+  } catch (err) {
+    await logWarn({
+      scope: "planejamentos",
+      action: "planning-approval-viewed",
+      message: "Não foi possível registrar a visualização do link.",
+      error: err,
+    });
+  }
 }
 
 /** Falha ao iniciar o DEVELOPMENT dentro da aprovação — derruba a transação. */

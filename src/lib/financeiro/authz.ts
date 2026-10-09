@@ -188,22 +188,28 @@ function permitido(access: FinanceAccess, cap: FinanceCapability): boolean {
 }
 
 /**
- * Excluir lançamento (exclusão lógica) é a saída para DUPLICIDADE — o resto
- * se cancela com motivo. Decisão do proprietário (2026-10-08): só dono,
- * Master ou administrador, LOGADOS. Concessão de escrita não basta, e chave
- * de agente nunca exclui. Chamar depois de `requireFinance("write")`.
+ * Excluir lançamento (exclusão lógica: some da lista e dos indicadores, fica
+ * na auditoria). Decisão do proprietário (2026-10-08): só dono, Master ou
+ * administrador, LOGADOS. Concessão de escrita não basta, e chave de agente
+ * nunca exclui. Em 2026-10-09 a tela voltou a oferecer o botão a essas
+ * pessoas. Chamar depois de `requireFinance("write")`.
  */
 export function assertCanDeleteInvoice(access: FinanceAccess): void {
+  if (canDeleteInvoice(access)) return;
   if (access.user.via === "api-key") {
     throw new ForbiddenError(
       "Chave de API não exclui lançamentos — cancele com motivo.",
     );
   }
-  if (!operaPeloPapel(access)) {
-    throw new ForbiddenError(
-      "Só o responsável pela conta ou um administrador exclui lançamento duplicado. Use “Cancelar com motivo”.",
-    );
-  }
+  throw new ForbiddenError(
+    "Só o responsável pela conta ou um administrador exclui lançamento duplicado. Use “Cancelar com motivo”.",
+  );
+}
+
+/** Mesma regra de `assertCanDeleteInvoice`, sem lançar — só para a tela
+ *  decidir se mostra o botão "Excluir". Quem protege é o assert na rota. */
+export function canDeleteInvoice(access: FinanceAccess): boolean {
+  return access.user.via !== "api-key" && operaPeloPapel(access);
 }
 
 function mensagemDeRecusa(

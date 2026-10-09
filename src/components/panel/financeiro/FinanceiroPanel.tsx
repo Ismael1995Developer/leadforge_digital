@@ -14,6 +14,7 @@ import {
   Send,
   Link2,
   Lock,
+  Trash2,
 } from "lucide-react";
 import { Modal } from "@/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
@@ -72,20 +73,44 @@ function compareInvoices(
   }
 }
 
+/** Rótulo do cartão de cada categoria com indicador próprio. */
+const SEPARATE_CATEGORY_CARD: Record<
+  string,
+  { label: string; accent: string }
+> = {
+  Dívida: { label: "Dívidas", accent: "text-amber-300" },
+  Investimentos: { label: "Investimentos", accent: "text-sky-300" },
+};
+
+/** Mês ("01".."12") e ano de hoje — o filtro sempre abre no mês atual. */
+function currentMonthYear() {
+  const now = new Date();
+  return {
+    month: String(now.getMonth() + 1).padStart(2, "0"),
+    year: String(now.getFullYear()),
+  };
+}
+
 export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
   const [stats, setStats] = useState<FinanceStats | null>(null);
+  const [canDelete, setCanDelete] = useState(false);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [typeTab, setTypeTab] = useState<TypeTab>("");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [monthFilter, setMonthFilter] = useState("");
-  const [yearFilter, setYearFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState(
+    () => currentMonthYear().month,
+  );
+  const [yearFilter, setYearFilter] = useState(() => currentMonthYear().year);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [paying, setPaying] = useState<InvoiceDTO | null>(null);
   const [cancelling, setCancelling] = useState<InvoiceDTO | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingInvoice, setDeletingInvoice] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
   const [showDistribuicao, setShowDistribuicao] = useState(false);
@@ -124,6 +149,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         const j = await res.json();
         setInvoices(j.invoices ?? []);
         setStats(j.stats ?? null);
+        setCanDelete(j.canDelete === true);
       }
     } finally {
       setLoading(false);
@@ -203,13 +229,79 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     }
   };
 
+  const closeEditing = () => {
+    setEditing(null);
+    setConfirmDelete(false);
+    setDeleteError(null);
+  };
+
+  // Exclusão lógica: some da lista e dos indicadores, e fica na auditoria.
+  const deleteInvoice = async (id: string) => {
+    setDeletingInvoice(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/painel/financeiro/${id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        setDeleteError(j?.error || "Não foi possível excluir o lançamento.");
+        return;
+      }
+      closeEditing();
+      fetchData();
+    } catch {
+      setDeleteError("Sem resposta do servidor.");
+    } finally {
+      setDeletingInvoice(false);
+    }
+  };
+
   const onDistribuicaoDone = (msg: string) => {
     setPayoutMsg(msg);
     fetchData();
     setTimeout(() => setPayoutMsg(null), 5000);
   };
 
-  const kpis = [
+  // Dívida e Investimentos: fora de a pagar/receber/pago, com cartão próprio;
+  // por último, o total pago no período (tudo somado). Só no espaço que tem
+  // essas categorias — nos demais `categoriasSeparadas` vem vazio.
+  const separadas = stats?.categoriasSeparadas ?? [];
+  const separateKpis = separadas.length
+    ? [
+        ...separadas.map((c) => {
+          const card = SEPARATE_CATEGORY_CARD[c.category];
+          const detail = [
+            `Pago ${brl.format(c.pago)}`,
+            `A pagar ${brl.format(c.aPagar)}`,
+            ...(c.recebido ? [`Recebido ${brl.format(c.recebido)}`] : []),
+            ...(c.aReceber ? [`A receber ${brl.format(c.aReceber)}`] : []),
+          ].join(" · ");
+          return {
+            label: card?.label ?? c.category,
+            value: c.pago + c.aPagar,
+            accent: card?.accent ?? "text-white",
+            detail,
+          };
+        }),
+        {
+          label:
+            monthFilter && yearFilter
+              ? "Total pago no mês"
+              : "Total pago no período",
+          value: stats?.totalPago ?? 0,
+          accent: "text-fuchsia-300",
+          detail: "Inclui dívidas e investimentos",
+        },
+      ]
+    : [];
+
+  const kpis: {
+    label: string;
+    value: number;
+    accent: string;
+    detail?: string;
+  }[] = [
     {
       label: "A receber",
       value: stats?.aReceber ?? 0,
@@ -271,11 +363,16 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           },
         ]
       : []),
+    ...separateKpis,
   ];
 
   const allGroups = groupByMonth(invoices);
+  // O ano atual entra sempre: o filtro abre nele mesmo sem lançamento.
   const availableYears = [
-    ...new Set(allGroups.map((g) => g.key.slice(0, 4))),
+    ...new Set([
+      ...allGroups.map((g) => g.key.slice(0, 4)),
+      currentMonthYear().year,
+    ]),
   ].sort();
   const groups = allGroups.filter((g) => {
     const [y, m] = g.key.split("-");
@@ -537,6 +634,9 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               {loading ? "—" : brl.format(k.value)}
             </p>
             <p className="text-xs text-navy-100/50">{k.label}</p>
+            {k.detail && !loading && (
+              <p className="mt-0.5 text-[11px] text-navy-100/40">{k.detail}</p>
+            )}
           </div>
         ))}
       </div>
@@ -748,32 +848,80 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           onClose={() => setCancelling(null)}
           onDone={() => {
             setCancelling(null);
-            setEditing(null);
+            closeEditing();
             fetchData();
           }}
         />
       )}
       {editing && !cancelling && (
-        <Modal title="Editar lançamento" onClose={() => setEditing(null)}>
-          {editing.status !== "CANCELLED" && (
-            <div className="mb-3 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setCancelling(editing)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-              >
-                <Ban className="h-3.5 w-3.5" />
-                Cancelar com motivo
-              </button>
+        <Modal title="Editar lançamento" onClose={closeEditing}>
+          {(editing.status !== "CANCELLED" || canDelete) && (
+            <div className="mb-3 flex flex-wrap justify-end gap-2">
+              {editing.status !== "CANCELLED" && (
+                <button
+                  type="button"
+                  onClick={() => setCancelling(editing)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  Cancelar com motivo
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDelete(true);
+                    setDeleteError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Excluir
+                </button>
+              )}
+            </div>
+          )}
+          {confirmDelete && (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-100"
+            >
+              <p>
+                Excluir <strong>{editing.description}</strong>? O lançamento
+                some da lista e deixa de contar nos indicadores. A exclusão fica
+                registrada na auditoria.
+              </p>
+              {deleteError && (
+                <p className="mt-2 text-xs text-red-200">{deleteError}</p>
+              )}
+              <div className="mt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deletingInvoice}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteInvoice(editing.id)}
+                  disabled={deletingInvoice}
+                  className="rounded-lg bg-red-500/80 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50"
+                >
+                  {deletingInvoice ? "Excluindo…" : "Confirmar exclusão"}
+                </button>
+              </div>
             </div>
           )}
           <InvoiceForm
             initial={editing}
             categories={space.categories}
             showClientField={space.showClients}
-            onCancel={() => setEditing(null)}
+            onCancel={closeEditing}
             onSuccess={() => {
-              setEditing(null);
+              closeEditing();
               fetchData();
             }}
           />

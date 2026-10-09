@@ -32,6 +32,7 @@ vi.mock("@/lib/email/sender", async (importOriginal) => {
 });
 
 import { prisma } from "@/lib/prisma";
+import { getActiveSpaceId } from "@/lib/spaces/server";
 import type { SpaceId } from "@/lib/spaces/config";
 import {
   createInvoice,
@@ -294,6 +295,158 @@ describe("Cards com parcial e cancelado", () => {
       await prisma.userActivityEvent.deleteMany({
         where: { tenantId: tenant },
       });
+      await prisma.invoice.deleteMany({ where: { tenantId: tenant } });
+    }
+  });
+});
+
+describe("Dívida e Investimentos com indicador próprio (2026-10-09)", () => {
+  const criar = (
+    tenant: string,
+    space: SpaceId,
+    input: {
+      description: string;
+      amount: number;
+      type?: "RECEIVABLE";
+      status?: "PAID";
+      category?: string;
+      dueDate?: string;
+    },
+  ) =>
+    createInvoice(
+      {
+        type: input.type ?? "PAYABLE",
+        description: input.description,
+        amount: input.amount,
+        dueDate: input.dueDate ?? "2026-10-08",
+        status: input.status,
+        category: input.category,
+      },
+      undefined,
+      space,
+      tenant,
+    );
+
+  it("saem de a pagar/receber/pago e do saldo previsto; cada uma tem o seu total; Total pago soma tudo; cancelado e excluído não contam", async () => {
+    const tenant = `${TENANT}-separadas`;
+    const escopo = { tenantId: tenant, canSeeSensitive: true };
+    const c = (input: Parameters<typeof criar>[2]) =>
+      criar(tenant, SPACE, input);
+    try {
+      // Sem categoria (NULL) precisa continuar contando nos cards comuns.
+      await c({ description: "Mercado", amount: 300 });
+      await c({
+        description: "Luz",
+        amount: 100,
+        status: "PAID",
+        category: "Energia Elétrica",
+      });
+      await c({ description: "Salário", amount: 3000, type: "RECEIVABLE" });
+      await c({ description: "Acordo", amount: 1000, category: "Dívida" });
+      await c({
+        description: "Parcela",
+        amount: 200,
+        status: "PAID",
+        category: "Dívida",
+      });
+      await c({
+        description: "Aporte",
+        amount: 500,
+        status: "PAID",
+        category: "Investimentos",
+      });
+      await c({
+        description: "Resgate",
+        amount: 50,
+        type: "RECEIVABLE",
+        status: "PAID",
+        category: "Investimentos",
+      });
+      const cancelada = await c({
+        description: "Dívida cancelada",
+        amount: 999,
+        category: "Dívida",
+      });
+      await updateInvoice(
+        cancelada.id,
+        { status: "CANCELLED", cancelReason: "renegociada" },
+        escopo,
+        DONO,
+      );
+      const excluida = await c({
+        description: "Dívida lançada em dobro",
+        amount: 777,
+        category: "Dívida",
+      });
+      await softDeleteInvoice(excluida.id, escopo, DONO);
+      await c({
+        description: "Dívida de novembro",
+        amount: 450,
+        category: "Dívida",
+        dueDate: "2026-11-08",
+      });
+
+      const stats = await getFinanceStats(
+        { month: "10", year: "2026" },
+        escopo,
+      );
+
+      expect(stats.aPagar).toBe(300);
+      expect(stats.pago).toBe(100);
+      expect(stats.aReceber).toBe(3000);
+      expect(stats.recebido).toBe(0);
+      expect(stats.saldoPrevisto).toBe(2700);
+      expect(stats.categoriasSeparadas).toEqual([
+        {
+          category: "Dívida",
+          aPagar: 1000,
+          pago: 200,
+          aReceber: 0,
+          recebido: 0,
+        },
+        {
+          category: "Investimentos",
+          aPagar: 0,
+          pago: 500,
+          aReceber: 0,
+          recebido: 50,
+        },
+      ]);
+      expect(stats.totalPago).toBe(800);
+      // Atraso é atraso: a dívida vencida segue em "Em atraso".
+      expect(stats.emAtrasoCount).toBe(3);
+      expect(stats.emAtrasoTotal).toBe(4300);
+    } finally {
+      await prisma.userActivityEvent.deleteMany({
+        where: { tenantId: tenant },
+      });
+      await prisma.invoice.deleteMany({ where: { tenantId: tenant } });
+    }
+  });
+
+  it("espaço sem essas categorias não muda: nada separado e Total pago = Pago", async () => {
+    const tenant = `${TENANT}-sem-separadas`;
+    const escopo = { tenantId: tenant, canSeeSensitive: true };
+    vi.mocked(getActiveSpaceId).mockResolvedValueOnce("marketing");
+    try {
+      await criar(tenant, "marketing", {
+        description: "Despesa com texto livre",
+        amount: 120,
+        status: "PAID",
+        category: "Dívida",
+      });
+      await criar(tenant, "marketing", { description: "Aluguel", amount: 80 });
+
+      const stats = await getFinanceStats(
+        { month: "10", year: "2026" },
+        escopo,
+      );
+
+      expect(stats.categoriasSeparadas).toEqual([]);
+      expect(stats.pago).toBe(120);
+      expect(stats.aPagar).toBe(80);
+      expect(stats.totalPago).toBe(120);
+    } finally {
       await prisma.invoice.deleteMany({ where: { tenantId: tenant } });
     }
   });

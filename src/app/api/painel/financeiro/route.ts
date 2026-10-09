@@ -9,7 +9,11 @@ import {
 import { createInvoiceSchema } from "@/lib/financeiro/validation";
 import { assertClientNotBlocked } from "@/lib/clientes/blocking";
 import type { InvoiceType, InvoiceStatus } from "@/lib/financeiro/types";
-import { requireFinance, financeScope } from "@/lib/financeiro/authz";
+import {
+  requireFinance,
+  financeScope,
+  canDeleteInvoice,
+} from "@/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +55,13 @@ export async function GET(req: NextRequest) {
       listInvoices({ q, type, status, category, overdueOnly }, escopo),
       getFinanceStats({ category, month, year }, escopo),
     ]);
-    return NextResponse.json({ invoices, stats });
+    // `canDelete` só decide se a tela mostra "Excluir"; quem barra é o
+    // DELETE (`assertCanDeleteInvoice`).
+    return NextResponse.json({
+      invoices,
+      stats,
+      canDelete: canDeleteInvoice(access),
+    });
   } catch (error) {
     return handleApiError(error);
   }

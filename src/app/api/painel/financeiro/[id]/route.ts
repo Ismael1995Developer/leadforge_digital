@@ -63,8 +63,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 /**
  * DELETE /api/painel/financeiro/[id] — exclusão LÓGICA, só para lançamento
  * duplicado: dono, Master ou administrador logado, nunca chave de agente.
- * Fica na trilha (`INVOICE_DELETED`). A tela não oferece mais "Excluir" —
- * o caminho normal é cancelar com motivo.
+ * Fica na trilha (`INVOICE_DELETED`). Desde 2026-10-09 a tela volta a
+ * oferecer "Excluir", só a quem pode (`canDelete` na listagem): o
+ * lançamento some da lista e dos indicadores. Cancelar com motivo continua
+ * sendo o caminho para o que aconteceu e não vai acontecer mais.
  */
 export async function DELETE(_req: NextRequest, { params }: Params) {
   try {

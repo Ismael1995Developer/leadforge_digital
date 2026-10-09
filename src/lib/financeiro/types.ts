@@ -112,6 +112,25 @@ export interface InvoiceListFilters {
   overdueOnly?: boolean;
 }
 
+/**
+ * Categorias com indicador próprio (hoje só o Particular as tem): ficam FORA
+ * de a receber, recebido, a pagar, pago e saldo previsto, e entram no "Total
+ * pago". Precisam bater EXATAMENTE com `SPACES.*.categories`.
+ */
+export const SEPARATE_INDICATOR_CATEGORIES = [
+  "Dívida",
+  "Investimentos",
+] as const;
+
+/** Totais de uma categoria com indicador próprio, no período do filtro. */
+export interface SeparateCategoryTotals {
+  category: string;
+  aPagar: number;
+  pago: number;
+  aReceber: number;
+  recebido: number;
+}
+
 export interface FinanceStats {
   /** `true` quando os números excluem remuneração — a tela precisa dizer
    *  isso ao usuário em vez de chamar de "total". Ver getFinanceStats. */
@@ -139,6 +158,11 @@ export interface FinanceStats {
   /** Lucro acumulado disponível pra distribuir aos sócios (todo o histórico):
    *  lucro operacional acumulado menos o que já foi comprometido aos sócios. */
   lucroAcumulado: number | null;
+  /** Dívida e Investimentos, quando o espaço tem essas categorias — fora dos
+   *  totais acima. Vazio nos demais espaços (nada muda neles). */
+  categoriasSeparadas: SeparateCategoryTotals[];
+  /** Tudo o que foi pago no período, inclusive as categorias separadas. */
+  totalPago: number;
 }
 
 /**

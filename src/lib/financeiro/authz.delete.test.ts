@@ -14,7 +14,11 @@ vi.mock("@/lib/tenant/ownership", () => ({ getAdminAccess: vi.fn() }));
 vi.mock("./tenant", () => ({ assertFinanceTenantId: vi.fn() }));
 vi.mock("@/lib/auditoria/repository", () => ({ recordActivity: vi.fn() }));
 
-import { assertCanDeleteInvoice, type FinanceAccess } from "./authz";
+import {
+  assertCanDeleteInvoice,
+  canDeleteInvoice,
+  type FinanceAccess,
+} from "./authz";
 
 function acesso(
   user: FinanceAccess["user"],
@@ -74,5 +78,45 @@ describe("assertCanDeleteInvoice", () => {
         ),
       ),
     ).toThrow(/Cancelar com motivo/);
+  });
+});
+
+describe("canDeleteInvoice — o botão Excluir segue a mesma regra", () => {
+  it("mostra para dono, Master e administrador logados", () => {
+    expect(
+      canDeleteInvoice(
+        acesso(
+          { id: "u1", role: "colaborador", via: "session" },
+          { owner: true },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      canDeleteInvoice(
+        acesso(
+          { id: "m1", role: "colaborador", via: "session" },
+          { master: true },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      canDeleteInvoice(acesso({ id: "u2", role: "admin", via: "session" })),
+    ).toBe(true);
+  });
+
+  it("esconde de chave de agente e de colaborador, mesmo com escrita concedida", () => {
+    expect(
+      canDeleteInvoice(
+        acesso({ id: "a1", role: "admin", via: "api-key" }, { owner: true }),
+      ),
+    ).toBe(false);
+    expect(
+      canDeleteInvoice(
+        acesso(
+          { id: "u4", role: "colaborador", via: "session" },
+          { grants: new Set(["READ", "WRITE"]) },
+        ),
+      ),
+    ).toBe(false);
   });
 });

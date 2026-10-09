@@ -15,8 +15,13 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getActiveSpaceId } from "@/lib/spaces/server";
-import type { SpaceId } from "@/lib/spaces/config";
-import type { FinanceStats, FinanceScope, InvoiceType } from "./types";
+import { getSpace, type SpaceId } from "@/lib/spaces/config";
+import {
+  SEPARATE_INDICATOR_CATEGORIES,
+  type FinanceStats,
+  type FinanceScope,
+  type InvoiceType,
+} from "./types";
 import { applySensitiveScope } from "./sensitive";
 import {
   combinePaymentTotals,
@@ -122,6 +127,12 @@ async function paymentTotals(
  *
  * Havendo corte, `partial` volta `true` para a tela rotular o número como
  * parcial em vez de apresentá-lo como o total da empresa.
+ *
+ * Dívida e Investimentos (`SEPARATE_INDICATOR_CATEGORIES`, decisão do dono em
+ * 2026-10-09) saem de a receber, recebido, a pagar, pago e saldo previsto e
+ * ganham indicador próprio; `totalPago` soma tudo. Em atraso, saldo de caixa
+ * e lucro seguem com todas as categorias: atraso é atraso, e o caixa é o
+ * dinheiro que de fato saiu.
  */
 export async function getFinanceStats(
   filters: { category?: string; month?: string; year?: string } = {},
@@ -148,6 +159,16 @@ export async function getFinanceStats(
   const vencidos: Prisma.InvoiceWhereInput = {
     AND: [base, dateFilter, { status: "PENDING", dueDate: { lt: today } }],
   };
+  // Dívida e Investimentos têm indicador próprio — só onde o espaço tem a
+  // categoria; nos demais nada muda.
+  const spaceCategories = getSpace(space).categories ?? [];
+  const separadas: string[] = SEPARATE_INDICATOR_CATEGORIES.filter((c) =>
+    spaceCategories.includes(c),
+  );
+  // `notIn` sozinho descartaria os lançamentos sem categoria (NULL no SQL).
+  const semSeparadas: Prisma.InvoiceWhereInput = separadas.length
+    ? { OR: [{ category: null }, { category: { notIn: separadas } }] }
+    : {};
   const [
     geral,
     operacional,
@@ -155,8 +176,9 @@ export async function getFinanceStats(
     emAtrasoCount,
     saldoCaixa,
     lucroAcumulado,
+    ...porCategoria
   ] = await Promise.all([
-    paymentTotals({ AND: [base, dateFilter] }),
+    paymentTotals({ AND: [base, dateFilter, semSeparadas] }),
     // Despesa OPERACIONAL paga no período (exclui distribuições de lucro) — pro
     // cálculo do lucro do período, que não deve descontar o pagamento a sócio.
     paymentTotals({ AND: [base, dateFilter, { type: "PAYABLE" }, NOT_PAYOUT] }),
@@ -166,11 +188,21 @@ export async function getFinanceStats(
     prisma.invoice.count({ where: vencidos }),
     getCashBalance(space, tenantId),
     getDistributableProfit(space, tenantId),
+    ...separadas.map((category) =>
+      paymentTotals({ AND: [base, dateFilter, { category }] }),
+    ),
   ]);
 
   const aReceberV = geral.RECEIVABLE.open;
   const aPagarV = geral.PAYABLE.open;
   const recebidoV = geral.RECEIVABLE.paid;
+  const categoriasSeparadas = separadas.map((category, i) => ({
+    category,
+    aPagar: porCategoria[i].PAYABLE.open,
+    pago: porCategoria[i].PAYABLE.paid,
+    aReceber: porCategoria[i].RECEIVABLE.open,
+    recebido: porCategoria[i].RECEIVABLE.paid,
+  }));
 
   return {
     // Sinaliza que os números acima excluem remuneração — a tela rotula,
@@ -191,6 +223,10 @@ export async function getFinanceStats(
     saldoCaixa: scope.canSeeSensitive ? saldoCaixa : null,
     lucroPeriodo: roundCents(recebidoV - operacional.PAYABLE.paid),
     lucroAcumulado: scope.canSeeSensitive ? lucroAcumulado : null,
+    categoriasSeparadas,
+    totalPago: roundCents(
+      categoriasSeparadas.reduce((s, c) => s + c.pago, geral.PAYABLE.paid),
+    ),
   };
 }
 

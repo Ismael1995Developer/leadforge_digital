@@ -46,7 +46,17 @@ export type EmailQueueRevalidate =
   /** Aviso de encerramento: só enquanto o chamado segue fechado por ESTE ciclo. */
   | { kind: "ticket_closure_closed"; cycleId: string }
   /** Relatório mensal: só enquanto o fechamento segue finalizado ou cobrado. */
-  | { kind: "billing_run_sendable"; billingRunId: string };
+  | { kind: "billing_run_sendable"; billingRunId: string }
+  /**
+   * Ciclo de vida: só enquanto o Deal segue na etapa da transição avisada e,
+   * se o aviso cobra uma fatura, enquanto ela segue PENDING (pagou → não sai).
+   */
+  | {
+      kind: "deal_lifecycle_stage";
+      dealId: string;
+      stageId: string;
+      invoiceId?: string;
+    };
 
 export type EmailQueuePayload = {
   subject: string;
@@ -93,11 +103,16 @@ export type EnqueueEmailInput = {
 /**
  * Cria WAITING ou devolve a linha existente (idempotente).
  * Nunca cria segunda fila para a mesma chave.
+ *
+ * `client`: passe o `tx` de quem chama para a linha nascer na MESMA
+ * transação do fato que a motivou (ex.: transição do ciclo de vida) — ou as
+ * duas coisas existem, ou nenhuma. Sem `tx`, o comportamento de sempre.
  */
 export async function enqueueEmailDelivery(
   input: EnqueueEmailInput,
+  client: Prisma.TransactionClient = prisma,
 ): Promise<{ id: string; created: boolean; status: string }> {
-  const existing = await prisma.emailDeliveryQueue.findUnique({
+  const existing = await client.emailDeliveryQueue.findUnique({
     where: {
       tenantId_space_idempotencyKey: {
         tenantId: input.tenantId,
@@ -116,7 +131,7 @@ export async function enqueueEmailDelivery(
   }
 
   try {
-    const row = await prisma.emailDeliveryQueue.create({
+    const row = await client.emailDeliveryQueue.create({
       data: {
         tenantId: input.tenantId,
         space: input.space,
@@ -140,7 +155,7 @@ export async function enqueueEmailDelivery(
       "code" in error &&
       (error as { code?: string }).code === "P2002"
     ) {
-      const again = await prisma.emailDeliveryQueue.findUniqueOrThrow({
+      const again = await client.emailDeliveryQueue.findUniqueOrThrow({
         where: {
           tenantId_space_idempotencyKey: {
             tenantId: input.tenantId,

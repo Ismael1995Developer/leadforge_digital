@@ -93,3 +93,28 @@ export function addCalendarMonths(date: Date, months: number): Date {
     result.getUTCDate(),
   );
 }
+
+/**
+ * "YYYY-MM-DD" do instante no fuso dado — o dia da OPERAÇÃO
+ * (`CompanyInfo.timezone`), não o do servidor (o container roda em UTC; às
+ * 22h de São Paulo o servidor já está no dia seguinte).
+ */
+export function dateKeyInTimeZone(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+/**
+ * Meia-noite UTC do dia corrente da operação: o corte de "vencida" para datas
+ * gravadas como DIA (o Financeiro grava `dueDate` como meia-noite UTC do
+ * vencimento). Fatura vencida é `dueDate < startOfOperationDayUtc(now, tz)` —
+ * a mesma regra do ciclo de vida (lib/ciclo-vida) e do desbloqueio por
+ * inadimplência (lib/clientes/blocking).
+ */
+export function startOfOperationDayUtc(now: Date, timeZone: string): Date {
+  return new Date(`${dateKeyInTimeZone(now, timeZone)}T00:00:00Z`);
+}

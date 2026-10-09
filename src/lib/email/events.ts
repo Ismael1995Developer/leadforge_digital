@@ -45,6 +45,14 @@ export const EMAIL_EVENT_KEYS = [
   "crm.deal_manual",
   /** Cliente — 1ª ativação comercial (LEAD|NEGOTIATION → ACTIVE). */
   "client.welcome",
+  /** Ciclo de vida do cliente SaaS (PR 4A) — um e-mail por transição de estado. */
+  "lifecycle.trial_started",
+  "lifecycle.awaiting_payment",
+  "lifecycle.active",
+  "lifecycle.grace_period",
+  "lifecycle.read_only",
+  "lifecycle.suspended",
+  "lifecycle.cancelled",
   /** Projetos — Etapa 13B (avisos internos à equipe). */
   "project.review_requested",
   "project.approved",
@@ -149,6 +157,32 @@ export interface EmailEventMeta {
    * IMMEDIATE_ALLOWED nunca é inferido — só declaração explícita.
    */
   deliveryPolicy?: EmailDeliveryPolicy;
+}
+
+/**
+ * Ciclo de vida do cliente SaaS (lib/ciclo-vida): sempre ao cliente, sempre
+ * pela fila do horário comercial — a fila dá a unicidade por transição no
+ * banco e revalida a etapa do Deal na hora do envio (pagou de madrugada, o
+ * aviso de suspensão das 8h não sai). Template só do sistema por ora.
+ */
+function lifecycleEventMeta(
+  label: string,
+  description: string,
+  defaultSenderProfile: EmailSenderProfile,
+): EmailEventMeta {
+  return {
+    status: "AVAILABLE",
+    module: "clientes",
+    group: "Ciclo de vida do cliente",
+    label,
+    description,
+    toRole: "cliente",
+    toDescription: "Financeiro do Client (ou Client.email)",
+    defaultSenderProfile,
+    ccClass: "SAFE_CC",
+    templateCapability: "SYSTEM_ONLY",
+    deliveryPolicy: "BUSINESS_HOURS_ONLY",
+  };
 }
 
 export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
@@ -483,6 +517,41 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     previewSupported: true,
     templateCapability: "FULL_OVERRIDE_ALLOWED",
   },
+  "lifecycle.trial_started": lifecycleEventMeta(
+    "Teste iniciado",
+    "Boas-vindas ao teste grátis, com o botão de dúvidas no WhatsApp.",
+    "CONTACT",
+  ),
+  "lifecycle.awaiting_payment": lifecycleEventMeta(
+    "Fim do teste — aguardando pagamento",
+    "Fim do teste com valor, vencimento e link de pagamento da 1ª mensalidade. Marca a fatura como cobrada (o ciclo de cobrança não reenvia).",
+    "FINANCE",
+  ),
+  "lifecycle.active": lifecycleEventMeta(
+    "Acesso ativo",
+    "Pagamento confirmado e acesso ativo, com o link da plataforma.",
+    "FINANCE",
+  ),
+  "lifecycle.grace_period": lifecycleEventMeta(
+    "Carência — pagamento vencido",
+    "Mensalidade vencida (D+1 a D+3), com o link para regularizar.",
+    "FINANCE",
+  ),
+  "lifecycle.read_only": lifecycleEventMeta(
+    "Atraso — limitação pendente",
+    "Mensalidade em atraso: a limitação do acesso está pendente; link para regularizar e evitá-la.",
+    "FINANCE",
+  ),
+  "lifecycle.suspended": lifecycleEventMeta(
+    "Assinatura suspensa",
+    "Assinatura suspensa na LeadForge por falta de pagamento; a restrição do acesso na plataforma ainda está pendente. Link para reativar.",
+    "FINANCE",
+  ),
+  "lifecycle.cancelled": lifecycleEventMeta(
+    "Assinatura encerrada",
+    "Encerramento da assinatura, com o botão de atendimento no WhatsApp.",
+    "CONTACT",
+  ),
   "project.review_requested": {
     status: "AVAILABLE",
     module: "planejamentos",

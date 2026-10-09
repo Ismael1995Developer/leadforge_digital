@@ -29,9 +29,10 @@ import {
   resolveSitePackagePrice,
 } from "./repository";
 import { SITE_PACKAGE_CATEGORY_LABELS } from "./types";
+import { LIFECYCLE_POLICY } from "@/lib/ciclo-vida/types";
+import { startCustomerTrial } from "@/lib/ciclo-vida/repository";
 
 const TENANT_ID = "leadforge";
-const DEFAULT_TRIAL_DAYS = 7;
 const DUPLICATE_WINDOW_MS = 5 * 60_000;
 
 export interface SitePackageLeadInput {
@@ -182,7 +183,7 @@ export async function submitSitePackageLead(
   }
 
   const now = new Date();
-  const trialDays = pkg.trialDays ?? DEFAULT_TRIAL_DAYS;
+  const trialDays = pkg.trialDays ?? LIFECYCLE_POLICY.defaultTrialDays;
 
   const deal = await prisma.deal.create({
     data: {
@@ -222,6 +223,10 @@ export async function submitSitePackageLead(
       } as Prisma.InputJsonValue,
     },
   });
+
+  // Ciclo de vida (PR 4A): marco do início + boas-vindas do teste. Nunca
+  // lança — o formulário público conclui mesmo se o e-mail falhar.
+  if (isTrial) await startCustomerTrial(deal.id, { now });
 
   return {
     clientId: client.id,

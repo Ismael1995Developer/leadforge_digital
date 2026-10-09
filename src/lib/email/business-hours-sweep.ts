@@ -111,6 +111,30 @@ export async function revalidateStillValid(
       ? { ok: true }
       : { ok: false, reason: `billing_run_${run.status.toLowerCase()}` };
   }
+  if (payload.revalidate.kind === "deal_lifecycle_stage") {
+    // Pagamento (ou outra transição) depois de enfileirar: o aviso ficou
+    // velho — ex.: "acesso suspenso" de um cliente que já pagou.
+    const deal = await prisma.deal.findFirst({
+      where: { id: payload.revalidate.dealId, deletedAt: null },
+      select: { stageId: true },
+    });
+    if (deal?.stageId !== payload.revalidate.stageId) {
+      return { ok: false, reason: "lifecycle_stage_changed" };
+    }
+    if (payload.revalidate.invoiceId) {
+      const charged = await prisma.invoice.findFirst({
+        where: { id: payload.revalidate.invoiceId },
+        select: { status: true, deletedAt: true },
+      });
+      if (!charged || charged.deletedAt) {
+        return { ok: false, reason: "invoice_missing" };
+      }
+      if (charged.status !== "PENDING") {
+        return { ok: false, reason: `invoice_${charged.status.toLowerCase()}` };
+      }
+    }
+    return { ok: true };
+  }
   const inv = await prisma.invoice.findFirst({
     where: { id: payload.revalidate.invoiceId },
     select: { status: true, deletedAt: true },

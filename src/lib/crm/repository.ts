@@ -69,6 +69,7 @@ import { ensureKickoffTask } from "@/lib/clientes/kickoff";
 import { ensureClientWelcomeEmail } from "@/lib/clientes/welcome";
 import { RECOVERY_WINDOW_MS } from "./recovery-window";
 import { acquireStageTransitionLock } from "./stage-lock";
+import { assertManualStageChangeAllowed } from "@/lib/ciclo-vida/crm-guard";
 import { isHttpUrl } from "@/utils/url";
 
 type DealWithRelations = Deal & {
@@ -829,6 +830,14 @@ export async function updateDeal(
             'Use a ação "Marcar como perdido" e informe o motivo.',
           );
         }
+        // Ciclo de vida (PR 4A): etapas de teste/pagamento só o servidor move.
+        await assertManualStageChangeAllowed(tx, {
+          from: { slug: freshCurrentStage?.slug, pipelineId: fresh.pipelineId },
+          to: {
+            slug: targetStageFresh.slug,
+            pipelineId: targetStageFresh.pipelineId,
+          },
+        });
 
         return tx.deal.update({
           where: { id },
@@ -1094,6 +1103,15 @@ export async function moveDeal(
             })
           : null;
         const leavesRenegotiation = freshCurrentStage?.slug === "renegociacao";
+
+        // Ciclo de vida (PR 4A): etapas de teste/pagamento só o servidor move.
+        await assertManualStageChangeAllowed(tx, {
+          from: { slug: freshCurrentStage?.slug, pipelineId: fresh.pipelineId },
+          to: {
+            slug: targetStageFresh.slug,
+            pipelineId: targetStageFresh.pipelineId,
+          },
+        });
 
         await tx.deal.update({
           where: { id },

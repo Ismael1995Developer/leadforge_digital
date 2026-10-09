@@ -1,0 +1,291 @@
+# Ciclo de vida do cliente SaaS (PR 4A)
+
+Automatiza o ciclo do cliente do produto self-service (teste grátis →
+primeira cobrança → inadimplência → cancelamento) no pipeline **"Aquisição
+Digital"**, que já existia. Nenhum pipeline novo, nenhuma coluna nova de
+estado.
+
+**Escopo do PR 4A:** teste + primeira cobrança + ciclo de vida. A mensalidade
+recorrente automática do cliente ativo **não** está aqui — é pendência
+obrigatória, proposta como PR 4C (ver [Pendência obrigatória: PR 4C](#pendência-obrigatória-pr-4c--mensalidade-recorrente)).
+
+Código: `src/lib/ciclo-vida/` — `types.ts` (estados, etapas, prazos),
+`status.ts` (cálculo puro), `repository.ts` (aplicação), `emails.ts`
+(templates), `crm-guard.ts` (trava do CRM). Rotina: `api/cron/ciclo-vida`.
+
+## Decisões definitivas (proprietário, 2026-10-08)
+
+- Só o pipeline **Aquisição Digital** entra neste ciclo. A regra antiga de 15
+  dias continua valendo fora dele (contratos da agência, Ultratech).
+- Teste = **7 dias** (ou o `trialDays` do pacote).
+- Após o teste, a 1ª fatura vence em **3 dias**.
+- Cliente novo: D+1 e D+2 após o vencimento = **somente leitura**
+  (conceitual); D+3 = **suspenso**. Não passa por carência.
+- Cliente já ativo: D+1 a D+3 = **carência**; D+4 e D+5 = **somente
+  leitura**; D+6 = **suspenso**.
+- Pagamento válido → **ativo** imediatamente.
+- `wonAt` só na **primeira** ativação.
+- Teste antigo (legado, sem o marco do ciclo) encontrado depois da janela
+  **não** gera cobrança retroativa; teste novo sempre gera, mesmo após o
+  agendador ficar fora do ar.
+- O CRM **nunca** é a fonte da verdade.
+
+## Regra principal: o CRM não é a fonte da verdade
+
+O estado é **derivado** dos fatos — teste (`Deal.trialStartedAt/trialEndsAt`),
+faturas a receber, cadastro do cliente, contratos e perda manual do negócio —
+por `computeCustomerLifecycleState` (função pura, `now` injetado). A etapa do
+Deal é só a projeção do último estado aplicado. Arrastar o card não libera nem
+bloqueia ninguém: as etapas do ciclo recusam movimento manual, e o job corrige
+qualquer desvio para o estado real.
+
+## Estados e etapas
+
+| Estado | Etapa (slug) | Categoria do Deal |
+| --- | --- | --- |
+| — | Checkout iniciado (`checkout_iniciado`) | NEGOTIATION |
+| `TRIAL` | Teste 7 dias (`teste_7_dias`) | NEGOTIATION |
+| `AWAITING_PAYMENT` | Aguardando pagamento (`aguardando_pagamento`) | NEGOTIATION |
+| `ACTIVE` | Ativo (`ativo`) | WON |
+| `GRACE_PERIOD` | Carência (`carencia`) | WON |
+| `READ_ONLY` | Somente leitura (`somente_leitura`) | WON |
+| `SUSPENDED` | Suspenso (`suspenso`) | WON |
+| `CANCELLED` | Cancelado (`cancelado`) | LOST |
+
+As duas primeiras já existiam; as outras seis vêm da migration de dados
+`20261008210000_ciclo_vida_etapas`, só no pipeline "Aquisição Digital" do
+space marketing.
+
+## Prazos (`LIFECYCLE_POLICY`)
+
+Dias de calendário contados do vencimento da fatura (D) no **dia da
+operação** (ver [Fuso](#fuso-um-só-hoje)).
+
+```
+TESTE (7 dias)
+  ↓ fim do teste → 1ª cobrança com vencimento em 3 dias
+AGUARDANDO PAGAMENTO (até D, inclusive)
+  ↓ D+1
+SOMENTE LEITURA (D+1 e D+2)
+  ↓ D+3
+SUSPENSO
+```
+
+| Cliente que já pagou — atraso da fatura mais antiga | Estado |
+| --- | --- |
+| em dia ou D | ATIVO |
+| D+1 a D+3 | CARÊNCIA |
+| D+4 e D+5 | SOMENTE LEITURA |
+| D+6 em diante | SUSPENSO |
+
+Fatura cancelada não conta. Sem fatura emitida, o cliente novo fica em
+AGUARDANDO PAGAMENTO e nunca escala sozinho.
+
+**Cancelado:** cliente `CANCELLED` (ou excluído), todos os contratos
+cancelados, ou negócio marcado como perdido. O negócio perdido volta se for
+pago depois da perda; o cliente cancelado no cadastro só volta reativando o
+cadastro.
+
+### Relação com a regra de 15 dias
+
+`BILLING_BLOCK_GRACE_DAYS = 15` (lib/cobranca) continua valendo para todo
+cliente **fora** do ciclo: liga `billingBlocked` em D+16. `billingBlocked` é
+trava **interna** (pausa as próximas faturas recorrentes; impede proposta,
+contrato, lançamento e fechamento de horas novos). Para o cliente do ciclo ela
+liga ao entrar em SUSPENSO, e a regra de 15 dias vira no-op.
+
+## Fuso: um só "hoje"
+
+Ciclo e desbloqueio contam o dia **da operação** (`CompanyInfo.timezone`,
+lido por `getBusinessHours()`), nunca o do servidor (o container roda em UTC:
+às 22h de São Paulo já é o dia seguinte lá).
+
+- Helpers únicos em `src/lib/shared/dates.ts`: `dateKeyInTimeZone` e
+  `startOfOperationDayUtc`. Fatura vencida é `dueDate <
+  startOfOperationDayUtc(now, fuso)` — o Financeiro grava `dueDate` como
+  meia-noite UTC do dia do vencimento.
+- `reevaluateClientBillingBlock(clientId, { now })` usa esse corte (antes:
+  `startOfToday()` do servidor) e aceita `now` injetado; o ciclo passa o mesmo
+  instante com que decidiu o estado.
+- Testado perto da meia-noite: 20/10 às 22h30 em SP a fatura de 20/10 não está
+  vencida (desbloqueia; ciclo ATIVO); às 00h30 de 21/10 está (bloqueio fica;
+  ciclo CARÊNCIA).
+
+Fora do ciclo, a regra de bloqueio de 15 dias do `runBillingCycle` continua
+contando pelo dia do servidor (não alterada neste PR).
+
+## O que cada estado aplica
+
+Não há acesso do cliente final neste repositório — a plataforma é externa
+(white-label) e a restrição de acesso lá é **manual** até o PR 4B. Nenhum
+e-mail afirma restrição externa que não aconteceu: não existe registro de que
+ela foi aplicada (a fila do PR 4B é quem vai registrar a execução da ação
+manual).
+
+| Estado | Aplicado aqui |
+| --- | --- |
+| TRIAL | etapa, próxima ação, e-mail de boas-vindas (no início) |
+| AWAITING_PAYMENT | 1ª fatura pelo Financeiro, etapa, próxima ação, e-mail com o link de pagamento |
+| ACTIVE | etapa, desbloqueio, e-mail |
+| GRACE_PERIOD | etapa, próxima ação de cobrança, e-mail |
+| READ_ONLY | etapa, próxima ação ("limitar o acesso — manual"), e-mail de restrição **pendente** |
+| SUSPENDED | etapa, `billingBlocked` (suspensão financeira na LeadForge), ação Bolten preparada, e-mail que separa a suspensão financeira da restrição externa **pendente** |
+| CANCELLED | etapa (perdido), ação Bolten preparada, e-mail |
+
+## E-mails
+
+Registro: `lifecycle.*` em `src/lib/email/events.ts` — ao cliente
+(financeiro ou `Client.email`), sempre pela fila do horário comercial,
+`SAFE_CC`, template só do sistema.
+
+| Estado | Assunto | Botão |
+| --- | --- | --- |
+| TRIAL | Seu teste de 7 dias começou | Tirar dúvidas no WhatsApp |
+| AWAITING_PAYMENT | Seu período de teste terminou | Pagar agora |
+| ACTIVE | Pagamento confirmado — acesso ativo | Acessar plataforma |
+| GRACE_PERIOD | Identificamos uma pendência no pagamento | Regularizar pagamento |
+| READ_ONLY | Pagamento em atraso: regularize para evitar a limitação do acesso | Regularizar agora |
+| SUSPENDED | Assinatura suspensa por falta de pagamento | Reativar minha assinatura |
+| CANCELLED | Sua assinatura foi encerrada | Falar com atendimento |
+
+- READ_ONLY: "A limitação do seu acesso está pendente: regularize agora para
+  evitar que ele passe a ser somente leitura".
+- SUSPENDED: "a sua assinatura … está suspensa na LeadForge" (fato) + "A
+  restrição do acesso à plataforma ainda está pendente e pode ser aplicada a
+  qualquer momento" (pendência).
+
+WhatsApp de `PLATAFORMA.whatsapp`; pagamento pelo link público da fatura;
+"Acessar plataforma" pelo `SitePackage.destinationUrl` (sem link, sem botão).
+O recibo de pagamento existente (`billing.payment_confirmed`) continua
+saindo.
+
+## Garantia de entrega e idempotência
+
+- **O e-mail entra na fila na MESMA transação da transição.**
+  `enqueueAutomaticEmailTx` (lib/email/automatic-delivery) grava a linha da
+  `EmailDeliveryQueue` com o `tx` do ciclo, junto com a troca de etapa, o
+  `billingBlocked` e o evento `lifecycle.state_changed`. Não existe estado
+  aplicado sem o seu aviso na fila — nenhum outbox novo, é a fila de sempre.
+- Falha **dentro** da transação (ex.: fila indisponível): tudo volta; a
+  próxima execução aplica estado e e-mail juntos, uma vez.
+- Processo cai **depois** do commit, antes do envio: a linha está WAITING; a
+  varredura da fila (`email-horario-comercial`, a cada 5 min) envia.
+- Chave única no banco por transição (`lifecycle:<deal>:<estado>:<instante>`):
+  reprocessar nunca cria segunda linha nem segundo envio.
+- Na hora do envio a fila revalida a etapa do Deal (`deal_lifecycle_stage`):
+  aviso velho (o cliente pagou depois) é cancelado.
+- Execuções simultâneas (job, webhook, CRM) disputam o lock do Deal
+  (`acquireStageTransitionLock`) e releem os fatos depois dele; a segunda vê o
+  estado já aplicado e não faz nada.
+- A 1ª fatura nasce fora da transação (pelo Financeiro) com o seu marco
+  `lifecycle.charge_created`; se a transação voltar, fatura e marco ficam
+  juntos e a cobrança nunca é recriada.
+
+### A 1ª cobrança nunca fica sem aviso
+
+O e-mail de fim de teste (`lifecycle.awaiting_payment`) é a primeira
+cobrança da fatura, e o ciclo de cobrança genérico (`runBillingCycle`, cron
+`cobrancas`) é a rede de segurança — na mesma fila, sem duplicar:
+
+- a fatura só vira "cobrada" (`chargeSentAt`) **depois** que o SMTP aceitar o
+  e-mail do ciclo (efeito `mark_invoice_charge_sent`, o mesmo da cobrança
+  genérica) — nunca ao enfileirar;
+- enquanto o e-mail do ciclo está na fila (WAITING ou PROCESSING, inclusive
+  entre tentativas), o ciclo de cobrança pula a fatura;
+- se ele morrer (FAILED após as 5 tentativas) ou for cancelado sem sair, a
+  fatura continua sem `chargeSentAt` e o ciclo de cobrança envia a cobrança
+  genérica na rodada seguinte — uma vez (chave `billing.charge_issued:<fatura>`);
+- pagamento confirmado cancela qualquer aviso antigo: o e-mail do ciclo
+  revalida na hora do envio a etapa do Deal **e** se a fatura segue PENDING;
+  a cobrança genérica revalida a fatura.
+
+- O início do teste segue o mesmo desenho: marco `lifecycle.trial_started` e
+  boas-vindas na mesma transação.
+
+## Fluxos
+
+- **Início do teste** — `submitSitePackageLead` (pacote TRIAL) cria o Deal em
+  "Teste 7 dias" e chama `startCustomerTrial`. O teste não gera entitlement
+  (`ClientFeatureEntitlement` exige contrato assinado).
+- **Fim do teste** — o job gera a 1ª mensalidade por `createInvoice`:
+  avulsa, valor congelado no Deal (`estimatedValue`), vencimento **3 dias
+  depois da emissão** (no fluxo normal, o fim do teste; com o agendador fora
+  do ar, o dia em que ela sai — nunca nasce vencida). Negócio sem valor: não
+  cobra zero. Cobrança cancelada pela equipe não é recriada.
+  - **Teste novo × legado.** O teste iniciado pelo ciclo tem o marco
+    `lifecycle.trial_started` (gravado na mesma transação das boas-vindas,
+    em `startCustomerTrial`). Com o marco, a 1ª cobrança sai sempre — mesmo
+    que o agendador volte dias depois. Sem o marco (teste anterior a esta
+    automação) e encerrado há mais de 3 dias quando o ciclo o vê: sem
+    cobrança e sem e-mail; só o CRM reflete o estado, com próxima ação para a
+    equipe. Nenhuma coluna nova: o marco é a evidência.
+  - Pagamento durante o outage (fatura paga lançada pela equipe): o estado já
+    é ATIVO e nenhuma cobrança é gerada.
+- **Pagamento** — webhook (ou baixa manual) → Invoice PAID →
+  `afterInvoiceSettled` → `recomputeCustomerLifecycleForClient` → ATIVO,
+  desbloqueio, card movido, e-mail. Nunca derruba a baixa; se falhar, o job
+  horário corrige.
+- **Job** (`ciclo-vida`, de hora em hora) — aplica o estado derivado ao
+  negócio do ciclo de cada cliente (o mais recente do pipeline com teste ou
+  etapa do ciclo).
+
+## CRM
+
+`moveDeal` e `updateDeal` recusam mover um negócio para dentro ou para fora de
+uma etapa do ciclo (`crm-guard.ts`), só no pipeline que tem "Aguardando
+pagamento". Origem do lead: continua em `Deal.source` + UTMs, sem enum novo.
+
+## Bolten
+
+Nenhuma chamada externa. Ao entrar em SUSPENSO ou CANCELADO, um cliente com
+projeto Bolten vinculado ganha o evento `lifecycle.bolten_action_required`
+(`DEACTIVATE_PROJECT`); ao sair, `REACTIVATE_PROJECT` — a entrada da fila de
+ação manual do PR 4B.
+
+## Pendência obrigatória: PR 4C — mensalidade recorrente
+
+Hoje o cliente do teste recebe só a **1ª** fatura (avulsa). Depois de ATIVO,
+nenhuma mensalidade seguinte nasce sozinha: sem fatura, o ciclo o mantém ATIVO
+indefinidamente. A equipe lança à mão até o PR 4C.
+
+**Módulo que deve gerar as mensalidades: o Financeiro**
+(`src/lib/financeiro/repository.ts`) — é o que já faz série recorrente:
+
+- `createInvoice({ recurring: true, recurrenceCadence })` cria a semente com
+  `recurringGroupId` e materializa a série (`materializeThroughYearEnd`);
+- o cron `financeiro-recorrentes` (`generateRecurringInvoices`) gera as
+  próximas, idempotente (`spawnNextOccurrence` com claim condicional), e já
+  **pausa** a geração para cliente com `billingBlocked` — casa com SUSPENSO;
+- o `runBillingCycle` (cron `cobrancas`) já envia o link de cada fatura 3 dias
+  antes do vencimento e expira/bloqueia; o ciclo de vida já lê qualquer fatura
+  a receber do cliente para carência/somente leitura/suspensão.
+
+Não usar Contratos (`syncInvoicesForSignedContract`): exige proposta e
+contrato assinado, que o self-service não tem.
+
+**Proposta do PR 4C** (separado, não implementado):
+
+1. Na 1ª ativação (transição para ATIVO de quem nunca tinha pago), o ciclo
+   cria a semente recorrente pelo `createInvoice`: valor do pacote (ou o
+   congelado no Deal), cadência pelo `SitePackage.pricePeriod` (MONTHLY →
+   mensal, YEARLY → anual), 1º vencimento = vencimento da 1ª fatura + 1
+   período. Idempotente por marco `lifecycle.subscription_started` no Deal.
+2. Ao CANCELAR: cancelar (com motivo) as ocorrências futuras pendentes da
+   série — pelo caminho existente, `updateInvoice` com status `CANCELLED` e
+   `cancelReason` — sem tocar o que já foi pago.
+3. Decisões que o PR 4C precisa antes: preço da renovação (congelado × tabela
+   atual), mudança de plano, plano anual, pró-rata, se a front-load até o fim
+   do ano (`materializeThroughYearEnd`) serve ou se o self-service gera só a
+   próxima ocorrência.
+4. Testes: série nasce uma vez; suspensão pausa; regularização retoma;
+   cancelamento cancela só as futuras; ciclo de vida reage às faturas da série.
+
+## Fica para depois
+
+- **PR 4B:** fila de ações manuais (Bolten e restrição de acesso na
+  plataforma), com registro de "restrição aplicada" — aí os e-mails poderão
+  afirmar a restrição.
+- **PR 4C:** mensalidade recorrente (acima).
+- Checkout direto pelo Mercado Pago não cria Deal nem fatura; esses clientes
+  não entram no ciclo.
+- Edição dos templates do ciclo na Central de E-mails.

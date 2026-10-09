@@ -154,6 +154,25 @@ async function solicitar(planId: string): Promise<string> {
   return m[1];
 }
 
+/** A última solicitação passa a ter 25 h: o reenvio da mesma revisão libera. */
+async function passar24h(planId: string) {
+  const ultima = await prisma.projectPlanningApproval.findFirstOrThrow({
+    where: { projectPlanId: planId },
+    orderBy: { requestedAt: "desc" },
+  });
+  await prisma.projectPlanningApproval.update({
+    where: { id: ultima.id },
+    data: { requestedAt: new Date(Date.now() - 25 * 60 * 60 * 1000) },
+  });
+}
+
+/** Solicitações (= e-mails de aprovação gerados) do projeto. */
+async function solicitacoes(planId: string) {
+  return prisma.projectPlanningApproval.count({
+    where: { projectPlanId: planId },
+  });
+}
+
 async function aprovar(planId: string) {
   const token = await solicitar(planId);
   await respondPlanningApproval({ token, decision: "APPROVE" });
@@ -792,6 +811,7 @@ describe("link público de aprovação", () => {
   it("link substituído por nova solicitação → Conflict; só o novo inicia o DEVELOPMENT", async () => {
     const plan = await projetoEmPlanejamento();
     const antigo = await solicitar(plan.id);
+    await passar24h(plan.id);
     const novo = await solicitar(plan.id);
 
     await expect(
@@ -1115,14 +1135,17 @@ describe("falha SMTP no envio do link", () => {
       success: false,
       error: "smtp indisponível",
     } as never);
+    let falhou: Awaited<ReturnType<typeof requestPlanningApproval>>;
     try {
-      await requestPlanningApproval(plan.id, ACTOR);
+      falhou = await requestPlanningApproval(plan.id, ACTOR);
     } finally {
       vi.mocked(sendEmail).mockResolvedValue({
         success: true,
         messageId: "m",
       } as never);
     }
+    // O painel avisa que o e-mail não saiu.
+    expect(falhou.emailSent).toBe(false);
 
     const approval = await prisma.projectPlanningApproval.findFirstOrThrow({
       where: { projectPlanId: plan.id },
@@ -1130,6 +1153,15 @@ describe("falha SMTP no envio do link", () => {
     });
     expect(approval.status).toBe("PENDING");
     expect(approval.tokens).toHaveLength(1);
+    // O desfecho fica na trilha: é ele que libera o reenvio sem esperar 24 h.
+    const eventos = await prisma.commercialFlowEvent.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        metadata: { path: ["approvalId"], equals: approval.id },
+      },
+      select: { type: true },
+    });
+    expect(eventos.map((e) => e.type)).toEqual(["project.email_failed"]);
     expect(await etapaAtual(plan.id)).toBe("PLANNING");
     await expect(
       completeProjectPlanStage(plan.id, "PLANNING", ACTOR),
@@ -1140,6 +1172,149 @@ describe("falha SMTP no envio do link", () => {
     await respondPlanningApproval({ token, decision: "APPROVE" });
     expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
     expect(await transicoesParaDev(plan.id)).toBe(1);
+  });
+});
+
+describe("reenvio pelo botão — no máximo um por revisão a cada 24 h", () => {
+  it("mesma revisão sem resposta, menos de 24 h: recusa sem gravar nem enviar nada", async () => {
+    const plan = await projetoEmPlanejamento();
+    await taskPlanejada(plan.id);
+    const token = await solicitar(plan.id);
+    vi.mocked(sendEmail).mockClear();
+
+    const erro = await requestPlanningApproval(plan.id, ACTOR).catch(
+      (e: unknown) => e,
+    );
+
+    expect(erro).toBeInstanceOf(ConflictError);
+    expect((erro as Error).message).toMatch(
+      /já foi enviado ao cliente nas últimas 24 horas\. Um novo envio fica liberado em 2[34] horas\./,
+    );
+    expect(await solicitacoes(plan.id)).toBe(1);
+    expect(htmlDoEmailDeAprovacao()).toBe("");
+    expect((await revisao(plan.id)).planningApprovalStatus).toBe("PENDING");
+    // O link já enviado continua valendo.
+    await respondPlanningApproval({ token, decision: "APPROVE" });
+    expect(await etapaAtual(plan.id)).toBe("DEVELOPMENT");
+  });
+
+  it("24 h depois: reenvia com link novo e o anterior deixa de valer", async () => {
+    const plan = await projetoEmPlanejamento();
+    const antigo = await solicitar(plan.id);
+    await passar24h(plan.id);
+
+    const novo = await solicitar(plan.id);
+
+    expect(novo).not.toBe(antigo);
+    expect(await solicitacoes(plan.id)).toBe(2);
+    await expect(
+      respondPlanningApproval({ token: antigo, decision: "APPROVE" }),
+    ).rejects.toThrow(/substituído/);
+  });
+
+  it("planejamento alterado (revisão nova): envia na hora, sem esperar 24 h", async () => {
+    const plan = await projetoEmPlanejamento();
+    await solicitar(plan.id);
+
+    await updatePlanningDefinition(plan.id, { scopeIn: "Landing, CRM" });
+
+    await solicitar(plan.id);
+    expect(await solicitacoes(plan.id)).toBe(2);
+  });
+
+  it("Client pediu ajustes: a equipe pode reenviar na hora", async () => {
+    const plan = await projetoEmPlanejamento();
+    const token = await solicitar(plan.id);
+    await respondPlanningApproval({
+      token,
+      decision: "REQUEST_CHANGES",
+      comment: "Rever o prazo.",
+    });
+
+    await solicitar(plan.id);
+    expect(await solicitacoes(plan.id)).toBe(2);
+  });
+
+  it("duplo clique: só um pedido grava e envia", async () => {
+    const plan = await projetoEmPlanejamento();
+    vi.mocked(sendEmail).mockClear();
+
+    const results = await Promise.allSettled([
+      requestPlanningApproval(plan.id, ACTOR),
+      requestPlanningApproval(plan.id, ACTOR),
+    ]);
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const recusado = results.find((r) => r.status === "rejected");
+    expect((recusado as PromiseRejectedResult).reason).toBeInstanceOf(
+      ConflictError,
+    );
+    expect(await solicitacoes(plan.id)).toBe(1);
+    const enviados = vi
+      .mocked(sendEmail)
+      .mock.calls.filter((c) =>
+        String(c[0].html ?? "").includes("aprovar-planejamento/"),
+      );
+    expect(enviados).toHaveLength(1);
+  });
+
+  it("envio sem desfecho registrado: trava só alguns minutos, depois libera", async () => {
+    const plan = await projetoEmPlanejamento();
+    await solicitar(plan.id);
+    // Processo caiu entre o SMTP e a trilha: nenhum desfecho gravado.
+    await prisma.commercialFlowEvent.deleteMany({
+      where: {
+        tenantId: TENANT_ID,
+        type: "project.planning_approval_requested",
+      },
+    });
+
+    await expect(requestPlanningApproval(plan.id, ACTOR)).rejects.toThrow(
+      /ainda está em andamento/,
+    );
+
+    const ultima = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+    });
+    await prisma.projectPlanningApproval.update({
+      where: { id: ultima.id },
+      data: { requestedAt: new Date(Date.now() - 6 * 60 * 1000) },
+    });
+    await solicitar(plan.id);
+    expect(await solicitacoes(plan.id)).toBe(2);
+  });
+
+  it("desfecho de outro tenant com o mesmo approvalId não conta", async () => {
+    const plan = await projetoEmPlanejamento();
+    await solicitar(plan.id);
+    const ultima = await prisma.projectPlanningApproval.findFirstOrThrow({
+      where: { projectPlanId: plan.id },
+    });
+    // O envio daqui falhou; um "sucesso" gravado em outro tenant não trava.
+    await prisma.commercialFlowEvent.updateMany({
+      where: {
+        tenantId: TENANT_ID,
+        type: "project.planning_approval_requested",
+      },
+      data: { type: "project.email_failed" },
+    });
+    const outroTenant = await prisma.commercialFlowEvent.create({
+      data: {
+        tenantId: "c-planning-approval-outro",
+        space: SPACE,
+        type: "project.planning_approval_requested",
+        message: "outro tenant",
+        metadata: { approvalId: ultima.id },
+      },
+    });
+    try {
+      await solicitar(plan.id);
+      expect(await solicitacoes(plan.id)).toBe(2);
+    } finally {
+      await prisma.commercialFlowEvent.delete({
+        where: { id: outroTenant.id },
+      });
+    }
   });
 });
 

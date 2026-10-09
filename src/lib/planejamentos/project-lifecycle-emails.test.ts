@@ -5,6 +5,7 @@ import {
   buildProjectCreatedPreview,
   buildProjectDocumentationPreview,
   buildProjectPlanningApprovalPreview,
+  PLANNING_APPROVAL_PREVIEW_URL,
   projectCreatedEmail,
   projectDocumentationEmail,
   projectPlanningApprovalEmail,
@@ -135,6 +136,16 @@ describe("project.planning_approval_requested — e-mail ao Client", () => {
     expect(text).toContain(
       "Você também poderá solicitar ajustes antes do início do desenvolvimento.",
     );
+  });
+
+  it("todo link leva à página pública de aprovação, nunca ao painel", () => {
+    // O Client não tem acesso ao painel: valores e horas vão no e-mail e na
+    // página pública do link.
+    expect(html).not.toContain("/dashboard");
+    const links = new Set(
+      [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]),
+    );
+    expect([...links]).toEqual([PLANNING_APPROVAL_PREVIEW_URL]);
   });
 
   it("preview sem token real e sem recursos proibidos em e-mail", () => {

@@ -21,6 +21,7 @@ export async function POST(_req: NextRequest, { params }: Params) {
     const result = await requestPlanningApproval(id, user.id);
     return NextResponse.json({
       approvalId: result.approvalId,
+      emailSent: result.emailSent,
       // Token público NUNCA volta na resposta do painel.
     });
   } catch (error) {

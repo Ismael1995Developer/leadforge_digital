@@ -121,7 +121,14 @@ Etapas `BACKLOG → PLANNING → DEVELOPMENT → QA → BETA → WARRANTY → CL
   token só como hash SHA-256, validade 14 dias, uso único; recusado se
   expirado, substituído por solicitação mais nova, de revisão antiga ou se o
   Client do projeto mudou. Pedir ajustes exige comentário.
-- Projeto sem Client: liberação interna, só admin.
+- O envio nunca aprova sozinho (decisão do proprietário, 2026-10-09): sem
+  Client vinculado, "Enviar planejamento para aprovação" recusa e pede o
+  cliente. Projeto interno de verdade usa a ação separada "Liberar sem
+  cliente (projeto interno)" (`internalRelease: true`, só admin, com
+  confirmação), recusada em projeto que tem Client.
+- "Cliente visualizou": `ProjectPlanningApproval.viewedAt` grava a 1ª
+  abertura da página pública de link válido (não a abertura do e-mail, que
+  não é confiável). A tela mostra enviado → visualizado → respondido.
 - Cancelamento (decisão do proprietário, 2026-10-07; `cancelProjectPlan`):
   só admin, motivo obrigatório; cancela as tarefas planejadas abertas (as de
   chamado seguem o chamado) e fecha cronômetro aberto delas depois do

@@ -5,7 +5,10 @@
  */
 
 import type { Metadata } from "next";
-import { getPlanningApprovalPreview } from "@/lib/planejamentos/planning-approval";
+import {
+  getPlanningApprovalPreview,
+  recordPlanningApprovalView,
+} from "@/lib/planejamentos/planning-approval";
 import { AprovarPlanejamentoForm } from "@/components/public/planejamentos/AprovarPlanejamentoForm";
 import { PlanningApprovalView } from "@/components/public/planejamentos/PlanningApprovalView";
 
@@ -23,6 +26,8 @@ export default async function AprovarPlanejamentoPage({
 }) {
   const { token } = await params;
   const preview = await getPlanningApprovalPreview(token);
+  // "Cliente visualizou" na tela do projeto (só a 1ª abertura de link válido).
+  if (preview.state === "OPEN") await recordPlanningApprovalView(token);
 
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-8 font-sans text-slate-900 sm:py-12">

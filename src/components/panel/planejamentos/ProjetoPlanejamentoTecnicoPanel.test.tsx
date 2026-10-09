@@ -28,7 +28,10 @@ import {
   buildPlanningEstimate,
   PROJECT_RATE_REQUIRED_MESSAGE,
 } from "@/lib/planejamentos/planning-finance";
-import { PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE } from "@/lib/planejamentos/planning-approval-rules";
+import {
+  PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
+  PLANNING_CLIENT_REQUIRED_MESSAGE,
+} from "@/lib/planejamentos/planning-approval-rules";
 
 function lifecycle(
   plannedMinutes: number,
@@ -251,7 +254,7 @@ describe("Planejamento técnico — envio exige e-mail válido do Client", () =>
     ).toBeDisabled();
   });
 
-  it("projeto sem Client: liberação interna continua disponível", () => {
+  it("projeto sem Client: o envio fica travado e avisa para vincular o cliente", () => {
     render(
       <ProjetoPlanejamentoTecnicoPanel
         lifecycle={lifecycle(24 * 60, 3000, null)}
@@ -259,11 +262,144 @@ describe("Planejamento técnico — envio exige e-mail válido do Client", () =>
         isAdmin
       />,
     );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      PLANNING_CLIENT_REQUIRED_MESSAGE,
+    );
     expect(
       screen.getByRole("button", {
         name: "Enviar planejamento para aprovação",
       }),
-    ).toBeEnabled();
+    ).toBeDisabled();
+  });
+
+  it("projeto interno: a liberação sem cliente só sai depois de confirmar, e pede internalRelease explícito", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ approvalId: "a1", emailSent: null }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(
+        <ProjetoPlanejamentoTecnicoPanel
+          lifecycle={lifecycle(24 * 60, 3000, null)}
+          project={{ ...project, client: null }}
+          isAdmin
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Liberar sem cliente (projeto interno)",
+        }),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar liberação" }),
+      );
+      await screen.findByText(
+        "Planejamento liberado sem cliente (projeto interno).",
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/painel/planejamentos/p1/enviar-aprovacao-planejamento",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ internalRelease: true }),
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("com Client não há liberação sem cliente", () => {
+    render(
+      <ProjetoPlanejamentoTecnicoPanel
+        lifecycle={lifecycle(24 * 60, 3000, true)}
+        project={project}
+        isAdmin
+      />,
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: "Liberar sem cliente (projeto interno)",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("Planejamento técnico — enviado, visualizado e respondido pelo cliente", () => {
+  const comHistorico = (
+    latest: ProjectLifecycleDTO["planningApprovalLatest"],
+    status = "PENDING",
+  ) =>
+    ({
+      ...lifecycle(24 * 60, 3000, true),
+      planningApprovalStatus: status,
+      planningApprovalLatest: latest,
+    }) as unknown as ProjectLifecycleDTO;
+
+  it("enviado e ainda não visualizado", () => {
+    render(
+      <ProjetoPlanejamentoTecnicoPanel
+        lifecycle={comHistorico({
+          revision: 1,
+          status: "PENDING",
+          internalRelease: false,
+          requestedAt: "2026-10-09T13:00:00.000Z",
+          viewedAt: null,
+          respondedAt: null,
+        })}
+        project={project}
+        isAdmin
+      />,
+    );
+    expect(screen.getByText(/Enviado ao cliente em/)).toHaveTextContent(
+      "ainda não visualizado",
+    );
+  });
+
+  it("visualizado e aprovado mostram as duas datas", () => {
+    render(
+      <ProjetoPlanejamentoTecnicoPanel
+        lifecycle={comHistorico(
+          {
+            revision: 1,
+            status: "APPROVED",
+            internalRelease: false,
+            requestedAt: "2026-10-09T13:00:00.000Z",
+            viewedAt: "2026-10-09T14:00:00.000Z",
+            respondedAt: "2026-10-09T15:00:00.000Z",
+          },
+          "APPROVED",
+        )}
+        project={project}
+        isAdmin
+      />,
+    );
+    const linha = screen.getByText(/Enviado ao cliente em/);
+    expect(linha).toHaveTextContent(/visualizado em \d{2}\/\d{2}/);
+    expect(linha).toHaveTextContent(/aprovado em \d{2}\/\d{2}/);
+  });
+
+  it("pedido de revisão antiga avisa que o planejamento mudou", () => {
+    render(
+      <ProjetoPlanejamentoTecnicoPanel
+        lifecycle={comHistorico(
+          {
+            revision: 0,
+            status: "PENDING",
+            internalRelease: false,
+            requestedAt: "2026-10-09T13:00:00.000Z",
+            viewedAt: null,
+            respondedAt: null,
+          },
+          "DRAFT",
+        )}
+        project={project}
+        isAdmin
+      />,
+    );
+    expect(
+      screen.getByText(/o planejamento mudou depois — envie de novo/),
+    ).toBeInTheDocument();
   });
 });

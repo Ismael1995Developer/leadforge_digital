@@ -524,9 +524,11 @@ export function ProjetoPlanejamentoTecnicoPanel({
         return;
       }
       setMsg(
-        project.client
-          ? "Solicitação registrada — link enviado ao e-mail do cliente. Se ele não receber, envie novamente: o link anterior deixa de valer."
-          : "Planejamento liberado internamente (sem cliente).",
+        !project.client
+          ? "Planejamento liberado internamente (sem cliente)."
+          : j?.emailSent === false
+            ? "Solicitação registrada, mas o e-mail não saiu. Tente enviar de novo — o novo link substitui o anterior."
+            : "Link enviado ao e-mail do cliente. Um novo envio desta revisão fica liberado em 24 horas — o novo link substitui o anterior.",
       );
       onRefresh?.();
     } catch {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EMAIL_EVENTS } from "@/lib/email/events";
 import {
   projectApprovedEmail,
   projectReviewRequestedEmail,
@@ -24,6 +25,18 @@ describe("project-emails CODE_RENDERER", () => {
     });
     expect(r.subject).toContain("App Mobile");
     expect(r.html).toContain("aprovado");
+  });
+
+  it("avisos com link do painel são só da equipe — nunca vão ao Client", () => {
+    // "Projeto pronto para revisão" leva "Abrir no painel": o destino é o
+    // e-mail de avisos de chamado (equipe), não o cadastro do Client.
+    for (const key of [
+      "project.review_requested",
+      "project.approved",
+      "project.stage_completed",
+    ] as const) {
+      expect(EMAIL_EVENTS[key].toRole).toBe("equipe");
+    }
   });
 
   it("stage_completed usa stage.code QA", () => {

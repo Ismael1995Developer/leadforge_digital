@@ -26,6 +26,9 @@ import {
   PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE,
   approvalSnapshotClientMatches,
   clientEmailIsValid,
+  planningApprovalResendBlock,
+  planningApprovalResendBlockedMessage,
+  type PlanningApprovalEmailOutcome,
 } from "./planning-approval-rules";
 import { projectPlanningApprovalEmail } from "./project-lifecycle-emails";
 import {
@@ -56,16 +59,63 @@ function baseUrl(): string {
 }
 
 /**
+ * Última solicitação enviada ao Client e o desfecho do e-mail dela. O e-mail
+ * de aprovação sai direto (IMMEDIATE_ALLOWED, sem linha na fila): o desfecho
+ * é o evento da trilha gravado depois do SMTP — `requested` = saiu,
+ * `email_failed` = não saiu, nenhum = ainda saindo (ou se perdeu).
+ */
+async function lastClientRequest(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  space: string,
+  projectPlanId: string,
+) {
+  const last = await tx.projectPlanningApproval.findFirst({
+    where: { tenantId, space, projectPlanId, internalRelease: false },
+    orderBy: { requestedAt: "desc" },
+    select: { id: true, revision: true, status: true, requestedAt: true },
+  });
+  if (!last) return null;
+  const events = await tx.commercialFlowEvent.findMany({
+    where: {
+      tenantId,
+      space,
+      type: {
+        in: ["project.planning_approval_requested", "project.email_failed"],
+      },
+      createdAt: { gte: last.requestedAt },
+      metadata: { path: ["approvalId"], equals: last.id },
+    },
+    select: { type: true },
+  });
+  const email: PlanningApprovalEmailOutcome = events.some(
+    (e) => e.type === "project.planning_approval_requested",
+  )
+    ? "SENT"
+    : events.length > 0
+      ? "FAILED"
+      : "UNKNOWN";
+  return { ...last, email };
+}
+
+/**
  * Envia planejamento para aprovação do Client (ou libera internamente).
  * Sobe revision se já havia PENDING na mesma revision (nova solicitação).
  * Client sem e-mail válido: recusa antes de gravar qualquer coisa.
+ * Reenvio da mesma revisão sem resposta: só 24 h depois do último envio que
+ * saiu (`planningApprovalResendBlock`); falha de e-mail libera na hora.
  * Falha SMTP: a solicitação fica PENDING e o projeto segue em PLANNING, sem
  * avanço manual — a operação é reenviar (nova solicitação, novo link).
  */
 export async function requestPlanningApproval(
   projectPlanId: string,
   actorId?: string,
-): Promise<{ approvalId: string; publicToken: string | null }> {
+): Promise<{
+  approvalId: string;
+  publicToken: string | null;
+  /** O link saiu para o Client? `null` = projeto interno (sem e-mail). */
+  emailSent: boolean | null;
+}> {
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpace();
 
@@ -136,6 +186,19 @@ export async function requestPlanningApproval(
     }
     if (plan.clientId && !clientEmailIsValid(plan.client?.email)) {
       throw new BadRequestError(PLANNING_CLIENT_EMAIL_REQUIRED_MESSAGE);
+    }
+    if (plan.clientId) {
+      const now = new Date();
+      const block = planningApprovalResendBlock({
+        now,
+        currentRevision: plan.planningRevision,
+        last: await lastClientRequest(tx, tenantId, space.id, projectPlanId),
+      });
+      if (block) {
+        throw new ConflictError(
+          planningApprovalResendBlockedMessage(block, now),
+        );
+      }
     }
 
     // Estimativa congelada nesta revisão: é o valor que o Client aprova.
@@ -226,6 +289,7 @@ export async function requestPlanningApproval(
     };
   });
 
+  let emailSent = false;
   if (result.publicToken && result.clientEmail) {
     try {
       const brandName = isSpaceId(space.id)
@@ -255,9 +319,13 @@ export async function requestPlanningApproval(
             }
           : { kind: "fixed" as const, to: result.clientEmail },
       });
-      if (outcome.kind === "FAILED") {
-        throw new Error(outcome.error);
+      // SKIPPED também não chegou ao Client: conta como falha (reenvio livre).
+      if (outcome.kind === "FAILED" || outcome.kind === "SKIPPED") {
+        throw new Error(
+          outcome.kind === "FAILED" ? outcome.error : outcome.reason,
+        );
       }
+      emailSent = true;
       await logCommercialEvent({
         tenantId,
         space: space.id,
@@ -270,6 +338,18 @@ export async function requestPlanningApproval(
         },
       });
     } catch (err) {
+      // O desfecho na trilha é o que libera o reenvio imediato.
+      await logCommercialEvent({
+        tenantId,
+        space: space.id,
+        type: "project.email_failed",
+        message: "Falha ao enviar o link de aprovação do planejamento.",
+        metadata: {
+          projectPlanId,
+          approvalId: result.approvalId,
+          revision: String(result.plan.planningRevision),
+        },
+      });
       await logWarn({
         scope: "planejamentos",
         action: "planning-approval-email",
@@ -283,6 +363,7 @@ export async function requestPlanningApproval(
   return {
     approvalId: result.approvalId,
     publicToken: null, // nunca devolver token cru à API do painel
+    emailSent: result.plan.clientId ? emailSent : null,
   };
 }
 

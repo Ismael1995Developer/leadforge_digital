@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   addonFindMany: vi.fn(),
   entitlementFindMany: vi.fn(),
   postizUsage: vi.fn(),
+  boltenLinked: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -19,6 +20,10 @@ vi.mock("@/lib/prisma", () => ({
 
 vi.mock("@/lib/social-publications/postiz-usage", () => ({
   getPostizChannelUsage: mocks.postizUsage,
+}));
+
+vi.mock("@/lib/integracoes/bolten-link", () => ({
+  listLinkedBoltenClients: mocks.boltenLinked,
 }));
 
 import {
@@ -331,5 +336,191 @@ describe("listCapacityAddonMetrics", () => {
       space: SPACE,
     });
     expect(metrics.usedUnits).toBe(2);
+  });
+});
+
+describe("getExternalAddonCapacityMetrics — Bolten (Repasse)", () => {
+  /** CRM: R$ 20 por usuário/mês, sem plano nem teto. */
+  function boltenAddon(overrides: Record<string, unknown> = {}) {
+    return addon({
+      id: "addon-bolten-crm",
+      provider: "BOLTEN",
+      planName: null,
+      commercialName: "CRM (por usuário)",
+      costAmount: 20,
+      costCurrency: "BRL",
+      exchangeRateToBRL: 1,
+      costBillingMode: "PER_UNIT_MONTHLY",
+      capacityUnits: null,
+      capacityUnit: null,
+      ...overrides,
+    });
+  }
+
+  beforeEach(() => {
+    mocks.addonFindFirst.mockResolvedValue(boltenAddon());
+    mocks.boltenLinked.mockResolvedValue([
+      { clientId: "c1", clientName: "Cliente A" },
+      { clientId: "c2", clientName: "Cliente B" },
+    ]);
+  });
+
+  it("consumo é a quantidade contratada; custo do mês é usuário × R$ 20", async () => {
+    mocks.entitlementFindMany.mockResolvedValue([
+      { clientId: "c1", quantity: 3, attributedMonthlyPrice: 85.71 },
+      { clientId: "c2", quantity: 2, attributedMonthlyPrice: 57.14 },
+    ]);
+
+    const metrics = await getExternalAddonCapacityMetrics(
+      "addon-bolten-crm",
+      SPACE,
+    );
+
+    expect(mocks.boltenLinked).toHaveBeenCalledWith({
+      tenantId: "leadforge",
+      space: SPACE,
+    });
+    expect(mocks.postizUsage).not.toHaveBeenCalled();
+    expect(metrics?.unitCostBRL).toBe(20);
+    expect(metrics?.usedUnits).toBe(5);
+    expect(metrics?.costBRL).toBe(100);
+    expect(
+      metrics?.clients.map((c) => [
+        c.clientId,
+        c.channelsUsed,
+        c.allocatedCost,
+      ]),
+    ).toEqual([
+      ["c1", 3, 60],
+      ["c2", 2, 40],
+    ]);
+    expect(metrics?.addonRevenue).toBe(142.85);
+    expect(metrics?.grossProfit).toBe(42.85);
+    // Sem teto: nada de capacidade, alerta ou credencial de outro fornecedor.
+    expect(metrics?.availableUnits).toBeNull();
+    expect(metrics?.utilizationPercent).toBe(0);
+    expect(metrics?.nearCapacity).toBe(false);
+    expect(metrics?.overCapacity).toBe(false);
+    expect(metrics?.credentialConfigured).toBeNull();
+  });
+
+  it("mais usuários contratados aumentam o custo; origens somam no mesmo cliente", async () => {
+    mocks.entitlementFindMany.mockResolvedValue([
+      { clientId: "c1", quantity: 3, attributedMonthlyPrice: 85.71 },
+      { clientId: "c1", quantity: 7, attributedMonthlyPrice: 200 },
+    ]);
+
+    const metrics = await getExternalAddonCapacityMetrics(
+      "addon-bolten-crm",
+      SPACE,
+    );
+
+    expect(metrics?.activeClientCount).toBe(1);
+    expect(metrics?.usedUnits).toBe(10);
+    expect(metrics?.costBRL).toBe(200);
+  });
+
+  it("ferramenta por projeto custa o valor cheio por cliente vinculado", async () => {
+    mocks.addonFindFirst.mockResolvedValue(
+      boltenAddon({
+        id: "addon-bolten-agent",
+        commercialName: "Agente de IA",
+        costAmount: 60,
+        costBillingMode: "PER_CLIENT_MONTHLY",
+      }),
+    );
+    mocks.entitlementFindMany.mockResolvedValue([
+      { clientId: "c1", quantity: 1, attributedMonthlyPrice: 85.71 },
+      { clientId: "c2", quantity: 1, attributedMonthlyPrice: 85.71 },
+    ]);
+
+    const metrics = await getExternalAddonCapacityMetrics(
+      "addon-bolten-agent",
+      SPACE,
+    );
+
+    expect(metrics?.usedUnits).toBe(2);
+    expect(metrics?.costBRL).toBe(120);
+    expect(metrics?.clients.every((c) => c.allocatedCost === 60)).toBe(true);
+  });
+
+  it("contrato sem projeto vinculado não entra em custo nem em cliente ativo", async () => {
+    mocks.entitlementFindMany.mockResolvedValue([
+      { clientId: "c1", quantity: 3, attributedMonthlyPrice: 85.71 },
+      { clientId: "sem-vinculo", quantity: 4, attributedMonthlyPrice: 114.29 },
+    ]);
+
+    const metrics = await getExternalAddonCapacityMetrics(
+      "addon-bolten-crm",
+      SPACE,
+    );
+
+    expect(metrics?.clients.map((c) => c.clientId)).toEqual(["c1"]);
+    expect(metrics?.usedUnits).toBe(3);
+    expect(metrics?.costBRL).toBe(60);
+  });
+
+  it("projeto vinculado sem contrato ativo não consome nem custa", async () => {
+    mocks.entitlementFindMany.mockResolvedValue([]);
+
+    const metrics = await getExternalAddonCapacityMetrics(
+      "addon-bolten-crm",
+      SPACE,
+    );
+
+    expect(metrics?.activeClientCount).toBe(0);
+    expect(metrics?.usedUnits).toBe(0);
+    expect(metrics?.costBRL).toBe(0);
+    expect(metrics?.grossProfit).toBe(0);
+  });
+
+  it("Postiz não consulta vínculos Bolten e mantém o custo fixo do plano", async () => {
+    mocks.addonFindFirst.mockResolvedValue(addon());
+    mocks.entitlementFindMany.mockResolvedValue([
+      { clientId: "c1", quantity: 1, attributedMonthlyPrice: 700 },
+    ]);
+    mocks.postizUsage.mockResolvedValue([
+      { clientId: "c1", clientName: "Cliente A", channelsUsed: 2 },
+    ]);
+
+    const metrics = await getExternalAddonCapacityMetrics(
+      "addon-postiz",
+      SPACE,
+    );
+
+    expect(mocks.boltenLinked).not.toHaveBeenCalled();
+    expect(metrics?.costBRL).toBe(269.5);
+    expect(metrics?.grossProfit).toBe(430.5);
+  });
+
+  it("fornecedor sem medição de consumo não consulta nem Postiz nem Bolten", async () => {
+    mocks.addonFindFirst.mockResolvedValue(
+      boltenAddon({ provider: "UMAMI", costBillingMode: "PER_CLIENT_MONTHLY" }),
+    );
+    mocks.entitlementFindMany.mockResolvedValue([
+      { clientId: "c1", quantity: 1, attributedMonthlyPrice: 12.5 },
+    ]);
+
+    const metrics = await getExternalAddonCapacityMetrics("addon-umami", SPACE);
+
+    expect(mocks.boltenLinked).not.toHaveBeenCalled();
+    expect(mocks.postizUsage).not.toHaveBeenCalled();
+    expect(metrics?.activeClientCount).toBe(0);
+  });
+
+  it("a lista do painel continua só com assinaturas de capacidade", async () => {
+    mocks.addonFindMany.mockResolvedValue([]);
+
+    await listCapacityAddonMetrics(SPACE);
+
+    expect(mocks.addonFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          tenantId: "leadforge",
+          space: SPACE,
+          costBillingMode: "MONTHLY_FIXED_WITH_CAPACITY",
+        },
+      }),
+    );
   });
 });

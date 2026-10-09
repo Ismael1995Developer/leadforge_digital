@@ -102,3 +102,91 @@ describe("assinatura com capacidade", () => {
     }
   });
 });
+
+describe("catálogo Bolten fechado", () => {
+  const crm = {
+    internalName: "Bolten CRM",
+    commercialName: "CRM (por usuário)",
+    slug: "bolten-crm",
+    provider: "BOLTEN",
+    featureKey: "bolten.crm",
+    costAmount: 20,
+    costCurrency: "BRL",
+    exchangeRateToBRL: 1,
+    costBillingMode: "PER_UNIT_MONTHLY" as const,
+    targetMarginPercent: 30,
+    saleBillingPeriod: "MONTHLY" as const,
+  };
+
+  function issuePaths(input: Record<string, unknown>): string[] {
+    const parsed = createExternalAddonSchema.safeParse(input);
+    return parsed.success
+      ? []
+      : parsed.error.issues.map((issue) => issue.path.join("."));
+  }
+
+  it("aceita a ferramenta do catálogo com o fornecedor e a cobrança certos", () => {
+    expect(issuePaths(crm)).toEqual([]);
+    expect(
+      issuePaths({
+        ...crm,
+        slug: "bolten-ai-agent",
+        featureKey: "BOLTEN.AI_AGENT",
+        provider: "bolten",
+        costAmount: 60,
+        costBillingMode: "PER_CLIENT_MONTHLY",
+      }),
+    ).toEqual([]);
+  });
+
+  it("recusa chave bolten.* fora do catálogo", () => {
+    expect(issuePaths({ ...crm, featureKey: "bolten.whatsapp" })).toEqual([
+      "featureKey",
+    ]);
+  });
+
+  it("recusa o fornecedor BOLTEN com chave que não é do catálogo", () => {
+    expect(issuePaths({ ...crm, featureKey: "crm.vendas" })).toEqual([
+      "featureKey",
+    ]);
+  });
+
+  it("recusa chave Bolten registrada em outro fornecedor", () => {
+    expect(issuePaths({ ...crm, provider: "POSTIZ" })).toEqual(["provider"]);
+  });
+
+  it("recusa trocar o modo de cobrança — é ele que diz o que a quantidade conta", () => {
+    expect(
+      issuePaths({ ...crm, costBillingMode: "PER_CLIENT_MONTHLY" }),
+    ).toEqual(["costBillingMode"]);
+    expect(
+      issuePaths({
+        ...crm,
+        featureKey: "bolten.social",
+        costBillingMode: "MONTHLY_FIXED",
+      }),
+    ).toEqual(["costBillingMode"]);
+  });
+
+  it("custo, margem e preço manual continuam livres", () => {
+    expect(
+      issuePaths({
+        ...crm,
+        costAmount: 25,
+        targetMarginPercent: 45,
+        manualSalePrice: 59.9,
+      }),
+    ).toEqual([]);
+  });
+
+  it("não afeta Postiz nem outros fornecedores", () => {
+    expect(issuePaths(validInput)).toEqual([]);
+    expect(
+      issuePaths({
+        ...validInput,
+        provider: "Postiz",
+        featureKey: "social.publishing",
+      }),
+    ).toEqual([]);
+  });
+});

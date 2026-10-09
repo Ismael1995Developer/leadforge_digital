@@ -6,6 +6,7 @@ import {
   calculateExternalAddonPricing,
   externalAddonAllocatedCost,
 } from "./pricing";
+import { isBoltenFeatureKey } from "./bolten-catalog";
 import { createExternalAddonSchema } from "./validation";
 import type {
   ExternalAddonCreateInput,
@@ -181,6 +182,17 @@ export async function updateExternalAddon(
     where: { id, tenantId: TENANT_ID, space },
   });
   if (!current) throw new NotFoundError("Recurso externo nao encontrado.");
+  // Entitlements copiam a featureKey: trocar a chave de uma ferramenta Bolten
+  // faria os contratos já assinados apontarem para outra ferramenta.
+  if (
+    isBoltenFeatureKey(current.featureKey) &&
+    patch.featureKey !== undefined &&
+    patch.featureKey !== current.featureKey
+  ) {
+    throw new BadRequestError(
+      "A capability de um recurso Bolten do catalogo nao pode ser alterada.",
+    );
+  }
 
   const merged = createExternalAddonSchema.safeParse({
     internalName: patch.internalName ?? current.internalName,

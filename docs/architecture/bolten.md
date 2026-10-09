@@ -1,15 +1,19 @@
-# Integração Bolten — somente leitura (PR 1 e PR 2)
+# Integração Bolten — somente leitura (PR 1 a PR 3)
 
 Base da integração LeadForge ↔ Bolten. Até aqui a LeadForge só **lê** a API
 da Bolten: projetos, módulos de um projeto e a estrutura dinâmica de
 Contacts e Opportunities (PR 1, adapter), e vincula cada cliente a um
 projeto (PR 2, ver [Vínculo Cliente ↔ Projeto](#vínculo-cliente--projeto-pr-2)).
-Não há escrita na Bolten, sincronização, cobrança, licença, usuários ou
-ferramentas. O objetivo é confirmar a documentação na prática antes de
-qualquer operação de escrita.
+O PR 3 põe as ferramentas Bolten no catálogo comercial e gera o direito do
+cliente pelo contrato, sem chamar a Bolten (ver
+[Catálogo e entitlements](#catálogo-e-entitlements-pr-3)). Não há escrita na
+Bolten, sincronização, cobrança, estado de licença nem gestão de usuários. O
+objetivo é confirmar a documentação na prática antes de qualquer operação de
+escrita.
 
-Código: `src/lib/integracoes/bolten/` (adapter) e
-`src/lib/integracoes/bolten-link.ts` (vínculo). Teste real:
+Código: `src/lib/integracoes/bolten/` (adapter),
+`src/lib/integracoes/bolten-link.ts` (vínculo) e
+`src/lib/external-addons/bolten-catalog.ts` (catálogo). Teste real:
 `scripts/bolten-smoke.ts`.
 
 ## Fonte da verdade
@@ -346,14 +350,144 @@ dos vínculos (`deletedAt`) e `DROP INDEX "ClientIntegration_bolten_project_key"
 O valor `BOLTEN` do enum pode ficar: o Postgres não remove valor de enum sem
 recriar o tipo, e um valor sem uso não afeta nada.
 
+## Catálogo e entitlements (PR 3)
+
+As ferramentas Bolten são recursos externos (`ExternalAddon`), no mesmo
+catálogo da Postiz e da Umami. O direito do cliente sai do contrato assinado
+pelo fluxo que já existia (`ClientFeatureEntitlement`). Nenhuma tabela, enum
+ou migration nova; nenhuma chamada à Bolten; `BOLTEN_API_KEY` não é usada.
+
+### Catálogo de ferramentas
+
+| `featureKey`         | Ferramenta   | Cobrança da Bolten | `costBillingMode`    | `quantity` conta    | Custo de Repasse  |
+| -------------------- | ------------ | ------------------ | -------------------- | ------------------- | ----------------- |
+| `bolten.crm`         | CRM          | por usuário        | `PER_UNIT_MONTHLY`   | usuários (`SEAT`)   | R$ 20/usuário/mês |
+| `bolten.ai_agent`    | Agente de IA | por projeto        | `PER_CLIENT_MONTHLY` | projetos (`CLIENT`) | R$ 60/mês         |
+| `bolten.conversions` | Conversões   | por projeto        | `PER_CLIENT_MONTHLY` | projetos (`CLIENT`) | R$ 20/mês         |
+| `bolten.social`      | Social       | por projeto        | `PER_CLIENT_MONTHLY` | projetos (`CLIENT`) | R$ 10/mês         |
+
+`provider` é `BOLTEN`, mesma grafia de `POSTIZ`/`UMAMI` e do
+`IntegrationPlatform`; a comparação ignora maiúsculas.
+
+- **Unidade.** O enum `ExternalAddonCapacityUnit` não tem `PROJECT` e não
+  foi criado: um projeto Bolten pertence a exatamente um cliente (índice do
+  PR 2), então "por projeto" é "por cliente". A unidade fica no catálogo em
+  código, não em `ExternalAddon.capacityUnit`: aquele campo é o teto de um
+  plano compartilhado (Postiz) e a tela o limpa nos outros modos de cobrança.
+- **Lista fechada.** O prefixo `bolten.` só aceita as quatro chaves; o
+  fornecedor `BOLTEN` só aceita essas chaves; o modo de cobrança é o da
+  tabela (é ele que diz o que a quantidade conta). A `featureKey` de um
+  add-on Bolten já gravado não muda: os entitlements copiam a chave e
+  passariam a apontar para outra ferramenta. Custo, margem, preço manual,
+  nome e ativação continuam editáveis pela tela.
+
+### Custo de Repasse × preço de venda
+
+- O `costAmount` é o que a Bolten cobra da LeadForge pela ferramenta:
+  **custo da agência**, não preço ao cliente.
+- O preço de venda é outra decisão: o preço manual do add-on, o sugerido pela
+  margem (`custo / (1 − margem)`), ou o preço do combo quando a ferramenta vem
+  incluída. A margem de 30% do seed é só ponto de partida (a mesma da
+  migration de Postiz/Umami).
+- O seed cria os quatro **inativos**: nenhum aparece em proposta nem pode ser
+  ligado a combo até o admin revisar preço e ativar.
+- Nada aqui cria fatura ou cobrança; `Invoice` e `Payment` não mudam.
+- O nome comercial e a descrição vão para a proposta do cliente: não dizem
+  "Bolten" (white label) nem o custo.
+
+### Como entra no banco
+
+`npm run db:seed-comercial` (`prisma/seed-comercial.ts`) cria em
+`leadforge`/`marketing` os add-ons que faltarem. É idempotente pela
+`featureKey` e não sobrescreve o que o admin já ajustou; slug ocupado por
+outro add-on é avisado e não é criado. Alternativa: cadastrar pela tela
+(Configurações → Precifica → Recursos externos) com os dados da tabela; a
+validação recusa chave, fornecedor ou cobrança fora do catálogo.
+
+### Combos
+
+Existem no seed comercial, sem serviço, add-on nem preço ("Combo de revenda
+Bolten (detalhar)"):
+
+| Combo                                    | Status     |
+| ---------------------------------------- | ---------- |
+| LeadForge Bolten Start                   | `ANALYSIS` |
+| LeadForge Bolten Growth                  | `ANALYSIS` |
+| LeadForge Bolten Scale                   | `ANALYSIS` |
+| Ecossistema Bolten · CRM + IA + WhatsApp | `ACTIVE`   |
+
+**A composição é decisão pendente do proprietário**: quais ferramentas e
+quantos usuários cada combo inclui. Nada foi preenchido por suposição.
+Decidido, o admin liga as ferramentas no formulário do combo (recursos
+externos, modo **Incluído**, quantidade) — sem código novo.
+
+### Do combo ao entitlement
+
+Fluxo que já existia, sem código novo:
+
+1. Combo com a ferramenta **Incluída** e `quantity` (usuários no CRM; 1 nas
+   ferramentas por projeto).
+2. A proposta congela a ferramenta em `includedAddons` (origem `COMBO`). A
+   quantidade da linha multiplica: 2 combos com 3 usuários dão 6.
+3. O contrato congela `externalAddonsSnapshot`.
+4. Contrato `SIGNED` → `syncContractFeatureEntitlements` (chamado por
+   `releaseBillingForSignedContract`) faz upsert por tenant, espaço, cliente,
+   `featureKey`, contrato e origem. Reprocessar não duplica; a receita
+   atribuída (`attributedMonthlyPrice`) fica congelada na primeira gravação.
+5. Cancelamento → `active = false` e `endedAt`; a linha fica. Reprocessar
+   depois não reativa (o contrato já não está `SIGNED`).
+
+Ferramenta **Opcional** no combo não gera direito pelo combo: é vendida como
+linha própria da proposta (origem `DIRECT`). Mudar o combo depois da
+assinatura não altera o que foi contratado.
+
+O entitlement diz só "o cliente contratou esta ferramenta nesta quantidade".
+Não é estado de licença.
+
+### Significado de `quantity`
+
+- `bolten.crm`: usuários contratados. Não é conferido na Bolten — a API não
+  expõe usuários.
+- Ferramentas por projeto: 1. O campo aceita mais (padrão do sistema), e o
+  custo multiplica junto; use 1.
+
+### Custo da agência
+
+`getExternalAddonCapacityMetrics` (`external-addons/capacity-metrics.ts`)
+reconhece o fornecedor `BOLTEN`:
+
+- consumo = `quantity` dos entitlements ativos (contrato `SIGNED`) de
+  clientes com projeto vinculado (`ClientIntegration` BOLTEN `CONNECTED`, sem
+  soft delete);
+- custo do mês = unidades × custo unitário (R$ 20 × usuários no CRM; o valor
+  cheio por projeto nas demais). No plano com capacidade (Postiz) continua o
+  valor fixo do plano.
+
+As duas pontas valem como na Postiz: contrato sem projeto vinculado não entra,
+e projeto vinculado sem contrato ativo também não — achar esse segundo caso
+(a Bolten cobrando ferramenta que ninguém contratou) é da reconciliação.
+
+O painel "Assinaturas com capacidade" segue listando só planos com teto: a
+Bolten ainda não aparece na tela (o texto do painel e o botão "Testar
+conexão" são da Postiz). Exibir é decisão de tela, separada.
+
+### Limites que a API impõe
+
+Não existe endpoint de usuários, ferramentas, planos nem cobrança. A
+LeadForge não confere na Bolten quantos usuários ou quais ferramentas o
+cliente tem: o que vale é o contratado. Ativar ferramenta ou usuário na
+Bolten continua manual, na Área do Parceiro.
+
 ## Fora deste PR (fases seguintes, separadas)
 
-1. Catálogo: `ExternalAddon` das ferramentas Bolten ligados aos combos.
-2. Estado de licença calculado na LeadForge + fila de ações manuais na
-   Bolten (a API não ativa nem desativa projeto).
-3. Reconciliação somente leitura (projetos e módulos × vínculos).
-4. CRM espelho (Contacts/Opportunities), só se aprovado e depois do teste
+1. Estado de licença calculado na LeadForge (ativo, carência, somente
+   leitura, suspenso, cancelado) + fila de ações manuais na Bolten (a API não
+   ativa nem desativa projeto) — PR 4.
+2. Reconciliação somente leitura (projetos e módulos × vínculos ×
+   entitlements).
+3. CRM espelho (Contacts/Opportunities), só se aprovado e depois do teste
    real, com idempotência e o resultado incerto tratado como na Postiz.
+4. Upgrade/downgrade de contrato (não existe aditivo).
 
 Bloqueio de cliente, plano, usuários e ferramentas **via API** só quando a
 Bolten publicar esses endpoints.

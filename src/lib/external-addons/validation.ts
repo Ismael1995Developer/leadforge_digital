@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  BOLTEN_CATALOG,
+  BOLTEN_PROVIDER,
+  boltenCatalogEntry,
+  isBoltenProvider,
+  usesBoltenNamespace,
+} from "./bolten-catalog";
 
 const numberFromInput = (value: unknown): unknown => {
   if (value === "" || value === null || value === undefined) return undefined;
@@ -67,6 +74,49 @@ export const externalAddonObject = z.object({
   capacityUnit: z.enum(["CHANNEL", "CLIENT", "SEAT"]).nullable().optional(),
 });
 
+/**
+ * Catálogo Bolten fechado: o prefixo `bolten.` só aceita as chaves de
+ * `BOLTEN_CATALOG`, o provider BOLTEN só aceita essas chaves, e o modo de
+ * cobrança é o do catálogo — é ele que diz o que a `quantity` conta (usuário
+ * no CRM, projeto nas demais). Custo, margem e preço continuam livres.
+ */
+function refineBoltenCatalog(
+  value: z.infer<typeof externalAddonObject>,
+  ctx: z.RefinementCtx,
+): void {
+  const entry = boltenCatalogEntry(value.featureKey);
+  const boltenProvider = isBoltenProvider(value.provider);
+  if (!entry) {
+    if (usesBoltenNamespace(value.featureKey) || boltenProvider) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["featureKey"],
+        message: `Recurso Bolten fora do catálogo. Use: ${BOLTEN_CATALOG.map(
+          (item) => item.featureKey,
+        ).join(", ")}.`,
+      });
+    }
+    return;
+  }
+  if (!boltenProvider) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["provider"],
+      message: `A capability ${entry.featureKey} é do fornecedor ${BOLTEN_PROVIDER}.`,
+    });
+  }
+  if (value.costBillingMode !== entry.costBillingMode) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["costBillingMode"],
+      message:
+        entry.unit === "SEAT"
+          ? "Este recurso Bolten é cobrado por usuário (por unidade/mês)."
+          : "Este recurso Bolten é cobrado por projeto (por cliente/mês).",
+    });
+  }
+}
+
 export const createExternalAddonSchema = externalAddonObject.superRefine(
   (value, ctx) => {
     if (value.costCurrency === "BRL" && value.exchangeRateToBRL !== 1) {
@@ -76,6 +126,7 @@ export const createExternalAddonSchema = externalAddonObject.superRefine(
         message: "Para custos em BRL, o cambio deve ser 1.",
       });
     }
+    refineBoltenCatalog(value, ctx);
     // Sem capacidade o rateio por unidade seria divisão por zero — o custo
     // alocado viraria 0 e contaminaria preço de serviço e proposta em
     // silêncio. Exigir aqui é mais barato que descobrir depois na proposta.

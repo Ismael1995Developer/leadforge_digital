@@ -14,6 +14,7 @@ import { Projects } from "../components/sections/Projects";
 import { FAQ } from "../components/sections/FAQ";
 import { Contact } from "../components/sections/Contact";
 import { WhatsAppFloat } from "../components/shared/WhatsAppFloat";
+import { NewsletterPopup } from "../components/shared/NewsletterPopup";
 import { listPublicSitePackages } from "@/lib/sitePackages/repository";
 
 // <Pacotes /> lê os pacotes (Presença/Crescimento/Operação Digital) do banco
@@ -57,6 +58,7 @@ export default async function HomePage() {
       </main>
       <Footer />
       <WhatsAppFloat />
+      <NewsletterPopup />
     </>
   );
 }

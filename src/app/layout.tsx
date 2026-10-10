@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Montserrat } from "next/font/google";
+import localFont from "next/font/local";
 import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 import { SitePackageLeadDialogProvider } from "@/components/shared/SitePackageLeadDialogProvider";
@@ -18,9 +18,19 @@ import {
   websiteSchema,
 } from "@/lib/site";
 
-const montserrat = Montserrat({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
+// Montserrat self-hosted (OFL). `next/font/google` baixa o CSS no `next build`
+// e o loader quebra com TypeError (null[1]) quando o Google devolve URL de
+// fonte sem extensão — flaky no CI. Arquivos locais evitam essa rede.
+const montserrat = localFont({
+  src: [
+    { path: "./fonts/montserrat-latin-300-normal.woff2", weight: "300" },
+    { path: "./fonts/montserrat-latin-400-normal.woff2", weight: "400" },
+    { path: "./fonts/montserrat-latin-500-normal.woff2", weight: "500" },
+    { path: "./fonts/montserrat-latin-600-normal.woff2", weight: "600" },
+    { path: "./fonts/montserrat-latin-700-normal.woff2", weight: "700" },
+    { path: "./fonts/montserrat-latin-800-normal.woff2", weight: "800" },
+  ],
+  style: "normal",
   variable: "--font-montserrat",
   display: "swap",
 });

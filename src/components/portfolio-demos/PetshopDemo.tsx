@@ -1,4 +1,4 @@
-import { Fredoka } from "next/font/google";
+import localFont from "next/font/local";
 import {
   ArrowRight,
   Bath,
@@ -20,9 +20,15 @@ import {
 import type { DemoLandingPage } from "@/content/demoLandingPages";
 import { DemoActionNote, DemoBar, DemoLeadForgeCta } from "./DemoChrome";
 
-const display = Fredoka({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
+// Fredoka self-hosted (OFL) pelo mesmo motivo do demo da clínica estética:
+// `next/font/google` deixa o `next build` dependente da rede do Google.
+const fredoka = localFont({
+  src: [
+    { path: "./fonts/fredoka-latin-500-normal.woff2", weight: "500" },
+    { path: "./fonts/fredoka-latin-600-normal.woff2", weight: "600" },
+    { path: "./fonts/fredoka-latin-700-normal.woff2", weight: "700" },
+  ],
+  style: "normal",
   display: "swap",
 });
 
@@ -138,7 +144,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
                 <PawPrint className="h-5 w-5" />
               </span>
               <span
-                className={`${display.className} text-xl font-bold text-stone-900`}
+                className={`${fredoka.className} text-xl font-bold text-stone-900`}
               >
                 Vila Pet <span className="text-emerald-600">Spa</span>
               </span>
@@ -178,7 +184,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
                 Banho e tosa com carinho de verdade
               </span>
               <h1
-                className={`${display.className} mt-6 text-5xl font-bold leading-[1.05] text-stone-900 sm:text-6xl`}
+                className={`${fredoka.className} mt-6 text-5xl font-bold leading-[1.05] text-stone-900 sm:text-6xl`}
               >
                 Seu pet{" "}
                 <span className="whitespace-nowrap">
@@ -267,7 +273,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
                 Serviços
               </p>
               <h2
-                className={`${display.className} mt-3 text-4xl font-bold text-stone-900`}
+                className={`${fredoka.className} mt-3 text-4xl font-bold text-stone-900`}
               >
                 Tudo o que seu pet precisa em um só lugar
               </h2>
@@ -296,7 +302,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
                   >
                     <s.icon className="h-6 w-6" />
                   </span>
-                  <h3 className={`${display.className} mt-5 text-xl font-bold`}>
+                  <h3 className={`${fredoka.className} mt-5 text-xl font-bold`}>
                     {s.nome}
                   </h3>
                   <p
@@ -337,7 +343,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
         <section id="como-funciona" className="bg-stone-900 px-4 py-20 sm:px-6">
           <div className="mx-auto max-w-7xl">
             <h2
-              className={`${display.className} text-center text-4xl font-bold text-white`}
+              className={`${fredoka.className} text-center text-4xl font-bold text-white`}
             >
               Agendar é simples assim
             </h2>
@@ -348,7 +354,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
                   className="rounded-3xl border border-white/10 bg-white/5 p-7"
                 >
                   <span
-                    className={`${display.className} flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-xl font-bold text-stone-900`}
+                    className={`${fredoka.className} flex h-12 w-12 items-center justify-center rounded-full bg-amber-400 text-xl font-bold text-stone-900`}
                   >
                     {i + 1}
                   </span>
@@ -368,7 +374,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
           <div className="mx-auto max-w-7xl">
             <div className="text-center">
               <h2
-                className={`${display.className} text-4xl font-bold text-stone-900`}
+                className={`${fredoka.className} text-4xl font-bold text-stone-900`}
               >
                 Quem é cliente, volta
               </h2>
@@ -408,7 +414,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
         <section id="duvidas" className="bg-white px-4 py-20 sm:px-6">
           <div className="mx-auto max-w-3xl">
             <h2
-              className={`${display.className} text-center text-4xl font-bold text-stone-900`}
+              className={`${fredoka.className} text-center text-4xl font-bold text-stone-900`}
             >
               Dúvidas frequentes
             </h2>
@@ -437,7 +443,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
           <div className="mx-auto max-w-5xl overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-emerald-600 to-emerald-700 p-10 text-center text-white shadow-2xl shadow-emerald-700/30 sm:p-14">
             <PawPrint className="mx-auto h-12 w-12 text-amber-300" />
             <h2
-              className={`${display.className} mt-5 text-4xl font-bold sm:text-5xl`}
+              className={`${fredoka.className} mt-5 text-4xl font-bold sm:text-5xl`}
             >
               Bora deixar seu pet lindo?
             </h2>

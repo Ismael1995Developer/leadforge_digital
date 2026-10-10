@@ -1,4 +1,4 @@
-import { Oswald } from "next/font/google";
+import localFont from "next/font/local";
 import {
   ArrowRight,
   CalendarCheck,
@@ -15,9 +15,15 @@ import {
 import type { DemoLandingPage } from "@/content/demoLandingPages";
 import { DemoActionNote, DemoBar, DemoLeadForgeCta } from "./DemoChrome";
 
-const display = Oswald({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
+// Oswald self-hosted (OFL) pelo mesmo motivo do demo da clínica estética:
+// `next/font/google` deixa o `next build` dependente da rede do Google.
+const oswald = localFont({
+  src: [
+    { path: "./fonts/oswald-latin-500-normal.woff2", weight: "500" },
+    { path: "./fonts/oswald-latin-600-normal.woff2", weight: "600" },
+    { path: "./fonts/oswald-latin-700-normal.woff2", weight: "700" },
+  ],
+  style: "normal",
   display: "swap",
 });
 
@@ -115,7 +121,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 <Scissors className="h-5 w-5" />
               </span>
               <span
-                className={`${display.className} text-xl font-semibold uppercase tracking-wider text-white`}
+                className={`${oswald.className} text-xl font-semibold uppercase tracking-wider text-white`}
               >
                 Ferro <span className="text-amber-400">&amp;</span> Navalha
               </span>
@@ -155,7 +161,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 Barbearia clássica · desde a primeira navalha
               </p>
               <h1
-                className={`${display.className} mt-6 text-6xl font-bold uppercase leading-[0.95] text-white sm:text-7xl lg:text-8xl`}
+                className={`${oswald.className} mt-6 text-6xl font-bold uppercase leading-[0.95] text-white sm:text-7xl lg:text-8xl`}
               >
                 Estilo que <br />
                 <span className="text-amber-400">se nota.</span>
@@ -186,7 +192,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
               <div className="rounded-2xl border border-white/10 bg-zinc-900/80 p-6 shadow-2xl">
                 <div className="flex items-center justify-between">
                   <p
-                    className={`${display.className} text-lg font-semibold uppercase tracking-wider text-white`}
+                    className={`${oswald.className} text-lg font-semibold uppercase tracking-wider text-white`}
                   >
                     Horários de hoje
                   </p>
@@ -248,7 +254,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 Cardápio
               </p>
               <h2
-                className={`${display.className} mt-3 text-5xl font-bold uppercase text-white`}
+                className={`${oswald.className} mt-3 text-5xl font-bold uppercase text-white`}
               >
                 Serviços da casa
               </h2>
@@ -258,13 +264,13 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 <li key={item.nome}>
                   <div className="flex items-baseline gap-3">
                     <span
-                      className={`${display.className} text-xl font-semibold uppercase tracking-wide text-white`}
+                      className={`${oswald.className} text-xl font-semibold uppercase tracking-wide text-white`}
                     >
                       {item.nome}
                     </span>
                     <span className="flex-grow border-b border-dashed border-white/20" />
                     <span
-                      className={`${display.className} text-xl font-semibold text-amber-400`}
+                      className={`${oswald.className} text-xl font-semibold text-amber-400`}
                     >
                       {item.preco}
                     </span>
@@ -279,7 +285,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
         <section id="equipe" className="bg-zinc-900/60 px-4 py-24 sm:px-6">
           <div className="mx-auto max-w-7xl">
             <h2
-              className={`${display.className} text-center text-5xl font-bold uppercase text-white`}
+              className={`${oswald.className} text-center text-5xl font-bold uppercase text-white`}
             >
               Nossos barbeiros
             </h2>
@@ -290,12 +296,12 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                   className="group rounded-2xl border border-white/10 bg-[#111111] p-8 text-center transition-colors hover:border-amber-400/60"
                 >
                   <span
-                    className={`${display.className} mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-600 text-3xl font-bold text-black`}
+                    className={`${oswald.className} mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-600 text-3xl font-bold text-black`}
                   >
                     {b.iniciais}
                   </span>
                   <h3
-                    className={`${display.className} mt-6 text-2xl font-semibold uppercase tracking-wide text-white`}
+                    className={`${oswald.className} mt-6 text-2xl font-semibold uppercase tracking-wide text-white`}
                   >
                     {b.nome}
                   </h3>
@@ -315,7 +321,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 Assinatura mensal
               </p>
               <h2
-                className={`${display.className} mt-3 text-5xl font-bold uppercase text-white`}
+                className={`${oswald.className} mt-3 text-5xl font-bold uppercase text-white`}
               >
                 Clube Ferro &amp; Navalha
               </h2>
@@ -340,13 +346,13 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                     </span>
                   )}
                   <h3
-                    className={`${display.className} text-2xl font-semibold uppercase tracking-wide ${
+                    className={`${oswald.className} text-2xl font-semibold uppercase tracking-wide ${
                       p.destaque ? "text-black" : "text-white"
                     }`}
                   >
                     {p.nome}
                   </h3>
-                  <p className={`${display.className} mt-4 text-5xl font-bold`}>
+                  <p className={`${oswald.className} mt-4 text-5xl font-bold`}>
                     {p.preco}
                     <span className="text-base font-medium opacity-70">
                       /mês
@@ -384,7 +390,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
           <div className="mx-auto max-w-7xl">
             <div className="text-center">
               <h2
-                className={`${display.className} text-5xl font-bold uppercase text-white`}
+                className={`${oswald.className} text-5xl font-bold uppercase text-white`}
               >
                 Palavra de cliente
               </h2>
@@ -403,7 +409,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                     {d.texto}
                   </blockquote>
                   <figcaption
-                    className={`${display.className} mt-6 text-lg font-semibold uppercase tracking-wide text-white`}
+                    className={`${oswald.className} mt-6 text-lg font-semibold uppercase tracking-wide text-white`}
                   >
                     {d.nome}
                   </figcaption>
@@ -416,7 +422,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
         <section className="px-4 py-24 sm:px-6">
           <div className="mx-auto max-w-3xl">
             <h2
-              className={`${display.className} text-center text-5xl font-bold uppercase text-white`}
+              className={`${oswald.className} text-center text-5xl font-bold uppercase text-white`}
             >
               Dúvidas
             </h2>
@@ -448,7 +454,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 <Sparkles className="h-6 w-6" />
               </div>
               <h2
-                className={`${display.className} mt-5 text-5xl font-bold uppercase text-white sm:text-6xl`}
+                className={`${oswald.className} mt-5 text-5xl font-bold uppercase text-white sm:text-6xl`}
               >
                 Sua cadeira está esperando
               </h2>

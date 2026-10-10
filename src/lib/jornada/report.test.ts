@@ -44,6 +44,7 @@ function baseDto(overrides: Partial<JornadaDTO> = {}): JornadaDTO {
   return {
     from: "2026-03-09",
     to: "2026-03-15",
+    weeklyTargetInPeriod: false,
     totalSeconds: 9000,
     humanSeconds: 9000,
     humanRegularSeconds: 7200,

@@ -161,6 +161,7 @@ function jornadaResponse(): JornadaDTO {
   return {
     from: "2026-05-18",
     to: "2026-05-20",
+    weeklyTargetInPeriod: false,
     totalSeconds: 14400,
     humanSeconds: 12600,
     humanRegularSeconds: 10200,
@@ -492,5 +493,54 @@ describe("JornadaView — Evolução diária mostra o filtro visualizado (nome +
         selector: "span.font-medium",
       }),
     ).toBeInTheDocument();
+  });
+});
+
+// A meta semanal é sempre a da semana ATUAL: num período que não inclui hoje
+// ela não pode aparecer como se fosse do período filtrado.
+describe("JornadaView — meta semanal só quando o período inclui hoje", () => {
+  const target = {
+    weeklyTargetMinutes: 2640,
+    workedWeekMinutes: 1200,
+    remainingMinutes: 1440,
+    completionPercent: 45,
+    overtimeAgainstWeeklyTargetMinutes: 0,
+    targetStatus: "ON_TRACK" as const,
+  };
+  function dtoWithTarget(weeklyTargetInPeriod: boolean): JornadaDTO {
+    return {
+      ...dtoWithDays([]),
+      ...target,
+      weeklyTargetInPeriod,
+      byUser: [
+        {
+          userId: "user-1",
+          name: "Colaborador Logado",
+          totalSeconds: 3600,
+          regularSeconds: 3600,
+          overtimeSeconds: 0,
+          unclassifiedSeconds: 0,
+          taskCount: 1,
+          sessionCount: 1,
+          ...target,
+        },
+      ],
+    };
+  }
+
+  it("período que inclui hoje: mostra o cartão e o resumo por pessoa", async () => {
+    await renderJornadaWith(dtoWithTarget(true));
+    expect(
+      screen.getByRole("heading", { name: /Meta semanal/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Meta 44h · 45%/)).toBeInTheDocument();
+  });
+
+  it("período passado: esconde o cartão e o resumo por pessoa", async () => {
+    await renderJornadaWith(dtoWithTarget(false));
+    expect(
+      screen.queryByRole("heading", { name: /Meta semanal/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Meta 44h/)).not.toBeInTheDocument();
   });
 });

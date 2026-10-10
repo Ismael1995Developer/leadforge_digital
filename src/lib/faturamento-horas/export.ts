@@ -10,6 +10,7 @@
 
 import { safeCell } from "@/lib/acessos/export";
 import { buildWorkbook } from "@/lib/acessos/export-file";
+import { dayKeyInZone } from "@/lib/usuarios/classify-hours";
 import {
   BILLING_KIND_LABEL,
   NON_BILLABLE_LABEL,
@@ -54,7 +55,8 @@ export function billingRunTable(run: BillingRunDetailDTO): Table {
   ];
   for (const l of run.lines) {
     rows.push([
-      l.sourceOccurredAt.slice(0, 10),
+      // Dia no fuso do fechamento — o mesmo do período e do demonstrativo.
+      dayKeyInZone(new Date(l.sourceOccurredAt), run.timezone),
       SOURCE_LABEL[l.sourceType] ?? l.sourceType,
       text(l.description),
       text(l.performerName),

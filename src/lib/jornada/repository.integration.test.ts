@@ -265,6 +265,8 @@ describe("getJornada — atribuição por performedById, não createdById (Fase 
     expect(result.byUser).toHaveLength(1);
     expect(result.byUser[0].userId).toBe(user.id);
     expect(result.byUser[0].name).toBe("Ismael Correia");
+    // Período passado: a meta (da semana atual) não pertence a ele.
+    expect(result.weeklyTargetInPeriod).toBe(false);
   });
 
   it("3+4. 'todos os colaboradores' separa cada pessoa em byUser, e a soma de byUser bate com o total humano", async () => {
@@ -556,6 +558,7 @@ describe("getJornada — meta semanal (Fase 9.2)", () => {
       Math.round((result.workedWeekMinutes / 2640) * 100),
     );
     expect(result.targetStatus).not.toBe("NO_TARGET");
+    expect(result.weeklyTargetInPeriod).toBe(true);
 
     // O mesmo resumo aparece em byUser (usado em "Todos os colaboradores").
     const person = result.byUser.find((p) => p.userId === user.id);

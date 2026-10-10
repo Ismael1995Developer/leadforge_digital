@@ -657,9 +657,9 @@ export function JornadaView({
           {/* Meta semanal (Fase 9.2) — só quando a pessoa filtrada (própria
               jornada ou colaborador selecionado pelo admin) tem meta
               configurada; em "Todos os colaboradores" o resumo vem por
-              pessoa dentro de "Quem executou" logo abaixo. Sempre a semana
-              ATUAL, independente do período [from,to] escolhido acima. */}
-          {data.targetStatus !== "NO_TARGET" && (
+              pessoa dentro de "Quem executou" logo abaixo. É sempre a semana
+              ATUAL: só aparece quando o período escolhido inclui hoje. */}
+          {data.weeklyTargetInPeriod && data.targetStatus !== "NO_TARGET" && (
             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
               <h2 className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-white">
                 <Target className="h-4 w-4 text-orange-300" />
@@ -755,16 +755,18 @@ export function JornadaView({
                     </div>
                     {/* Resumo de meta semanal por pessoa (Fase 9.2) — é o
                         que dá o "resumo por pessoa" em Todos os
-                        colaboradores; some quando a pessoa não tem meta. */}
-                    {p.targetStatus !== "NO_TARGET" && (
-                      <p
-                        className={`mt-0.5 text-[11px] ${WEEKLY_STATUS_META[p.targetStatus].text}`}
-                      >
-                        Meta {fmtMinutes(p.weeklyTargetMinutes ?? 0)} ·{" "}
-                        {p.completionPercent}% ·{" "}
-                        {WEEKLY_STATUS_META[p.targetStatus].label}
-                      </p>
-                    )}
+                        colaboradores; some quando a pessoa não tem meta
+                        ou o período não inclui hoje. */}
+                    {data.weeklyTargetInPeriod &&
+                      p.targetStatus !== "NO_TARGET" && (
+                        <p
+                          className={`mt-0.5 text-[11px] ${WEEKLY_STATUS_META[p.targetStatus].text}`}
+                        >
+                          Meta {fmtMinutes(p.weeklyTargetMinutes ?? 0)} ·{" "}
+                          {p.completionPercent}% ·{" "}
+                          {WEEKLY_STATUS_META[p.targetStatus].label}
+                        </p>
+                      )}
                   </div>
                 );
               })}

@@ -122,6 +122,11 @@ export interface JornadaDTO extends WeeklyTargetFields {
   /** Intervalo analisado (YYYY-MM-DD, inclusivo). */
   from: string;
   to: string;
+  /** O intervalo [from,to] contém o dia de hoje (no fuso de referência do
+   *  relatório). A meta semanal é sempre da semana ATUAL: fora disso a tela
+   *  a esconde, para não exibi-la como se fosse do período filtrado. Os
+   *  campos da meta seguem preenchidos para os demais consumidores. */
+  weeklyTargetInPeriod: boolean;
   /** Soma de TODAS as sessões. */
   totalSeconds: number;
   /** Jornada humana (apenas executor HUMAN) — regular + overtime + unclassified. */

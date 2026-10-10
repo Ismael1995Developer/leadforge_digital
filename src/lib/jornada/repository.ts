@@ -446,10 +446,13 @@ export async function getJornada(
     });
   }
 
+  const todayKey = dayKeyInZone(new Date(), referenceTimezone);
+
   return {
     ...weeklyTargetProgress,
     from: fromDate,
     to: toDate,
+    weeklyTargetInPeriod: fromDate <= todayKey && todayKey <= toDate,
     totalSeconds,
     humanSeconds,
     humanRegularSeconds,

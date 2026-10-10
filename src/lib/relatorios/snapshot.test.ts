@@ -194,14 +194,14 @@ describe("snapshot — dado financeiro só para admin", () => {
         },
       ],
     } satisfies ProjectsReportDTO;
-    expect(JSON.stringify(projetosSnapshot(dto, meta(true)))).toContain(
-      "R$ 450,00",
-    );
+    const admin = JSON.stringify(projetosSnapshot(dto, meta(true)));
+    expect(admin).toContain("R$ 450,00");
+    expect(admin).toContain("Estimado faturável (chamados)");
     const colab = JSON.stringify(
       projetosSnapshot({ ...dto, financialVisible: false }, meta(false)),
     );
     expect(colab).not.toContain("R$");
-    expect(colab).not.toContain("Faturável no período");
+    expect(colab).not.toContain("Estimado faturável (chamados)");
   });
 });
 

@@ -272,7 +272,7 @@ export function ProjetosReportView({
                         <th className="py-2 text-right">Reserva restante</th>
                         {data.financialVisible && (
                           <th className="py-2 text-right">
-                            Faturável no período
+                            Estimado faturável (chamados)
                           </th>
                         )}
                       </tr>

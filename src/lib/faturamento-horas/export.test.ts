@@ -70,4 +70,17 @@ describe("exportação", () => {
     const dataRows = table.slice(1).filter((r) => r.length === 10);
     expect(dataRows).toHaveLength(run.lines.length);
   });
+
+  it("data da linha é o dia no fuso do fechamento, não o dia UTC", () => {
+    const lateNight: BillingRunDetailDTO = {
+      ...run,
+      lines: [
+        { ...run.lines[0], sourceOccurredAt: "2026-10-01T01:00:00.000Z" },
+      ],
+    };
+    const dataRows = billingRunTable(lateNight)
+      .slice(1)
+      .filter((r) => r.length === 10);
+    expect(dataRows[0][0]).toBe("2026-09-30");
+  });
 });

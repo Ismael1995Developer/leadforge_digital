@@ -569,7 +569,7 @@ export function projetosSnapshot(
     "Chamados no período",
     "Reserva restante",
   ];
-  if (showMoney) columns.push("Faturável no período");
+  if (showMoney) columns.push("Estimado faturável (chamados)");
   return base("projetos", meta, [
     {
       type: "kpis",

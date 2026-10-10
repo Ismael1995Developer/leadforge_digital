@@ -25,6 +25,7 @@ import {
   BILLING_KIND_LABEL,
 } from "@/lib/faturamento-horas/labels";
 import { MONTHLY_INVOICE_DUE_DAYS } from "@/lib/faturamento-horas/period";
+import { dayKeyInZone } from "@/lib/usuarios/classify-hours";
 import type {
   BillingPreviewDTO,
   BillingRunDTO,
@@ -488,7 +489,7 @@ function Fechamentos({
               )}
             </div>
           )}
-          <LinesTable lines={preview.lines} />
+          <LinesTable lines={preview.lines} timezone={preview.timezone} />
         </div>
       )}
 
@@ -855,7 +856,18 @@ function Mini({
   );
 }
 
-function LinesTable({ lines }: { lines: BillingRunLineDTO[] }) {
+/**
+ * Linhas do fechamento. A data é o dia da sessão no fuso do FECHAMENTO — o
+ * mesmo que decidiu o período. Cortar a ISO em UTC mostrava como "01/10" uma
+ * sessão de 30/09 depois das 21h (Brasília), como se fosse de outro mês.
+ */
+function LinesTable({
+  lines,
+  timezone,
+}: {
+  lines: BillingRunLineDTO[];
+  timezone: string;
+}) {
   if (!lines.length) {
     return <p className="text-sm text-navy-100/40">Nenhuma linha.</p>;
   }
@@ -881,7 +893,7 @@ function LinesTable({ lines }: { lines: BillingRunLineDTO[] }) {
               className={`border-t border-white/5 ${l.billable ? "" : "text-navy-100/50"}`}
             >
               <td className="px-2 py-1">
-                {brDate(l.sourceOccurredAt.slice(0, 10))}
+                {brDate(dayKeyInZone(new Date(l.sourceOccurredAt), timezone))}
               </td>
               <td className="px-2 py-1">
                 {SOURCE_LABEL[l.sourceType] ?? l.sourceType}
@@ -1087,7 +1099,7 @@ function RunDetail({
           <Download className="h-4 w-4" /> XLSX
         </a>
       </div>
-      <LinesTable lines={run.lines} />
+      <LinesTable lines={run.lines} timezone={run.timezone} />
     </div>
   );
 }

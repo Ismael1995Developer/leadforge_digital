@@ -29,17 +29,12 @@ const nextConfig: NextConfig = {
     devtoolSegmentExplorer: false,
   },
   images: {
-    domains: ["leadforgedigital.com.br", "word.ismaelcode.dev.br"],
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "**", // Permite qualquer domínio HTTPS
-      },
-      {
-        protocol: "http",
-        hostname: "**", // Permite qualquer domínio HTTP
-      },
-    ],
+    // Só imagens locais (`/public` e rotas `/api/public/...`): todo
+    // `next/image` do projeto usa caminho local, e imagem externa (ex.:
+    // screenshot do microlink) vai em `<img>` comum. Liberar host remoto
+    // transforma `/_next/image` num proxy aberto que baixa e processa
+    // qualquer arquivo da internet.
+    remotePatterns: [],
     formats: ["image/webp", "image/avif"],
   },
   typescript: {

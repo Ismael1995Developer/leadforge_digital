@@ -19,6 +19,9 @@ const bodySchema = z.object({
   paymentMethod: z
     .enum(["pix", "credit_card", "debit_card", "boleto"])
     .optional(),
+  // Versão que a página mostrou; opcional para a página aberta antes do
+  // deploy que passou a mandá-la continuar respondendo.
+  version: z.number().int().positive().optional(),
 });
 
 export async function POST(
@@ -27,12 +30,15 @@ export async function POST(
 ) {
   try {
     const { token } = await params;
-    const { action, paymentMethod } = bodySchema.parse(await req.json());
+    const { action, paymentMethod, version } = bodySchema.parse(
+      await req.json(),
+    );
 
     const proposal = await acceptOrDeclineProposal(token, action, {
       ip: getClientIp(req),
       userAgent: req.headers.get("user-agent"),
       paymentMethod: paymentMethod ?? null,
+      expectedVersion: version,
     });
 
     // `contractWarning` presente = aceite registrado, mas o contrato não pôde

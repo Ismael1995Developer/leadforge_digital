@@ -1626,6 +1626,14 @@ export async function updateProposal(
     );
   }
 
+  // Aceite público grava a versão que o cliente viu (`acceptedVersion`). Se a
+  // proposta foi editada depois (mudança material sobe `version`), aceitar
+  // agora registraria um preço que ele nunca viu na tela. O claim abaixo
+  // também exige essa versão — fecha a janela entre esta leitura e a escrita.
+  if (auditData && existing.version !== auditData.acceptedVersion) {
+    throw new BadRequestError(PROPOSAL_UPDATED_MESSAGE);
+  }
+
   // PR 6 (achado do revisor automático, item P2): reatribuir `dealId` por
   // PATCH carregava o `isCurrent` antigo pro Deal de destino sem reconciliar
   // nenhum dos dois grupos — podia deixar o destino com 2 propostas
@@ -1810,6 +1818,7 @@ export async function updateProposal(
               id,
               status: existing.status,
               ...stillValidWhere(validityTimeZone),
+              ...(auditData ? { version: auditData.acceptedVersion } : {}),
             },
             data,
           });
@@ -1859,6 +1868,7 @@ export async function updateProposal(
         id,
         status: existing.status,
         ...stillValidWhere(validityTimeZone),
+        ...(auditData ? { version: auditData.acceptedVersion } : {}),
       },
       data,
     });
@@ -3375,6 +3385,9 @@ export async function renegotiateRejectedProposal(
 export const PROPOSAL_EXPIRED_MESSAGE =
   "Esta proposta não está mais disponível porque o prazo de validade expirou. Peça um novo envio à nossa equipe.";
 
+export const PROPOSAL_UPDATED_MESSAGE =
+  "Esta proposta foi atualizada depois que você abriu a página. Recarregue para ver a versão atual antes de responder.";
+
 /**
  * Aceite/recusa público auditado (§13) — valida a transição de estado antes
  * de aplicar, captura IP/user-agent/versão vigente no momento e, no aceite,
@@ -3389,6 +3402,9 @@ export async function acceptOrDeclineProposal(
     ip: string | null;
     userAgent: string | null;
     paymentMethod: string | null;
+    /** Versão que a página pública mostrou ao cliente. Ausente em página
+     *  aberta antes desta versão do sistema — aí vale a versão lida aqui. */
+    expectedVersion?: number;
   },
 ): Promise<ProposalDTO> {
   const proposal = await getProposalByShareToken(shareToken);
@@ -3440,6 +3456,16 @@ export async function acceptOrDeclineProposal(
         ? PROPOSAL_EXPIRED_MESSAGE
         : "Esta proposta já foi respondida e não pode ser alterada.",
     );
+  }
+
+  // Editada depois que o cliente abriu a página: a resposta seria sobre um
+  // conteúdo que ele não viu. No aceite, `updateProposal` repete a checagem
+  // sob o claim (versão no WHERE).
+  if (
+    audit.expectedVersion !== undefined &&
+    audit.expectedVersion !== proposal.version
+  ) {
+    throw new BadRequestError(PROPOSAL_UPDATED_MESSAGE);
   }
 
   const space = isSpaceId(proposal.space) ? proposal.space : "marketing";

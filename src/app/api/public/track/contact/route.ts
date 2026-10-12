@@ -10,7 +10,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendMetaCapiEvent } from "@/lib/tracking/metaCapi";
 
@@ -23,15 +23,9 @@ const schema = z.object({
   pageUrl: z.string().trim().max(500).optional(),
 });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const ip = clientIp(req);
+    const ip = getClientIp(req);
     const rl = rateLimit(`track-contact:${ip}`, 20, 60_000);
     if (!rl.ok) {
       return NextResponse.json(

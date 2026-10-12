@@ -12,7 +12,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, ServiceUnavailableError } from "@/lib/api";
+import {
+  getClientIp,
+  handleApiError,
+  ServiceUnavailableError,
+} from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { desbloquearSchema } from "@/lib/bio-instagram/validation";
 import { unlockAndGenerate } from "@/lib/bio-instagram/repository";
@@ -20,16 +24,10 @@ import { unlockAndGenerate } from "@/lib/bio-instagram/repository";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const rl = rateLimit(
-      `bio-instagram-desbloquear:${clientIp(req)}`,
+      `bio-instagram-desbloquear:${getClientIp(req)}`,
       10,
       60_000,
     );

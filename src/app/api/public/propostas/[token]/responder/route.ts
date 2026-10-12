@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { acceptOrDeclineProposal } from "@/lib/propostas/repository";
 
 export const runtime = "nodejs";
@@ -21,12 +21,6 @@ const bodySchema = z.object({
     .optional(),
 });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ token: string }> },
@@ -36,7 +30,7 @@ export async function POST(
     const { action, paymentMethod } = bodySchema.parse(await req.json());
 
     const proposal = await acceptOrDeclineProposal(token, action, {
-      ip: clientIp(req),
+      ip: getClientIp(req),
       userAgent: req.headers.get("user-agent"),
       paymentMethod: paymentMethod ?? null,
     });

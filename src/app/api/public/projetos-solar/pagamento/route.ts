@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { upsertSolarProjectPayment } from "@/lib/intake/solar-payment";
 
@@ -41,12 +41,6 @@ const schema = z.object({
   raw: z.unknown().optional(),
 });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const secret = process.env.LEADFORGE_INTAKE_SECRET;
@@ -62,7 +56,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 
-    const rl = rateLimit(`intake-solar-pagamento:${clientIp(req)}`, 30, 60_000);
+    const rl = rateLimit(
+      `intake-solar-pagamento:${getClientIp(req)}`,
+      30,
+      60_000,
+    );
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Muitas solicitações. Tente novamente em instantes." },

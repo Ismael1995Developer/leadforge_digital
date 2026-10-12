@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { validateCouponForCheckout } from "@/lib/cupons/repository";
 
@@ -24,12 +24,6 @@ const schema = z.object({
   code: z.string().trim().min(1).max(30),
   amount: z.number().nonnegative().max(1_000_000),
 });
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,7 +38,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 
-    const rl = rateLimit(`intake-solar-cupom:${clientIp(req)}`, 20, 60_000);
+    const rl = rateLimit(`intake-solar-cupom:${getClientIp(req)}`, 20, 60_000);
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Muitas tentativas. Aguarde alguns segundos." },

@@ -10,7 +10,7 @@ import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { getNotifyEmailOnContact } from "@/lib/provaSocial/repository";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { contactFormSchema } from "@/utils/validations";
 
@@ -49,12 +49,6 @@ import { contactFormSchema } from "@/utils/validations";
  * `getEmailConfig()` (nunca do body, em nenhum tipo) — isso já era verdade
  * antes desta mudança.
  */
-function clientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return request.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(request: NextRequest) {
   try {
     const envFileName = getEnvFileName();
@@ -63,7 +57,7 @@ export async function POST(request: NextRequest) {
     let { to, subject, data, html, replyTo } = body;
 
     if (type === "contact") {
-      const ip = clientIp(request);
+      const ip = getClientIp(request);
       const limit = rateLimit(`email-send:contact:${ip}`, 5, 60_000);
       if (!limit.ok) {
         return NextResponse.json(
@@ -189,7 +183,7 @@ export async function POST(request: NextRequest) {
       // corporativo, e nenhum dos dois tem consumidor legítimo hoje que
       // precise de menos que admin (princípio do menor privilégio).
       const user = await requireAdmin();
-      const ip = clientIp(request);
+      const ip = getClientIp(request);
       const limit = rateLimit(
         `email-send:panel:${user.id}:${ip}`,
         20,

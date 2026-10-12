@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import { findOrCreatePublicClient } from "@/lib/clientes/repository";
 import { triggerAutomationsByType } from "@/lib/automacoes/repository";
@@ -49,15 +49,9 @@ const leadSchema = z.object({
 const lastByIp = new Map<string, number>();
 const RATE_MS = 30_000;
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const ip = clientIp(req);
+    const ip = getClientIp(req);
     const last = lastByIp.get(ip) ?? 0;
     if (Date.now() - last < RATE_MS) {
       return NextResponse.json(

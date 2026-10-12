@@ -9,7 +9,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { signContractByShareToken } from "@/lib/contratos/repository";
 
 export const runtime = "nodejs";
@@ -19,12 +19,6 @@ const bodySchema = z.object({
   signedByName: z.string().trim().min(1, "Informe seu nome completo").max(160),
   signedByDocument: z.string().trim().max(32).optional(),
 });
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
 
 export async function POST(
   req: NextRequest,
@@ -37,7 +31,7 @@ export async function POST(
     );
 
     const contract = await signContractByShareToken(token, {
-      ip: clientIp(req),
+      ip: getClientIp(req),
       userAgent: req.headers.get("user-agent"),
       signedByName,
       signedByDocument: signedByDocument || null,

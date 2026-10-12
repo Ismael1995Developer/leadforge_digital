@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
 import { LeadCtaButton } from "@/components/shared/LeadCtaButton";
 import type { DemoLandingPage } from "@/content/demoLandingPages";
+import { SectionLink } from "../shared/SectionLink";
 
 /**
  * Faixa do topo de toda página demonstrativa. A página a mantém fixa junto do
@@ -12,13 +12,14 @@ export function DemoBar({ demo }: { demo: DemoLandingPage }) {
   return (
     <div className="border-b border-white/10 bg-navy-950 text-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6 sm:text-sm">
-        <Link
-          href="/portfolio#cases"
+        <SectionLink
+          href="/portfolio"
+          section="cases"
           className="inline-flex shrink-0 items-center gap-1.5 text-white/70 transition-colors hover:text-white"
         >
           <ArrowLeft className="h-4 w-4" />
           <span className="hidden sm:inline">Portfólio</span>
-        </Link>
+        </SectionLink>
         <p className="min-w-0 truncate text-center text-white/80">
           <span className="font-semibold text-orange-400">
             Página demonstrativa
@@ -75,12 +76,13 @@ export function DemoLeadForgeCta({ demo }: { demo: DemoLandingPage }) {
             Quero uma página assim
             <ArrowRight className="ml-2 h-5 w-5" />
           </LeadCtaButton>
-          <Link
-            href="/portfolio#cases"
+          <SectionLink
+            href="/portfolio"
+            section="cases"
             className="inline-flex items-center justify-center rounded-xl border border-white/25 px-6 py-3 font-semibold text-white transition-colors hover:bg-white/10"
           >
             Ver o portfólio
-          </Link>
+          </SectionLink>
         </div>
       </div>
     </section>

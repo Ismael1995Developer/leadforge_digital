@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SectionLink } from "../shared/SectionLink";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import {
@@ -89,12 +90,13 @@ export function WhatsAppIaSection() {
                 Conhecer o {PLATAFORMA.nome}
                 <ArrowRight className="h-5 w-5" />
               </Link>
-              <Link
-                href="/crm-whatsapp-ia#planos"
+              <SectionLink
+                href="/crm-whatsapp-ia"
+                section="planos"
                 className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-7 py-3 text-base font-semibold text-white transition-colors hover:bg-white/10"
               >
                 Ver planos e testar grátis
-              </Link>
+              </SectionLink>
             </div>
           </div>
 

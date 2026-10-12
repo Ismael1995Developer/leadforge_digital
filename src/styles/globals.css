@@ -354,6 +354,27 @@
   }
 }
 
+/* Hero da home: os cartões do visual flutuam de leve, só na vertical (o
+   `float` acima gira 180°, é dos confetes). O bloco de movimento reduzido no
+   fim do arquivo desliga isto para quem pediu menos animação. */
+@keyframes hero-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-hero-float {
+  animation: hero-float 6s ease-in-out infinite;
+}
+
+.animate-hero-float-delayed {
+  animation: hero-float 7s ease-in-out -2.5s infinite;
+}
+
 /* Animação de estrelas cintilantes */
 @keyframes twinkle {
   0%,

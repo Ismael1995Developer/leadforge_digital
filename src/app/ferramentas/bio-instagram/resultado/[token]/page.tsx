@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Sparkles } from "lucide-react";
+import { SectionLink } from "@/components/shared/SectionLink";
 import HeaderHome from "@/components/layout/HeaderHome";
 import { Footer } from "@/components/layout/Footer";
 import { getGenerationView } from "@/lib/bio-instagram/repository";
@@ -32,12 +32,13 @@ export default async function BioResultadoPage({
               <p className="mt-2 text-sm text-navy-800/80">
                 O link pode estar incorreto ou ter expirado.
               </p>
-              <Link
-                href="/#gerador-de-bio"
+              <SectionLink
+                href="/"
+                section="gerador-de-bio"
                 className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2.5 text-sm font-semibold text-white shadow-lg"
               >
                 Gerar minha bio
-              </Link>
+              </SectionLink>
             </div>
           ) : (
             <>
@@ -78,12 +79,13 @@ export default async function BioResultadoPage({
               )}
 
               <div className="mt-8 text-center">
-                <Link
-                  href="/#gerador-de-bio"
+                <SectionLink
+                  href="/"
+                  section="gerador-de-bio"
                   className="text-sm font-medium text-navy-800/60 hover:text-navy-900"
                 >
                   Gerar outra bio
-                </Link>
+                </SectionLink>
               </div>
             </>
           )}

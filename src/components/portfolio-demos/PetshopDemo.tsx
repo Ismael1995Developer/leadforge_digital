@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { DemoLandingPage } from "@/content/demoLandingPages";
 import { DemoActionNote, DemoBar, DemoLeadForgeCta } from "./DemoChrome";
+import { SectionLink } from "../shared/SectionLink";
 
 // Fredoka self-hosted (OFL) pelo mesmo motivo do demo da clínica estética:
 // `next/font/google` deixa o `next build` dependente da rede do Google.
@@ -139,7 +140,7 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
         <DemoBar demo={demo} />
         <header className="border-b border-amber-900/10 bg-[#FFF8EC]/90 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-            <a href="#inicio" className="flex items-center gap-2">
+            <SectionLink section="inicio" className="flex items-center gap-2">
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-400 text-stone-900 shadow-sm">
                 <PawPrint className="h-5 w-5" />
               </span>
@@ -148,24 +149,30 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
               >
                 Vila Pet <span className="text-emerald-600">Spa</span>
               </span>
-            </a>
+            </SectionLink>
             <nav className="hidden items-center gap-8 text-sm font-semibold text-stone-600 md:flex">
-              <a href="#servicos" className="hover:text-emerald-700">
+              <SectionLink
+                section="servicos"
+                className="hover:text-emerald-700"
+              >
                 Serviços
-              </a>
-              <a href="#como-funciona" className="hover:text-emerald-700">
+              </SectionLink>
+              <SectionLink
+                section="como-funciona"
+                className="hover:text-emerald-700"
+              >
                 Como funciona
-              </a>
-              <a href="#duvidas" className="hover:text-emerald-700">
+              </SectionLink>
+              <SectionLink section="duvidas" className="hover:text-emerald-700">
                 Dúvidas
-              </a>
+              </SectionLink>
             </nav>
-            <a
-              href="#agendar"
+            <SectionLink
+              section="agendar"
               className="rounded-full bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-md shadow-emerald-600/25 transition-transform hover:scale-[1.04]"
             >
               Agendar
-            </a>
+            </SectionLink>
           </div>
         </header>
       </div>
@@ -201,19 +208,19 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
                 durante o atendimento e táxi dog para você não sair de casa.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <a
-                  href="#agendar"
+                <SectionLink
+                  section="agendar"
                   className="inline-flex items-center justify-center rounded-2xl bg-emerald-600 px-7 py-4 text-base font-bold text-white shadow-xl shadow-emerald-600/25 transition-transform hover:scale-[1.03]"
                 >
                   Agendar banho
                   <ArrowRight className="ml-2 h-5 w-5" />
-                </a>
-                <a
-                  href="#servicos"
+                </SectionLink>
+                <SectionLink
+                  section="servicos"
                   className="inline-flex items-center justify-center rounded-2xl border-2 border-stone-900/10 bg-white px-7 py-4 text-base font-bold text-stone-800 transition-colors hover:border-emerald-600/40"
                 >
                   Ver serviços e preços
-                </a>
+                </SectionLink>
               </div>
               <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-stone-600">
                 {["Cães e gatos", "Sem sedação", "Busca e entrega"].map(
@@ -450,13 +457,13 @@ export function PetshopDemo({ demo }: { demo: DemoLandingPage }) {
             <p className="mx-auto mt-4 max-w-xl text-lg text-white/85">
               Escolha o dia e o horário e receba a confirmação em minutos.
             </p>
-            <a
-              href="#leadforge"
+            <SectionLink
+              section="leadforge"
               className="mt-8 inline-flex items-center justify-center rounded-2xl bg-amber-400 px-8 py-4 text-lg font-bold text-stone-900 shadow-xl transition-transform hover:scale-[1.03]"
             >
               Agendar pelo WhatsApp
               <ArrowRight className="ml-2 h-5 w-5" />
-            </a>
+            </SectionLink>
             <DemoActionNote className="mt-4" />
           </div>
         </section>

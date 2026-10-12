@@ -44,10 +44,11 @@ export function LeadDialogProvider({
 export function useLeadDialog(): LeadDialogContextValue {
   const ctx = useContext(LeadDialogContext);
   if (!ctx) {
-    // Fallback seguro fora do provider — não quebra a árvore.
+    // Fallback seguro fora do provider — não quebra a árvore. Leva à página
+    // de contato (nunca "#contato" na URL).
     return {
       open: () => {
-        if (typeof window !== "undefined") window.location.hash = "#contato";
+        if (typeof window !== "undefined") window.location.assign("/contato");
       },
     };
   }

@@ -4,6 +4,7 @@ import "../styles/globals.css";
 import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
 import { SitePackageLeadDialogProvider } from "@/components/shared/SitePackageLeadDialogProvider";
 import { AppProviders } from "@/components/shared/AppProviders";
+import { PendingSectionScroll } from "@/components/shared/SectionLink";
 import {
   GoogleAnalytics,
   MetaPixel,
@@ -158,6 +159,7 @@ export default function RootLayout({
         <MetaPixel />
         <UmamiAnalytics />
         <CookieBanner />
+        <PendingSectionScroll />
       </body>
     </html>
   );

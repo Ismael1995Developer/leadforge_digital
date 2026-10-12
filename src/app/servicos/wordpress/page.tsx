@@ -25,7 +25,8 @@ export const metadata: Metadata = {
     "site institucional WordPress",
     "loja WooCommerce",
     "blog otimizado para SEO",
-    "desenvolvimento de sites",
+    // "desenvolvimento de sites" é da página de sites em Next.js
+    // (/servicos/desenvolvimento-moderno) — aqui, só termos de WordPress.
   ],
   alternates: { canonical: PAGE_PATH },
   openGraph: {

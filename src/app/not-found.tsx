@@ -26,7 +26,7 @@ export default function NotFound() {
               Voltar ao início
             </Link>
             <Link
-              href="/#contato"
+              href="/contato"
               className="rounded-lg border border-white/30 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/10"
             >
               Falar com a equipe

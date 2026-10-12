@@ -178,10 +178,14 @@ export const SCHEMA_IDS = {
  * A organização como entidade local. LocalBusiness é usado (em vez de
  * Organization puro) porque há endereço, telefone e horário de atendimento
  * reais — sem esses dados o tipo não se sustentaria.
+ *
+ * Tipo ÚNICO de propósito: com `["LocalBusiness", "ProfessionalService"]`
+ * ferramentas de auditoria e leitores de IA não reconheciam o LocalBusiness
+ * da home, e `ProfessionalService` é desaconselhado pelo próprio schema.org.
  */
 export const organizacaoSchema = {
   "@context": "https://schema.org",
-  "@type": ["LocalBusiness", "ProfessionalService"],
+  "@type": "LocalBusiness",
   "@id": SCHEMA_IDS.organizacao,
   name: EMPRESA.nome,
   url: EMPRESA.url,

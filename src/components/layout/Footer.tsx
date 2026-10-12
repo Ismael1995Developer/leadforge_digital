@@ -20,9 +20,11 @@ const footerLinks = {
   ],
   links: [
     { name: "Início", href: "/" },
+    { name: "Sobre a LeadForge", href: "/sobre" },
     { name: "Portfólio", href: "/portfolio" },
     { name: "Diagnóstico digital gratuito", href: "/diagnostico" },
-    { name: "Contato", href: "/#contato" },
+    // Página própria — antes era a âncora "/#contato" da home.
+    { name: "Contato", href: "/contato" },
   ],
   legal: [
     { name: "Política de Privacidade", href: "/politicas/privacidade" },

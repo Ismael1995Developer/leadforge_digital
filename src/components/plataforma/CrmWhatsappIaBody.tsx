@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Container } from "../ui/Container";
 import { Section } from "../ui/Section";
 import { ScrollReveal } from "../ui/ScrollReveal";
@@ -19,6 +18,7 @@ import { PlataformaEmAcao } from "./PlataformaEmAcao";
 import { AntesDepoisPlataforma } from "./AntesDepoisPlataforma";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { MetaContactLink } from "../shared/MetaContactLink";
+import { SectionLink } from "../shared/SectionLink";
 import {
   Bot,
   FileText,
@@ -255,19 +255,19 @@ export async function CrmWhatsappIaBody({
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row">
-                  <Link
-                    href="#planos"
+                  <SectionLink
+                    section="planos"
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
                   >
                     Testar {PLATAFORMA.trialDias} dias grátis
                     <ArrowRight className="h-5 w-5" />
-                  </Link>
-                  <Link
-                    href="#ecossistema"
+                  </SectionLink>
+                  <SectionLink
+                    section="ecossistema"
                     className="inline-flex items-center justify-center gap-2 rounded-lg border border-green-400/40 px-7 py-3.5 text-base font-semibold text-green-300 transition-colors hover:bg-green-500/10"
                   >
                     Ver como funciona
-                  </Link>
+                  </SectionLink>
                 </div>
 
                 <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -594,13 +594,13 @@ export async function CrmWhatsappIaBody({
                   IA.
                 </p>
                 <div className="flex flex-col justify-center gap-3 sm:flex-row">
-                  <Link
-                    href="#planos"
+                  <SectionLink
+                    section="planos"
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
                   >
                     Começar teste grátis
                     <ArrowRight className="h-5 w-5" />
-                  </Link>
+                  </SectionLink>
                   <LeadCtaButton
                     origin={ctaOrigin}
                     className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-7 py-3.5 text-base font-semibold text-white transition-colors hover:bg-white/10"

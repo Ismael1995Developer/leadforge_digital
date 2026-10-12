@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { DemoLandingPage } from "@/content/demoLandingPages";
 import { DemoActionNote, DemoBar, DemoLeadForgeCta } from "./DemoChrome";
+import { SectionLink } from "../shared/SectionLink";
 
 // Oswald self-hosted (OFL) pelo mesmo motivo do demo da clínica estética:
 // `next/font/google` deixa o `next build` dependente da rede do Google.
@@ -116,7 +117,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
         <DemoBar demo={demo} />
         <header className="border-b border-white/10 bg-[#111111]/90 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-            <a href="#inicio" className="flex items-center gap-2.5">
+            <SectionLink section="inicio" className="flex items-center gap-2.5">
               <span className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/60 text-amber-400">
                 <Scissors className="h-5 w-5" />
               </span>
@@ -125,24 +126,24 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
               >
                 Ferro <span className="text-amber-400">&amp;</span> Navalha
               </span>
-            </a>
+            </SectionLink>
             <nav className="hidden items-center gap-8 text-sm font-medium uppercase tracking-wider text-zinc-400 md:flex">
-              <a href="#servicos" className="hover:text-amber-400">
+              <SectionLink section="servicos" className="hover:text-amber-400">
                 Serviços
-              </a>
-              <a href="#equipe" className="hover:text-amber-400">
+              </SectionLink>
+              <SectionLink section="equipe" className="hover:text-amber-400">
                 Equipe
-              </a>
-              <a href="#clube" className="hover:text-amber-400">
+              </SectionLink>
+              <SectionLink section="clube" className="hover:text-amber-400">
                 Clube
-              </a>
+              </SectionLink>
             </nav>
-            <a
-              href="#agendar"
+            <SectionLink
+              section="agendar"
               className="rounded-md bg-amber-400 px-4 py-2 text-sm font-bold uppercase tracking-wide text-black transition-colors hover:bg-amber-300"
             >
               Agendar
-            </a>
+            </SectionLink>
           </div>
         </header>
       </div>
@@ -172,19 +173,19 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                 fila.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <a
-                  href="#agendar"
+                <SectionLink
+                  section="agendar"
                   className="inline-flex items-center justify-center rounded-md bg-amber-400 px-7 py-4 font-bold uppercase tracking-wide text-black shadow-lg shadow-amber-400/20 transition-colors hover:bg-amber-300"
                 >
                   Agendar horário
                   <ArrowRight className="ml-2 h-5 w-5" />
-                </a>
-                <a
-                  href="#servicos"
+                </SectionLink>
+                <SectionLink
+                  section="servicos"
                   className="inline-flex items-center justify-center rounded-md border border-white/20 px-7 py-4 font-bold uppercase tracking-wide text-white transition-colors hover:border-amber-400 hover:text-amber-400"
                 >
                   Ver serviços
-                </a>
+                </SectionLink>
               </div>
             </div>
 
@@ -370,8 +371,8 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                       </li>
                     ))}
                   </ul>
-                  <a
-                    href="#agendar"
+                  <SectionLink
+                    section="agendar"
                     className={`mt-8 block rounded-md py-3 text-center font-bold uppercase tracking-wide transition-colors ${
                       p.destaque
                         ? "bg-black text-amber-400 hover:bg-zinc-800"
@@ -379,7 +380,7 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
                     }`}
                   >
                     Quero assinar
-                  </a>
+                  </SectionLink>
                 </article>
               ))}
             </div>
@@ -461,13 +462,13 @@ export function BarbeariaDemo({ demo }: { demo: DemoLandingPage }) {
               <p className="mx-auto mt-4 max-w-xl text-lg text-zinc-400">
                 Escolha o barbeiro, o serviço e o horário. Sem fila, sem espera.
               </p>
-              <a
-                href="#leadforge"
+              <SectionLink
+                section="leadforge"
                 className="mt-8 inline-flex items-center justify-center rounded-md bg-amber-400 px-8 py-4 text-lg font-bold uppercase tracking-wide text-black transition-colors hover:bg-amber-300"
               >
                 Agendar pelo WhatsApp
                 <ArrowRight className="ml-2 h-5 w-5" />
-              </a>
+              </SectionLink>
               <DemoActionNote className="mt-4 text-zinc-300" />
             </div>
           </div>

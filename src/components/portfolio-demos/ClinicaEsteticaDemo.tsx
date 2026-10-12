@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { DemoLandingPage } from "@/content/demoLandingPages";
 import { DemoActionNote, DemoBar, DemoLeadForgeCta } from "./DemoChrome";
+import { SectionLink } from "../shared/SectionLink";
 
 // Playfair Display self-hosted (OFL). `next/font/google` baixa o CSS no
 // `next build` e o loader quebra com TypeError (null[1]) quando a resposta
@@ -150,7 +151,7 @@ export function ClinicaEsteticaDemo({ demo }: { demo: DemoLandingPage }) {
         <DemoBar demo={demo} />
         <header className="border-b border-rose-900/10 bg-[#FBF6F3]/90 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-            <a href="#inicio" className="flex items-center gap-2">
+            <SectionLink section="inicio" className="flex items-center gap-2">
               <Flower2 className="h-7 w-7 text-rose-400" strokeWidth={1.5} />
               <span
                 className={`${display.className} whitespace-nowrap text-2xl font-semibold text-stone-900`}
@@ -160,24 +161,27 @@ export function ClinicaEsteticaDemo({ demo }: { demo: DemoLandingPage }) {
                   Estética
                 </span>
               </span>
-            </a>
+            </SectionLink>
             <nav className="hidden items-center gap-8 text-sm font-medium text-stone-500 md:flex">
-              <a href="#tratamentos" className="hover:text-rose-500">
+              <SectionLink
+                section="tratamentos"
+                className="hover:text-rose-500"
+              >
                 Tratamentos
-              </a>
-              <a href="#jornada" className="hover:text-rose-500">
+              </SectionLink>
+              <SectionLink section="jornada" className="hover:text-rose-500">
                 Como funciona
-              </a>
-              <a href="#duvidas" className="hover:text-rose-500">
+              </SectionLink>
+              <SectionLink section="duvidas" className="hover:text-rose-500">
                 Dúvidas
-              </a>
+              </SectionLink>
             </nav>
-            <a
-              href="#agendar"
+            <SectionLink
+              section="agendar"
               className="rounded-full bg-stone-900 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-rose-500"
             >
               Agendar<span className="hidden sm:inline"> avaliação</span>
-            </a>
+            </SectionLink>
           </div>
         </header>
       </div>
@@ -206,19 +210,19 @@ export function ClinicaEsteticaDemo({ demo }: { demo: DemoLandingPage }) {
                 sem pressa.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <a
-                  href="#agendar"
+                <SectionLink
+                  section="agendar"
                   className="inline-flex items-center justify-center rounded-full bg-rose-500 px-8 py-4 font-semibold text-white shadow-xl shadow-rose-500/25 transition-transform hover:scale-[1.03]"
                 >
                   Agendar avaliação gratuita
                   <ArrowRight className="ml-2 h-5 w-5" />
-                </a>
-                <a
-                  href="#tratamentos"
+                </SectionLink>
+                <SectionLink
+                  section="tratamentos"
                   className="inline-flex items-center justify-center rounded-full border border-stone-900/15 px-8 py-4 font-semibold text-stone-800 transition-colors hover:border-rose-400 hover:text-rose-500"
                 >
                   Conhecer tratamentos
-                </a>
+                </SectionLink>
               </div>
             </div>
 
@@ -403,13 +407,13 @@ export function ClinicaEsteticaDemo({ demo }: { demo: DemoLandingPage }) {
                 Converse com a nossa equipe, tire suas dúvidas e descubra o
                 tratamento ideal para você.
               </p>
-              <a
-                href="#leadforge"
+              <SectionLink
+                section="leadforge"
                 className="mt-8 inline-flex items-center justify-center rounded-full bg-white px-8 py-4 text-lg font-semibold text-rose-600 shadow-xl transition-transform hover:scale-[1.03]"
               >
                 Agendar pelo WhatsApp
                 <ArrowRight className="ml-2 h-5 w-5" />
-              </a>
+              </SectionLink>
               <DemoActionNote className="mt-4" />
             </div>
           </div>

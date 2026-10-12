@@ -9,8 +9,10 @@ const caxiasDoSul: CidadeAtendida = {
   slug: "caxias-do-sul",
   nome: "Caxias do Sul",
   base: true,
-  h1: "Agência de marketing digital em Caxias do Sul",
-  titulo: "Agência de marketing digital em Caxias do Sul",
+  // "Agência de marketing digital em Caxias do Sul" é o termo da HOME: as
+  // duas disputavam a mesma busca. Aqui, o mesmo padrão das outras cidades.
+  h1: "Sites, anúncios e WhatsApp com IA para indústrias, comércios e serviços de Caxias do Sul",
+  titulo: "Sites, anúncios e WhatsApp com IA em Caxias do Sul",
   descricao:
     "A LeadForge Digital tem base em Caxias do Sul e cria sites, sites em WordPress, campanhas de Google Ads e Meta Ads e CRM com IA no WhatsApp para empresas da cidade, com atendimento a distância.",
   resumo:

@@ -1,10 +1,10 @@
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
-import { Button } from "../../components/ui/Button";
 import { Card, CardContent } from "../../components/ui/Card";
 import { Target, Globe, Workflow, Search, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
+import { HeroVisual } from "./HeroVisual";
 import { EMPRESA } from "@/lib/site";
 
 const pillars = [
@@ -34,63 +34,87 @@ const pillars = [
   },
 ];
 
+/**
+ * Ilustração 3D do hero. `null` = composição em código (`HeroVisual`). Para
+ * usar uma imagem pronta, aponte para o arquivo em `public/`, ex.:
+ * `{ src: "/imgs/hero/leadforge-3d.webp", alt: "…" }`.
+ */
+const HERO_ILUSTRACAO: { src: string; alt: string } | null = null;
+
 export function HeroSection() {
   return (
-    <Section className="relative overflow-hidden bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 pt-28">
-      {/* malha sutil de fundo */}
+    // O cabeçalho começa transparente sobre esta seção (HeaderHome): o fundo
+    // escuro vai até o topo da página e o `pt-28` dá a folga dele.
+    <Section className="relative overflow-hidden bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 pt-28 lg:pt-36">
+      {/* malha sutil, apagando nas bordas */}
       <div
-        className="pointer-events-none absolute inset-0 opacity-[0.06]"
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
         style={{
           backgroundImage:
             "linear-gradient(to right, #fff 1px, transparent 1px), linear-gradient(to bottom, #fff 1px, transparent 1px)",
           backgroundSize: "48px 48px",
+          maskImage:
+            "radial-gradient(ellipse at 60% 40%, black 30%, transparent 75%)",
+          WebkitMaskImage:
+            "radial-gradient(ellipse at 60% 40%, black 30%, transparent 75%)",
         }}
       />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -left-40 top-20 h-[28rem] w-[28rem] rounded-full bg-cyan-500/10 blur-3xl"
+      />
+
       <Container className="relative z-10">
-        <div className="mx-auto max-w-3xl text-center">
-          <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-300">
-            Marketing • Automação • Tecnologia para pequenos negócios
-          </span>
-
-          <h1 className="mb-6 text-4xl font-extrabold leading-tight text-white sm:text-5xl lg:text-6xl">
-            Mais contatos e atendimento organizado para{" "}
-            <span className="bg-gradient-to-r from-orange-400 to-orange-500 bg-clip-text text-transparent">
-              pequenos negócios de {EMPRESA.endereco.cidade} e região
+        {/* Duas colunas só a partir de 1280px: em 1024px o visual invadia o
+            texto. Abaixo disso, texto em cima e visual embaixo. */}
+        <div className="grid items-center gap-14 xl:grid-cols-[1.05fr_1fr] xl:gap-10">
+          <div className="text-center xl:text-left">
+            <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-sm font-semibold text-cyan-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" />
+              Marketing, automação e tecnologia para pequenos negócios
             </span>
-          </h1>
 
-          <p className="mx-auto mb-8 max-w-2xl text-lg text-navy-100/80 sm:text-xl">
-            A LeadForge Digital ajuda salões, clínicas, escritórios de
-            advocacia, pet shops e comércio local a serem encontrados na
-            internet, receberem mais pedidos de orçamento e responderem cada
-            cliente sem perder conversas.
-          </p>
+            <h1 className="mx-auto mb-6 max-w-3xl text-4xl font-extrabold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl xl:mx-0 xl:text-[3.4rem]">
+              Transformamos presença digital em{" "}
+              <span className="bg-gradient-to-r from-orange-400 to-orange-500 bg-clip-text text-transparent">
+                oportunidades reais de crescimento
+              </span>
+            </h1>
 
-          <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-            <LeadCtaButton
-              origin="HeroSection"
-              className="inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-8 py-3 text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.03] sm:w-auto"
-            >
-              Conversar com a equipe
-              <ArrowRight className="ml-2 h-5 w-5" />
-            </LeadCtaButton>
-            <Button
-              variant="outline"
-              size="lg"
-              className="w-full border-white/30 px-8 text-lg text-white hover:bg-white/10 sm:w-auto"
-              asChild
-            >
-              <Link href="/diagnostico">Diagnóstico automático do site</Link>
-            </Button>
+            <p className="mx-auto mb-8 max-w-xl text-lg leading-relaxed text-navy-100/80 sm:text-xl xl:mx-0">
+              A LeadForge Digital ajuda pequenos negócios de{" "}
+              {EMPRESA.endereco.cidade} e região a crescer com estratégia,
+              organização e tecnologia — unindo marketing, automação, CRM e
+              presença digital em soluções práticas.
+            </p>
+
+            <div className="flex flex-col items-center gap-4 sm:flex-row sm:justify-center xl:justify-start">
+              <Link
+                href="/servicos"
+                className="inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-8 py-3 text-lg font-semibold text-white shadow-lg shadow-orange-500/25 transition-transform hover:scale-[1.03] sm:w-auto"
+              >
+                Conhecer serviços
+                <ArrowRight className="ml-2 h-5 w-5" />
+              </Link>
+              <LeadCtaButton
+                origin="HeroSection"
+                className="inline-flex w-full items-center justify-center rounded-lg border border-white/30 px-8 py-3 text-lg font-semibold text-white transition-colors hover:bg-white/10 sm:w-auto"
+              >
+                Falar com a LeadForge
+              </LeadCtaButton>
+            </div>
+
+            <p className="mt-5 text-sm text-navy-100/60">
+              Base em {EMPRESA.endereco.cidade} ({EMPRESA.endereco.estado}) ·
+              atendimento a distância para todo o Brasil
+            </p>
           </div>
-          <p className="mx-auto mt-4 max-w-xl text-sm text-navy-100/70">
-            A conversa abre um formulário curto e a equipe responde. O
-            diagnóstico analisa o endereço do seu site e mostra o resultado na
-            hora.
-          </p>
+
+          <HeroVisual imagem={HERO_ILUSTRACAO} />
         </div>
 
-        <div className="mx-auto mt-16 grid max-w-6xl gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mx-auto mt-20 grid max-w-6xl gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {pillars.map((p) => {
             const Icon = p.icon;
             return (

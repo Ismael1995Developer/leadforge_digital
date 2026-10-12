@@ -1,6 +1,13 @@
 import type { MetadataRoute } from "next";
 import { absoluteUrl } from "@/lib/site";
-import { ATENDIMENTO_PATH, pathsRegionais } from "@/content/atendimento";
+import {
+  ATENDIMENTO_PATH,
+  ESTADOS_ATENDIDOS,
+  pathCidade,
+  pathEstado,
+  pathsRegionais,
+  type Regiao,
+} from "@/content/atendimento";
 
 /**
  * Sitemap com as rotas indexáveis do site.
@@ -11,13 +18,56 @@ import { ATENDIMENTO_PATH, pathsRegionais } from "@/content/atendimento";
  * bloqueadas no robots.txt. Listar uma URL noindex no sitemap é sinal
  * contraditório e gera aviso no Search Console.
  *
- * `lastModified` usa a data do build: o site é reconstruído quando o conteúdo
- * muda, então essa é a informação de atualização mais fiel disponível hoje.
- * Se um dia houver blog com data por artigo, a data deve vir do conteúdo.
+ * `lastModified` é a data da última mudança de CONTEÚDO de cada página (texto,
+ * título, seções) — não a do build. Com a data do build, as 69 URLs saíam com
+ * a mesma data a cada deploy, e o Google descarta `lastmod` que não é fiel.
+ * Também não dá para tirar do git no build: o CI clona só o último commit.
+ *
+ * AO MUDAR O CONTEÚDO DE UMA PÁGINA, ATUALIZE A DATA DELA AQUI. Mudança só de
+ * cabeçalho/rodapé ou de estilo não conta.
  */
-export default function sitemap(): MetadataRoute.Sitemap {
-  const buildDate = new Date();
+const ATUALIZADO_EM: Record<string, string> = {
+  "/": "2026-10-09",
+  "/servicos": "2026-10-12",
+  "/crm-whatsapp-ia": "2026-10-05",
+  "/servicos/gestor-trafego": "2026-10-05",
+  "/servicos/desenvolvimento-moderno": "2026-10-05",
+  "/servicos/wordpress": "2026-10-05",
+  "/diagnostico": "2026-08-01",
+  "/portfolio": "2026-09-29",
+  "/contato": "2026-10-12",
+  "/sobre": "2026-10-12",
+  "/politicas/privacidade": "2026-10-05",
+  "/politicas/termos": "2026-10-05",
+  "/politicas/cookies": "2026-10-05",
+  [ATENDIMENTO_PATH]: "2026-10-06",
+  // Página regional que mudou sozinha, sem o resto da região.
+  "/atendimento/rs/caxias-do-sul": "2026-10-12",
+};
 
+/** Páginas de estado e cidade: a data do arquivo da região em `content/atendimento`. */
+const REGIAO_ATUALIZADA_EM: Record<Regiao, string> = {
+  Sul: "2026-10-06",
+  Sudeste: "2026-10-06",
+  "Centro-Oeste": "2026-10-06",
+  Nordeste: "2026-10-06",
+  Norte: "2026-10-06",
+};
+
+/** Data de uma URL: a própria, senão a da região (páginas regionais). */
+function dataDeAtualizacao(path: string): string {
+  const propria = ATUALIZADO_EM[path];
+  if (propria) return propria;
+  const estado = ESTADOS_ATENDIDOS.find(
+    (e) =>
+      pathEstado(e) === path ||
+      e.cidades.some((cidade) => pathCidade(e, cidade) === path),
+  );
+  if (estado) return REGIAO_ATUALIZADA_EM[estado.regiao];
+  throw new Error(`Sitemap: rota sem data de atualização: ${path}`);
+}
+
+export default function sitemap(): MetadataRoute.Sitemap {
   const rotas: ReadonlyArray<{
     path: string;
     changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
@@ -39,6 +89,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/servicos/wordpress", changeFrequency: "monthly", priority: 0.8 },
     { path: "/diagnostico", changeFrequency: "weekly", priority: 0.9 },
     { path: "/portfolio", changeFrequency: "monthly", priority: 0.7 },
+    { path: "/sobre", changeFrequency: "yearly", priority: 0.6 },
+    { path: "/contato", changeFrequency: "yearly", priority: 0.7 },
     {
       path: "/politicas/privacidade",
       changeFrequency: "yearly",
@@ -57,7 +109,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return rotas.map((rota) => ({
     url: absoluteUrl(rota.path),
-    lastModified: buildDate,
+    lastModified: dataDeAtualizacao(rota.path),
     changeFrequency: rota.changeFrequency,
     priority: rota.priority,
   }));

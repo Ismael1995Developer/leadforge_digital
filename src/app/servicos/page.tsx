@@ -14,20 +14,19 @@ import { EMPRESA, SERVICOS_COM_PAGINA, absoluteUrl } from "@/lib/site";
 const PAGE_PATH = "/servicos";
 
 export const metadata: Metadata = {
-  // Palavra-chave principal: "serviços de marketing digital".
-  // Secundárias: agência de marketing digital, automação comercial,
-  // criação de sites, tráfego pago, CRM, IA para empresas.
-  title: "Serviços de Marketing Digital, Sites e Automação em Caxias do Sul",
+  // Página-índice: nomeia os serviços que lista. "Marketing digital, sites e
+  // automação em Caxias do Sul" é o termo da HOME — repetido aqui, as duas
+  // disputavam a mesma busca. Cada serviço tem a própria página e termo.
+  title: "Serviços: Tráfego Pago, Sites, WordPress e CRM com IA",
   description:
-    "Conheça os serviços da LeadForge Digital em Caxias do Sul: tráfego pago, criação de sites, WordPress, CRM com IA no WhatsApp e automação de processos para pequenas empresas da Serra Gaúcha.",
+    "Compare os serviços da LeadForge Digital — gestão de tráfego pago, criação de sites e landing pages, sites em WordPress e CRM com IA no WhatsApp — e veja qual resolve o gargalo da sua empresa.",
   keywords: [
-    "serviços de marketing digital",
-    "agência de marketing digital",
+    "serviços de tráfego pago",
+    "criação de sites e landing pages",
+    "sites em WordPress",
+    "CRM com IA no WhatsApp",
     "automação comercial",
-    "criação de sites",
-    "tráfego pago",
     "CRM para pequenas empresas",
-    "IA para empresas",
   ],
   alternates: { canonical: PAGE_PATH },
   openGraph: {
@@ -36,14 +35,14 @@ export const metadata: Metadata = {
     siteName: EMPRESA.nome,
     url: PAGE_PATH,
     title:
-      "Serviços de Marketing Digital, Sites e Automação em Caxias do Sul | LeadForge Digital",
+      "Serviços: Tráfego Pago, Sites, WordPress e CRM com IA | LeadForge Digital",
     description:
-      "Tráfego pago, criação de sites, WordPress, CRM com IA no WhatsApp e automação de processos para pequenas empresas de Caxias do Sul.",
+      "Gestão de tráfego pago, criação de sites e landing pages, sites em WordPress e CRM com IA no WhatsApp para pequenas empresas.",
     images: ["/og-image.jpg"],
   },
   twitter: {
     title:
-      "Serviços de Marketing Digital, Sites e Automação em Caxias do Sul | LeadForge Digital",
+      "Serviços: Tráfego Pago, Sites, WordPress e CRM com IA | LeadForge Digital",
   },
 };
 
@@ -88,7 +87,7 @@ export default function ServicosPage() {
             />
 
             <h1 className="max-w-4xl text-3xl font-extrabold leading-tight text-white sm:text-4xl lg:text-5xl">
-              Serviços de marketing digital, sites e automação
+              Tráfego pago, criação de sites, WordPress e CRM com IA
             </h1>
 
             <p className="max-w-3xl text-lg leading-relaxed text-navy-100/85">

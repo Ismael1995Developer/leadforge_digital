@@ -4,7 +4,7 @@ import { useLeadDialog } from "./LeadDialogProvider";
 
 /**
  * Botão simples que abre o popup de captação de leads.
- * Use em qualquer CTA do site que antes apontava para `/#contato`:
+ * Use em qualquer CTA do site que leva ao contato (nunca link `/#contato`):
  *
  * <LeadCtaButton origin="HeroSection" className="...">
  *   Solicitar diagnóstico digital <ArrowRight className="..." />

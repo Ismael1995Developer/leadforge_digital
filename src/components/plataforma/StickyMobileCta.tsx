@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { SectionLink } from "../shared/SectionLink";
 import { PLATAFORMA } from "../../content/plataforma";
 
 const SCROLL_THRESHOLD = 0.4;
@@ -31,14 +31,14 @@ export function StickyMobileCta() {
       }`}
       style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
     >
-      <Link
-        href="#planos"
+      <SectionLink
+        section="planos"
         tabIndex={visible ? 0 : -1}
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg"
       >
         Testar {PLATAFORMA.trialDias} dias grátis
         <ArrowRight className="h-4 w-4" />
-      </Link>
+      </SectionLink>
     </div>
   );
 }

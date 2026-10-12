@@ -1610,6 +1610,22 @@ export async function updateProposal(
     );
   }
 
+  // Resposta pública (`validityTimeZone` só vem de `acceptOrDeclineProposal`):
+  // `existing` é relido aqui, depois da checagem de transição de quem chamou.
+  // Se uma resposta concorrente já commitou nesse intervalo, o claim abaixo
+  // (`status: existing.status`) casaria com o status já respondido:
+  // ACCEPTED→ACCEPTED regravaria a trilha do 1º aceite (data, IP, user agent,
+  // versão, forma de pagamento) e ACCEPTED→REJECTED desfaria o aceite.
+  if (
+    validityTimeZone !== undefined &&
+    input.status !== undefined &&
+    !canTransition(existing.status, input.status)
+  ) {
+    throw new BadRequestError(
+      "Esta proposta já foi respondida ou alterada por outra requisição. Recarregue e tente novamente.",
+    );
+  }
+
   // PR 6 (achado do revisor automático, item P2): reatribuir `dealId` por
   // PATCH carregava o `isCurrent` antigo pro Deal de destino sem reconciliar
   // nenhum dos dois grupos — podia deixar o destino com 2 propostas

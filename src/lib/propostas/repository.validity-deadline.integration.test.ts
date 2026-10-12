@@ -278,6 +278,110 @@ describe("aceite de proposta vencida — bloqueado no backend", () => {
   });
 });
 
+describe("resposta pública concorrente — a 2ª nunca regrava a 1ª", () => {
+  // Janela da corrida accept × accept (contratos/repository.create-lock, teste
+  // 8): as duas chamadas passaram pela checagem de `acceptOrDeclineProposal`
+  // com SENT, mas a 1ª commitou antes de a 2ª reler a proposta dentro de
+  // `updateProposal`.
+  it("ACCEPTED relido no claim: rejeita e preserva a trilha do 1º aceite", async () => {
+    vi.setSystemTime(LAST_DAY_LATE);
+    const p = await createProposal({
+      status: "ACCEPTED",
+      validUntil: VALID_UNTIL,
+    });
+    const firstAcceptedAt = new Date("2026-10-01T02:00:00.000Z");
+    await prisma.proposal.update({
+      where: { id: p.id },
+      data: {
+        acceptedAt: firstAcceptedAt,
+        acceptedIp: "203.0.113.1",
+        acceptedUserAgent: "primeiro-aceite",
+        paymentMethod: "pix",
+      },
+    });
+
+    await expect(
+      updateProposal(
+        p.id,
+        { status: "ACCEPTED" },
+        undefined,
+        SPACE,
+        {
+          acceptedAt: new Date(),
+          acceptedIp: "198.51.100.2",
+          acceptedUserAgent: "segundo-aceite",
+          acceptedVersion: 1,
+          paymentMethod: "boleto",
+        },
+        "America/Sao_Paulo",
+      ),
+    ).rejects.toThrow();
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: p.id },
+      select: {
+        status: true,
+        acceptedAt: true,
+        acceptedIp: true,
+        acceptedUserAgent: true,
+        paymentMethod: true,
+      },
+    });
+    expect(after).toEqual({
+      status: "ACCEPTED",
+      acceptedAt: firstAcceptedAt,
+      acceptedIp: "203.0.113.1",
+      acceptedUserAgent: "primeiro-aceite",
+      paymentMethod: "pix",
+    });
+  });
+
+  it("ACCEPTED relido no claim: a recusa concorrente não desfaz o aceite", async () => {
+    vi.setSystemTime(LAST_DAY_LATE);
+    const p = await createProposal({
+      status: "ACCEPTED",
+      validUntil: VALID_UNTIL,
+    });
+
+    await expect(
+      updateProposal(
+        p.id,
+        { status: "REJECTED" },
+        undefined,
+        SPACE,
+        undefined,
+        "America/Sao_Paulo",
+      ),
+    ).rejects.toThrow();
+    expect((await statusOf(p.id)).status).toBe("ACCEPTED");
+    expect(
+      await prisma.commercialFlowEvent.count({
+        where: { proposalId: p.id, type: "proposal.rejected" },
+      }),
+    ).toBe(0);
+  });
+
+  it("REJECTED relido no claim: a 2ª recusa também rejeita", async () => {
+    vi.setSystemTime(LAST_DAY_LATE);
+    const p = await createProposal({
+      status: "REJECTED",
+      validUntil: VALID_UNTIL,
+    });
+
+    await expect(
+      updateProposal(
+        p.id,
+        { status: "REJECTED" },
+        undefined,
+        SPACE,
+        undefined,
+        "America/Sao_Paulo",
+      ),
+    ).rejects.toThrow();
+    expect((await statusOf(p.id)).status).toBe("REJECTED");
+  });
+});
+
 describe("somente propostas aguardando resposta podem vencer", () => {
   it.each<ProposalStatus>([
     "ACCEPTED",

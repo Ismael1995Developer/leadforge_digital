@@ -597,3 +597,127 @@ describe("Aceite recorrente (item RECURRING) — integração Postgres real", ()
     expect(contracts[0].clientId).toBe(client.id);
   });
 });
+
+describe("Proposta editada depois que o cliente abriu a página", () => {
+  // Mudança material (itens, desconto, plano) sobe `version` e mantém o mesmo
+  // link na v1: quem estava com a página aberta via o preço antigo.
+  async function editedProposal() {
+    const client = await createTestClient();
+    const proposal = await createTestProposal({
+      clientId: client.id,
+      billingType: "ONE_TIME",
+      price: 1000,
+    });
+    const seenVersion = proposal.version;
+    await prisma.proposal.update({
+      where: { id: proposal.id },
+      data: { version: seenVersion + 1, total: 1500 },
+    });
+    return { proposal, seenVersion };
+  }
+
+  it("aceite com a versão antiga é recusado: nada aceito, nada cobrado", async () => {
+    const { acceptOrDeclineProposal, PROPOSAL_UPDATED_MESSAGE } = await import(
+      "./repository"
+    );
+    const { proposal, seenVersion } = await editedProposal();
+
+    await expect(
+      acceptOrDeclineProposal(proposal.shareToken as string, "ACCEPT", {
+        ip: "127.0.0.1",
+        userAgent: "vitest",
+        paymentMethod: "pix",
+        expectedVersion: seenVersion,
+      }),
+    ).rejects.toThrow(PROPOSAL_UPDATED_MESSAGE);
+
+    const after = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
+    });
+    expect(after.status).toBe("SENT");
+    expect(after.acceptedAt).toBeNull();
+    expect(
+      await prisma.invoice.count({ where: { proposalId: proposal.id } }),
+    ).toBe(0);
+  });
+
+  it("recusa com a versão antiga também é recusada", async () => {
+    const { acceptOrDeclineProposal, PROPOSAL_UPDATED_MESSAGE } = await import(
+      "./repository"
+    );
+    const { proposal, seenVersion } = await editedProposal();
+
+    await expect(
+      acceptOrDeclineProposal(proposal.shareToken as string, "DECLINE", {
+        ip: null,
+        userAgent: null,
+        paymentMethod: null,
+        expectedVersion: seenVersion,
+      }),
+    ).rejects.toThrow(PROPOSAL_UPDATED_MESSAGE);
+    expect(
+      (
+        await prisma.proposal.findUniqueOrThrow({
+          where: { id: proposal.id },
+        })
+      ).status,
+    ).toBe("SENT");
+  });
+
+  it("versão vista igual à atual: aceita e grava essa versão", async () => {
+    const { acceptOrDeclineProposal } = await import("./repository");
+    const { proposal, seenVersion } = await editedProposal();
+
+    const result = await acceptOrDeclineProposal(
+      proposal.shareToken as string,
+      "ACCEPT",
+      {
+        ip: "127.0.0.1",
+        userAgent: "vitest",
+        paymentMethod: "pix",
+        expectedVersion: seenVersion + 1,
+      },
+    );
+    expect(result.status).toBe("ACCEPTED");
+    expect(
+      (
+        await prisma.proposal.findUniqueOrThrow({
+          where: { id: proposal.id },
+        })
+      ).acceptedVersion,
+    ).toBe(seenVersion + 1);
+  });
+
+  it("edição entre a leitura do aceite e a gravação: o claim não grava a versão antiga", async () => {
+    // `acceptOrDeclineProposal` leu a versão N e passou na checagem; o
+    // painel salvou a N+1 antes de `updateProposal` gravar o aceite.
+    const { updateProposal, PROPOSAL_UPDATED_MESSAGE } = await import(
+      "./repository"
+    );
+    const { proposal, seenVersion } = await editedProposal();
+
+    await expect(
+      updateProposal(
+        proposal.id,
+        { status: "ACCEPTED" },
+        undefined,
+        SPACE,
+        {
+          acceptedAt: new Date(),
+          acceptedIp: "127.0.0.1",
+          acceptedUserAgent: "vitest",
+          acceptedVersion: seenVersion,
+          paymentMethod: "pix",
+        },
+        "America/Sao_Paulo",
+      ),
+    ).rejects.toThrow(PROPOSAL_UPDATED_MESSAGE);
+    expect(
+      (
+        await prisma.proposal.findUniqueOrThrow({
+          where: { id: proposal.id },
+        })
+      ).status,
+    ).toBe("SENT");
+  });
+});

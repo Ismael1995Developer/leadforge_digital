@@ -110,6 +110,7 @@ export function ProposalResponse({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
+          version: proposal.version,
           ...(action === "ACCEPT" ? { paymentMethod } : {}),
         }),
       });

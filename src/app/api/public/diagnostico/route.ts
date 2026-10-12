@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
 import {
   auditSite,
@@ -48,12 +48,6 @@ const schema = z.object({
 const lastByIp = new Map<string, number>();
 const RATE_MS = 15_000;
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 function failingSummary(result: DiagnosticResult): string {
   const fails = result.checks
     .filter((c) => c.status !== "pass")
@@ -65,7 +59,7 @@ function failingSummary(result: DiagnosticResult): string {
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = clientIp(req);
+    const ip = getClientIp(req);
     if (Date.now() - (lastByIp.get(ip) ?? 0) < RATE_MS) {
       return NextResponse.json(
         { error: "Aguarde alguns segundos antes de tentar novamente." },

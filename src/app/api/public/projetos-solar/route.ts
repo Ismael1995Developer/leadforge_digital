@@ -14,7 +14,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendEmail } from "@/lib/email/sender";
 import {
@@ -78,12 +78,6 @@ const intakeSchema = z.object({
   website: z.string().max(0).optional().or(z.literal("")),
 });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const secret = process.env.LEADFORGE_INTAKE_SECRET;
@@ -98,7 +92,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Rate limit por IP (defesa em profundidade; a Ultratech já limita antes).
-    const rl = rateLimit(`intake-solar:${clientIp(req)}`, 20, 60_000);
+    const rl = rateLimit(`intake-solar:${getClientIp(req)}`, 20, 60_000);
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Muitas solicitações. Tente novamente em instantes." },

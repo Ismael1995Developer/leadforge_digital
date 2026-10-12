@@ -15,7 +15,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { getTicketForm } from "@/lib/tickets/form-config";
 import { listTicketPortalProjectsForSpace } from "@/lib/tickets/repository";
@@ -25,15 +25,9 @@ export const dynamic = "force-dynamic";
 
 const querySchema = z.object({ space: z.string().trim().min(2).max(40) });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function GET(req: NextRequest) {
   try {
-    const limit = rateLimit(`chamado-projetos:${clientIp(req)}`, 30, 60_000);
+    const limit = rateLimit(`chamado-projetos:${getClientIp(req)}`, 30, 60_000);
     if (!limit.ok) {
       return NextResponse.json(
         { error: "Muitas consultas seguidas. Aguarde um momento." },

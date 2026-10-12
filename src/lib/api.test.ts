@@ -7,6 +7,7 @@ vi.mock("@/lib/observability/logger", () => ({
 
 import { logError } from "@/lib/observability/logger";
 import {
+  getClientIp,
   handleApiError,
   NotFoundError,
   UnauthorizedError,
@@ -98,5 +99,47 @@ describe("handleApiError — erro inesperado", () => {
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.error).toBe("Erro interno do servidor.");
+  });
+});
+
+describe("getClientIp — IP do cliente atrás do Cloudflare", () => {
+  function req(headers: Record<string, string>): Request {
+    return new Request("https://exemplo.test/api", { headers });
+  }
+
+  it("cf-connecting-ip vence o x-forwarded-for forjado pelo cliente", () => {
+    expect(
+      getClientIp(
+        req({
+          "cf-connecting-ip": "203.0.113.7",
+          "x-forwarded-for": "1.1.1.1, 203.0.113.7",
+          "x-real-ip": "172.70.0.1",
+        }),
+      ),
+    ).toBe("203.0.113.7");
+  });
+
+  it("nunca usa o 1º valor do x-forwarded-for (é o que o cliente manda)", () => {
+    expect(
+      getClientIp(req({ "x-forwarded-for": "1.1.1.1, 198.51.100.9" })),
+    ).toBe("198.51.100.9");
+  });
+
+  it("sem Cloudflare, usa o x-real-ip do proxy", () => {
+    expect(
+      getClientIp(
+        req({ "x-real-ip": "198.51.100.2", "x-forwarded-for": "1.1.1.1" }),
+      ),
+    ).toBe("198.51.100.2");
+  });
+
+  it("x-forwarded-for de um valor só continua valendo", () => {
+    expect(getClientIp(req({ "x-forwarded-for": " 10.0.0.5 " }))).toBe(
+      "10.0.0.5",
+    );
+  });
+
+  it("sem cabeçalho nenhum → unknown", () => {
+    expect(getClientIp(req({}))).toBe("unknown");
   });
 });

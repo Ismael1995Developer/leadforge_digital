@@ -13,7 +13,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientDecisionSchema } from "@/lib/tickets/validation";
 import { prisma } from "@/lib/prisma";
@@ -42,15 +42,9 @@ function decisionEventKey(
   return "ticket.decision_deferred";
 }
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const ip = clientIp(req);
+    const ip = getClientIp(req);
     // Rate limit por IP: o token é forte (32 bytes), mas isto encarece
     // qualquer tentativa de varredura de links de aprovação.
     const limit = rateLimit(`chamado-aprovacao:${ip}`, 10, 60_000);

@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { closureResponseSchema } from "@/lib/tickets/validation";
 import { respondToClosure } from "@/lib/tickets/closure-repository";
@@ -20,12 +20,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
 
 const STATE_MESSAGES = {
   ANSWERED: "Esta solicitação já foi respondida.",
@@ -39,7 +33,7 @@ const STATE_MESSAGES = {
 export async function POST(req: NextRequest) {
   try {
     const limit = rateLimit(
-      `chamado-encerramento:${clientIp(req)}`,
+      `chamado-encerramento:${getClientIp(req)}`,
       10,
       60_000,
     );

@@ -15,7 +15,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendProposalByEmail } from "@/lib/propostas/repository";
 
@@ -24,16 +24,10 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
-function clientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return request.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const user = await requireAuth();
-    const ip = clientIp(req);
+    const ip = getClientIp(req);
     const limit = rateLimit(`proposal-email:${user.id}:${ip}`, 20, 10 * 60_000);
     if (!limit.ok) {
       return NextResponse.json(

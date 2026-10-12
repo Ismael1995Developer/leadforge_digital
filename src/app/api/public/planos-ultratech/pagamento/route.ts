@@ -12,7 +12,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { upsertSolarPlanPayment } from "@/lib/intake/solar-plano-payment";
 
@@ -42,12 +42,6 @@ const schema = z.object({
   raw: z.unknown().optional(),
 });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const secret = process.env.LEADFORGE_INTAKE_SECRET;
@@ -64,7 +58,7 @@ export async function POST(req: NextRequest) {
     }
 
     const rl = rateLimit(
-      `intake-solar-plano-pagamento:${clientIp(req)}`,
+      `intake-solar-plano-pagamento:${getClientIp(req)}`,
       30,
       60_000,
     );

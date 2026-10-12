@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { logCritical } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/rate-limit";
 import { resolveInvoiceCheckout } from "@/lib/cobranca/gate";
@@ -64,12 +64,6 @@ const schema = z.object({
   website: z.string().max(0).optional().or(z.literal("")),
 });
 
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
 export async function POST(req: NextRequest) {
   try {
     if (!paymentsConfigured()) {
@@ -79,7 +73,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rl = rateLimit(`pagamentos:${clientIp(req)}`, 15, 60_000);
+    const rl = rateLimit(`pagamentos:${getClientIp(req)}`, 15, 60_000);
     if (!rl.ok) {
       return NextResponse.json(
         { error: "Muitas tentativas. Aguarde alguns segundos." },

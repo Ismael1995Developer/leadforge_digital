@@ -89,3 +89,24 @@ export async function handleApiError(error: unknown): Promise<NextResponse> {
     { status: 500 },
   );
 }
+
+/**
+ * IP do cliente para trilha de auditoria (aceite, assinatura) e rate limit.
+ *
+ * Produção fica atrás do Cloudflare, que grava o IP real em
+ * `cf-connecting-ip` sobrescrevendo o que vier do cliente. O 1º valor de
+ * `x-forwarded-for` NUNCA serve: o Cloudflare e o proxy reverso acrescentam
+ * o IP no FIM da lista, e o começo é o que o próprio cliente mandou — era
+ * assim que dava pra forjar o IP do aceite e contornar o rate limit. Sem
+ * Cloudflare (dev, acesso direto), vale `x-real-ip` do proxy e, por fim, o
+ * último valor de `x-forwarded-for`.
+ */
+export function getClientIp(req: Request): string {
+  const cf = req.headers.get("cf-connecting-ip")?.trim();
+  if (cf) return cf;
+  const real = req.headers.get("x-real-ip")?.trim();
+  if (real) return real;
+  const forwarded = req.headers.get("x-forwarded-for");
+  const last = forwarded?.split(",").at(-1)?.trim();
+  return last || "unknown";
+}

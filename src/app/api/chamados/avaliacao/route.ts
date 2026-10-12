@@ -6,19 +6,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { getClientIp, handleApiError } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { closureFeedbackSchema } from "@/lib/tickets/validation";
 import { submitFeedback } from "@/lib/tickets/closure-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function clientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
 
 const STATE_MESSAGES = {
   ALREADY_SENT: "A avaliação deste atendimento já foi registrada. Obrigado!",
@@ -29,7 +23,11 @@ const STATE_MESSAGES = {
 
 export async function POST(req: NextRequest) {
   try {
-    const limit = rateLimit(`chamado-avaliacao:${clientIp(req)}`, 10, 60_000);
+    const limit = rateLimit(
+      `chamado-avaliacao:${getClientIp(req)}`,
+      10,
+      60_000,
+    );
     if (!limit.ok) {
       return NextResponse.json(
         { error: "Muitas tentativas. Aguarde um momento." },

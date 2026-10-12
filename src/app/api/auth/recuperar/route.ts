@@ -3,17 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { createResetToken } from "@/lib/auth/reset";
 import { sendEmail } from "@/lib/email";
 import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function clientIp(req: NextRequest): string {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown"
-  );
-}
 
 function resetEmailHtml(link: string): string {
   return `
@@ -35,7 +28,7 @@ function resetEmailHtml(link: string): string {
 
 /** POST /api/auth/recuperar — envia e-mail de redefinição (sem revelar se o e-mail existe). */
 export async function POST(req: NextRequest) {
-  const limit = rateLimit(`reset:${clientIp(req)}`, 5, 15 * 60 * 1000);
+  const limit = rateLimit(`reset:${getClientIp(req)}`, 5, 15 * 60 * 1000);
   if (!limit.ok) {
     return NextResponse.json(
       { error: "Muitas tentativas. Tente novamente mais tarde." },
@@ -52,6 +45,14 @@ export async function POST(req: NextRequest) {
     // Resposta genérica sempre (não revela se o e-mail existe).
     const generic = NextResponse.json({ ok: true });
     if (!email) return generic;
+
+    // Limite por e-mail além do por IP: trocando de IP (proxy, VPN) dava pra
+    // disparar quantos e-mails de redefinição quisesse para a mesma conta.
+    // Conta antes de buscar o usuário e responde a genérica de sempre — o
+    // limite não pode revelar se o e-mail existe.
+    if (!rateLimit(`reset-email:${email}`, 3, 60 * 60 * 1000).ok) {
+      return generic;
+    }
 
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) return generic;

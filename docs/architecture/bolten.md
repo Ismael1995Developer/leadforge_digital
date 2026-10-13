@@ -508,11 +508,167 @@ real: o custo real é a fatura da Bolten, conciliada em etapa posterior (4D.2).
 - **Vigência:** o custo usa o `ExternalAddon.costAmount` ATUAL (previsto ao
   vivo, não congelado). O congelamento por competência é do 4D.2.
 
+## Ações manuais no projeto (PR 4B.1)
+
+A Bolten não tem API para ativar ou desativar projeto. A LeadForge **não
+executa nada**: registra o que o operador precisa fazer na Área do Parceiro
+(`BoltenProjectAction`) e, a partir do 4B.2, quando ele fez. Nenhum
+POST/PATCH/DELETE à Bolten nasce daqui — o módulo `src/lib/bolten-acoes` nem
+importa o adapter.
+
+### Modelo
+
+`BoltenProjectAction`: `action` (`DEACTIVATE_PROJECT`/`REACTIVATE_PROJECT`),
+`status` (`PENDING`/`APPLIED`/`CANCELLED`), `sequence`, `requestedAt`, `reason`
+(estado do ciclo que pediu), `appliedAt`/`confirmedAt`/`confirmedById`
+(confirmação, 4B.2), `cancelledAt`/`cancelReason`, `note`, mais `clientId`,
+`dealId`, `integrationId` e `externalProjectId`.
+
+- **Sem `FAILED`**: o sistema não executa, então não há falha dele. "Ainda não
+  fiz" é `PENDING`; "já fiz" será `APPLIED` com `appliedAt` retroativo.
+- **Cancelamento só sistêmico** (`SYSTEM_STALE`, `LINK_REMOVED`,
+  `PROJECT_CHANGED`). Não há cancelamento manual.
+- **`unique(tenantId, dedupKey)`**, com `dedupKey = "<clientId>:<sequence>"`.
+- **No máximo uma `PENDING` por cliente** (índice único parcial em
+  `tenantId, space, clientId`). Por cliente, e não por integração:
+  `ClientIntegration` é uma linha por cliente+plataforma, reaproveitada ao
+  trocar de projeto, então integração e cliente são 1:1 — e é o cliente que o
+  ciclo de vida governa. O **projeto** é identificado por `externalProjectId`
+  (snapshot gravado no pedido); o id da integração não muda quando o projeto
+  muda.
+- **No máximo uma `PENDING` por projeto** (índice único parcial em
+  `tenantId, space, externalProjectId`). A ação é executada no projeto, e um
+  projeto pode mudar de cliente: sem este índice, A poderia ter um DEACTIVATE
+  pendente de P1 ao mesmo tempo que B, novo dono de P1, tivesse outra ação
+  pendente do mesmo P1. `externalProjectId` é `NOT NULL` e a tabela não tem soft
+  delete, então nenhuma linha escapa do índice. Por tenant + espaço: o mesmo
+  project_id em outro tenant ou espaço não colide.
+
+### Invariante
+
+    desejado ≠ aplicado  ⇔  existe exatamente UMA ação PENDING, a que leva o
+                             projeto ao estado desejado
+
+**Em condições normais** ela vale ao fim de toda reconciliação: estado do ciclo
+e fila são gravados na mesma transação. **Se a sync falhar por erro interno**, a
+garantia deixa de ser imediata e passa a ser eventual:
+
+1. o ciclo de vida conclui sem a fila (pagamento, cobrança, suspensão e e-mail
+   não são derrubados — ver "Savepoint" abaixo);
+2. a falha fica registrada em `TechnicalLogEvent` (nunca é engolida);
+3. a próxima reconciliação tenta de novo — a fila é refeita a partir dos fatos,
+   não depende de "pegar" a transição;
+4. depois da recuperação a invariante volta a valer, com exatamente uma
+   `PENDING`.
+
+O que não acontece é a divergência ficar sem ação indefinidamente.
+
+- **Desejado** (`desiredExternalState`): SUSPENSO e CANCELADO → desligado; todo
+  estado com acesso → ligado; fora do ciclo → sem opinião.
+- **Aplicado** (`appliedExternalState`): a última ação `APPLIED` **do projeto
+  vinculado agora** (por `externalProjectId`, no tenant + espaço). Um projeto
+  que muda de cliente leva o próprio histórico; um projeto novo recomeça da
+  premissa.
+- A decisão (`decideBoltenAction`, pura) cancela a pendência que ficou velha e
+  abre a que falta. Não cria a ação contrária "por reflexo": só nasce ação se
+  ainda houver divergência.
+
+| Situação | Resultado |
+| --- | --- |
+| DEACTIVATE pendente, cliente paga antes | cancela (`SYSTEM_STALE`); **não** cria REACTIVATE |
+| DEACTIVATE aplicado, cliente paga | REACTIVATE pendente |
+| REACTIVATE pendente, volta a inadimplir | cancela; **não** cria DEACTIVATE (já está desligado) |
+| Pendência necessária some (cancelada por fora) | recriada no reconcile seguinte |
+| Vínculo removido | cancela (`LINK_REMOVED`); religar o mesmo projeto reabre |
+| Projeto trocado | cancela (`PROJECT_CHANGED`) e abre a do novo, se preciso |
+| Projeto religado a OUTRO cliente antes de o antigo ser reconciliado | o novo dono cancela a pendência do antigo e só então abre a dele — nunca duas `PENDING` do mesmo projeto |
+| Cliente sai do ciclo | cancela (`SYSTEM_STALE`) |
+
+### Estado inicial (premissa) e trava de implantação
+
+Não dá para ler na Bolten se um projeto está ativo: a API de projetos devolve
+só id, nome e data de criação. Para projeto **sem nenhuma ação confirmada**, a
+premissa é **ligado** (`BASELINE_EXTERNAL_STATE = "ON"`). É a que não gera
+pedido destrutivo errado: o pior caso é pedir a desativação de um projeto que o
+operador já desativou à mão, resolvido com uma confirmação retroativa. A
+premissa inversa pediria a reativação de todo cliente ativo no primeiro dia.
+
+Como é premissa, a criação automática fica atrás de
+`BOLTEN_PROJECT_ACTIONS_ENABLED` (default **desligada**; só `"true"` liga).
+Desligada, o ciclo se comporta como antes do 4B: só o evento
+`lifecycle.bolten_action_required` na trilha, nenhuma linha na tabela.
+
+**Antes de ligar em produção**, o admin abre
+`GET /api/painel/bolten-acoes/previsao` (somente leitura): quantos clientes
+vinculados estão suspensos/cancelados, quantos `DEACTIVATE` a primeira rodada
+criaria e quais clientes/projetos.
+
+A prévia calcula o estado de cada cliente pelos **fatos** — teste, faturas,
+contratos e cadastro —, com a mesma função do reconcile (`loadLifecycleFacts` →
+`computeCustomerLifecycleState`), e monta o plano com a mesma leitura da sync
+(`planBoltenAction`). **A etapa do negócio no CRM não decide nada**: é só a
+projeção do que a última rodada aplicou. Negócio ainda em "Suspenso" cujo
+cliente já pagou não gera pedido de desativação; negócio ainda em "Ativo" cuja
+fatura venceu além do prazo gera. A resposta traz os dois (`lifecycleState`, o
+que decide, e `stageState`, a etapa) para a diferença ficar visível.
+
+É estritamente somente leitura: só `SELECT`. Não move negócio, não cria fatura,
+não enfileira e-mail, não altera `billingBlocked`, não grava ação, não toma lock
+e não chama a Bolten.
+
+### Integração com o ciclo de vida
+
+`syncBoltenAction` roda **dentro da transação** de `reconcileDealLifecycle`, em
+**todo** reconcile (não só na mudança de estado) — cobre vínculo criado depois
+da suspensão, ação ausente e ação velha.
+
+- **Locks, nesta ordem:** o do Deal (`acquireStageTransitionLock`, já tomado),
+  o do cliente (`acquireBoltenClientLock`) e o do projeto
+  (`acquireBoltenProjectLock`). O do Deal não basta: um cliente pode ter dois
+  negócios no ciclo, e a fila é do cliente. O do projeto serializa dois clientes
+  decidindo sobre o mesmo projeto; como o vínculo pode mudar enquanto se espera,
+  ele é relido depois do lock. A confirmação (4B.2) tem de tomar os três na
+  mesma ordem.
+- **Projeto que muda de cliente:** o plano do novo dono inclui as pendências que
+  OUTRO cliente deixou para aquele projeto. Elas são canceladas sempre — haja ou
+  não ação nova a abrir — e antes da criação: com motivo `LINK_REMOVED` se o
+  dono anterior ficou sem projeto, `PROJECT_CHANGED` se passou a apontar para
+  outro; o evento vai para a trilha do negócio do dono anterior. Assim ninguém
+  confirma, no 4B.2, a desativação de um projeto que hoje é de um cliente ativo.
+- **Conflito de unicidade não é engolido:** a ação é gravada com `create` puro
+  (sem `ON CONFLICT`). Sob os três locks e com o que estava velho já cancelado,
+  o banco não tem por que recusar; se recusar, há um escritor fora deste fluxo e
+  o erro sobe para o savepoint.
+- **Savepoint:** a fila é secundária ao ciclo. Se a sync falhar, só o que ELA
+  escreveu volta atrás (`ROLLBACK TO SAVEPOINT`); pagamento, cobrança, suspensão
+  e e-mail seguem.
+- **Observabilidade da falha:** o erro capturado no savepoint é registrado por
+  `logWarn` — `TechnicalLogEvent` com `scope = "ciclo-vida"`,
+  `action = "bolten-action-sync"`, `tenantId`, `space`, `errorName`, stack
+  sanitizada e `metadata.dealId`. Sem e-mail, sem id de projeto, sem payload. O
+  registro está no `finally` da transação: sai mesmo que o ciclo venha a falhar
+  depois por outro motivo. A varredura de fim de rodada também registra a
+  própria falha (`action = "bolten-actions-sweep"`) e a soma em `errors` do
+  resultado do cron.
+- **Trilha:** `lifecycle.bolten_action_required` ao abrir e
+  `lifecycle.bolten_action_cancelled` ao cancelar — um evento por ação, nunca
+  por reconcile.
+- **Varredura:** ao fim de cada rodada do ciclo, pendências de clientes que
+  saíram do ciclo (negócio excluído) são canceladas — sem isso ficariam presas,
+  porque ninguém mais reconcilia esses clientes.
+
+### Para o custo real (4D.2)
+
+`listBoltenOffPeriods(scope)` devolve os períodos em que o projeto do cliente
+esteve desligado: `DEACTIVATE.appliedAt` abre, o `REACTIVATE.appliedAt` seguinte
+do mesmo projeto fecha (`offUntil` nulo = segue desligado). O 4D.1 **não** foi
+alterado e continua tratando projeto vinculado como ativo.
+
 ## Fora deste PR (fases seguintes, separadas)
 
-1. Estado de licença calculado na LeadForge (ativo, carência, somente
-   leitura, suspenso, cancelado) + fila de ações manuais na Bolten (a API não
-   ativa nem desativa projeto) — PR 4.
+1. Confirmação das ações manuais pelo operador (`APPLIED`, com a data em que
+   foi feito) e a tela "Ações Bolten pendentes" — PR 4B.2. O estado de licença
+   (PR 4A) e a fila (PR 4B.1) já existem.
 2. Reconciliação somente leitura (projetos e módulos × vínculos ×
    entitlements).
 3. CRM espelho (Contacts/Opportunities), só se aprovado e depois do teste

@@ -42,6 +42,12 @@ import {
   ensureInvoiceShareToken,
 } from "@/lib/cobranca/repository";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
+import { boltenProjectActionsEnabled } from "@/lib/bolten-acoes/flag";
+import {
+  BOLTEN_ACTION_MESSAGE,
+  cancelBoltenActionsOutsideLifecycle,
+  syncBoltenAction,
+} from "@/lib/bolten-acoes/repository";
 import {
   enqueueAutomaticEmailTx,
   flushQueuedAutomaticEmail,
@@ -71,6 +77,8 @@ import {
 } from "./types";
 
 const TENANT_ID = "leadforge";
+/** Tenant em que o ciclo de vida roda (single-tenant nesta fase). */
+export const LIFECYCLE_TENANT_ID = TENANT_ID;
 const DAY_MS = 86_400_000;
 
 /** Estados cujo e-mail cobra uma fatura (valor, vencimento e link). */
@@ -252,6 +260,121 @@ function boltenActionFor(
 }
 
 /**
+ * Os FATOS do ciclo de UM negócio — teste, faturas, contratos e cadastro do
+ * cliente — e o estado que eles exigem agora (`derived`). SOMENTE LEITURA:
+ * não move o negócio, não cria fatura, não enfileira e-mail, não bloqueia.
+ *
+ * É a fonte única de "em que estado o cliente está": o reconcile a chama com o
+ * `tx` (sob o lock do Deal) e a prévia das ações Bolten a chama direto, sem
+ * efeito colateral. A etapa do negócio no CRM (`applied`) é só a projeção do
+ * que a última rodada aplicou — nunca a verdade.
+ *
+ * `null` = o negócio não é do ciclo neste tenant/espaço/pipeline ou não tem
+ * cliente.
+ */
+export async function loadLifecycleFacts(
+  db: typeof prisma | Prisma.TransactionClient,
+  ctx: Pick<
+    LifecycleContext,
+    "tenantId" | "space" | "now" | "timeZone" | "pipeline"
+  >,
+  dealId: string,
+) {
+  const { tenantId, space, now } = ctx;
+  const found = await db.deal.findFirst({
+    where: {
+      id: dealId,
+      tenantId,
+      space,
+      deletedAt: null,
+      pipelineId: ctx.pipeline.pipelineId,
+    },
+    select: {
+      id: true,
+      title: true,
+      clientId: true,
+      stageId: true,
+      stage: true,
+      wonAt: true,
+      lostAt: true,
+      lossReason: true,
+      lossReasonId: true,
+      trialEndsAt: true,
+      estimatedValue: true,
+      interest: true,
+      sitePackage: { select: { name: true } },
+    },
+  });
+  if (!found?.clientId) return null;
+  const deal = { ...found, clientId: found.clientId };
+
+  const client = await db.client.findFirst({
+    where: { id: deal.clientId, tenantId, space },
+    select: {
+      id: true,
+      status: true,
+      deletedAt: true,
+      billingBlocked: true,
+    },
+  });
+  if (!client) return null;
+
+  const [invoices, contracts, currentStage] = await Promise.all([
+    db.invoice.findMany({
+      where: {
+        tenantId,
+        space,
+        clientId: client.id,
+        type: "RECEIVABLE",
+        deletedAt: null,
+      },
+      select: { id: true, status: true, dueDate: true, paidAt: true },
+      orderBy: { dueDate: "asc" },
+    }),
+    db.contract.findMany({
+      where: { tenantId, space, clientId: client.id, deletedAt: null },
+      select: { status: true },
+    }),
+    deal.stageId
+      ? db.pipelineStage.findFirst({
+          where: { id: deal.stageId },
+          select: { slug: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  // Perda MANUAL (ação "Marcar como perdido", sempre com motivo) é
+  // decisão humana e trava o ciclo; a perda que o próprio ciclo aplica
+  // (cliente cancelado) não tem motivo e se desfaz com a causa.
+  const manuallyLost =
+    deal.stage === "LOST" &&
+    Boolean(deal.lossReason || deal.lossReasonId) &&
+    deal.lostAt !== null;
+  const contractsCancelled =
+    contracts.length > 0 &&
+    contracts.every(
+      (c) => c.status === "CANCELLED" || c.status === "CANCELLED_BY_EXPIRATION",
+    );
+
+  const derived = computeCustomerLifecycleState({
+    now,
+    timeZone: ctx.timeZone,
+    trialEndsAt: deal.trialEndsAt,
+    clientCancelled: client.status === "CANCELLED" || client.deletedAt !== null,
+    contractsCancelled,
+    dealLostAt: manuallyLost ? deal.lostAt : null,
+    invoices,
+  });
+  const applied = lifecycleStateFromStageSlug(currentStage?.slug);
+
+  return { deal, client, invoices, derived, applied };
+}
+
+export type LifecycleFacts = NonNullable<
+  Awaited<ReturnType<typeof loadLifecycleFacts>>
+>;
+
+/**
  * Aplica o estado derivado a UM negócio. Nunca confia na etapa atual: ela é
  * só o estado aplicado da última vez; o estado certo sai dos fatos relidos
  * sob o lock.
@@ -261,97 +384,54 @@ export async function reconcileDealLifecycle(
   ctx: LifecycleContext,
 ): Promise<ReconcileResult> {
   const { tenantId, space, now } = ctx;
-  const outcome = await prisma.$transaction(
+  const boltenActionsOn = boltenProjectActionsEnabled();
+  let boltenSyncFailure: unknown = null;
+  const transaction = prisma.$transaction(
     async (tx) => {
       await acquireStageTransitionLock(tx, tenantId, space, dealId);
 
-      const deal = await tx.deal.findFirst({
-        where: {
-          id: dealId,
-          tenantId,
-          space,
-          deletedAt: null,
-          pipelineId: ctx.pipeline.pipelineId,
-        },
-        select: {
-          id: true,
-          title: true,
-          clientId: true,
-          stageId: true,
-          stage: true,
-          wonAt: true,
-          lostAt: true,
-          lossReason: true,
-          lossReasonId: true,
-          trialEndsAt: true,
-          estimatedValue: true,
-          interest: true,
-          sitePackage: { select: { name: true } },
-        },
-      });
-      if (!deal?.clientId) return null;
+      const facts = await loadLifecycleFacts(tx, ctx, dealId);
+      if (!facts) return null;
+      const { deal, client, invoices, derived, applied } = facts;
 
-      const client = await tx.client.findFirst({
-        where: { id: deal.clientId, tenantId, space },
-        select: {
-          id: true,
-          status: true,
-          deletedAt: true,
-          billingBlocked: true,
-        },
-      });
-      if (!client) return null;
-
-      const [invoices, contracts, currentStage] = await Promise.all([
-        tx.invoice.findMany({
-          where: {
+      // Fila de ações manuais na Bolten (PR 4B): em TODO reconcile, não só
+      // quando o estado muda — cobre vínculo criado depois da suspensão, ação
+      // que sumiu e ação que ficou velha. Mesma transação e mesmo lock da
+      // transição: em condições normais, estado e fila são gravados juntos.
+      // Desligada pela trava de implantação, nada é lido nem gravado (ver
+      // bolten-acoes/flag).
+      //
+      // Isolada por SAVEPOINT: a fila é secundária ao ciclo. Se a sync falhar
+      // por erro interno, só o que ELA escreveu volta atrás; pagamento,
+      // cobrança, suspensão e e-mail seguem. Nesse caso a garantia deixa de
+      // ser imediata e passa a ser EVENTUAL: o erro é registrado (ver o
+      // `finally` da transação) e a próxima reconciliação refaz a fila — ela
+      // converge a partir dos fatos, não depende de "pegar" a transição. Sem
+      // o savepoint, um erro de banco aqui abortaria a transação inteira e
+      // travaria o ciclo do cliente.
+      const syncBolten = async (
+        lifecycleState: CustomerLifecycleState | null,
+      ): Promise<void> => {
+        if (!boltenActionsOn) return;
+        await tx.$executeRaw`SAVEPOINT bolten_action_sync`;
+        try {
+          await syncBoltenAction(tx, {
             tenantId,
             space,
             clientId: client.id,
-            type: "RECEIVABLE",
-            deletedAt: null,
-          },
-          select: { id: true, status: true, dueDate: true, paidAt: true },
-          orderBy: { dueDate: "asc" },
-        }),
-        tx.contract.findMany({
-          where: { tenantId, space, clientId: client.id, deletedAt: null },
-          select: { status: true },
-        }),
-        deal.stageId
-          ? tx.pipelineStage.findFirst({
-              where: { id: deal.stageId },
-              select: { slug: true },
-            })
-          : Promise.resolve(null),
-      ]);
+            dealId: deal.id,
+            lifecycleState,
+            now,
+          });
+          await tx.$executeRaw`RELEASE SAVEPOINT bolten_action_sync`;
+        } catch (err) {
+          await tx.$executeRaw`ROLLBACK TO SAVEPOINT bolten_action_sync`;
+          boltenSyncFailure = err;
+        }
+      };
 
-      // Perda MANUAL (ação "Marcar como perdido", sempre com motivo) é
-      // decisão humana e trava o ciclo; a perda que o próprio ciclo aplica
-      // (cliente cancelado) não tem motivo e se desfaz com a causa.
-      const manuallyLost =
-        deal.stage === "LOST" &&
-        Boolean(deal.lossReason || deal.lossReasonId) &&
-        deal.lostAt !== null;
-      const contractsCancelled =
-        contracts.length > 0 &&
-        contracts.every(
-          (c) =>
-            c.status === "CANCELLED" || c.status === "CANCELLED_BY_EXPIRATION",
-        );
-
-      const derived = computeCustomerLifecycleState({
-        now,
-        timeZone: ctx.timeZone,
-        trialEndsAt: deal.trialEndsAt,
-        clientCancelled:
-          client.status === "CANCELLED" || client.deletedAt !== null,
-        contractsCancelled,
-        dealLostAt: manuallyLost ? deal.lostAt : null,
-        invoices,
-      });
-      const applied = lifecycleStateFromStageSlug(currentStage?.slug);
       if (derived === null) {
+        await syncBolten(null);
         return { derived, applied, plan: null, chargeInvoiceId: null };
       }
 
@@ -443,6 +523,7 @@ export async function reconcileDealLifecycle(
       }
 
       if (applied === derived) {
+        await syncBolten(derived);
         return { derived, applied, plan: null, chargeInvoiceId };
       }
 
@@ -547,15 +628,18 @@ export async function reconcileDealLifecycle(
           blocked: derived === "SUSPENDED",
         },
       });
-      if (boltenAction && boltenLinked) {
+      if (boltenActionsOn) {
+        // A fila decide (e grava o próprio evento na trilha, um por ação
+        // aberta ou cancelada). Depois do `state_changed`, para a linha do
+        // tempo do negócio contar na ordem em que aconteceu.
+        await syncBolten(derived);
+      } else if (boltenAction && boltenLinked) {
+        // Trava desligada: comportamento anterior ao 4B, só o evento.
         await recordCommercialEventTx(tx, {
           tenantId,
           space,
           type: "lifecycle.bolten_action_required",
-          message:
-            boltenAction === "DEACTIVATE_PROJECT"
-              ? "Desativar o projeto do cliente na Bolten (ação manual, Área do Parceiro)."
-              : "Reativar o projeto do cliente na Bolten (ação manual, Área do Parceiro).",
+          message: BOLTEN_ACTION_MESSAGE[boltenAction],
           dealId: deal.id,
           metadata: { action: boltenAction },
         });
@@ -573,6 +657,24 @@ export async function reconcileDealLifecycle(
     },
     { timeout: 20_000 },
   );
+  // Falha da fila NUNCA é engolida: vira log técnico (WARN, persistido em
+  // TechnicalLogEvent) com o negócio e o erro já sanitizados pelo logger — sem
+  // e-mail, sem id de projeto, sem payload. No `finally` de propósito: registra
+  // mesmo que a transação do ciclo venha a falhar depois por outro motivo. Fora
+  // da transação, para não segurar o lock enquanto grava o log.
+  const outcome = await transaction.finally(async () => {
+    if (!boltenSyncFailure) return;
+    await logWarn({
+      scope: "ciclo-vida",
+      action: "bolten-action-sync",
+      error: boltenSyncFailure,
+      message:
+        "A fila de ações Bolten não foi atualizada nesta rodada; o ciclo de vida seguiu e a próxima reconciliação tenta de novo.",
+      tenantId,
+      space,
+      metadata: { dealId },
+    });
+  });
 
   if (!outcome) {
     return {
@@ -799,11 +901,18 @@ async function flushLifecycleEmail(
  * teste ou já está numa etapa do ciclo. Um cliente com dois testes recebe um
  * e-mail por transição, não dois.
  */
-async function lifecycleDealsByClient(
+export interface LifecycleDealRef {
+  dealId: string;
+  clientId: string;
+  /** Etapa atual do negócio — a projeção do estado aplicado na última rodada. */
+  stageSlug: string | null;
+}
+
+export async function lifecycleDealsByClient(
   space: string,
   pipeline: LifecyclePipeline,
   clientId?: string,
-): Promise<string[]> {
+): Promise<LifecycleDealRef[]> {
   const deals = await prisma.deal.findMany({
     where: {
       tenantId: TENANT_ID,
@@ -820,14 +929,18 @@ async function lifecycleDealsByClient(
     },
     orderBy: { createdAt: "desc" },
   });
-  const chosen = new Map<string, string>();
+  const chosen = new Map<string, LifecycleDealRef>();
   for (const deal of deals) {
     if (!deal.clientId || chosen.has(deal.clientId)) continue;
     if (
       deal.trialStartedAt ||
       isLifecycleManagedSlug(deal.pipelineStage?.slug)
     ) {
-      chosen.set(deal.clientId, deal.id);
+      chosen.set(deal.clientId, {
+        dealId: deal.id,
+        clientId: deal.clientId,
+        stageSlug: deal.pipelineStage?.slug ?? null,
+      });
     }
   }
   return [...chosen.values()];
@@ -868,7 +981,8 @@ export async function runCustomerLifecycleCycle(
     timeZone: await operationTimeZone(),
     pipeline,
   };
-  for (const dealId of await lifecycleDealsByClient(space, pipeline)) {
+  const deals = await lifecycleDealsByClient(space, pipeline);
+  for (const { dealId } of deals) {
     result.evaluated++;
     try {
       const r = await reconcileDealLifecycle(dealId, ctx);
@@ -885,6 +999,29 @@ export async function runCustomerLifecycleCycle(
         message: `Negócio ${dealId}: falha ao aplicar o ciclo de vida.`,
         space,
         metadata: { dealId },
+      });
+    }
+  }
+
+  // Ação Bolten pendente de cliente que saiu do ciclo: ninguém mais o
+  // reconcilia, então a sync por negócio nunca a cancelaria.
+  if (boltenProjectActionsEnabled()) {
+    try {
+      await cancelBoltenActionsOutsideLifecycle({
+        tenantId: TENANT_ID,
+        space,
+        evaluatedClientIds: deals.map((deal) => deal.clientId),
+        cycleStartedAt: ctx.now,
+        now: ctx.now,
+      });
+    } catch (err) {
+      result.errors++;
+      await logWarn({
+        scope: "ciclo-vida",
+        action: "bolten-actions-sweep",
+        error: err,
+        message: "Falha ao cancelar ações Bolten de clientes fora do ciclo.",
+        space,
       });
     }
   }
@@ -920,7 +1057,7 @@ export async function recomputeCustomerLifecycleForClient(input: {
     pipeline,
   };
   const results: ReconcileResult[] = [];
-  for (const dealId of dealIds) {
+  for (const { dealId } of dealIds) {
     results.push(await reconcileDealLifecycle(dealId, ctx));
   }
   return results;

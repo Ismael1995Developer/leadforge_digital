@@ -643,6 +643,7 @@ model Client {
   contentPosts              ContentPost[]
   contracts                 Contract[]
   integrations              ClientIntegration[]
+  boltenProjectActions      BoltenProjectAction[]
   contractedServices        ContractedService[]
   featureEntitlements       ClientFeatureEntitlement[]
   editorialPlans            EditorialPlan[]
@@ -708,6 +709,88 @@ enum IntegrationStatus {
   CONNECTED // ativo, o motor pode usar
   ERROR // última operação falhou (ver lastError)
   DISABLED // desligado manualmente
+}
+
+// Ação MANUAL no projeto Bolten do cliente (PR 4B.1). A Bolten não tem API
+// para ativar/desativar projeto: a LeadForge só registra o que o operador
+// precisa fazer na Área do Parceiro e, no 4B.2, quando ele fez. Nenhuma
+// chamada à Bolten nasce daqui. Regra e convergência: src/lib/bolten-acoes.
+enum BoltenProjectActionType {
+  DEACTIVATE_PROJECT
+  REACTIVATE_PROJECT
+}
+
+// Sem FAILED de propósito: o sistema não executa nada, então não há falha
+// dele. "Ainda não fiz" é PENDING; "já fiz" é APPLIED (com `appliedAt`
+// retroativo, se for o caso).
+enum BoltenProjectActionStatus {
+  PENDING
+  APPLIED
+  CANCELLED
+}
+
+// Só cancelamento SISTÊMICO: a ação deixou de fazer sentido. Não há
+// cancelamento manual — enquanto o estado desejado divergir do aplicado, a
+// ação pendente tem de existir.
+enum BoltenProjectActionCancelReason {
+  SYSTEM_STALE // o ciclo de vida mudou e a ação não é mais necessária
+  LINK_REMOVED // o cliente não tem mais projeto Bolten vinculado
+  PROJECT_CHANGED // o vínculo passou a apontar para outro projeto
+}
+
+model BoltenProjectAction {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  clientId String
+  // Negócio do ciclo de vida que pediu a ação (soft-FK: o registro sobrevive
+  // ao negócio). O lock do reconcile é por ESTE id; o da ação, por cliente.
+  dealId   String
+
+  // `ClientIntegration` é uma linha por cliente+plataforma e é REAPROVEITADA
+  // ao trocar de projeto — por isso o id da integração não identifica o
+  // projeto. Quem identifica é o snapshot do project_id, gravado no pedido.
+  integrationId     String
+  externalProjectId String
+
+  action   BoltenProjectActionType
+  status   BoltenProjectActionStatus @default(PENDING)
+  // Ordem das ações do cliente (1, 2, 3…), atribuída sob o lock do cliente.
+  sequence Int
+
+  requestedAt DateTime
+  // Estado do ciclo de vida que tornou a ação necessária (ex.: "SUSPENDED").
+  reason      String
+  // "<clientId>:<sequence>" — o banco é o árbitro: duas execuções simultâneas
+  // nunca gravam a mesma ação duas vezes.
+  dedupKey    String
+
+  // Preenchidos na confirmação (4B.2). `appliedAt` = quando o operador fez
+  // de fato na Bolten (pode ser retroativo); `confirmedAt` = quando registrou.
+  appliedAt     DateTime?
+  confirmedAt   DateTime?
+  confirmedById String?
+
+  cancelledAt  DateTime?
+  cancelReason BoltenProjectActionCancelReason?
+  note         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  // Além destes, as migrations criam dois índices ÚNICOS PARCIAIS que o Prisma
+  // não expressa — no máximo UMA ação PENDING por (tenantId, space, clientId)
+  // e no máximo UMA por (tenantId, space, externalProjectId): a ação é do
+  // projeto, e um projeto pode mudar de cliente.
+
+  @@unique([tenantId, dedupKey])
+  // Listagem do painel (pendentes primeiro) e contagem por status.
+  @@index([tenantId, space, status, requestedAt])
+  // Histórico do cliente em ordem, e o "próximo sequence".
+  @@index([tenantId, space, clientId, sequence])
+  // Estado aplicado do PROJETO: a última ação APPLIED dele.
+  @@index([tenantId, space, externalProjectId, status])
 }
 
 enum ClientStatus {

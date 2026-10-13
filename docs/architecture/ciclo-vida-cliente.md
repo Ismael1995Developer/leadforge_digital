@@ -237,10 +237,23 @@ pagamento". Origem do lead: continua em `Deal.source` + UTMs, sem enum novo.
 
 ## Bolten
 
-Nenhuma chamada externa. Ao entrar em SUSPENSO ou CANCELADO, um cliente com
-projeto Bolten vinculado ganha o evento `lifecycle.bolten_action_required`
-(`DEACTIVATE_PROJECT`); ao sair, `REACTIVATE_PROJECT` — a entrada da fila de
-ação manual do PR 4B.
+Nenhuma chamada externa. Com `BOLTEN_PROJECT_ACTIONS_ENABLED` desligada (o
+padrão), ao entrar em SUSPENSO ou CANCELADO um cliente com projeto Bolten
+vinculado ganha só o evento `lifecycle.bolten_action_required`
+(`DEACTIVATE_PROJECT`); ao sair, `REACTIVATE_PROJECT`.
+
+Ligada, quem manda é a fila `BoltenProjectAction` (PR 4B.1): em todo reconcile,
+dentro da mesma transação, a fila é levada ao que o estado do cliente exige —
+uma ação pendente quando o estado desejado difere do aplicado, cancelada pelo
+sistema quando fica velha. A fila é secundária ao ciclo: se a sincronização
+falhar, o ciclo conclui mesmo assim (savepoint), a falha fica registrada e a
+reconciliação seguinte refaz a fila. Regras, premissa do estado inicial e
+implantação: `docs/architecture/bolten.md` ("Ações manuais no projeto").
+
+Os fatos do ciclo (teste, faturas, contratos, cadastro) e o estado que eles
+exigem saem de `loadLifecycleFacts`, somente leitura: é o que o reconcile usa
+sob o lock e o que a prévia das ações Bolten usa sem efeito colateral. A etapa
+do negócio no CRM é projeção, nunca a fonte.
 
 ## Pendência obrigatória: PR 4C — mensalidade recorrente
 

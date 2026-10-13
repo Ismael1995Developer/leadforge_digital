@@ -3,6 +3,7 @@
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Card, CardContent } from "../../components/ui/Card";
+import { AnimatedGridPattern } from "../ui/magicui/AnimatedGridPattern";
 import {
   Search,
   Layout,
@@ -57,8 +58,18 @@ const steps = [
 
 export function ProcessSection() {
   return (
-    <Section id="como-funciona" background="dark" className="py-20">
-      <Container>
+    <Section
+      id="como-funciona"
+      background="dark"
+      className="relative overflow-hidden py-20"
+    >
+      <AnimatedGridPattern
+        numSquares={18}
+        maxOpacity={0.22}
+        duration={5}
+        className="stroke-white/[0.06] text-orange-400 [-webkit-mask-image:radial-gradient(ellipse_at_50%_25%,black_35%,transparent_85%)] [mask-image:radial-gradient(ellipse_at_50%_25%,black_35%,transparent_85%)]"
+      />
+      <Container className="relative z-10">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/20 mb-6 backdrop-blur-sm">

@@ -105,9 +105,12 @@ export type CommercialEventType =
   | "lifecycle.state_changed"
   | "lifecycle.charge_created"
   | "lifecycle.email_failed"
-  // Ação manual na Bolten a fazer (DEACTIVATE_PROJECT / REACTIVATE_PROJECT) —
-  // registrada para a fila do PR 4B; nenhuma chamada à Bolten.
+  // Ação manual na Bolten (DEACTIVATE_PROJECT / REACTIVATE_PROJECT): a fila
+  // é `BoltenProjectAction` (lib/bolten-acoes, PR 4B); estes eventos são só a
+  // trilha no negócio — um ao abrir a ação, um se o sistema a cancelar por
+  // ter ficado velha. Nenhuma chamada à Bolten.
   | "lifecycle.bolten_action_required"
+  | "lifecycle.bolten_action_cancelled"
   // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
   | "client.functional_email_set"
   | "client.functional_email_cleared"

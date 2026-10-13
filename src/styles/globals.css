@@ -375,6 +375,56 @@
   animation: hero-float 7s ease-in-out -2.5s infinite;
 }
 
+/* Arcos que ligam os cartões ao painel: um traço curto percorre a linha,
+   como dado fluindo entre as ferramentas. */
+@keyframes hero-fluxo {
+  to {
+    stroke-dashoffset: -220;
+  }
+}
+
+.animate-hero-fluxo {
+  stroke-dasharray: 18 202;
+  animation: hero-fluxo 4.5s linear infinite;
+}
+
+/* Brilho de fundo respirando devagar. */
+@keyframes hero-brilho {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
+.animate-hero-brilho {
+  animation: hero-brilho 9s ease-in-out infinite;
+}
+
+/* Quadrado da grade animada (AnimatedGridPattern): acende e apaga uma vez;
+   no fim, o componente sorteia outra posição. */
+@keyframes lf-grid-quadrado {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: var(--lf-grid-max, 0.15);
+  }
+}
+
+.lf-grid-quadrado {
+  opacity: 0;
+  animation-name: lf-grid-quadrado;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
+}
+
 /* Animação de estrelas cintilantes */
 @keyframes twinkle {
   0%,

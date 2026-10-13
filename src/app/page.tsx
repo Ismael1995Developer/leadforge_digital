@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import HeaderHome from "../components/layout/HeaderHome";
 import { Footer } from "../components/layout/Footer";
 import { HeroSection } from "../components/sections/HeroSection";
+import { ServicosSection } from "../components/sections/ServicosSection";
 import { Publico } from "../components/sections/Publico";
 import { WhatsAppIaSection } from "../components/sections/WhatsAppIaSection";
 import { BioGeneratorSection } from "../components/sections/BioGeneratorSection";
@@ -44,6 +45,7 @@ export default async function HomePage() {
       <HeaderHome />
       <main>
         <HeroSection />
+        <ServicosSection />
         <Publico />
         <MarketingSection />
         <DesenvolvimentoSection />

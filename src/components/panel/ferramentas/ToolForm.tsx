@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { createToolSchema } from "@/lib/ferramentas/validation";
 import {
   TOOL_CYCLES,
@@ -214,16 +214,22 @@ export function ToolForm({
         <label className={labelCls} htmlFor="clientId">
           Repassada a um cliente
         </label>
-        <select id="clientId" className={inputCls} {...register("clientId")}>
-          <option value="" className="bg-navy-950">
-            Não (custo interno)
-          </option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id} className="bg-navy-950">
-              {c.companyName}
-            </option>
-          ))}
-        </select>
+        <Controller
+          control={control}
+          name="clientId"
+          render={({ field }) => (
+            <select id="clientId" className={inputCls} {...field}>
+              <option value="" className="bg-navy-950">
+                Não (custo interno)
+              </option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id} className="bg-navy-950">
+                  {c.companyName}
+                </option>
+              ))}
+            </select>
+          )}
+        />
       </div>
 
       {creditCards && (

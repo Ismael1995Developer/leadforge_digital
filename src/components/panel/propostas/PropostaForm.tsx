@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Plus, Trash2 } from "lucide-react";
 import {
   createProposalSchema,
@@ -213,6 +213,7 @@ export function PropostaForm({
     watch,
     setError,
     setValue,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     defaultValues: initial
@@ -238,13 +239,12 @@ export function PropostaForm({
     fetch("/api/painel/clientes?all=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (!j?.clients) return;
-        setClients(j.clients);
-        // O <select> só ganha as <option> depois deste fetch; sem isto, o
-        // defaultValue do RHF (aplicado no mount, com a lista ainda vazia)
-        // não encontra a opção e a proposta perde a exibição do cliente.
-        const clientId = initial?.clientId ?? prefillClientId;
-        if (clientId) setValue("clientId", clientId);
+        // As <option> só existem depois deste fetch. Os selects de Cliente e
+        // de Negócio são controlados (Controller): o valor do formulário é
+        // reaplicado a cada render e aparece assim que a lista chega. Num
+        // <select> não-controlado ele era aplicado antes de a opção existir e
+        // a proposta reabria sem cliente.
+        if (j?.clients) setClients(j.clients);
       })
       .catch(() => {});
     fetch("/api/painel/crm")
@@ -264,7 +264,6 @@ export function PropostaForm({
           if (dealRes?.deal) flat.push(dealRes.deal);
         }
         setDeals(flat);
-        if (dealId) setValue("dealId", dealId);
       })
       .catch(() => {});
     fetch("/api/painel/servicos")
@@ -640,17 +639,27 @@ export function PropostaForm({
         </div>
         {linkMode === "deal" ? (
           <>
-            <select id="dealId" className={inputCls} {...register("dealId")}>
-              <option value="" className="bg-navy-950">
-                Selecione um negócio...
-              </option>
-              {deals.map((deal) => (
-                <option key={deal.id} value={deal.id} className="bg-navy-950">
-                  {deal.title}
-                  {deal.clientName ? ` — ${deal.clientName}` : ""}
-                </option>
-              ))}
-            </select>
+            <Controller
+              control={control}
+              name="dealId"
+              render={({ field }) => (
+                <select id="dealId" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Selecione um negócio...
+                  </option>
+                  {deals.map((deal) => (
+                    <option
+                      key={deal.id}
+                      value={deal.id}
+                      className="bg-navy-950"
+                    >
+                      {deal.title}
+                      {deal.clientName ? ` — ${deal.clientName}` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
             {deals.length === 0 && (
               <p className="mt-1 text-xs text-navy-100/40">
                 Nenhum negócio em aberto no CRM.
@@ -658,16 +667,26 @@ export function PropostaForm({
             )}
           </>
         ) : (
-          <select id="clientId" className={inputCls} {...register("clientId")}>
-            <option value="" className="bg-navy-950">
-              Sem cliente vinculado
-            </option>
-            {clients.map((client) => (
-              <option key={client.id} value={client.id} className="bg-navy-950">
-                {client.companyName}
-              </option>
-            ))}
-          </select>
+          <Controller
+            control={control}
+            name="clientId"
+            render={({ field }) => (
+              <select id="clientId" className={inputCls} {...field}>
+                <option value="" className="bg-navy-950">
+                  Sem cliente vinculado
+                </option>
+                {clients.map((client) => (
+                  <option
+                    key={client.id}
+                    value={client.id}
+                    className="bg-navy-950"
+                  >
+                    {client.companyName}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
         )}
       </div>
 

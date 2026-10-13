@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { AlertTriangle } from "lucide-react";
 import {
   createCrmContactSchema,
@@ -95,7 +95,7 @@ export function ContactForm({
     register,
     handleSubmit,
     setError,
-    setValue,
+    control,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
@@ -117,12 +117,9 @@ export function ContactForm({
               companyName: c.companyName,
             })),
           );
-          const initialClientId = initial?.clientId ?? defaultClientId;
-          if (initialClientId) setValue("clientId", initialClientId);
         }
       })
       .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function submit(values: CrmContactCreateInput, force: boolean) {
@@ -186,20 +183,22 @@ export function ContactForm({
         <label className={labelCls} htmlFor="contact-clientId">
           Empresa
         </label>
-        <select
-          id="contact-clientId"
-          className={inputCls}
-          {...register("clientId")}
-        >
-          <option value="" className="bg-navy-950">
-            Sem empresa vinculada
-          </option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id} className="bg-navy-950">
-              {c.companyName}
-            </option>
-          ))}
-        </select>
+        <Controller
+          control={control}
+          name="clientId"
+          render={({ field }) => (
+            <select id="contact-clientId" className={inputCls} {...field}>
+              <option value="" className="bg-navy-950">
+                Sem empresa vinculada
+              </option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id} className="bg-navy-950">
+                  {c.companyName}
+                </option>
+              ))}
+            </select>
+          )}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

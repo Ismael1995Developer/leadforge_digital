@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Plus, Trash2 } from "lucide-react";
 import { formatCurrencyValue, currencyToNumber } from "@/lib/currency";
 import {
@@ -968,20 +968,22 @@ export function ServicoForm({
                 <label className={labelCls} htmlFor="complexityId">
                   Complexidade padrão
                 </label>
-                <select
-                  id="complexityId"
-                  className={inputCls}
-                  {...register("complexityId")}
-                >
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.complexityProfiles.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
+                <Controller
+                  control={control}
+                  name="complexityId"
+                  render={({ field }) => (
+                    <select id="complexityId" className={inputCls} {...field}>
+                      <option value="" className="bg-navy-950">
+                        —
+                      </option>
+                      {options?.complexityProfiles.map((o) => (
+                        <option key={o.id} value={o.id} className="bg-navy-950">
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                />
               </div>
             </div>
 
@@ -990,16 +992,22 @@ export function ServicoForm({
                 <label className={labelCls} htmlFor="slaId">
                   SLA padrão
                 </label>
-                <select id="slaId" className={inputCls} {...register("slaId")}>
-                  <option value="" className="bg-navy-950">
-                    —
-                  </option>
-                  {options?.slaProfiles.map((o) => (
-                    <option key={o.id} value={o.id} className="bg-navy-950">
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
+                <Controller
+                  control={control}
+                  name="slaId"
+                  render={({ field }) => (
+                    <select id="slaId" className={inputCls} {...field}>
+                      <option value="" className="bg-navy-950">
+                        —
+                      </option>
+                      {options?.slaProfiles.map((o) => (
+                        <option key={o.id} value={o.id} className="bg-navy-950">
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                />
               </div>
               <CurrencyField
                 control={control}

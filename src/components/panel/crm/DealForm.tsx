@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Plus } from "lucide-react";
 import { createDealSchema } from "@/lib/crm/validation";
 import {
@@ -171,22 +171,13 @@ export function DealForm({
               companyName: c.companyName,
             })),
           );
-          // Select nativo é uncontrolled: se o defaultValue chegou antes das
-          // options existirem, o browser ignora e volta pro option vazio.
-          // Reaplica o valor agora que a lista de clientes já está no DOM.
-          if (initial?.clientId) {
-            setValue("clientId", initial.clientId);
-          }
         }
       })
       .catch(() => {});
     fetch("/api/painel/equipe")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (j?.team) {
-          setTeam(j.team);
-          if (initial?.assigneeId) setValue("assigneeId", initial.assigneeId);
-        }
+        if (j?.team) setTeam(j.team);
       })
       .catch(() => {});
     loadContacts();
@@ -205,32 +196,20 @@ export function DealForm({
     Promise.resolve(pipelineReq)
       .then((r) => (r && "ok" in r && r.ok ? r.json() : null))
       .then((j) => {
-        if (j?.pipeline?.stages) {
-          setStages(j.pipeline.stages);
-          const wanted = initial?.stageId ?? defaultStageId;
-          if (wanted) setValue("stageId", wanted);
-        }
+        if (j?.pipeline?.stages) setStages(j.pipeline.stages);
       })
       .catch(() => {});
 
     fetch("/api/painel/crm/catalogo?kind=OBJECTION")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (j?.items) {
-          setObjections(j.items);
-          if (initial?.objectionId)
-            setValue("objectionId", initial.objectionId);
-        }
+        if (j?.items) setObjections(j.items);
       })
       .catch(() => {});
     fetch("/api/painel/crm/catalogo?kind=LOSS_REASON")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        if (j?.items) {
-          setLossReasons(j.items);
-          if (initial?.lossReasonId)
-            setValue("lossReasonId", initial.lossReasonId);
-        }
+        if (j?.items) setLossReasons(j.items);
       })
       .catch(() => {});
     fetch("/api/painel/crm/catalogo?kind=TAG")
@@ -242,10 +221,13 @@ export function DealForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (initial?.contactId) setValue("contactId", initial.contactId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contacts]);
+  // Os selects cuja lista chega por fetch (cliente, estágio, contato,
+  // responsável, objeção, motivo da perda) são controlados (Controller): o
+  // valor do formulário é reaplicado a cada render, então o que já estava
+  // salvo aparece assim que as <option> chegam. Num <select> não-controlado o
+  // valor era aplicado antes de a opção existir e o campo reabria na primeira
+  // opção — e reaplicar com setValue logo após o setState não resolvia, porque
+  // as <option> ainda não estavam no DOM.
 
   // Contatos da empresa selecionada primeiro (mas não esconde os demais —
   // um negócio pode nascer de um contato sem empresa vinculada ainda).
@@ -317,32 +299,40 @@ export function DealForm({
             <label className={labelCls} htmlFor="clientId">
               Cliente
             </label>
-            <select
-              id="clientId"
-              className={inputCls}
-              {...register("clientId")}
-            >
-              <option value="" className="bg-navy-950">
-                Sem cliente vinculado
-              </option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id} className="bg-navy-950">
-                  {c.companyName}
-                </option>
-              ))}
-            </select>
+            <Controller
+              control={control}
+              name="clientId"
+              render={({ field }) => (
+                <select id="clientId" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Sem cliente vinculado
+                  </option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-navy-950">
+                      {c.companyName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
           <div>
             <label className={labelCls} htmlFor="stageId">
               Estágio
             </label>
-            <select id="stageId" className={inputCls} {...register("stageId")}>
-              {stages.map((s) => (
-                <option key={s.id} value={s.id} className="bg-navy-950">
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <Controller
+              control={control}
+              name="stageId"
+              render={({ field }) => (
+                <select id="stageId" className={inputCls} {...field}>
+                  {stages.map((s) => (
+                    <option key={s.id} value={s.id} className="bg-navy-950">
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
         </div>
 
@@ -352,20 +342,22 @@ export function DealForm({
               Contato principal
             </label>
             <div className="flex gap-2">
-              <select
-                id="contactId"
-                className={inputCls}
-                {...register("contactId")}
-              >
-                <option value="" className="bg-navy-950">
-                  Sem contato vinculado
-                </option>
-                {sortedContacts.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-navy-950">
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <Controller
+                control={control}
+                name="contactId"
+                render={({ field }) => (
+                  <select id="contactId" className={inputCls} {...field}>
+                    <option value="" className="bg-navy-950">
+                      Sem contato vinculado
+                    </option>
+                    {sortedContacts.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-navy-950">
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
               <button
                 type="button"
                 onClick={() => setShowNewContact(true)}
@@ -380,20 +372,22 @@ export function DealForm({
             <label className={labelCls} htmlFor="assigneeId">
               Responsável
             </label>
-            <select
-              id="assigneeId"
-              className={inputCls}
-              {...register("assigneeId")}
-            >
-              <option value="" className="bg-navy-950">
-                Sem responsável definido
-              </option>
-              {team.map((u) => (
-                <option key={u.id} value={u.id} className="bg-navy-950">
-                  {u.name}
-                </option>
-              ))}
-            </select>
+            <Controller
+              control={control}
+              name="assigneeId"
+              render={({ field }) => (
+                <select id="assigneeId" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Sem responsável definido
+                  </option>
+                  {team.map((u) => (
+                    <option key={u.id} value={u.id} className="bg-navy-950">
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
         </div>
 
@@ -512,20 +506,22 @@ export function DealForm({
           <label className={labelCls} htmlFor="objectionId">
             Objeção principal
           </label>
-          <select
-            id="objectionId"
-            className={inputCls}
-            {...register("objectionId")}
-          >
-            <option value="" className="bg-navy-950">
-              Sem objeção registrada
-            </option>
-            {objections.map((o) => (
-              <option key={o.id} value={o.id} className="bg-navy-950">
-                {o.name}
-              </option>
-            ))}
-          </select>
+          <Controller
+            control={control}
+            name="objectionId"
+            render={({ field }) => (
+              <select id="objectionId" className={inputCls} {...field}>
+                <option value="" className="bg-navy-950">
+                  Sem objeção registrada
+                </option>
+                {objections.map((o) => (
+                  <option key={o.id} value={o.id} className="bg-navy-950">
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
         </div>
 
         {tags.length > 0 && (
@@ -563,20 +559,22 @@ export function DealForm({
             <label className={labelCls} htmlFor="lossReasonId">
               Motivo da perda
             </label>
-            <select
-              id="lossReasonId"
-              className={inputCls}
-              {...register("lossReasonId")}
-            >
-              <option value="" className="bg-navy-950">
-                Selecione um motivo
-              </option>
-              {lossReasons.map((r) => (
-                <option key={r.id} value={r.id} className="bg-navy-950">
-                  {r.name}
-                </option>
-              ))}
-            </select>
+            <Controller
+              control={control}
+              name="lossReasonId"
+              render={({ field }) => (
+                <select id="lossReasonId" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Selecione um motivo
+                  </option>
+                  {lossReasons.map((r) => (
+                    <option key={r.id} value={r.id} className="bg-navy-950">
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            />
           </div>
         )}
 

@@ -1267,20 +1267,26 @@ export function TarefaForm({
               <label className={labelCls} htmlFor="clientId">
                 Cliente
               </label>
-              <select
-                id="clientId"
-                className={inputCls}
-                {...register("clientId")}
-              >
-                <option value="" className="bg-navy-950">
-                  Sem cliente
-                </option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-navy-950">
-                    {c.companyName}
-                  </option>
-                ))}
-              </select>
+              {/* Controlado (Controller), como o Responsável abaixo: a lista de
+                clientes chega por fetch depois de o formulário montar. Num
+                <select> não-controlado o cliente salvo era aplicado antes de a
+                <option> existir e o campo reabria em "Sem cliente". */}
+              <Controller
+                control={control}
+                name="clientId"
+                render={({ field }) => (
+                  <select id="clientId" className={inputCls} {...field}>
+                    <option value="" className="bg-navy-950">
+                      Sem cliente
+                    </option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-navy-950">
+                        {c.companyName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
               {errors.clientId && (
                 <p className="mt-1 text-xs text-red-400">
                   {errors.clientId.message}

@@ -159,6 +159,10 @@ export async function runOverdueTaskReminderSweep(
           deletedAt: null,
           status: { notIn: inactiveStatuses },
           dueDate: { lt: today },
+          // Usuário de IA não recebe notificação: tarefa atribuída a um
+          // agente fica fora da varredura. Sem responsável continua entrando
+          // (é contada em `skippedNoAssignee`).
+          OR: [{ assigneeId: null }, { assignee: { is: { kind: "HUMAN" } } }],
         },
         select: {
           id: true,

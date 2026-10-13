@@ -666,7 +666,8 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     description:
       "Aviso ao colaborador quando há tarefa parada no Meu dia por tempo configurado.",
     toRole: "colaborador",
-    toDescription: "E-mail do usuário dono da notificação",
+    toDescription:
+      "E-mail do usuário dono da notificação, se habilitado em Usuários → Notificações por e-mail (IA nunca recebe)",
     defaultSenderProfile: "UPDATES",
     ccClass: "SAFE_CC",
   },
@@ -688,9 +689,10 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
     group: "Calendário editorial",
     label: "Lembrete de posts",
     description:
-      "Lembrete de publicações agendadas e feriados próximos para a equipe de mídia.",
+      "Lembrete de publicações agendadas e feriados próximos do calendário editorial.",
     toRole: "equipe",
-    toDescription: "Usuários de mídia social ou admins ativos",
+    toDescription:
+      "Usuários habilitados em Usuários → Notificações por e-mail (IA nunca recebe)",
     defaultSenderProfile: "UPDATES",
     ccClass: "SAFE_CC",
   },

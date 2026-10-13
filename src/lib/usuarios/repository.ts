@@ -14,6 +14,7 @@ import {
   ForbiddenError,
 } from "@/lib/api";
 import { isSpaceId, type SpaceId } from "@/lib/spaces/config";
+import { isUserEmailNotificationKey } from "@/lib/notificacoes/email-permissions";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getDefaultTenantId } from "@/lib/tenant/default";
 import { defaultSchedule, sanitizeBreaks, DEFAULT_TIMEZONE } from "./schedule";
@@ -44,6 +45,10 @@ function toUserDTO(u: User): UserDTO {
     role: (u.role === "admin" ? "admin" : "colaborador") as Role,
     spaces: (u.spaces ?? []).filter(isSpaceId) as SpaceId[],
     whatsappSpaces: (u.whatsappSpaces ?? []).filter(isSpaceId) as SpaceId[],
+    emailNotifications:
+      u.kind === "AI"
+        ? []
+        : (u.emailNotifications ?? []).filter(isUserEmailNotificationKey),
     active: u.active,
     twoFactorEnabled: u.twoFactorEnabled,
     lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
@@ -147,6 +152,10 @@ export async function createUser(
           input.role === "admin"
             ? []
             : input.whatsappSpaces.filter((s) => spaces.includes(s)),
+        // IA nunca recebe notificação: a lista nasce vazia mesmo que a
+        // validação da borda seja contornada.
+        emailNotifications:
+          input.kind === "AI" ? [] : [...new Set(input.emailNotifications)],
         active: input.active,
       },
     });
@@ -234,6 +243,11 @@ export async function updateUser(
       if (input.role === "admin") {
         throw new BadRequestError("Usuário de IA não pode ser administrador.");
       }
+      if (input.emailNotifications && input.emailNotifications.length > 0) {
+        throw new BadRequestError(
+          "Usuário de IA não recebe notificação por e-mail.",
+        );
+      }
     }
 
     if (input.email) {
@@ -279,6 +293,9 @@ export async function updateUser(
       data.whatsappSpaces = finalWhatsapp.filter((s) =>
         finalSpaces.includes(s),
       );
+    }
+    if (input.emailNotifications !== undefined) {
+      data.emailNotifications = [...new Set(input.emailNotifications)];
     }
     if (passwordHash) data.password = passwordHash;
 

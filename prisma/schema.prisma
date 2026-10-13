@@ -21,6 +21,12 @@ model User {
   // `spaces`, liberado à parte pelo admin (ver src/lib/whatsapp/guard.ts).
   // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
   whatsappSpaces       String[]  @default([])
+  // Notificações que o usuário recebe por E-MAIL — permissão liberada pelo
+  // admin, uma a uma (chaves em src/lib/notificacoes/email-permissions.ts).
+  // Vazio = nenhuma: lembrete automático só chega a quem foi habilitado.
+  // Usuário de IA nunca recebe, mesmo com chave gravada. Não cobre e-mail de
+  // chamado, que segue a configuração própria de Tickets.
+  emailNotifications   String[]  @default([])
   active               Boolean   @default(true) // desligar acesso sem apagar o usuário
   // Pessoa ou agente de IA (decisão do proprietário, 2026-10-02). Definido na
   // criação e nunca trocado depois: decide o cronômetro liberado nas tarefas

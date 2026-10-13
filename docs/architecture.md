@@ -235,6 +235,10 @@ e revogada(s) pelo dono da conta no cadastro do agente (`requireOwnerScope`).
 Só o SHA-256 da chave é gravado; o segredo aparece uma vez, na geração, com
 validade de 30/90/365 dias ou sem validade, por escolha explícita. Teto de 5
 chaves ativas por agente; geração e revogação vão para a trilha de auditoria.
+Agente de IA também **nunca recebe notificação** (e-mail, Telegram ou sino de
+lembrete), e um humano só recebe lembrete por e-mail se o admin habilitar em
+Usuários — ver `docs/central-de-emails.md` ("Notificação por e-mail é
+permissão do usuário").
 
 "Quem chama" é resolvido por requisição em `src/lib/auth/request-principal.ts`
 — sessão primeiro; sem sessão, `Authorization: Bearer lfk_…` — e é a fonte

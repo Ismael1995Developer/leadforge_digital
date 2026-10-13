@@ -53,6 +53,7 @@ function entrada(over: Partial<CreateUserInput> = {}): CreateUserInput {
     role: "colaborador",
     spaces: [],
     whatsappSpaces: [],
+    emailNotifications: [],
     active: true,
     ...over,
   };

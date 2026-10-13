@@ -47,7 +47,9 @@ const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
 const createdUserIds: string[] = [];
 
-async function novoUsuario(opts: { chat?: boolean; active?: boolean } = {}) {
+async function novoUsuario(
+  opts: { chat?: boolean; active?: boolean; kind?: "HUMAN" | "AI" } = {},
+) {
   const chatId =
     opts.chat === false ? null : String(randomInt(100_000_000, 2_000_000_000));
   const user = await prisma.user.create({
@@ -58,6 +60,10 @@ async function novoUsuario(opts: { chat?: boolean; active?: boolean } = {}) {
       role: "colaborador",
       spaces: [SPACE],
       active: opts.active ?? true,
+      kind: opts.kind ?? "HUMAN",
+      // O teste de isolamento também dispara o e-mail da mesma
+      // notificação: o usuário precisa da permissão daquele canal.
+      emailNotifications: ["activity.missing_task"],
       telegramChatId: chatId,
     },
   });
@@ -273,6 +279,21 @@ describe("runTelegramDispatchSweep — não entregável", () => {
       MAX_TELEGRAM_ATTEMPTS,
     );
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("usuário de IA nunca recebe, mesmo com um chat vinculado à conta", async () => {
+    const { user, chatId } = await novoUsuario({ kind: "AI" });
+    const n = await ausencia(user.id);
+    const fetchImpl = botApi(OK);
+
+    await runTelegramDispatchSweep({ fetchImpl });
+
+    expect(chamadasPara(fetchImpl, chatId)).toHaveLength(0);
+    expect(await entrega(n.id, "TELEGRAM")).toMatchObject({
+      status: "FAILED",
+      attempts: MAX_TELEGRAM_ATTEMPTS,
+      error: "Usuário de IA não recebe notificação",
+    });
   });
 
   it("usuário inativo: não entregável", async () => {

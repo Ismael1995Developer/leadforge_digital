@@ -28,7 +28,10 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # O job leva 18–20 min (testes ~10,5 min, build ~4 min) e a suíte só
+    # cresce. Com teto de 20 o merge #399 foi cancelado com os 617 arquivos de
+    # teste já aprovados — falha de relógio, não de código. 30 devolve a folga.
+    timeout-minutes: 30
 
     # Postgres real pros testes de integração de src/lib/social-publications/
     # (claim atômico — precisam de concorrência de banco de verdade, não dá

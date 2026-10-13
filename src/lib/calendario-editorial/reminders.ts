@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
+import { emailNotificationRecipientWhere } from "@/lib/notificacoes/email-permissions";
 import {
   getDatasComemorativas,
   mergeCustomHolidays,
@@ -99,7 +100,8 @@ function buildReminderHtml(
 export async function sendEditorialReminders(): Promise<{
   emailsSent: number;
   errors: number;
-  skipped?: "disabled" | "outside_window";
+  /** `no_recipients` = nenhum usuário com a permissão deste lembrete. */
+  skipped?: "disabled" | "outside_window" | "no_recipients";
 }> {
   const settings = await getEditorialReminderSettings();
   if (!settings.enabled) {
@@ -156,50 +158,26 @@ export async function sendEditorialReminders(): Promise<{
       type: p.type,
     }));
 
-  const socialMidiaRoles = await prisma.userSpaceRole.findMany({
-    where: { departamentos: { has: "social_midia" } },
+  // Destinatários: SÓ quem o admin habilitou para este lembrete em Usuários
+  // (`User.emailNotifications`), ativo e humano — usuário de IA nunca recebe.
+  // Antes saía para todo usuário do departamento "social mídia" (ou, sem
+  // nenhum, para todos os admins), sem opção por pessoa e sem olhar se a conta
+  // era de IA. Departamento e papel não decidem mais: a permissão decide.
+  // Só contas do tenant dos posts — ou legadas, sem vínculo nenhum, que sempre
+  // operaram no tenant padrão.
+  const recipients = await prisma.user.findMany({
+    where: {
+      ...emailNotificationRecipientWhere("editorial.reminder"),
+      OR: [
+        { tenantMemberships: { some: { tenantId: TENANT_ID, active: true } } },
+        { tenantMemberships: { none: {} } },
+      ],
+    },
+    select: { id: true, name: true, email: true },
+    orderBy: { name: "asc" },
   });
-
-  const userIds = [...new Set(socialMidiaRoles.map((r) => r.userId))];
-  const socialMidiaUsers = userIds.length
-    ? await prisma.user.findMany({
-        where: { id: { in: userIds }, active: true },
-        select: { id: true, name: true, email: true },
-      })
-    : [];
-
-  if (socialMidiaUsers.length === 0 && rawPosts.length === 0) {
-    return { emailsSent: 0, errors: 0 };
-  }
-
-  if (socialMidiaUsers.length === 0) {
-    const admins = await prisma.user.findMany({
-      where: { role: "admin", active: true },
-      select: { name: true, email: true },
-    });
-    if (admins.length === 0) return { emailsSent: 0, errors: 0 };
-
-    const items = toItems(rawPosts);
-    let sent = 0;
-    let errors = 0;
-    for (const admin of admins) {
-      const html = buildReminderHtml(
-        admin.name,
-        dateLabel,
-        items,
-        allHolidays,
-        settings.advanceDays,
-      );
-      const result = await sendEmail({
-        to: admin.email,
-        subject: `Lembrete: ${items.length} post(s) agendado(s) para ${dateLabel}`,
-        html,
-        senderProfile: "UPDATES",
-      });
-      if (result.success) sent++;
-      else errors++;
-    }
-    return { emailsSent: sent, errors };
+  if (recipients.length === 0) {
+    return { emailsSent: 0, errors: 0, skipped: "no_recipients" };
   }
 
   const items = toItems(rawPosts);
@@ -212,7 +190,7 @@ export async function sendEditorialReminders(): Promise<{
   let errors = 0;
 
   const seen = new Set<string>();
-  for (const user of socialMidiaUsers) {
+  for (const user of recipients) {
     if (seen.has(user.email)) continue;
     seen.add(user.email);
 

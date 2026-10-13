@@ -4,6 +4,7 @@
  */
 
 import type { SpaceId } from "@/lib/spaces/config";
+import type { UserEmailNotificationKey } from "@/lib/notificacoes/email-permissions";
 
 /** Níveis de acesso. Admin gerencia usuários e vê todos os espaços. */
 export const ROLES = ["admin", "colaborador"] as const;
@@ -46,6 +47,9 @@ export interface UserDTO {
   spaces: SpaceId[];
   /** Espaços cujo WhatsApp o colaborador pode ver/usar (subconjunto de `spaces`). */
   whatsappSpaces: SpaceId[];
+  /** Notificações que o usuário recebe por e-mail — permissão do admin.
+   *  Sempre vazio em usuário de IA. */
+  emailNotifications: UserEmailNotificationKey[];
   active: boolean;
   /** Se a verificação em duas etapas está ativa (permite ao admin desativá-la). */
   twoFactorEnabled: boolean;

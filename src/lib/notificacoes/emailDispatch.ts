@@ -16,7 +16,9 @@
  *      e-mail "velho");
  *   2. `claimDelivery` (idempotente no banco — ver repository.ts);
  *   3. resolver o destinatário SÓ pelo `User` persistido (nunca por metadata
- *      do evento — Regra 4/10);
+ *      do evento — Regra 4/10) e conferir a permissão dele: só recebe quem o
+ *      admin habilitou para este e-mail, e usuário de IA nunca
+ *      (`email-permissions.ts`);
  *   4. `sendEmail`;
  *   5. marcar SENT/FAILED — falha do SMTP nunca toca a Notification nem o
  *      UserActivityAlert (Regra 6/11).
@@ -39,8 +41,16 @@ import {
   markDeliveryUndeliverable,
 } from "./repository";
 import { activityMissingEmail } from "./emails";
+import {
+  emailNotificationBlockReason,
+  type UserEmailNotificationKey,
+} from "./email-permissions";
 
 const TENANT_ID = "leadforge";
+
+/** Permissão por usuário que libera este e-mail (ver email-permissions.ts). */
+const ACTIVITY_EMAIL_PERMISSION: UserEmailNotificationKey =
+  "activity.missing_task";
 
 /** Limite conservador de tentativas (Regra 7) — não tenta indefinidamente. */
 export const MAX_EMAIL_ATTEMPTS = 3;
@@ -125,16 +135,26 @@ async function processNotification(
 
   const user = await prisma.user.findUnique({
     where: { id: notification.userId },
-    select: { email: true, active: true, name: true },
+    select: {
+      email: true,
+      active: true,
+      name: true,
+      kind: true,
+      emailNotifications: true,
+    },
   });
-  if (!user || !user.active || !user.email) {
+  // Além de existir e estar ativo, o usuário precisa da PERMISSÃO deste
+  // e-mail (admin habilita em Usuários) — e usuário de IA nunca recebe. Não
+  // entregável é terminal de propósito: habilitar a permissão depois não
+  // dispara o lembrete de uma ausência antiga (Regra 8).
+  const blocked = !user
+    ? "Usuário não encontrado"
+    : (emailNotificationBlockReason(user, ACTIVITY_EMAIL_PERMISSION) ??
+      (user.email ? null : "Usuário sem e-mail cadastrado"));
+  if (!user || blocked) {
     await markDeliveryUndeliverable(
       delivery.id,
-      !user
-        ? "Usuário não encontrado"
-        : !user.active
-          ? "Usuário inativo"
-          : "Usuário sem e-mail cadastrado",
+      blocked ?? "Usuário não encontrado",
       MAX_EMAIL_ATTEMPTS,
     );
     return "skipped"; // Regra 4 — não é falha sistêmica.

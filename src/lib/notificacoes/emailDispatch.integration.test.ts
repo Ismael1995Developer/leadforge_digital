@@ -42,8 +42,17 @@ const sendEmailMock = sendEmail as unknown as ReturnType<typeof vi.fn>;
 
 const createdUserIds: string[] = [];
 
+/** Por padrão o usuário de teste TEM a permissão do e-mail de ausência — é o
+ *  pré-requisito de qualquer envio (ver email-permissions.ts). Os testes de
+ *  permissão passam `emailNotifications: []` ou `kind: "AI"`. */
 async function createTestUser(
-  overrides: { email?: string; active?: boolean; name?: string } = {},
+  overrides: {
+    email?: string;
+    active?: boolean;
+    name?: string;
+    kind?: "HUMAN" | "AI";
+    emailNotifications?: string[];
+  } = {},
 ) {
   const user = await prisma.user.create({
     data: {
@@ -53,6 +62,10 @@ async function createTestUser(
       role: "colaborador",
       spaces: [SPACE],
       active: overrides.active ?? true,
+      kind: overrides.kind ?? "HUMAN",
+      emailNotifications: overrides.emailNotifications ?? [
+        "activity.missing_task",
+      ],
     },
   });
   createdUserIds.push(user.id);
@@ -463,5 +476,97 @@ describe("runEmailEscalationSweep — escalada por e-mail (Fase 13)", () => {
       expect(serialized).not.toContain("Abrir Meu Dia"); // nunca o corpo do e-mail
       expect(log.userId).toBe(user.id); // só o id interno, nunca o e-mail
     }
+  });
+});
+
+describe("runEmailEscalationSweep — permissão por usuário", () => {
+  /** Ausência já elegível à escalada (criada há 40 min, alerta ainda aberto). */
+  async function ausenciaElegivel(userId: string, now: Date) {
+    const idleSince = new Date(now.getTime() - 40 * 60_000);
+    await setAlert(userId, SPACE, idleSince);
+    return createTestNotification({
+      userId,
+      space: SPACE,
+      idleSince,
+      createdAt: idleSince,
+    });
+  }
+
+  it("usuário SEM a permissão não recebe: nenhum e-mail, entrega não entregável", async () => {
+    const user = await createTestUser({ emailNotifications: [] });
+    const now = new Date();
+    const notification = await ausenciaElegivel(user.id, now);
+
+    const result = await runEmailEscalationSweep(now);
+
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    const [delivery] = await getDeliveries(notification.id);
+    expect(delivery).toMatchObject({
+      status: "FAILED",
+      attempts: MAX_EMAIL_ATTEMPTS,
+      error: "Notificação por e-mail não habilitada para o usuário",
+    });
+  });
+
+  it("permissão de OUTRO lembrete não libera este e-mail", async () => {
+    const user = await createTestUser({
+      emailNotifications: ["editorial.reminder"],
+    });
+    const now = new Date();
+    await ausenciaElegivel(user.id, now);
+
+    await runEmailEscalationSweep(now);
+
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("usuário de IA nunca recebe, mesmo com a permissão gravada no banco", async () => {
+    const user = await createTestUser({
+      kind: "AI",
+      emailNotifications: ["activity.missing_task"],
+    });
+    const now = new Date();
+    const notification = await ausenciaElegivel(user.id, now);
+
+    const result = await runEmailEscalationSweep(now);
+
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+    const [delivery] = await getDeliveries(notification.id);
+    expect(delivery.error).toBe("Usuário de IA não recebe notificação");
+  });
+
+  it("habilitar a permissão DEPOIS não dispara o lembrete da ausência antiga", async () => {
+    const user = await createTestUser({ emailNotifications: [] });
+    const now = new Date();
+    const notification = await ausenciaElegivel(user.id, now);
+    await runEmailEscalationSweep(now);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { emailNotifications: ["activity.missing_task"] },
+    });
+    const again = await runEmailEscalationSweep(now);
+
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(again.sent).toBe(0);
+    const deliveries = await getDeliveries(notification.id);
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0].status).toBe("FAILED");
+  });
+
+  it("só o habilitado recebe quando há dois usuários ociosos", async () => {
+    const enabled = await createTestUser();
+    const disabled = await createTestUser({ emailNotifications: [] });
+    const now = new Date();
+    await ausenciaElegivel(enabled.id, now);
+    await ausenciaElegivel(disabled.id, now);
+
+    const result = await runEmailEscalationSweep(now);
+
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock.mock.calls[0][0]).toMatchObject({ to: enabled.email });
+    expect(result.sent).toBe(1);
   });
 });

@@ -134,7 +134,15 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
  * privado costuma se esconder.
  */
 export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
-  User: ["name", "email", "role", "active", "spaces", "whatsappSpaces"],
+  User: [
+    "name",
+    "email",
+    "role",
+    "active",
+    "spaces",
+    "whatsappSpaces",
+    "emailNotifications",
+  ],
   Task: [
     "title",
     "status",

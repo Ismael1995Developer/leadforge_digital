@@ -4,9 +4,15 @@
 
 import { z } from "zod";
 import { SPACE_IDS } from "@/lib/spaces/config";
+import { USER_EMAIL_NOTIFICATIONS } from "@/lib/notificacoes/email-permissions";
 import { isValidIanaTimezone } from "./schedule";
 
 const spaceEnum = z.enum(SPACE_IDS as unknown as [string, ...string[]]);
+
+/** Lista FECHADA: chave fora do catálogo é recusada, nunca gravada. */
+const emailNotificationEnum = z.enum(USER_EMAIL_NOTIFICATIONS);
+
+const AI_NO_NOTIFICATIONS = "Usuário de IA não recebe notificação por e-mail.";
 
 const hm = z.string().regex(/^\d{1,2}:\d{2}$/, "Horário inválido (use HH:MM)");
 
@@ -38,6 +44,7 @@ export const createUserSchema = z
     role: z.enum(["admin", "colaborador"]),
     spaces: z.array(spaceEnum).default([]),
     whatsappSpaces: z.array(spaceEnum).default([]),
+    emailNotifications: z.array(emailNotificationEnum).default([]),
     active: z.boolean().default(true),
   })
   .superRefine((v, ctx) => {
@@ -63,6 +70,13 @@ export const createUserSchema = z
         message: "Usuário de IA não pode ser administrador.",
       });
     }
+    if (v.kind === "AI" && v.emailNotifications.length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["emailNotifications"],
+        message: AI_NO_NOTIFICATIONS,
+      });
+    }
   });
 
 /** Update: senha opcional (em branco mantém a atual); demais campos parciais. */
@@ -76,6 +90,7 @@ export const updateUserSchema = z.object({
   role: z.enum(["admin", "colaborador"]).optional(),
   spaces: z.array(spaceEnum).optional(),
   whatsappSpaces: z.array(spaceEnum).optional(),
+  emailNotifications: z.array(emailNotificationEnum).optional(),
   active: z.boolean().optional(),
 });
 

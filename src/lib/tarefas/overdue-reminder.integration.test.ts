@@ -39,7 +39,10 @@ function daysAgo(n: number): Date {
   return d;
 }
 
-async function createTestUser(spaces: SpaceId[] = [SPACE]) {
+async function createTestUser(
+  spaces: SpaceId[] = [SPACE],
+  kind: "HUMAN" | "AI" = "HUMAN",
+) {
   const user = await prisma.user.create({
     data: {
       email: `overdue-${randomUUID()}@example.com`,
@@ -48,6 +51,7 @@ async function createTestUser(spaces: SpaceId[] = [SPACE]) {
       role: "colaborador",
       spaces,
       active: true,
+      kind,
     },
   });
   createdUserIds.push(user.id);
@@ -237,5 +241,17 @@ describe("runOverdueTaskReminderSweep — orquestração e escopo por Space", ()
 
     expect(second.alreadyNotifiedToday).toBeGreaterThanOrEqual(1);
     expect(await getNotifications(user.id, SPACE)).toHaveLength(1);
+  });
+
+  it("9. tarefa atrasada atribuída a usuário de IA não gera notificação; a de humano, sim", async () => {
+    const agent = await createTestUser([SPACE], "AI");
+    const human = await createTestUser();
+    await createTask({ assigneeId: agent.id, dueDate: daysAgo(3) });
+    await createTask({ assigneeId: human.id, dueDate: daysAgo(3) });
+
+    await runOverdueTaskReminderSweep(daysAgo(0));
+
+    expect(await getNotifications(agent.id, SPACE)).toHaveLength(0);
+    expect(await getNotifications(human.id, SPACE)).toHaveLength(1);
   });
 });

@@ -84,6 +84,30 @@ Hoje só `FINANCE` é ALLOWED (billing). Tickets mantêm regra própria
 Envios existentes preservados; `senderProfile` aplicado onde seguro.
 Sem novos crons / marketing.
 
+### Notificação por e-mail é permissão do usuário (2026-10-13)
+
+`activity.missing_task` (tarefa ociosa) e `editorial.reminder` (lembrete de
+posts) são os dois e-mails que o sistema manda a um **usuário interno pela
+identidade dele**. Desde 2026-10-13 só saem para quem o admin habilitou, um a
+um, em **Usuários → Notificações por e-mail** (`User.emailNotifications`,
+catálogo e regra em `src/lib/notificacoes/email-permissions.ts`):
+
+- a lista nasce **vazia**: ninguém recebe até ser habilitado (sem backfill —
+  quem recebia antes passou a depender da permissão);
+- **usuário de IA nunca recebe**, em canal nenhum: a tela não oferece a opção,
+  a validação e o repositório recusam, e o envio confere `kind` de novo;
+- `editorial.reminder` não olha mais departamento ("social mídia") nem papel
+  (admin): a permissão é o destinatário. Só contas do tenant dos posts;
+- `activity.missing_task`: sem permissão a entrega vira não entregável
+  (terminal) — habilitar depois não dispara o lembrete de uma ausência antiga.
+
+**Fora desta permissão, de propósito:** e-mails de chamado (`ticket.*`), que
+seguem a configuração de Tickets e os CCs desta Central; e-mails ao cliente, ao
+solicitante ou a caixa configurada; e `auth.password_reset`, pedido pelo
+próprio usuário. O sino do painel não é e-mail e continua igual para humanos
+— o lembrete de tarefa atrasada apenas deixou de ser criado para tarefa
+atribuída a IA.
+
 ### Financeiro — não implementados (auditoria 14A)
 
 | Candidato | Classificação |

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   Bot,
+  Mail,
   MessageCircle,
   Plus,
   Shield,
@@ -19,6 +20,10 @@ import {
   type UserDTO,
   type UserKind,
 } from "@/lib/usuarios/types";
+import {
+  USER_EMAIL_NOTIFICATION_OPTIONS,
+  type UserEmailNotificationKey,
+} from "@/lib/notificacoes/email-permissions";
 import {
   VINCULO_TIPOS,
   VINCULO_TIPO_LABELS,
@@ -78,6 +83,9 @@ export function UsuarioForm({
   const [whatsappSpaces, setWhatsappSpaces] = useState<SpaceId[]>(
     initial?.whatsappSpaces ?? [],
   );
+  const [emailNotifications, setEmailNotifications] = useState<
+    UserEmailNotificationKey[]
+  >(initial?.emailNotifications ?? []);
   const [active, setActive] = useState(initial?.active ?? true);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(
     initial?.twoFactorEnabled ?? false,
@@ -183,6 +191,11 @@ export function UsuarioForm({
       prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id],
     );
 
+  const toggleEmailNotification = (key: UserEmailNotificationKey) =>
+    setEmailNotifications((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -199,6 +212,8 @@ export function UsuarioForm({
       role,
       spaces: role === "admin" ? [] : spaces,
       whatsappSpaces: role === "admin" ? [] : whatsappSpaces,
+      // IA nunca recebe notificação — o servidor recusa de qualquer forma.
+      emailNotifications: isAi ? [] : emailNotifications,
       active,
       vinculos: (isAi ? [] : vinculos).map((v) => ({
         space: v.space,
@@ -478,6 +493,63 @@ export function UsuarioForm({
           </p>
         </div>
       )}
+
+      {/* Notificações por e-mail — permissão por usuário, uma a uma. Só
+          lembretes automáticos enviados à pessoa; e-mail de chamado segue
+          a configuração de Tickets. Agente de IA nunca recebe. */}
+      <div>
+        <label className={labelCls}>Notificações por e-mail</label>
+        {isAi ? (
+          <p className="text-xs text-navy-100/40">
+            Usuário de IA não recebe notificações.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {USER_EMAIL_NOTIFICATION_OPTIONS.map((o) => {
+                const checked = emailNotifications.includes(o.key);
+                return (
+                  <button
+                    key={o.key}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    aria-label={o.label}
+                    onClick={() => toggleEmailNotification(o.key)}
+                    className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                      checked
+                        ? "border-emerald-400/40 bg-emerald-500/10"
+                        : "border-white/10 hover:bg-white/5"
+                    }`}
+                  >
+                    <Mail className="mt-0.5 h-4 w-4 shrink-0 text-navy-100/50" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs text-white">
+                        {o.label}
+                      </span>
+                      <span className="block text-[11px] leading-4 text-navy-100/40">
+                        {o.description}
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      readOnly
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="mt-0.5 h-4 w-4 accent-emerald-500"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              O usuário só recebe por e-mail o que estiver marcado aqui. E-mails
+              de chamado seguem a configuração de Tickets.
+            </p>
+          </>
+        )}
+      </div>
 
       {/* Financeiro delegado (salários/pró-labore/lucro, escopo da chave do
           agente). Só na edição: concede sobre o cadastro já salvo. */}

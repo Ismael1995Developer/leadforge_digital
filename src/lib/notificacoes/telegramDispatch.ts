@@ -142,16 +142,20 @@ async function processNotification(
 
   const user = await prisma.user.findUnique({
     where: { id: notification.userId },
-    select: { active: true, telegramChatId: true },
+    select: { active: true, kind: true, telegramChatId: true },
   });
-  if (!user || !user.active || !user.telegramChatId) {
+  // Usuário de IA nunca recebe notificação, em canal nenhum — mesmo que um
+  // chat tenha sido vinculado à conta dele.
+  if (!user || !user.active || user.kind === "AI" || !user.telegramChatId) {
     await markDeliveryUndeliverable(
       delivery.id,
       !user
         ? "Usuário não encontrado"
         : !user.active
           ? "Usuário inativo"
-          : "Usuário sem Telegram conectado",
+          : user.kind === "AI"
+            ? "Usuário de IA não recebe notificação"
+            : "Usuário sem Telegram conectado",
       MAX_TELEGRAM_ATTEMPTS,
     );
     return { outcome: "skipped" };

@@ -136,7 +136,7 @@ export async function resolveLifecyclePipeline(
   return complete ? { pipelineId: trialStage.pipelineId, stageBySlug } : null;
 }
 
-async function operationTimeZone(): Promise<string> {
+export async function operationTimeZone(): Promise<string> {
   try {
     return (await getBusinessHours()).timezone || DEFAULT_LIFECYCLE_TIMEZONE;
   } catch {

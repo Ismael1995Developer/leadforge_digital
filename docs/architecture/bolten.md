@@ -478,6 +478,36 @@ LeadForge não confere na Bolten quantos usuários ou quais ferramentas o
 cliente tem: o que vale é o contratado. Ativar ferramenta ou usuário na
 Bolten continua manual, na Área do Parceiro.
 
+## Custo previsto e margem estimada (PR 4D.1)
+
+Estimativa do mês corrente, calculada ao vivo e somente leitura. Não é custo
+real: o custo real é a fatura da Bolten, conciliada em etapa posterior (4D.2).
+
+- **Onde:** funções puras em `external-addons/bolten-cost-forecast.ts`;
+  montagem a partir do banco em `external-addons/bolten-cost-live.ts`; rota
+  `GET /api/painel/precifica/external-addons/custo-previsto` (admin do
+  tenant); painel `BoltenCostForecastPanel` na aba de recursos externos.
+- **Pró-rata:** `custo mensal × dias ativos ÷ dias do mês`. O dia de início
+  conta; o dia de término não. Dias no fuso da operação
+  (`operationTimeZone`, o mesmo do ciclo de vida).
+- **CRM (por usuário):** soma a `quantity` dos entitlements ativos, cada um em
+  pró-rata. **Por projeto:** o cliente conta uma vez por ferramenta, mesmo com
+  várias origens do entitlement; os dias são a união das vigências.
+- **Margem estimada:** `receita prevista − custo Bolten previsto − outros
+  custos conhecidos`. A receita é a `attributedMonthlyPrice` do entitlement
+  (snapshot do contrato), em pró-rata. Receita não apurada não vira zero: a
+  margem do cliente fica em branco. Receita zero dá margem negativa e
+  percentual em branco (sem divisão por zero).
+- **Fora desta etapa:** "outros custos conhecidos" entra como 0 (não há custo
+  por cliente disponível sem risco de contar o Repasse duas vezes); taxa do
+  Mercado Pago não é calculada; nada vira `Invoice` PAYABLE nem entra no lucro
+  realizado.
+- **Limitação (4B):** a LeadForge ainda não registra a desativação real do
+  projeto na Bolten. Enquanto houver vínculo, o projeto conta como ativo —
+  a estimativa tende a superestimar o custo de quem foi desativado.
+- **Vigência:** o custo usa o `ExternalAddon.costAmount` ATUAL (previsto ao
+  vivo, não congelado). O congelamento por competência é do 4D.2.
+
 ## Fora deste PR (fases seguintes, separadas)
 
 1. Estado de licença calculado na LeadForge (ativo, carência, somente

@@ -65,6 +65,8 @@ import { EnviarWhatsAppModal } from "./EnviarWhatsAppModal";
 import { EnviarEmailModal } from "./EnviarEmailModal";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "@/components/panel/propostas/PropostaForm";
+import { ConvertToAcquisition } from "./ConvertToAcquisition";
+import { LIFECYCLE_PIPELINE_STAGES } from "@/lib/ciclo-vida/types";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -355,6 +357,25 @@ export function DealDetail({
                     </span>
                   ))}
                 </div>
+
+                {/* Lead de Prospecção que quer o produto: leva para o funil de
+                    Aquisição Digital (o servidor confere tudo de novo). */}
+                {deal.stage !== "WON" &&
+                  deal.stage !== "LOST" &&
+                  !LIFECYCLE_PIPELINE_STAGES.some(
+                    (s) => s.slug === deal.stageSlug,
+                  ) && (
+                    <div className="mt-4">
+                      <ConvertToAcquisition
+                        dealId={deal.id}
+                        hasClient={Boolean(deal.clientId)}
+                        onConverted={() => {
+                          loadDeal();
+                          onChanged();
+                        }}
+                      />
+                    </div>
+                  )}
 
                 {/* Ações rápidas */}
                 <div className="mt-4 flex flex-wrap items-center gap-2">

@@ -23,6 +23,8 @@ export type CommercialEventType =
   // Negócio (CRM Fase 1 — timeline do negócio, aba "Histórico")
   | "deal.created"
   | "deal.stage_changed"
+  // Lead de Prospecção convertido em cliente de Aquisição Digital (pacote escolhido).
+  | "deal.converted_to_acquisition"
   | "deal.assignee_changed"
   | "deal.temperature_changed"
   | "deal.value_changed"

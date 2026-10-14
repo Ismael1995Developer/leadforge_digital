@@ -6,8 +6,8 @@ Digital"**, que já existia. Nenhum pipeline novo, nenhuma coluna nova de
 estado.
 
 **Escopo do PR 4A:** teste + primeira cobrança + ciclo de vida. A mensalidade
-recorrente automática do cliente ativo **não** está aqui — é pendência
-obrigatória, proposta como PR 4C (ver [Pendência obrigatória: PR 4C](#pendência-obrigatória-pr-4c--mensalidade-recorrente)).
+recorrente automática do cliente ativo **não** está aqui — veio no PR 4C
+(ver [Recorrência automática (PR 4C.1)](#recorrência-automática-pr-4c1)).
 
 Código: `src/lib/ciclo-vida/` — `types.ts` (estados, etapas, prazos),
 `status.ts` (cálculo puro), `repository.ts` (aplicação), `emails.ts`
@@ -326,17 +326,78 @@ Mercado Pago.
 quando o cliente tem outra cobrança recorrente a receber. Conferir antes de
 ligar a trava.
 
-**Fica para o 4C.2:** cancelar as faturas futuras ainda não devidas ao
-cancelar o cliente (a vencida continua como dívida; PAID nunca é cancelada),
-cancelamento do Pix emitido no gateway, visibilidade da próxima cobrança.
-Upgrade/downgrade/pró-rata seguem sem mecanismo.
+## Cancelamento, proteção e visibilidade da recorrência (PR 4C.2)
+
+**Cancelamento do cliente** (`recorrencia-cancelamento.ts`). Quando o estado
+derivado é CANCELLED, o reconcile encerra a série gerida pelo ciclo de vida —
+**independe da trava**: parar de cobrar quem cancelou não pode depender de um
+interruptor.
+
+- Faturas PENDING que **ainda não venceram** viram `CANCELLED` (`cancelledAt`
+  e `cancelReason` = motivo fixo do ciclo de vida), nunca são excluídas. Cada
+  uma é cancelada por `UPDATE` condicional (`PENDING`, sem `paymentId`): se o
+  webhook baixou a fatura no meio, o pagamento prevalece.
+- **PAID nunca é tocada.** Fatura **já vencida continua como dívida**.
+  Pagamento **parcial** é preservado como está.
+- Grava um marcador por série (`lifecycle.recurrence_cancelled`, no id da
+  semente) e um evento por fatura (`lifecycle.recurrence_invoice_cancelled`).
+  Com marcador, a série **não gera mais nada**, mesmo que o estado volte a
+  ACTIVE.
+  outro marcador; duas simultâneas serializam no lock do Deal.
+
+### Regra: CANCELLED encerra a série; SUSPENDED não
+
+**CANCELLED encerra definitivamente a série atual.** Se o cliente voltar
+futuramente, a LeadForge não reativa automaticamente essa série. Uma nova
+ativação comercial deve definir novamente plano, preço e recorrência. Esse
+novo fluxo **não existe ainda** e não faz parte do 4C.2; hoje o retorno de um
+CANCELLED não gera cobrança recorrente sozinho.
+
+**SUSPENDED → ACTIVE continua a série existente**, sem cobranças retroativas:
+os períodos em que o cliente ficou suspenso são pulados e vale o primeiro
+aniversário da âncora a partir de hoje (mínimo de 3 dias). Nada é recriado.
+
+**Gateway.** O Pix/boleto ainda `pending` das faturas canceladas é cancelado
+**depois do commit**, fora do lock, por
+`pagamentos/cancel-invoice-payment.ts` (extraído do cancelamento de contratos,
+que passou a usá-lo). Nunca lança nem mexe na fatura; sucesso atualiza o
+`Payment` local; falha vira `billing.cancel_failed` + CRITICAL técnico (sem
+token/payload) e **é repetida a cada rodada horária** do ciclo para clientes
+cancelados até limpar. Pagamento aprovado nunca é cancelado. Sem assinatura nem
+preapproval no Mercado Pago.
+
+**Proteção da série** (`financeiro/lifecycle-series-invoice.ts`). Para faturas
+`CUSTOMER_LIFECYCLE`: **excluir (soft delete) é bloqueado** (cancela-se, com
+motivo); **o vencimento não é editável** (nem o da paga — âncora — nem o da
+PENDING — decide a posição da próxima); "Adiar", `recurring` e
+`recurrenceCadence` seguem bloqueados; valor da PENDING continua editável.
+"Prorrogação excepcional" separada da mudança estrutural não existe ainda
+(**pendência**).
+
+**Diagnóstico** (somente leitura, sem reparo automático):
+`GET /api/painel/ciclo-vida/recorrencia/diagnostico` (admin) — anterior
+"já gerou a próxima" sem sucessora viva, mais de uma PENDING, duas faturas na
+mesma competência, identidade incompleta, cliente cancelado com futura
+PENDING, fatura de outro tenant/espaço ou cliente. O reconcile também registra
+(WARN `recurrence-sync`) a série que parou por sucessora ausente — nunca em
+silêncio. Reparo não é automático: reabrir `recurringSpawned` reescreveria
+histórico por uma máquina; o caminho que o produzia (excluir) já está
+bloqueado.
+
+**Próxima cobrança na ficha do cliente** (aba Comercial → Financeiro):
+`GET /api/painel/clientes/[id]/recorrencia` — status (Ativa/Pausada/Cancelada),
+periodicidade, valor atual, próxima cobrança (ou a prevista e quando nasce),
+última paga e, quando não há próxima, o motivo (suspenso, cancelado, plano
+pontual, não iniciada, geração desligada). Dados da série de Invoices, nunca do
+Deal; com a trava desligada só mostra o que já existe.
 
 ## Fica para depois
 
 - **PR 4B:** fila de ações manuais (Bolten e restrição de acesso na
   plataforma), com registro de "restrição aplicada" — aí os e-mails poderão
   afirmar a restrição.
-- **PR 4C.2:** cancelamento das faturas futuras e visibilidade da recorrência (acima).
+- Upgrade/downgrade/pró-rata da recorrência.
+- Nova ativação comercial de quem foi CANCELLED (ver a regra abaixo): plano, preço e recorrência definidos de novo; ainda não implementada.
 - Checkout direto pelo Mercado Pago não cria Deal nem fatura; esses clientes
   não entram no ciclo.
 - Edição dos templates do ciclo na Central de E-mails.

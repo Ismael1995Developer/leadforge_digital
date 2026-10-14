@@ -46,6 +46,10 @@ import { boltenProjectActionsEnabled } from "@/lib/bolten-acoes/flag";
 import { lifecycleRecurrenceEnabled } from "./recorrencia-flag";
 import { syncLifecycleRecurrence } from "./recorrencia-repository";
 import {
+  cancelLifecycleSeriesForClient,
+  cancelOpenGatewayPaymentsForSeries,
+} from "./recorrencia-cancelamento";
+import {
   BOLTEN_ACTION_MESSAGE,
   cancelBoltenActionsOutsideLifecycle,
   syncBoltenAction,
@@ -389,6 +393,7 @@ export async function reconcileDealLifecycle(
   const boltenActionsOn = boltenProjectActionsEnabled();
   let boltenSyncFailure: unknown = null;
   let recurrenceSyncFailure: unknown = null;
+  let recurrenceGatewayCleanup: string | null = null;
   const transaction = prisma.$transaction(
     async (tx) => {
       await acquireStageTransitionLock(tx, tenantId, space, dealId);
@@ -433,29 +438,54 @@ export async function reconcileDealLifecycle(
         }
       };
 
-      // Recorrência do cliente SaaS (PR 4C.1): em TODO reconcile (o cron
+      // Recorrência do cliente SaaS (PR 4C.1/4C.2): em TODO reconcile (o cron
       // horário é o relógio) cria a série depois da 1ª cobrança paga e gera
-      // só a próxima fatura. Desligada pela trava, nada é lido nem gravado.
+      // só a próxima fatura — desligada pela trava, nada disso é lido nem
+      // gravado. O CANCELAMENTO do cliente encerra a série (faturas futuras
+      // ainda não vencidas viram CANCELLED) e independe da trava: parar de
+      // cobrar quem cancelou nunca pode depender de um interruptor.
       // Mesmo isolamento por SAVEPOINT da fila Bolten: falha aqui não derruba
       // pagamento, suspensão nem e-mail; é registrada (ver o `finally`) e a
       // próxima rodada refaz a partir dos fatos.
       const syncRecurrence = async (
         lifecycleState: CustomerLifecycleState | null,
       ): Promise<void> => {
-        if (!lifecycleRecurrenceEnabled()) return;
+        const cancelling = lifecycleState === "CANCELLED";
+        if (!cancelling && !lifecycleRecurrenceEnabled()) return;
         await tx.$executeRaw`SAVEPOINT lifecycle_recurrence_sync`;
         try {
-          await syncLifecycleRecurrence(tx, {
-            tenantId,
-            space,
-            dealId: deal.id,
-            clientId: client.id,
-            lifecycleState,
-            billingBlocked: client.billingBlocked,
-            pricePeriod: deal.sitePackage?.pricePeriod ?? null,
-            now,
-            timeZone: ctx.timeZone,
-          });
+          if (cancelling) {
+            const done = await cancelLifecycleSeriesForClient(tx, {
+              tenantId,
+              space,
+              dealId: deal.id,
+              clientId: client.id,
+              now,
+              todayKey: dateKeyInTimeZone(now, ctx.timeZone),
+            });
+            // O Pix/boleto aberto é cancelado no gateway DEPOIS do commit
+            // (rede fora do lock) e repetido a cada rodada até limpar.
+            if (done.hasSeries) recurrenceGatewayCleanup = client.id;
+          } else {
+            const result = await syncLifecycleRecurrence(tx, {
+              tenantId,
+              space,
+              dealId: deal.id,
+              clientId: client.id,
+              lifecycleState,
+              billingBlocked: client.billingBlocked,
+              pricePeriod: deal.sitePackage?.pricePeriod ?? null,
+              now,
+              timeZone: ctx.timeZone,
+            });
+            // Série que não anda mais por exclusão fora do fluxo protegido:
+            // nunca em silêncio (é logada abaixo; o diagnóstico lista).
+            if (result.inconsistent) {
+              recurrenceSyncFailure = new Error(
+                "Série de recorrência inconsistente: a fatura mais recente já gerou a seguinte, mas ela não existe mais.",
+              );
+            }
+          }
           await tx.$executeRaw`RELEASE SAVEPOINT lifecycle_recurrence_sync`;
         } catch (err) {
           await tx.$executeRaw`ROLLBACK TO SAVEPOINT lifecycle_recurrence_sync`;
@@ -725,6 +755,15 @@ export async function reconcileDealLifecycle(
     }
   });
 
+  // Pix/boleto aberto das faturas que o ciclo cancelou (4C.2): fora da
+  // transação, nunca lança e se repete a cada rodada até limpar o gateway.
+  if (recurrenceGatewayCleanup) {
+    await cancelOpenGatewayPaymentsForSeries({
+      tenantId,
+      space,
+      clientId: recurrenceGatewayCleanup,
+    });
+  }
   if (!outcome) {
     return {
       dealId,

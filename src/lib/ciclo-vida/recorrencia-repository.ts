@@ -74,6 +74,30 @@ export interface LifecycleSeriesScope {
   clientId: string;
 }
 
+/** Marcador (um por série) de que o cliente foi cancelado e a série encerrou. */
+export const SERIES_CANCELLED_EVENT = "lifecycle.recurrence_cancelled";
+
+/**
+ * A série já foi encerrada pelo cancelamento do cliente (PR 4C.2)? Enquanto
+ * não houver regra explícita de reativação, uma série encerrada não gera mais
+ * nada — mesmo que o estado volte a ACTIVE.
+ */
+export async function isSeriesEnded(
+  db: Db,
+  seed: { id: string; tenantId: string; space: string },
+): Promise<boolean> {
+  const marker = await db.commercialFlowEvent.findFirst({
+    where: {
+      tenantId: seed.tenantId,
+      space: seed.space,
+      type: SERIES_CANCELLED_EVENT,
+      invoiceId: seed.id,
+    },
+    select: { id: true },
+  });
+  return marker !== null;
+}
+
 /**
  * A 1ª cobrança do ciclo do negócio: a fatura apontada por
  * `lifecycle.charge_created`, conferida contra tenant, espaço e cliente. Uma
@@ -211,6 +235,7 @@ export type NextInvoiceOutcome =
         | "pending_exists"
         | "outside_window"
         | "tail_already_spawned"
+        | "series_ended"
         | "no_series";
       plan?: NextOccurrencePlan;
     };
@@ -251,11 +276,17 @@ export async function planSeriesNext(
   todayKey: string,
 ): Promise<
   | { kind: "ready"; plan: NextOccurrencePlan; inWindow: boolean }
-  | { kind: "blocked"; reason: "pending_exists" | "no_series" }
+  | {
+      kind: "blocked";
+      reason: "pending_exists" | "no_series" | "series_ended";
+    }
 > {
   const cadence = frozenCadence(seed);
   if (!seed.recurringGroupId || !cadence) {
     return { kind: "blocked", reason: "no_series" };
+  }
+  if (await isSeriesEnded(db, seed)) {
+    return { kind: "blocked", reason: "series_ended" };
   }
   const { tail, hasPending } = await seriesState(db, seed);
   if (!tail) return { kind: "blocked", reason: "no_series" };
@@ -290,6 +321,9 @@ export async function generateNextLifecycleInvoice(
   const cadence = frozenCadence(seed);
   if (!seed.recurringGroupId || !cadence) {
     return { kind: "none", reason: "no_series" };
+  }
+  if (await isSeriesEnded(tx, seed)) {
+    return { kind: "none", reason: "series_ended" };
   }
   const { tail, hasPending } = await seriesState(tx, seed);
   if (!tail) return { kind: "none", reason: "no_series" };
@@ -369,6 +403,12 @@ export interface RecurrenceSyncOutcome {
   kind: "disabled" | "inactive" | "ran";
   series: SeriesOutcome["kind"] | null;
   invoice: NextInvoiceOutcome["kind"] | null;
+  /**
+   * A fatura mais recente já tinha gerado a seguinte, mas a seguinte não
+   * existe mais (excluída fora do fluxo protegido): a série não anda sozinha.
+   * Nunca é reparada às escuras — o reconcile registra e o diagnóstico mostra.
+   */
+  inconsistent: boolean;
 }
 
 /**
@@ -388,20 +428,41 @@ export async function syncLifecycleRecurrence(
   },
 ): Promise<RecurrenceSyncOutcome> {
   if (!lifecycleRecurrenceEnabled()) {
-    return { kind: "disabled", series: null, invoice: null };
+    return {
+      kind: "disabled",
+      series: null,
+      invoice: null,
+      inconsistent: false,
+    };
   }
   if (input.lifecycleState !== "ACTIVE" || input.billingBlocked) {
-    return { kind: "inactive", series: null, invoice: null };
+    return {
+      kind: "inactive",
+      series: null,
+      invoice: null,
+      inconsistent: false,
+    };
   }
 
   const series = await ensureLifecycleSeries(tx, input);
   if (series.kind === "skipped") {
-    return { kind: "ran", series: series.kind, invoice: null };
+    return {
+      kind: "ran",
+      series: series.kind,
+      invoice: null,
+      inconsistent: false,
+    };
   }
   const next = await generateNextLifecycleInvoice(tx, {
     seed: series.seed,
     dealId: input.dealId,
     todayKey: dateKeyInTimeZone(input.now, input.timeZone),
   });
-  return { kind: "ran", series: series.kind, invoice: next.kind };
+  return {
+    kind: "ran",
+    series: series.kind,
+    invoice: next.kind,
+    inconsistent:
+      next.kind === "none" && next.reason === "tail_already_spawned",
+  };
 }

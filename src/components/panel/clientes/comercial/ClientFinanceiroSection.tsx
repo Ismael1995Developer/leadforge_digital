@@ -10,6 +10,7 @@ import { INVOICE_STATUS_LABELS } from "@/lib/financeiro/types";
 import { brl, fmtDate } from "@/lib/financeiro/format";
 import { useComercialSection } from "./useComercialSection";
 import { Pager } from "./Pager";
+import { ClientRecorrenciaCard } from "./ClientRecorrenciaCard";
 
 export function ClientFinanceiroSection({ clientId }: { clientId: string }) {
   const [page, setPage] = useState(1);
@@ -24,15 +25,21 @@ export function ClientFinanceiroSection({ clientId }: { clientId: string }) {
   if (!data) return null;
 
   if (data.items.length === 0) {
+    // Sem faturas é justamente o caso "plano pontual" / "recorrência ainda
+    // não iniciada": o card explica o porquê em vez de sumir.
     return (
-      <p className="text-sm text-navy-100/40">
-        Nenhuma fatura registrada para este cliente.
-      </p>
+      <div>
+        <ClientRecorrenciaCard clientId={clientId} />
+        <p className="text-sm text-navy-100/40">
+          Nenhuma fatura registrada para este cliente.
+        </p>
+      </div>
     );
   }
 
   return (
     <div>
+      <ClientRecorrenciaCard clientId={clientId} />
       <div className="divide-y divide-white/5 rounded-xl border border-white/10 bg-white/5">
         {data.items.map((invoice) => (
           <div

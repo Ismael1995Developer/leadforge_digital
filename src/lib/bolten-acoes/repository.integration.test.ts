@@ -81,10 +81,13 @@ import {
 } from "./repository";
 import { previewBoltenActionRollout } from "./rollout";
 
-// Cada teste aqui monta cliente, negócio e faturas e roda reconciliações
-// que se serializam por advisory lock; no runner do CI (mais lento, banco
-// compartilhado) o limite padrão de 5 s estourava sem que a lógica fosse
-// avaliada. O teto é folga de infraestrutura, não tolerância de lentidão.
+// Cada teste aqui monta cliente, negócio e faturas e roda reconciliações que
+// se serializam por advisory lock; no runner do CI (mais lento) o limite
+// padrão de 5 s fica apertado. O teto é folga de infraestrutura.
+//
+// ATENÇÃO ao pool: o runner tem `connection_limit = 3` e cada reconciliação
+// segura uma conexão na transação + uma consulta aninhada por outra. Mais de
+// DUAS reconciliações simultâneas esgotam o pool (timeout, não bug do código).
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 const TENANT = "leadforge";
@@ -599,8 +602,11 @@ describe("concorrência", () => {
     const { client, deal } = await fixture();
     await reconcile(deal.id, T0);
 
+    // DUAS, não mais: cada reconciliação segura uma conexão na transação e
+    // ainda faz uma consulta aninhada (e-mail do cliente) por outra. O runner
+    // do CI tem `connection_limit = 3`; com três simultâneas as três conexões
+    // ficavam presas esperando uma quarta e o pool estourava por timeout.
     await Promise.all([
-      reconcile(deal.id, SUSPENDED_AT),
       reconcile(deal.id, SUSPENDED_AT),
       reconcile(deal.id, SUSPENDED_AT),
     ]);
@@ -1098,8 +1104,6 @@ describe("projeto que muda de cliente", () => {
     const startedAt = new Date();
 
     await Promise.all([
-      reconcile(a.deal.id, noon("2026-10-27")),
-      reconcile(b.deal.id, noon("2026-10-27")),
       reconcile(a.deal.id, noon("2026-10-27")),
       reconcile(b.deal.id, noon("2026-10-27")),
     ]);

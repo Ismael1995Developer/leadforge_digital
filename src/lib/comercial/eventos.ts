@@ -114,6 +114,10 @@ export type CommercialEventType =
   | "lifecycle.bolten_action_required"
   | "lifecycle.bolten_action_cancelled"
   | "lifecycle.bolten_action_applied"
+  // Recorrência do cliente SaaS (PR 4C.1): série criada na 1ª cobrança paga e
+  // cada fatura seguinte gerada pelo ciclo de vida.
+  | "lifecycle.recurrence_series_created"
+  | "lifecycle.recurrence_invoice_created"
   // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
   | "client.functional_email_set"
   | "client.functional_email_cleared"

@@ -3017,6 +3017,12 @@ model Invoice {
   // independente. Usado por computeCostPerHour pra achar a ocorrência atual
   // (mais próxima de hoje) em vez da mais distante no futuro.
   recurringGroupId   String?
+  // Quem DÁ CONTINUIDADE à série. NULL = motor genérico do Financeiro (cron
+  // `financeiro-recorrentes`, botão "Gerar recorrentes"); CUSTOMER_LIFECYCLE =
+  // o ciclo de vida do cliente SaaS (PR 4C.1), que gera só a próxima fatura,
+  // pela âncora, e nunca é tocada pelo motor genérico. Sem backfill: toda série
+  // anterior fica NULL. Ver src/lib/ciclo-vida/recorrencia.ts.
+  recurrenceManagedBy InvoiceRecurrenceManager?
   category           String? // moradia, alimentação, transporte... (livre por espaço)
   toolId             String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
   proposalId         String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)
@@ -3088,6 +3094,11 @@ enum InvoiceStatus {
   PENDING
   PAID
   CANCELLED
+}
+
+/// Dono da continuidade de uma série recorrente de Invoice (PR 4C.1).
+enum InvoiceRecurrenceManager {
+  CUSTOMER_LIFECYCLE
 }
 
 // Tipo de linha comercial (Fase 9 — §16): distingue setup, mensalidade,

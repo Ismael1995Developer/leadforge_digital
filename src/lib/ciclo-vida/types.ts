@@ -118,6 +118,13 @@ export const LIFECYCLE_POLICY = {
    * ação para a equipe. Teste novo (com o marco) sempre gera.
    */
   staleTrialMaxLagDays: 3,
+  /**
+   * Recorrência do cliente SaaS (PR 4C.1). A próxima fatura só nasce a
+   * `generationLeadDays` do vencimento; e nunca nasce vencida nem colada: se
+   * o vencimento de calendário está a menos de `minDaysToDue` dias (cliente
+   * reativado, pago em atraso), só aquela fatura vence em hoje + mínimo.
+   */
+  recurrence: { generationLeadDays: 7, minDaysToDue: 3 },
 } as const;
 
 /** Fuso padrão da operação para contar dias (CompanyInfo.timezone). */

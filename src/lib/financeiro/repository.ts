@@ -30,6 +30,10 @@ import {
   assertBillingRunInvoiceRemovable,
 } from "./billing-run-invoice";
 import {
+  assertLifecycleSeriesEditable,
+  assertLifecycleSeriesPostponable,
+} from "./lifecycle-series-invoice";
+import {
   applyPayment,
   HALF_CENT,
   isPartial,
@@ -411,6 +415,7 @@ export async function updateInvoice(
   assertBillingRunInvoiceEditable(existing, input);
 
   const { cancelReason, ...fields } = input;
+  assertLifecycleSeriesEditable(existing, fields);
   const nextStatus = fields.status ?? existing.status;
   // Cancelamento é lógico e definitivo: reabrir apagaria quem cancelou e por
   // quê, que é justamente o histórico que ele preserva.
@@ -685,6 +690,9 @@ export async function postponeInvoice(
   // Adiar volta a fatura para PENDING — numa de fechamento cancelada, isso
   // a reativaria.
   assertBillingRunInvoiceEditable(existing, { status: "PENDING" });
+  // Série do ciclo de vida (4C.1): adiar zera `recurringSpawned` e geraria a
+  // próxima fatura duas vezes.
+  assertLifecycleSeriesPostponable(existing);
   // Mesmo motivo, para qualquer lançamento: cancelado não reabre.
   if (existing.status === "CANCELLED") {
     throw new BadRequestError("Lançamento cancelado não pode ser adiado.");
@@ -808,6 +816,8 @@ async function spawnNextOccurrence(
         space: inv.space,
         recurring: true,
         recurringSpawned: false,
+        // Série do ciclo de vida (4C.1) não é do motor genérico.
+        recurrenceManagedBy: null,
         deletedAt: null,
         status: { not: "CANCELLED" },
       },
@@ -859,7 +869,9 @@ async function spawnNextOccurrence(
       !fresh ||
       fresh.deletedAt ||
       !fresh.recurring ||
-      fresh.status === "CANCELLED"
+      fresh.status === "CANCELLED" ||
+      // Série do ciclo de vida (4C.1): quem continua é o ciclo, não este motor.
+      fresh.recurrenceManagedBy !== null
     ) {
       return { kind: "not_applicable" };
     }
@@ -1038,6 +1050,10 @@ export async function generateRecurringInvoices(
       deletedAt: null,
       recurring: true,
       recurringSpawned: false,
+      // As séries do ciclo de vida do cliente SaaS (4C.1) pertencem
+      // exclusivamente a `lib/ciclo-vida/recorrencia-repository` — este motor
+      // nunca as avança (nem o cron, nem o botão "Gerar recorrentes").
+      recurrenceManagedBy: null,
       status: { not: "CANCELLED" },
       dueDate: { lt: limit },
       // Pausa a cobrança de cliente inadimplente/bloqueado: não gera a próxima

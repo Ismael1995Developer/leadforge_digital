@@ -664,10 +664,42 @@ esteve desligado: `DEACTIVATE.appliedAt` abre, o `REACTIVATE.appliedAt` seguinte
 do mesmo projeto fecha (`offUntil` nulo = segue desligado). O 4D.1 **não** foi
 alterado e continua tratando projeto vinculado como ativo.
 
+## Confirmação manual das ações (PR 4B.2)
+
+Tela **Configurações → Precifica → Custos externos → "Ações Bolten"**
+(`BoltenActionsPanel`): pendentes e histórico paginados (20 por página), em
+cards. O único botão é **"Confirmar que executei na Bolten"** — a LeadForge não
+executa nada na Bolten e não há cancelamento manual (cancelar é sempre da
+sync). "Já executei antes" = confirmar com `appliedAt` retroativo.
+
+- **Rotas (admin; tenant e espaço da sessão, nunca do corpo):**
+  `GET /api/painel/bolten-acoes?view=pending|history&page=N` e
+  `POST /api/painel/bolten-acoes/[id]/confirmar` com `{ appliedAt?, note? }`
+  (`.strict()`: qualquer outro campo é 400).
+- **Confirmação** (`operacao.ts`): locks Deal → cliente → projeto (os da sync);
+  relê a ação, o vínculo e os fatos do ciclo (`loadLifecycleFacts`) e repete a
+  decisão de `status.ts`. Ainda necessária → `APPLIED` com `appliedAt`,
+  `confirmedAt = agora`, `confirmedById`, `note`. Velha (ciclo mudou, vínculo
+  removido, projeto trocado) → a própria `syncBoltenAction` cancela na mesma
+  transação e a rota responde **409**; nunca vira `APPLIED`.
+- **Idempotente:** ação já `APPLIED` devolve o estado atual (`alreadyApplied`)
+  sem novo evento nem auditoria; duas confirmações simultâneas aplicam uma vez.
+- **`appliedAt`:** nunca futuro (folga de 2 min de relógio; grava no máximo
+  "agora"), não anterior a 2020 e não anterior ao `appliedAt` da última ação
+  confirmada do mesmo projeto — assim `listBoltenOffPeriods` (4D.2) nunca vê a
+  linha do tempo embaralhada.
+- **Trava desligada** (`BOLTEN_PROJECT_ACTIONS_ENABLED`): a tela mostra o aviso
+  "ainda estão em modo de prévia" e a prévia do rollout; confirmar responde 409.
+- **Auditoria:** `UserActivityEvent` tipo `BOLTEN_ACTION_CONFIRMED` (módulo
+  `configuracoes`) com ação, status, `appliedAt` e `clientId` — nunca a `note`.
+  Na trilha do negócio, um `lifecycle.bolten_action_applied` por confirmação.
+- **Ainda manual:** ligar a trava em produção, conferir a prévia e confirmar a
+  primeira rodada. Nenhuma chamada à Bolten.
+
 ## Fora deste PR (fases seguintes, separadas)
 
-1. Confirmação das ações manuais pelo operador (`APPLIED`, com a data em que
-   foi feito) e a tela "Ações Bolten pendentes" — PR 4B.2. O estado de licença
+1. ~~Confirmação das ações manuais pelo operador (`APPLIED`, com a data em que
+   foi feito) e a tela "Ações Bolten pendentes"~~ — feito no PR 4B.2. O estado de licença
    (PR 4A) e a fila (PR 4B.1) já existem.
 2. Reconciliação somente leitura (projetos e módulos × vínculos ×
    entitlements).

@@ -64,6 +64,8 @@ export const AUDIT_TYPES = [
   "TENANT_CONTEXT_SWITCHED",
   // Prospecção — exclusão definitiva (irreversível, só admin)
   "PROSPECT_SEARCH_DELETED",
+  // Ações manuais na Bolten (lib/bolten-acoes) — operador confirma que fez.
+  "BOLTEN_ACTION_CONFIRMED",
 ] as const;
 
 export type AuditType = (typeof AUDIT_TYPES)[number];
@@ -125,6 +127,7 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   VAULT_SECRET_REVEALED: "Senha do cofre revelada",
   TENANT_CONTEXT_SWITCHED: "Acesso administrativo a outro tenant",
   PROSPECT_SEARCH_DELETED: "Pesquisa de prospecção excluída",
+  BOLTEN_ACTION_CONFIRMED: "Ação na Bolten confirmada",
 };
 
 /**
@@ -188,6 +191,8 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "invoiceStatus",
     "cancelReason",
   ],
+  // Só o que o operador registrou — nunca a observação livre (`note`).
+  BoltenProjectAction: ["action", "status", "appliedAt", "clientId"],
   // Sem valor, valor pago, descrição, observação nem categoria: a trilha é
   // lida por administradores que podem não ver remuneração, e o valor de um
   // salário, o nome de quem recebe ou um "Folha de pagamento" vazariam aqui.

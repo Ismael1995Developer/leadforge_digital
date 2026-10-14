@@ -123,7 +123,7 @@ async function readLiveLink(
  * travado é o que o cliente tem de fato. Sem a releitura, um cliente que
  * acabou de perder o projeto ainda decidiria sobre ele.
  */
-async function lockLinkedProject(
+export async function lockLinkedProject(
   tx: Prisma.TransactionClient,
   scope: BoltenActionScope,
 ): Promise<BoltenLinkRef | null> {
@@ -168,7 +168,7 @@ export interface BoltenActionPlan {
 }
 
 /** Monta o plano para um vínculo já lido. Só SELECTs. */
-async function planForLink(
+export async function planForLink(
   db: Db,
   scope: BoltenActionScope,
   link: BoltenLinkRef | null,

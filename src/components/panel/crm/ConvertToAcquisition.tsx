@@ -31,8 +31,10 @@ export function ConvertToAcquisition({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open || packages) return;
+  // O pacote NUNCA é escolhido pela posição na lista nem pela categoria: não
+  // há identificador estável do pacote "CRM + IA" (slug e nome são editáveis e
+  // a categoria WhatsApp IA tem vários), então quem converte escolhe.
+  const loadPackages = () =>
     fetch("/api/painel/site-packages?active=true")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
@@ -40,11 +42,16 @@ export function ConvertToAcquisition({
           (p) => p.resolvedPrice !== null && p.resolvedPrice > 0,
         );
         setPackages(rows);
-        // O produto do pedido (CRM + IA do WhatsApp) vem na frente.
-        const preferred = rows.find((p) => p.category === "WHATSAPP_IA");
-        setSelected((current) => current || preferred?.id || rows[0]?.id || "");
+        // A escolha só sobrevive se o pacote ainda estiver disponível.
+        setSelected((current) =>
+          rows.some((p) => p.id === current) ? current : "",
+        );
       })
       .catch(() => setPackages([]));
+
+  useEffect(() => {
+    if (!open || packages) return;
+    void loadPackages();
   }, [open, packages]);
 
   const convert = async () => {
@@ -63,6 +70,9 @@ export function ConvertToAcquisition({
       onConverted();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao converter.");
+      // O pacote pode ter sido desativado ou ficado sem preço: relê a lista e
+      // limpa a escolha, em vez de deixar o usuário reenviar o mesmo pacote.
+      await loadPackages();
     } finally {
       setSaving(false);
     }
@@ -113,6 +123,9 @@ export function ConvertToAcquisition({
               onChange={(e) => setSelected(e.target.value)}
               className="mt-1 w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-cyan-400/60 focus:outline-none"
             >
+              <option value="" className="bg-navy-950">
+                Escolha o pacote...
+              </option>
               {packages.map((p) => (
                 <option key={p.id} value={p.id} className="bg-navy-950">
                   {p.name} — {brl.format(p.resolvedPrice ?? 0)}

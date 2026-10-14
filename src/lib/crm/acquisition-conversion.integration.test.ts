@@ -38,6 +38,12 @@ import {
 import { LIFECYCLE_PIPELINE_STAGES } from "@/lib/ciclo-vida/types";
 import { convertDealToAcquisition } from "./acquisition-conversion";
 
+// Cada teste aqui monta cliente, negócio e faturas e roda reconciliações
+// que se serializam por advisory lock; no runner do CI (mais lento, banco
+// compartilhado) o limite padrão de 5 s estourava sem que a lógica fosse
+// avaliada. O teto é folga de infraestrutura, não tolerância de lentidão.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 const TENANT = "leadforge";
 const SPACE = "marketing";
 

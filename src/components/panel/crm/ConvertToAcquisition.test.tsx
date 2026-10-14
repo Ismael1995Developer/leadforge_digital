@@ -67,7 +67,7 @@ describe("ConvertToAcquisition", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("oferece só pacotes com preço e já seleciona o de CRM + IA do WhatsApp", async () => {
+  it("não pré-seleciona NENHUM pacote — nem o primeiro da lista nem o de WhatsApp IA", async () => {
     respond();
     render(
       <ConvertToAcquisition dealId="d-1" hasClient onConverted={vi.fn()} />,
@@ -77,12 +77,31 @@ describe("ConvertToAcquisition", () => {
     );
 
     const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
-    await waitFor(() => expect(select.value).toBe("p-2"));
+    await screen.findByRole("option", { name: /CRM \+ IA WhatsApp/ });
+    expect(select.value).toBe("");
+    // Só pacotes com preço (+ a opção vazia).
+    expect(screen.getAllByRole("option")).toHaveLength(3);
     expect(screen.queryByText(/Sob consulta/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    // Sem escolha, não dá para converter.
+    expect(screen.getByRole("button", { name: "Converter" })).toBeDisabled();
   });
 
-  it("converte enviando só o pacote (o preço é do servidor) e avisa quem chamou", async () => {
+  it("a ordem da lista não muda a seleção: continua vazia em qualquer ordem", async () => {
+    respond([...PACKAGES].reverse());
+    render(
+      <ConvertToAcquisition dealId="d-1" hasClient onConverted={vi.fn()} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /Converter em Aquisição Digital/ }),
+    );
+
+    const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: /Pacote digital/ });
+    expect(select.value).toBe("");
+    expect(screen.getByRole("button", { name: "Converter" })).toBeDisabled();
+  });
+
+  it("converte exatamente o pacote que o usuário escolheu (outro de WhatsApp IA não entra por acidente)", async () => {
     respond();
     const onConverted = vi.fn();
     render(
@@ -91,11 +110,10 @@ describe("ConvertToAcquisition", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Converter em Aquisição Digital/ }),
     );
-    await screen.findByRole("combobox");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Converter" })).toBeEnabled(),
-    );
+    const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: /CRM \+ IA WhatsApp/ });
 
+    fireEvent.change(select, { target: { value: "p-2" } });
     fireEvent.click(screen.getByRole("button", { name: "Converter" }));
 
     await waitFor(() => expect(onConverted).toHaveBeenCalled());
@@ -127,17 +145,20 @@ describe("ConvertToAcquisition", () => {
     expect(screen.getByRole("button", { name: "Converter" })).toBeDisabled();
   });
 
-  it("erro do servidor aparece na tela e não fecha o fluxo", async () => {
+  it("pacote que ficou indisponível: mostra o erro, recarrega a lista e LIMPA a escolha", async () => {
+    let listed = 0;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (String(url).includes("/api/painel/site-packages")) {
-        return { ok: true, json: async () => ({ sitePackages: PACKAGES }) };
+        listed += 1;
+        // 2ª leitura (depois do erro): o p-2 foi desativado.
+        const rows =
+          listed === 1 ? PACKAGES : PACKAGES.filter((p) => p.id !== "p-2");
+        return { ok: true, json: async () => ({ sitePackages: rows }) };
       }
       if (init?.method === "POST") {
         return {
           ok: false,
-          json: async () => ({
-            error: "Este negócio já está em Aquisição Digital.",
-          }),
+          json: async () => ({ error: "Pacote não encontrado." }),
         };
       }
       return { ok: true, json: async () => ({}) };
@@ -149,15 +170,21 @@ describe("ConvertToAcquisition", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Converter em Aquisição Digital/ }),
     );
-    await screen.findByRole("combobox");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Converter" })).toBeEnabled(),
-    );
+    const select = (await screen.findByRole("combobox")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: /CRM \+ IA WhatsApp/ });
+    fireEvent.change(select, { target: { value: "p-2" } });
     fireEvent.click(screen.getByRole("button", { name: "Converter" }));
 
     expect(
-      await screen.findByText("Este negócio já está em Aquisição Digital."),
+      await screen.findByText("Pacote não encontrado."),
     ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("option", { name: /CRM \+ IA WhatsApp/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Converter" })).toBeDisabled();
     expect(onConverted).not.toHaveBeenCalled();
   });
 });

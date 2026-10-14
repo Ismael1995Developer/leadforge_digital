@@ -43,6 +43,8 @@ import {
 } from "@/lib/cobranca/repository";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { boltenProjectActionsEnabled } from "@/lib/bolten-acoes/flag";
+import { lifecycleRecurrenceEnabled } from "./recorrencia-flag";
+import { syncLifecycleRecurrence } from "./recorrencia-repository";
 import {
   BOLTEN_ACTION_MESSAGE,
   cancelBoltenActionsOutsideLifecycle,
@@ -302,7 +304,7 @@ export async function loadLifecycleFacts(
       trialEndsAt: true,
       estimatedValue: true,
       interest: true,
-      sitePackage: { select: { name: true } },
+      sitePackage: { select: { name: true, pricePeriod: true } },
     },
   });
   if (!found?.clientId) return null;
@@ -386,6 +388,7 @@ export async function reconcileDealLifecycle(
   const { tenantId, space, now } = ctx;
   const boltenActionsOn = boltenProjectActionsEnabled();
   let boltenSyncFailure: unknown = null;
+  let recurrenceSyncFailure: unknown = null;
   const transaction = prisma.$transaction(
     async (tx) => {
       await acquireStageTransitionLock(tx, tenantId, space, dealId);
@@ -427,6 +430,36 @@ export async function reconcileDealLifecycle(
         } catch (err) {
           await tx.$executeRaw`ROLLBACK TO SAVEPOINT bolten_action_sync`;
           boltenSyncFailure = err;
+        }
+      };
+
+      // Recorrência do cliente SaaS (PR 4C.1): em TODO reconcile (o cron
+      // horário é o relógio) cria a série depois da 1ª cobrança paga e gera
+      // só a próxima fatura. Desligada pela trava, nada é lido nem gravado.
+      // Mesmo isolamento por SAVEPOINT da fila Bolten: falha aqui não derruba
+      // pagamento, suspensão nem e-mail; é registrada (ver o `finally`) e a
+      // próxima rodada refaz a partir dos fatos.
+      const syncRecurrence = async (
+        lifecycleState: CustomerLifecycleState | null,
+      ): Promise<void> => {
+        if (!lifecycleRecurrenceEnabled()) return;
+        await tx.$executeRaw`SAVEPOINT lifecycle_recurrence_sync`;
+        try {
+          await syncLifecycleRecurrence(tx, {
+            tenantId,
+            space,
+            dealId: deal.id,
+            clientId: client.id,
+            lifecycleState,
+            billingBlocked: client.billingBlocked,
+            pricePeriod: deal.sitePackage?.pricePeriod ?? null,
+            now,
+            timeZone: ctx.timeZone,
+          });
+          await tx.$executeRaw`RELEASE SAVEPOINT lifecycle_recurrence_sync`;
+        } catch (err) {
+          await tx.$executeRaw`ROLLBACK TO SAVEPOINT lifecycle_recurrence_sync`;
+          recurrenceSyncFailure = err;
         }
       };
 
@@ -524,6 +557,7 @@ export async function reconcileDealLifecycle(
 
       if (applied === derived) {
         await syncBolten(derived);
+        await syncRecurrence(derived);
         return { derived, applied, plan: null, chargeInvoiceId };
       }
 
@@ -644,6 +678,7 @@ export async function reconcileDealLifecycle(
           metadata: { action: boltenAction },
         });
       }
+      await syncRecurrence(derived);
 
       const plan: TransitionPlan = {
         dealId: deal.id,
@@ -663,17 +698,31 @@ export async function reconcileDealLifecycle(
   // mesmo que a transação do ciclo venha a falhar depois por outro motivo. Fora
   // da transação, para não segurar o lock enquanto grava o log.
   const outcome = await transaction.finally(async () => {
-    if (!boltenSyncFailure) return;
-    await logWarn({
-      scope: "ciclo-vida",
-      action: "bolten-action-sync",
-      error: boltenSyncFailure,
-      message:
-        "A fila de ações Bolten não foi atualizada nesta rodada; o ciclo de vida seguiu e a próxima reconciliação tenta de novo.",
-      tenantId,
-      space,
-      metadata: { dealId },
-    });
+    if (boltenSyncFailure) {
+      await logWarn({
+        scope: "ciclo-vida",
+        action: "bolten-action-sync",
+        error: boltenSyncFailure,
+        message:
+          "A fila de ações Bolten não foi atualizada nesta rodada; o ciclo de vida seguiu e a próxima reconciliação tenta de novo.",
+        tenantId,
+        space,
+        metadata: { dealId },
+      });
+    }
+    // Mesma regra para a recorrência (4C.1): nunca engolida em silêncio.
+    if (recurrenceSyncFailure) {
+      await logWarn({
+        scope: "ciclo-vida",
+        action: "recurrence-sync",
+        error: recurrenceSyncFailure,
+        message:
+          "A recorrência do cliente não foi atualizada nesta rodada; o ciclo de vida seguiu e a próxima reconciliação tenta de novo.",
+        tenantId,
+        space,
+        metadata: { dealId },
+      });
+    }
   });
 
   if (!outcome) {

@@ -274,50 +274,69 @@ exigem saem de `loadLifecycleFacts`, somente leitura: é o que o reconcile usa
 sob o lock e o que a prévia das ações Bolten usa sem efeito colateral. A etapa
 do negócio no CRM é projeção, nunca a fonte.
 
-## Pendência obrigatória: PR 4C — mensalidade recorrente
+## Recorrência automática (PR 4C.1)
 
-Hoje o cliente do teste recebe só a **1ª** fatura (avulsa). Depois de ATIVO,
-nenhuma mensalidade seguinte nasce sozinha: sem fatura, o ciclo o mantém ATIVO
-indefinidamente. A equipe lança à mão até o PR 4C.
+Antes do 4C.1 o cliente do teste recebia só a **1ª** fatura (avulsa); depois de
+ATIVO, nada seguinte nascia sozinho. Agora, com a trava
+`CUSTOMER_LIFECYCLE_RECURRENCE_ENABLED` ligada (**default desligada**), o ciclo
+de vida mantém uma série de faturas — pelo Financeiro, sem assinatura nova no
+Mercado Pago.
 
-**Módulo que deve gerar as mensalidades: o Financeiro**
-(`src/lib/financeiro/repository.ts`) — é o que já faz série recorrente:
+**Desenho** (`src/lib/ciclo-vida/recorrencia*.ts`):
 
-- `createInvoice({ recurring: true, recurrenceCadence })` cria a semente com
-  `recurringGroupId` e materializa a série (`materializeThroughYearEnd`);
-- o cron `financeiro-recorrentes` (`generateRecurringInvoices`) gera as
-  próximas, idempotente (`spawnNextOccurrence` com claim condicional), e já
-  **pausa** a geração para cliente com `billingBlocked` — casa com SUSPENSO;
-- o `runBillingCycle` (cron `cobrancas`) já envia o link de cada fatura 3 dias
-  antes do vencimento e expira/bloqueia; o ciclo de vida já lê qualquer fatura
-  a receber do cliente para carência/somente leitura/suspensão.
+- **A série não é entidade nova.** É o `recurringGroupId` da 1ª cobrança do
+  ciclo (achada pelo evento `lifecycle.charge_created`, nunca por texto, e
+  conferida contra tenant, espaço e cliente), marcada com
+  `Invoice.recurrenceManagedBy = CUSTOMER_LIFECYCLE`. Séries anteriores ficam
+  `NULL` e seguem no motor genérico (sem backfill).
+- **Nasce uma vez**, no reconcile, quando o estado é ATIVO, o cliente não está
+  bloqueado, a 1ª fatura está PAID e o plano não é `ONE_TIME`. Um `UPDATE`
+  condicional grava só a identidade da série (`recurringGroupId`, dono,
+  cadência congelada, `recurring`); valor, vencimento, pagamento e status da
+  fatura paga não mudam.
+- **Periodicidade:** `SitePackage.pricePeriod` MONTHLY → +1 mês, YEARLY → +12
+  meses, ONE_TIME → sem série. Lida uma vez e congelada em
+  `Invoice.recurrenceCadence`.
+- **Âncora:** o `dueDate` da 1ª fatura paga. Todo vencimento é âncora + k
+  períodos (dia limitado ao fim do mês), nunca "anterior + 1": 31/01 → 28/02 →
+  31/03 → 30/04, sem deriva.
+- **Preço:** o da fatura anterior da série (começa no que o cliente pagou).
+  Nem `Deal.estimatedValue`, nem o catálogo. Editar a PENDING seguinte é o
+  reajuste formal — ela vira a base das próximas.
+- **Gera só a próxima**, quando o cliente está ATIVO, a série não tem nenhuma
+  PENDING e hoje já está a 7 dias do vencimento. O cron horário do ciclo é o
+  relógio; `runBillingCycle` envia o link 3 dias antes, como sempre.
+- **Sem acúmulo:** carência, somente leitura, suspensão e cancelamento não
+  geram. Ao regularizar, os períodos que passaram são **pulados**: vale o
+  primeiro aniversário da âncora a partir de hoje; se ele está a menos de 3
+  dias, só aquela fatura vence em hoje + 3 e a âncora segue a mesma.
+- **Concorrência:** claim em `recurringSpawned` na fatura mais recente +
+  índice único parcial `(tenant, espaço, série, vencimento)` para séries
+  geridas (uma competência, uma fatura), sob o lock do Deal. Falha da
+  recorrência é isolada por savepoint (como a fila Bolten) e vai para o log
+  técnico; a próxima rodada refaz.
+- **Fora do motor genérico:** `generateRecurringInvoices` (cron e botão) e o
+  claim de `spawnNextOccurrence` ignoram séries geridas. "Adiar" é bloqueado
+  nelas (zeraria `recurringSpawned`); `recurring`, `recurrenceCadence` e o
+  vencimento da fatura paga (âncora) não são editáveis.
 
-Não usar Contratos (`syncInvoicesForSignedContract`): exige proposta e
-contrato assinado, que o self-service não tem.
+**Prévia somente leitura:** `GET /api/painel/ciclo-vida/recorrencia/previsao`
+(admin) — quem ganharia série (inclusive clientes que já pagaram antes), com
+1ª fatura paga, periodicidade, âncora, valor e próximo vencimento, e aviso
+quando o cliente tem outra cobrança recorrente a receber. Conferir antes de
+ligar a trava.
 
-**Proposta do PR 4C** (separado, não implementado):
-
-1. Na 1ª ativação (transição para ATIVO de quem nunca tinha pago), o ciclo
-   cria a semente recorrente pelo `createInvoice`: valor do pacote (ou o
-   congelado no Deal), cadência pelo `SitePackage.pricePeriod` (MONTHLY →
-   mensal, YEARLY → anual), 1º vencimento = vencimento da 1ª fatura + 1
-   período. Idempotente por marco `lifecycle.subscription_started` no Deal.
-2. Ao CANCELAR: cancelar (com motivo) as ocorrências futuras pendentes da
-   série — pelo caminho existente, `updateInvoice` com status `CANCELLED` e
-   `cancelReason` — sem tocar o que já foi pago.
-3. Decisões que o PR 4C precisa antes: preço da renovação (congelado × tabela
-   atual), mudança de plano, plano anual, pró-rata, se a front-load até o fim
-   do ano (`materializeThroughYearEnd`) serve ou se o self-service gera só a
-   próxima ocorrência.
-4. Testes: série nasce uma vez; suspensão pausa; regularização retoma;
-   cancelamento cancela só as futuras; ciclo de vida reage às faturas da série.
+**Fica para o 4C.2:** cancelar as faturas futuras ainda não devidas ao
+cancelar o cliente (a vencida continua como dívida; PAID nunca é cancelada),
+cancelamento do Pix emitido no gateway, visibilidade da próxima cobrança.
+Upgrade/downgrade/pró-rata seguem sem mecanismo.
 
 ## Fica para depois
 
 - **PR 4B:** fila de ações manuais (Bolten e restrição de acesso na
   plataforma), com registro de "restrição aplicada" — aí os e-mails poderão
   afirmar a restrição.
-- **PR 4C:** mensalidade recorrente (acima).
+- **PR 4C.2:** cancelamento das faturas futuras e visibilidade da recorrência (acima).
 - Checkout direto pelo Mercado Pago não cria Deal nem fatura; esses clientes
   não entram no ciclo.
 - Edição dos templates do ciclo na Central de E-mails.

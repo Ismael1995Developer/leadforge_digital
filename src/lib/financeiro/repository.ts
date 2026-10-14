@@ -32,6 +32,7 @@ import {
 import {
   assertLifecycleSeriesEditable,
   assertLifecycleSeriesPostponable,
+  assertLifecycleSeriesRemovable,
 } from "./lifecycle-series-invoice";
 import {
   applyPayment,
@@ -731,6 +732,9 @@ export async function softDeleteInvoice(
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   assertBillingRunInvoiceRemovable(existing);
+  // Série do ciclo de vida (4C.2): excluir deixaria a anterior "já gerou a
+  // próxima" sem sucessora e a série morreria em silêncio — cancela-se.
+  assertLifecycleSeriesRemovable(existing);
   const removed = await prisma.invoice.update({
     where: { id },
     data: { deletedAt: new Date() },

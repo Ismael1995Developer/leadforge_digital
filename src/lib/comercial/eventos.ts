@@ -118,6 +118,8 @@ export type CommercialEventType =
   // cada fatura seguinte gerada pelo ciclo de vida.
   | "lifecycle.recurrence_series_created"
   | "lifecycle.recurrence_invoice_created"
+  | "lifecycle.recurrence_invoice_cancelled"
+  | "lifecycle.recurrence_cancelled"
   // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
   | "client.functional_email_set"
   | "client.functional_email_cleared"

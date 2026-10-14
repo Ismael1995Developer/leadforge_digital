@@ -22,7 +22,7 @@ import { sendEmail } from "@/lib/email/sender";
 import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logError } from "@/lib/observability/logger";
-import { gateway } from "@/lib/pagamentos";
+import { cancelPendingGatewayPaymentForInvoice } from "@/lib/pagamentos/cancel-invoice-payment";
 import { contractEmail } from "./emails";
 import { addMonths, monthsForCadence } from "@/lib/shared/recurrence";
 import {
@@ -1231,53 +1231,14 @@ async function cancelGatewayPaymentForInvoice(
   contractId: string,
   userId?: string,
 ): Promise<void> {
-  const payment = await prisma.payment.findFirst({
-    where: { reference: `invoice:${invoiceId}`, status: "pending" },
-    select: { id: true, externalId: true },
-    orderBy: { createdAt: "desc" },
+  // A regra mora em `pagamentos/cancel-invoice-payment` (extraída no 4C.2 para
+  // o ciclo de vida reaproveitar): nunca lança e nunca mexe na fatura.
+  await cancelPendingGatewayPaymentForInvoice({
+    invoiceId,
+    space,
+    contractId,
+    userId,
   });
-  if (!payment?.externalId) return;
-
-  try {
-    await gateway.cancelPayment(payment.externalId);
-    await logCommercialEvent({
-      space,
-      type: "billing.cancelled",
-      message: `Pagamento pendente ${payment.externalId} cancelado no gateway.`,
-      contractId,
-      invoiceId,
-      userId,
-    });
-  } catch (err) {
-    await logCommercialEvent({
-      space,
-      type: "billing.cancel_failed",
-      message: `Fatura cancelada no sistema, mas o pagamento ${payment.externalId} não pôde ser cancelado no gateway: ${(err as Error).message} Verifique no painel do provedor.`,
-      contractId,
-      invoiceId,
-      userId,
-    });
-    // CRITICAL: a Invoice já está CANCELLED internamente, mas a cobrança pode
-    // continuar ATIVA no gateway — complementa o billing.cancel_failed acima
-    // (fato comercial) com stack/contexto técnico, nunca o substitui.
-    try {
-      await logCritical({
-        scope: "pagamentos",
-        action: "gateway-payment",
-        error: err,
-        message: `Fatura ${invoiceId} cancelada localmente, mas o pagamento ${payment.externalId} não pôde ser cancelado no gateway.`,
-        space,
-        metadata: {
-          invoiceId,
-          contractId,
-          externalPaymentId: payment.externalId,
-        },
-      });
-    } catch {
-      // logCritical não deveria lançar — se lançar, não pode propagar (esta
-      // função nunca lança, mesma regra do catch acima).
-    }
-  }
 }
 
 /**

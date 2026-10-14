@@ -89,3 +89,41 @@ describe("ClientFinanceiroSection — overdue/date-only (correção pós-#296, i
     expect(screen.getByText(/Vence em 10\/03\/26/)).toBeInTheDocument();
   });
 });
+
+describe("ClientFinanceiroSection — recorrência sem faturas (PR 4C.2)", () => {
+  it("cliente sem faturas ainda mostra o card com o motivo (plano pontual / não iniciada)", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes("/recorrencia")
+        ? {
+            ok: true,
+            json: async () => ({
+              recurrence: {
+                enabled: true,
+                status: "NONE",
+                cadence: null,
+                currentAmount: null,
+                nextCharge: null,
+                nextPlanned: null,
+                lastPaid: null,
+                reason: "one_time",
+                explanation:
+                  "Plano de pagamento único: não há recorrência para este cliente.",
+              },
+            }),
+          }
+        : {
+            ok: true,
+            json: async () => ({ items: [], page: 1, pageSize: 20, total: 0 }),
+          },
+    );
+
+    render(<ClientFinanceiroSection clientId="client-1" />);
+
+    expect(
+      await screen.findByText(/Plano de pagamento único/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Nenhuma fatura registrada para este cliente."),
+    ).toBeInTheDocument();
+  });
+});

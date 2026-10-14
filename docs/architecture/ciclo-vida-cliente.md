@@ -235,6 +235,25 @@ cobrança da fatura, e o ciclo de cobrança genérico (`runBillingCycle`, cron
 uma etapa do ciclo (`crm-guard.ts`), só no pipeline que tem "Aguardando
 pagamento". Origem do lead: continua em `Deal.source` + UTMs, sem enum novo.
 
+## Entrada pelo CRM (Prospecção → Aquisição Digital)
+
+Um lead de Prospecção que quer o produto (CRM + IA do WhatsApp) é levado ao
+funil pelo botão **Converter em Aquisição Digital** do negócio
+(`POST /api/painel/crm/[id]/converter-aquisicao`, `convertDealToAcquisition`).
+É ação de servidor, não arrastar o card: as etapas do ciclo são recusadas pelo
+CRM de propósito.
+
+- O MESMO negócio vai para **Checkout iniciado**, com o pacote escolhido
+  (`SitePackage`) e o valor do pacote resolvido no servidor. Cliente e histórico
+  seguem juntos.
+- **Não inicia o teste**: sem `trialStartedAt`, o ciclo de vida não adota o
+  negócio — nenhuma fatura, nenhum e-mail. O teste de 7 dias começa quando o
+  cliente o iniciar.
+- Exige cliente vinculado, negócio aberto (nem Ganho nem Perdido) e pacote
+  ativo do espaço com preço. Tudo relido sob o lock do Deal; repetir devolve
+  409 e não duplica evento.
+- Trilha: `deal.stage_changed` e `deal.converted_to_acquisition`.
+
 ## Bolten
 
 Nenhuma chamada externa. Com `BOLTEN_PROJECT_ACTIONS_ENABLED` desligada (o

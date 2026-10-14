@@ -113,6 +113,7 @@ export type CommercialEventType =
   // ter ficado velha. Nenhuma chamada à Bolten.
   | "lifecycle.bolten_action_required"
   | "lifecycle.bolten_action_cancelled"
+  | "lifecycle.bolten_action_applied"
   // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
   | "client.functional_email_set"
   | "client.functional_email_cleared"

@@ -984,6 +984,35 @@ export async function materializeProposalYear(
 }
 
 /**
+ * Avança UMA série cujo ciclo já chegou (cron e botão "Gerar recorrentes").
+ *
+ * Regra de sempre: materializa até 31/12 do ano da fatura. Quando a PRÓXIMA
+ * ocorrência já cai no ano seguinte (cauda em dezembro, trimestral de
+ * novembro, qualquer anual), `materializeThroughYearEnd` pararia sem criar
+ * nada — e a série morreria ali, porque nada mais continua a cadeia. Nesse
+ * caso cria exatamente essa próxima; o restante do ano novo vem quando o
+ * ciclo dela chegar, na rodada do mês dela. Horizonte por rodada: o ano da
+ * fatura selecionada, ou só a próxima se ela já é do ano seguinte.
+ *
+ * Só para o cron/botão: a criação de um lançamento (`createInvoice`) segue
+ * materializando apenas até o fim do ano do vencimento, como antes.
+ */
+async function advanceDueSeries(
+  tail: Invoice,
+  userId?: string,
+): Promise<number> {
+  const nextDue = addMonths(
+    tail.dueDate,
+    monthsForCadence(tail.recurrenceCadence),
+  );
+  if (nextDue.getUTCFullYear() <= tail.dueDate.getUTCFullYear()) {
+    return materializeThroughYearEnd(tail, userId);
+  }
+  const result = await spawnNextOccurrence(tail, userId);
+  return result.kind === "created" ? 1 : 0;
+}
+
+/**
  * Gera a PRÓXIMA ocorrência das cobranças recorrentes cujo ciclo já chegou
  * (vencimento neste mês ou antes e que ainda não geraram a próxima). Cada
  * lançamento gera no máximo um sucessor (marca `recurringSpawned`), formando
@@ -1024,10 +1053,11 @@ export async function generateRecurringInvoices(
     // ocorrência — mesma lógica usada ao criar um lançamento recorrente novo.
     // Isso também corrige recorrentes antigas (criadas antes dessa lógica
     // existir) que só tinham a próxima ocorrência gerada mês a mês: no
-    // próximo clique/cron elas pulam direto pro fim do ano.
+    // próximo clique/cron elas pulam direto pro fim do ano. Na virada de ano,
+    // garante ao menos a próxima (ver `advanceDueSeries`).
     let spawned: number;
     try {
-      spawned = await materializeThroughYearEnd(inv, userId);
+      spawned = await advanceDueSeries(inv, userId);
     } catch (err) {
       // Observabilidade só — o comportamento de hoje (uma falha interrompe o
       // lote inteiro) é preservado: relança o MESMO erro depois de logar.

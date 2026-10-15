@@ -73,7 +73,11 @@ jobs:
         run: npm run format:check
 
       - name: Verificar tipos (TypeScript)
+        # O tsc do projeto chega perto do heap padrão do Node no runner
+        # (OOM intermitente, exit 134); o mesmo teto do build.
         run: npm run typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Executar ESLint
         run: npm run lint

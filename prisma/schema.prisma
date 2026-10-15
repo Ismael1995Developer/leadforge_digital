@@ -3948,6 +3948,10 @@ model TicketClosureCycle {
 
   respondedAt DateTime?
 
+  /// Quando o lembrete antes do encerramento automático foi emitido (uma vez
+  /// por ciclo — a reserva é atômica). Nulo = nenhum lembrete.
+  reminderSentAt DateTime?
+
   /// Contestação: motivo obrigatório, texto do solicitante (escapado ao exibir).
   contestReason    String?
   /// Prioridade antes de a contestação forçar URGENT.
@@ -4030,6 +4034,19 @@ model TicketNotificationConfig {
   /// espaço (`notifyEmails` do formulário, e por fim o remetente do SMTP) —
   /// o comportamento de antes desta configuração existir.
   newTicketEmail String?
+
+  /// Encerramento AUTOMÁTICO do chamado em "aguardando confirmação do
+  /// cliente" (2D). Os padrões reproduzem o comportamento anterior (ligado,
+  /// 48h úteis), então a ausência da linha — ou da escolha — não muda nada.
+  /// Desligar nunca encerra por silêncio: o chamado fica aguardando o
+  /// cliente ou o gestor.
+  closureAutoEnabled          Boolean @default(true)
+  /// Prazo em horas, múltiplo de 24 (24..168): em horas úteis vira N dias
+  /// úteis pelo calendário da empresa; em horas corridas, N×24h.
+  closureWindowHours          Int     @default(48)
+  closureCountBusinessHoursOnly Boolean @default(true)
+  /// Lembrete ao solicitante antes do encerramento (uma vez por ciclo).
+  closureReminderEnabled      Boolean @default(false)
 
   updatedById String?
   createdAt   DateTime @default(now())

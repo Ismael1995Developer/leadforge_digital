@@ -65,6 +65,10 @@ export function closureConfirmationSubject(protocol: string): string {
   return `Confirme a conclusão do chamado ${protocol}`;
 }
 
+export function closureReminderSubject(protocol: string): string {
+  return `Lembrete: confirme a conclusão do chamado ${protocol}`;
+}
+
 export function renderClosureConfirmationEmail(input: {
   brandName: string;
   protocol: string;
@@ -77,7 +81,13 @@ export function renderClosureConfirmationEmail(input: {
   confirmUrl: string;
   contestUrl: string;
   timeZone?: string;
+  /** Padrão REQUEST. REMINDER = lembrete antes do encerramento automático. */
+  kind?: "REQUEST" | "REMINDER";
+  /** Padrão true (comportamento anterior). Desligado, não promete encerramento. */
+  autoCloseEnabled?: boolean;
 }): { subject: string; html: string } {
+  const reminder = input.kind === "REMINDER";
+  const autoClose = input.autoCloseEnabled !== false;
   const header = [
     emailInfoRow("Chamado", esc(input.protocol)),
     emailInfoRow("Título", esc(input.ticketSubject || "—")),
@@ -88,17 +98,25 @@ export function renderClosureConfirmationEmail(input: {
       "Concluído em",
       esc(formatClosureDate(input.requestedAt, input.timeZone)),
     ),
-    emailInfoRow(
-      "Responder até",
-      input.deadlineAt
-        ? esc(formatClosureDate(input.deadlineAt, input.timeZone))
-        : "2 dias úteis a partir do recebimento",
-    ),
+    ...(autoClose
+      ? [
+          emailInfoRow(
+            "Responder até",
+            input.deadlineAt
+              ? esc(formatClosureDate(input.deadlineAt, input.timeZone))
+              : "2 dias úteis a partir do recebimento",
+          ),
+        ]
+      : []),
   ].join("");
 
   const inner = `
     <p style="${P}">
-      A equipe concluiu a execução do chamado <strong>${esc(input.protocol)}</strong>.
+      ${
+        reminder
+          ? `Este é um lembrete: a conclusão do chamado <strong>${esc(input.protocol)}</strong> ainda aguarda a sua confirmação.`
+          : `A equipe concluiu a execução do chamado <strong>${esc(input.protocol)}</strong>.`
+      }
       Confira abaixo o que foi realizado e nos diga se está tudo certo.
     </p>
     <table role="presentation" width="100%" style="border-collapse:collapse;font-size:14px;margin-bottom:20px;">${header}</table>
@@ -108,13 +126,18 @@ export function renderClosureConfirmationEmail(input: {
       <a href="${input.contestUrl}" style="color:#b45309;font-weight:bold;">Solicitar correção</a>
     </p>
     <p style="margin:16px 0 0;font-size:12px;line-height:1.5;color:#666;">
-      O chamado continua aberto até a sua resposta. Se não houver manifestação
-      no prazo, ele será encerrado automaticamente. O link é pessoal e vale
+      O chamado continua aberto até a sua resposta.${
+        autoClose
+          ? " Se não houver manifestação no prazo, ele será encerrado automaticamente."
+          : ""
+      } O link é pessoal e vale
       para uma única resposta.
     </p>`;
 
   return {
-    subject: closureConfirmationSubject(input.protocol),
+    subject: reminder
+      ? closureReminderSubject(input.protocol)
+      : closureConfirmationSubject(input.protocol),
     html: emailShell(
       brandHeader(input.brandName),
       "Confirme a conclusão do atendimento",

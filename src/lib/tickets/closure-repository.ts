@@ -42,13 +42,18 @@ import {
   TICKET_CLOSE_REQUIRES_TASKS_DONE,
 } from "./task-closure";
 import { TICKETS_TENANT_ID } from "./scope";
+import {
+  computeClosureDeadline,
+  getClosureAutoConfig,
+  listClosureAutoDisabledSpaces,
+  reminderLeadMs,
+} from "./closure-auto-config";
 import { displayProtocol } from "./protocol";
 import {
   businessDeadline,
   closureTokenState,
   CLOSURE_CYCLE_STATUS_LABELS,
   CLOSURE_REASON_LABELS,
-  CONFIRMATION_WINDOW_BUSINESS_DAYS,
   feedbackTokenState,
   normalizeContestReason,
   normalizeFeedback,
@@ -220,11 +225,14 @@ export async function openClosureCycle(
   });
   const cycle = (last?.cycle ?? 0) + 1;
   const calendar = await getTicketCalendar(tx);
-  const deadlineAt = businessDeadline(
-    opts.now,
-    CONFIRMATION_WINDOW_BUSINESS_DAYS,
-    calendar,
+  // Prazo e regra de contagem vêm da configuração do Space (padrão: 48h
+  // úteis, o comportamento anterior).
+  const autoConfig = await getClosureAutoConfig(
+    ticket.tenantId,
+    ticket.space,
+    tx,
   );
+  const deadlineAt = computeClosureDeadline(opts.now, autoConfig, calendar);
 
   const row = await tx.ticketClosureCycle.create({
     data: {
@@ -915,12 +923,14 @@ export async function listAutoCloseCandidates(
   now: Date,
   take: number,
 ): Promise<string[]> {
+  const disabled = await listClosureAutoDisabledSpaces(TICKETS_TENANT_ID);
   const rows = await prisma.ticketClosureCycle.findMany({
     where: {
       tenantId: TICKETS_TENANT_ID,
       status: "AWAITING_REQUESTER",
       deliveredAt: { not: null },
       deadlineAt: { lte: now },
+      ...(disabled.length ? { space: { notIn: disabled } } : {}),
       ticket: { status: "RESOLVED", deletedAt: null },
     },
     orderBy: { deadlineAt: "asc" },
@@ -928,6 +938,80 @@ export async function listAutoCloseCandidates(
     select: { id: true },
   });
   return rows.map((r) => r.id);
+}
+
+/**
+ * Candidatos ao LEMBRETE: pedido entregue, ainda aguardando, sem lembrete,
+ * faltando no máximo `reminderLeadMs` para o prazo, em Space com o
+ * encerramento automático E o lembrete ligados.
+ */
+export async function listClosureReminderCandidates(
+  now: Date,
+  take: number,
+): Promise<string[]> {
+  const horizon = new Date(now.getTime() + 24 * 3_600_000);
+  const rows = await prisma.ticketClosureCycle.findMany({
+    where: {
+      tenantId: TICKETS_TENANT_ID,
+      status: "AWAITING_REQUESTER",
+      deliveredAt: { not: null },
+      reminderSentAt: null,
+      deadlineAt: { gt: now, lte: horizon },
+      ticket: { status: "RESOLVED", deletedAt: null },
+    },
+    orderBy: { deadlineAt: "asc" },
+    take: take * 3,
+    select: { id: true, space: true, deadlineAt: true },
+  });
+  const cache = new Map<
+    string,
+    Awaited<ReturnType<typeof getClosureAutoConfig>>
+  >();
+  const out: string[] = [];
+  for (const r of rows) {
+    let cfg = cache.get(r.space);
+    if (!cfg) {
+      cfg = await getClosureAutoConfig(TICKETS_TENANT_ID, r.space);
+      cache.set(r.space, cfg);
+    }
+    if (!cfg.enabled || !cfg.reminderEnabled || !r.deadlineAt) continue;
+    if (
+      r.deadlineAt.getTime() - now.getTime() >
+      reminderLeadMs(cfg.windowHours)
+    ) {
+      continue;
+    }
+    out.push(r.id);
+    if (out.length >= take) break;
+  }
+  return out;
+}
+
+/**
+ * Reserva ATÔMICA do lembrete: só uma varredura leva (`count === 1`). Gravar
+ * antes de enviar garante no máximo UM lembrete por ciclo, mesmo com o
+ * agendador rodando em paralelo.
+ */
+export async function claimClosureReminder(
+  cycleId: string,
+  now: Date,
+): Promise<boolean> {
+  const claimed = await prisma.ticketClosureCycle.updateMany({
+    where: {
+      id: cycleId,
+      tenantId: TICKETS_TENANT_ID,
+      status: "AWAITING_REQUESTER",
+      deliveredAt: { not: null },
+      reminderSentAt: null,
+      deadlineAt: { gt: now },
+    },
+    data: { reminderSentAt: now },
+  });
+  return claimed.count === 1;
+}
+
+export function closureReminderEmailKey(cycleId: string): string {
+  return `ticket.closure_reminder:${cycleId}`;
 }
 
 /**
@@ -951,6 +1035,29 @@ export async function autoCloseCycle(
       include: { ticket: { select: CYCLE_TICKET_SELECT } },
     });
     if (!scopeOk(row) || row.ticket.status !== "RESOLVED") {
+      return { closed: false as const };
+    }
+    // O Space pode ter DESLIGADO o encerramento depois do pedido: nunca
+    // fecha por silêncio num espaço que desligou.
+    const autoConfig = await getClosureAutoConfig(
+      row.ticket.tenantId,
+      row.ticket.space,
+      tx,
+    );
+    if (!autoConfig.enabled) return { closed: false as const };
+    // Tarefa impeditiva (reaberta/nova) impede o encerramento.
+    const openTasks = await tx.task.findMany({
+      where: {
+        ticketId: row.ticket.id,
+        tenantId: row.ticket.tenantId,
+        space: row.ticket.space,
+        deletedAt: null,
+      },
+      select: { status: true },
+    });
+    if (
+      !allTicketTasksAllowClose(openTasks, doneStatusesOf(row.ticket.space))
+    ) {
       return { closed: false as const };
     }
     const claimed = await tx.ticketClosureCycle.updateMany({

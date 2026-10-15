@@ -10,7 +10,10 @@ import type {
   EmailQueueRevalidate,
 } from "@/lib/email/delivery-queue";
 import { getTicketCalendar } from "./calendar-repository";
-import { businessDeadline, CONFIRMATION_WINDOW_BUSINESS_DAYS } from "./closure";
+import {
+  computeClosureDeadline,
+  getClosureAutoConfig,
+} from "./closure-auto-config";
 import { newActionToken } from "./closure-repository";
 
 /** O e-mail ainda faz sentido? Senão a fila cancela sem enviar. */
@@ -95,12 +98,13 @@ export async function markClosureConfirmationDelivered(
 ): Promise<void> {
   const cycle = await prisma.ticketClosureCycle.findUnique({
     where: { id: cycleId },
-    select: { deadlineAt: true },
+    select: { deadlineAt: true, tenantId: true, space: true },
   });
   if (!cycle) return;
-  const fromDelivery = businessDeadline(
+  // O prazo conta da ENTREGA, com a regra do Space (horas úteis/corridas).
+  const fromDelivery = computeClosureDeadline(
     now,
-    CONFIRMATION_WINDOW_BUSINESS_DAYS,
+    await getClosureAutoConfig(cycle.tenantId, cycle.space),
     await getTicketCalendar(),
   );
   const deadlineAt =

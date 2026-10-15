@@ -21,9 +21,12 @@ import { resolveOpeningRecipients } from "./notification-config";
 import { ticketPanelUrl } from "./opening-email";
 import { notifyTicketTeamSafe } from "./notifications";
 import { displayProtocol } from "./protocol";
+import { getClosureAutoConfig } from "./closure-auto-config";
 import {
+  claimClosureReminder,
   closureCompletedEmailKey,
   closureConfirmationEmailKey,
+  closureReminderEmailKey,
   parseReportSnapshot,
   requestSummaryOf,
 } from "./closure-repository";
@@ -120,6 +123,9 @@ export async function sendClosureConfirmationEmail(
       deadlineAt: cycle.deadlineAt,
       confirmUrl: `${link}&acao=confirmar`,
       contestUrl: `${link}&acao=corrigir`,
+      autoCloseEnabled: (
+        await getClosureAutoConfig(ticket.tenantId, ticket.space)
+      ).enabled,
     });
     const outcome = await sendAutomaticEmail({
       eventKey: "ticket.closure_confirmation_requested",
@@ -154,6 +160,77 @@ export async function sendClosureConfirmationEmail(
       cycleId,
       err,
     );
+  }
+}
+
+/**
+ * Lembrete antes do encerramento automático. A reserva (`reminderSentAt`) é
+ * atômica e acontece ANTES do envio: no máximo um lembrete por ciclo. O
+ * conteúdo é o mesmo do pedido (parecer da execução), sem responsável, e o
+ * link novo substitui o anterior (token emitido no envio).
+ */
+export async function sendClosureReminderEmail(
+  cycleId: string,
+  opts: { now?: Date } = {},
+): Promise<"SENT" | "SKIPPED"> {
+  try {
+    const now = opts.now ?? new Date();
+    const cycle = await loadCycle(cycleId);
+    if (!cycle || cycle.ticket.deletedAt) return "SKIPPED";
+    if (cycle.status !== "AWAITING_REQUESTER") return "SKIPPED";
+    const ticket = cycle.ticket;
+    if (!isDeliverableEmail(ticket.requesterEmail)) return "SKIPPED";
+    const config = await getClosureAutoConfig(ticket.tenantId, ticket.space);
+    if (!config.enabled || !config.reminderEnabled) return "SKIPPED";
+    if (!(await claimClosureReminder(cycleId, now))) return "SKIPPED";
+
+    const protocol = displayProtocol(ticket);
+    const link = `${baseUrl()}/chamados/encerramento?t=${ACTION_TOKEN_PLACEHOLDER}`;
+    const rendered = renderClosureConfirmationEmail({
+      brandName: brandNameOf(ticket.space),
+      protocol,
+      ticketSubject: ticket.subject?.trim() || ticket.type,
+      requestSummary: requestSummaryOf(ticket.description),
+      reports: parseReportSnapshot(cycle.reportSnapshot),
+      requestedAt: cycle.requestedAt,
+      deadlineAt: cycle.deadlineAt,
+      confirmUrl: `${link}&acao=confirmar`,
+      contestUrl: `${link}&acao=corrigir`,
+      kind: "REMINDER",
+      autoCloseEnabled: true,
+    });
+    const outcome = await sendAutomaticEmail({
+      eventKey: "ticket.closure_confirmation_requested",
+      tenantId: ticket.tenantId,
+      space: ticket.space,
+      idempotencyKey: closureReminderEmailKey(cycle.id),
+      eventOccurredAt: now,
+      clientId: ticket.clientId,
+      ticketId: ticket.id,
+      to: ticket.requesterEmail.trim(),
+      subject: rendered.subject,
+      html: rendered.html,
+      recipientHint: { kind: "ticket_requester", ticketId: ticket.id },
+      revalidate: { kind: "ticket_closure_awaiting", cycleId: cycle.id },
+      actionToken: { kind: "ticket_closure", cycleId: cycle.id },
+      now,
+    });
+    if (outcome.kind === "FAILED") {
+      await warn(
+        "closure-reminder-email",
+        "Falha SMTP no lembrete — a fila tenta de novo; o ciclo não é afetado.",
+        cycleId,
+      );
+    }
+    return "SENT";
+  } catch (err) {
+    await warn(
+      "closure-reminder-email",
+      "Exceção no lembrete — o ciclo não é afetado.",
+      cycleId,
+      err,
+    );
+    return "SKIPPED";
   }
 }
 

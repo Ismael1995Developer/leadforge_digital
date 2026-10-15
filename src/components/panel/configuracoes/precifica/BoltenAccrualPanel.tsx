@@ -7,7 +7,7 @@
  *
  * Tudo vem calculado do servidor. A tela só escolhe a competência e dispara
  * "Fechar" / "Conciliar" — quem decide é o backend. Real NÃO conciliado é
- * mostrado como "não conciliado", nunca como zero. Margem completa é do 4D.3.
+ * mostrado como "não conciliado", nunca como zero.
  */
 
 import { useCallback, useEffect, useState } from "react";

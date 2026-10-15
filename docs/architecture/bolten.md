@@ -774,6 +774,57 @@ seguido de novo vínculo ANTES do histórico não é recuperável e conta como
 vinculado, marcado estimado). Competência fechada/conciliada só muda por
 processo explícito de reabertura (não existe ainda).
 
+## Margem por cliente e plano (PR 4D.3)
+
+Painel "Margem por cliente" (Precifica → Add-ons externos), somente leitura:
+`GET /api/painel/precifica/external-addons/custo-bolten/margem` (admin do
+tenant; tenant e espaço da sessão). Código: `bolten-margin.ts` (puro) e
+`bolten-margin-repository.ts`. Sem tabela nova, sem chamada à Bolten, sem
+recalcular o custo do 4D.2.
+
+**Receita.** `Invoice` RECEIVABLE com cliente, do tenant+espaço, não excluída
+e não CANCELLED, na competência pelo mês do `dueDate` (UTC) — a mesma regra do
+Financeiro (`stats.ts`). Prevista = `amount`; realizada = `paidValueOf`
+(PAID = `paidAmount ?? amount`; parcial = o que entrou). Nunca
+`Deal.estimatedValue`, preço do catálogo ou `attributedMonthlyPrice`. Sem
+fatura na competência = "Receita não apurada" (≠ receita 0).
+
+**Fórmulas.**
+
+- estimada = receita prevista − Bolten previsto (`forecastAmount`) − outros
+  previstos (`amount`);
+- realizada = receita realizada − Bolten real (`realAmount`) − outros pagos
+  (`paidValueOf`) — **só** com a competência CONCILIADA; antes, `null`
+  ("Não conciliado"). A estimativa nunca é chamada de margem real;
+- percentual = margem ÷ receita da mesma base; receita 0 → sem percentual.
+
+**Custo Bolten.** Só `ExternalAddonCostAccrual` via `getCompetenceReport`
+(EM ANDAMENTO = ao vivo; FECHADO = previsto congelado; CONCILIADO = real).
+
+**Outros custos (auditoria dos PAYABLE).** Entra apenas PAYABLE com `clientId`
+explícito (o mesmo vínculo que o Financeiro usa para tirar a despesa do custo
+operacional: ferramenta "repassada a um cliente"), não cancelado, não
+excluído, sem `userSpaceRoleId` (folha) e não confidencial. Ficam fora, sem
+rateio: aluguel, ferramentas gerais, folha, custos corporativos (todos sem
+`clientId`) e o "Repasse Bolten" (já no custo Bolten). Sem vínculo confiável =
+0. Nenhuma heurística por descrição. Limite conhecido: um PAYABLE com
+`clientId` lançado à mão entra como custo do cliente — o vínculo é a única
+evidência.
+
+**Plano.** Identificador congelado, na ordem: itens (`service`/`combo`) do
+snapshot da versão aceita (`ProposalVersion` em `Proposal.acceptedVersion`, ou
+`Proposal.items`) da proposta da fatura (`proposalId`, ou `Contract.proposalId`
+via `contractId`); senão `ContractedService` (nome congelado na contratação).
+Nunca o nome atual do catálogo. Sem origem = "Plano não identificado"; faturas
+de planos diferentes no mês = "Mais de um plano". O custo Bolten é por cliente
+(não por plano), então a margem é por cliente e o plano é atributo dele.
+
+**Riscos para o 4D.4.** Competência da receita pelo `dueDate`, não por
+regime de competência do serviço; entrada/avulsa e mensalidade na mesma
+competência contam juntas; cliente com vários planos no mês não tem a margem
+repartida por plano; custo Bolten de cliente sem fatura aparece como perda;
+sem taxa de gateway (Mercado Pago) e sem reabertura.
+
 ## Fora deste PR (fases seguintes, separadas)
 
 1. ~~Confirmação das ações manuais pelo operador (`APPLIED`, com a data em que

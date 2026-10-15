@@ -44,6 +44,12 @@ Ver `.env.example` — todas documentadas ali. As duas obrigatórias são
 (precisa bater com `LEADFORGE_PROSPECT_WORKER_KEY` do painel; sem ela o
 worker recusa iniciar).
 
+Opcionais com padrão no código: `PROSPECT_WORKER_CONCURRENCY` (1),
+`PROSPECT_WORKER_POLL_INTERVAL_SECONDS` (5), `PROSPECT_WORKER_HEADLESS`
+(true), `PROSPECT_WORKER_LOG_LEVEL` (INFO) e
+`PROSPECT_WORKER_HEARTBEAT_SECONDS` (15 — intervalo do heartbeat durante a
+coleta; cancelamento ou job expirado é percebido em até esse tempo).
+
 ## Segurança
 
 - **SSRF**: toda navegação a um site coletado (extração de e-mail) passa por

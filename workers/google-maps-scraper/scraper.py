@@ -70,23 +70,74 @@ BUSINESS_LOAD_TIMEOUT = 10_000
 WEBSITE_LOAD_TIMEOUT = 15_000
 ELEMENT_WAIT_TIMEOUT = 5_000
 
+# "Sites" que não são da empresa: rede social, link na bio, WhatsApp, perfil
+# do Google, encurtador, agregador. Visitar um deles custa até 15 s + 2
+# páginas de contato e não traz e-mail da empresa. Espelha `SHARED_HOSTS` de
+# src/lib/prospect/scrape/company-identity.ts (lá: o host não identifica a
+# empresa). Casa o host e qualquer subdomínio — nunca por trecho de texto.
 SKIP_EMAIL_DOMAINS = {
+    # Redes sociais e mensageiros
     "facebook.com",
+    "fb.com",
+    "fb.me",
+    "m.me",
     "instagram.com",
     "twitter.com",
+    "x.com",
     "youtube.com",
+    "youtu.be",
     "tiktok.com",
     "linkedin.com",
+    "lnkd.in",
     "pinterest.com",
+    "threads.net",
+    "kwai.com",
+    "whatsapp.com",
+    "wa.me",
+    "wa.link",
+    "t.me",
+    "telegram.me",
+    # Link na bio
+    "linktr.ee",
+    "beacons.ai",
+    "bio.link",
+    "taplink.cc",
+    "lnk.bio",
+    "msha.ke",
+    "solo.to",
+    "about.me",
+    # Google (perfil da empresa, Sites, Maps) e encurtadores
     "google.com",
-    "maps.google.com",
+    "google.com.br",
+    "g.page",
+    "g.co",
+    "goo.gl",
+    "bit.ly",
+    "tinyurl.com",
+    "cutt.ly",
+    "abre.ai",
+    "encurtador.com.br",
+    "rebrand.ly",
+    "is.gd",
+    # Agregadores com perfil por caminho
+    "ifood.com.br",
+    "anota.ai",
+    "doctoralia.com.br",
+    "booksy.com",
+    "trinks.com",
+    "jusbrasil.com.br",
+    "mercadolivre.com.br",
+    "shopee.com.br",
+    "olx.com.br",
     "yelp.com",
     "tripadvisor.com",
+    "tripadvisor.com.br",
+    "booking.com",
+    "airbnb.com.br",
 }
 
 DELAY_BETWEEN_BUSINESS = 2.5
 DELAY_BETWEEN_SCROLL = 2
-DELAY_AFTER_EMAIL_EXTRACTION = 2
 
 MAX_SCROLL_CYCLES = 100
 MAX_STALLED_SCROLL_CYCLES = 5
@@ -188,11 +239,14 @@ def extract_emails_from_text(text: str) -> Set[str]:
 
 
 def should_skip_email_extraction(website: str) -> bool:
+    """True quando o "site" é de um host compartilhado (SKIP_EMAIL_DOMAINS):
+    o host ou um subdomínio dele — `fox.com.br` não casa com `x.com`."""
     try:
-        domain = urlparse(website).netloc.lower().replace("www.", "")
-        return any(skip in domain for skip in SKIP_EMAIL_DOMAINS)
+        host = (urlparse(website).hostname or "").lower()
     except ValueError:
         return True
+    host = host.removeprefix("www.")
+    return any(host == d or host.endswith(f".{d}") for d in SKIP_EMAIL_DOMAINS)
 
 
 def extract_feature_id(href: str) -> str:
@@ -448,13 +502,18 @@ def extract_jsonld_organization(html: str) -> Dict[str, Optional[str]]:
 
 
 def wait_for_selector(page: Page, selectors: List[str], timeout: int) -> bool:
-    for selector in selectors:
-        try:
-            page.wait_for_selector(selector, timeout=timeout, state="visible")
-            return True
-        except Exception:  # noqa: BLE001 — fallback deliberado entre seletores
-            continue
-    return False
+    """Espera QUALQUER um dos seletores ficar visível, numa espera só.
+
+    Antes esperava um de cada vez, cada um com o timeout inteiro: se o Google
+    trocasse a classe do primeiro, cada ficha perdia 10 s (20 s com dois
+    seletores mortos) antes de tentar o seguinte. A ordem de preferência
+    continua valendo onde importa — em `get_selector`, que escolhe o elemento.
+    """
+    try:
+        page.wait_for_selector(", ".join(selectors), timeout=timeout, state="visible")
+        return True
+    except Exception:  # noqa: BLE001 — nenhum apareceu no prazo
+        return False
 
 
 def get_selector(page: Page, selectors: List[str]):
@@ -1023,13 +1082,15 @@ def scrape(
             # de "website" que na verdade aponta pro Instagram não é a
             # própria página da empresa em nenhum dos dois sentidos.
             if website and not should_skip_email_extraction(website):
+                # Sem pausa fixa depois: o site visitado é de terceiro, não do
+                # Google — o ritmo do Maps já é dado pelo DELAY_BETWEEN_BUSINESS
+                # antes da próxima ficha.
                 visited = visit_website(
                     detail_page,
                     website,
                     want_emails=not skip_emails,
                     want_enrichment=enrich,
                 )
-                time.sleep(DELAY_AFTER_EMAIL_EXTRACTION)
 
             emails: Set[str] = visited.get("emails", set())
             maps_phone = normalize_phone(business.get("phone"))

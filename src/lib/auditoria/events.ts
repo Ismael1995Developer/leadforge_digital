@@ -66,6 +66,8 @@ export const AUDIT_TYPES = [
   "PROSPECT_SEARCH_DELETED",
   // Ações manuais na Bolten (lib/bolten-acoes) — operador confirma que fez.
   "BOLTEN_ACTION_CONFIRMED",
+  // Conciliação da apuração mensal do custo Bolten com a conta a pagar real.
+  "BOLTEN_COST_RECONCILED",
 ] as const;
 
 export type AuditType = (typeof AUDIT_TYPES)[number];
@@ -128,6 +130,7 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   TENANT_CONTEXT_SWITCHED: "Acesso administrativo a outro tenant",
   PROSPECT_SEARCH_DELETED: "Pesquisa de prospecção excluída",
   BOLTEN_ACTION_CONFIRMED: "Ação na Bolten confirmada",
+  BOLTEN_COST_RECONCILED: "Custo Bolten conciliado",
 };
 
 /**

@@ -11,6 +11,7 @@ import { createInvoice } from "@/lib/financeiro/repository";
 import type { ToolDTO, ToolListFilters, ToolStats } from "./types";
 import type { ToolCreateInput, ToolUpdateInput } from "./validation";
 import { startOfDay } from "@/lib/shared/dates";
+import { isBoltenRepasseToolName } from "@/lib/external-addons/bolten-repasse";
 
 const TENANT_ID = "leadforge";
 
@@ -49,6 +50,9 @@ function nextOccurrence(dueDay: number | null): string {
  */
 async function syncToolInvoice(tool: ToolDTO, userId?: string): Promise<void> {
   if (!tool.active || tool.cycle !== "MONTHLY") return;
+  // "Repasse Bolten" (4D.2): a conta real é lançada por competência pela
+  // apuração, não como série recorrente (que entraria no custo/hora).
+  if (isBoltenRepasseToolName(tool.name)) return;
   const existing = await prisma.invoice.findFirst({
     where: { toolId: tool.id, deletedAt: null },
     select: { id: true },

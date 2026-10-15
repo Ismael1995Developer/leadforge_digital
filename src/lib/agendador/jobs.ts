@@ -45,13 +45,16 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "contratos-renovacao", schedule: { daily: "05:00" } },
   { key: "cobrancas", schedule: { daily: "08:00" } },
   { key: "crm-inatividade", schedule: { daily: "09:00" } },
-  // Mensais (dia 1) — as três fecham o mês anterior.
+  // Mensais (dia 1) — as quatro fecham o mês anterior.
   {
     key: "distribuicao-socios",
     schedule: { monthly: { day: 1, at: "04:00" } },
   },
   { key: "precos-recalculo", schedule: { monthly: { day: 1, at: "05:00" } } },
   { key: "fechamento-horas", schedule: { monthly: { day: 1, at: "06:00" } } },
+  // Apuração do custo Bolten (4D.2): depois do fechamento de horas, antes do
+  // expediente; a competência anterior só fecha com o mês já virado.
+  { key: "bolten-apuracao", schedule: { monthly: { day: 1, at: "07:00" } } },
 ];
 
 for (const job of SCHEDULED_JOBS) assertValidSchedule(job.schedule);

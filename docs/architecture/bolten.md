@@ -502,7 +502,7 @@ real: o custo real é a fatura da Bolten, conciliada em etapa posterior (4D.2).
   por cliente disponível sem risco de contar o Repasse duas vezes); taxa do
   Mercado Pago não é calculada; nada vira `Invoice` PAYABLE nem entra no lucro
   realizado.
-- **Limitação (4B):** a LeadForge ainda não registra a desativação real do
+- **Limitação (4B, superada no 4D.2 para a apuração):** a LeadForge ainda não registra a desativação real do
   projeto na Bolten. Enquanto houver vínculo, o projeto conta como ativo —
   a estimativa tende a superestimar o custo de quem foi desativado.
 - **Vigência:** o custo usa o `ExternalAddon.costAmount` ATUAL (previsto ao
@@ -695,6 +695,84 @@ sync). "Já executei antes" = confirmar com `appliedAt` retroativo.
   Na trilha do negócio, um `lifecycle.bolten_action_applied` por confirmação.
 - **Ainda manual:** ligar a trava em produção, conferir a prévia e confirmar a
   primeira rodada. Nenhuma chamada à Bolten.
+
+
+## Apuração mensal e conciliação do custo Bolten (PR 4D.2)
+
+O 4D.1 mostra o previsto do mês corrente ao vivo. O 4D.2 grava o histórico por
+competência, desconta os períodos em que o projeto esteve desligado e concilia
+com o custo REAL — que é a conta a pagar da Bolten, não a apuração.
+
+**Regra de ouro:** `ExternalAddonCostAccrual` é analítico. Não é Invoice, não é
+PAYABLE e não entra no lucro. O custo real entra no lucro uma única vez, pela
+Invoice PAYABLE **paga** da competência (`getRealizedProfit` só soma PAYABLE
+pago, por vencimento).
+
+**Model** (`ExternalAddonCostAccrual`): uma linha por competência ("YYYY-MM",
+fuso da operação) × cliente × add-on, única no banco. Guarda dias ativos, dias
+OFF, usuários-dia, o **custo unitário congelado** (`unitCostSnapshot`), o
+previsto, `linkEstimated`, e — só na conciliação — o real rateado, a conta
+(`realPayableInvoiceId`) e `reconciledAt`. `lockedAt` é gravado no
+**fechamento**: dali em diante nada do previsto muda, mesmo que o
+`ExternalAddon`, um entitlement ou o vínculo mudem depois.
+
+**Dias ativos** = vigência do entitlement ∩ períodos REALMENTE vinculados ∖
+projeto desligado (o OFF vale para o projeto dele: desligar o A não desliga o B
+após uma troca). Os períodos OFF vêm das ações confirmadas (`BoltenProjectAction`
+APPLIED, via `listBoltenOffPeriods`): o dia do `DEACTIVATE.appliedAt` já é OFF; o
+do `REACTIVATE.appliedAt` volta a contar. CRM soma a quantidade por dia;
+ferramentas por projeto contam uma vez por cliente (combo + avulso não
+duplicam).
+
+**Ciclo da competência:**
+
+- **EM ANDAMENTO** — sem fechamento; cálculo ao vivo, nada gravado, pode mudar.
+- **FECHADO** — o fechamento mensal gravou as linhas com `lockedAt`: previsto,
+  custo unitário, dias ativos/OFF e usuários-dia ficam **congelados**. Fechar
+  de novo é idempotente e não recalcula; só mantém a conta a pagar.
+- **CONCILIADO** — o real foi informado e rateado. O previsto continua
+  idêntico; a conciliação só acrescenta `realAmount`, `realPayableInvoiceId` e
+  `reconciledAt`.
+
+Só se fecha mês encerrado (o corrente é ao vivo). Não existe reabertura.
+
+**Histórico de vínculo.** `ClientIntegration` é uma linha por cliente e é
+reaproveitada ao desvincular/revincular e ao trocar de projeto, então não
+preserva períodos. A tabela append-only `ClientIntegrationLinkEvent` (LINKED /
+UNLINKED, gravada junto da mudança em `integracoes/bolten-link`) é a fonte; a
+troca de projeto vira UNLINKED(antigo)+LINKED(novo). Antes dela não há evento e
+nada é inventado: sem eventos usa-se a linha de `ClientIntegration` e o mês é
+marcado `linkEstimated` ("vínculo estimado" na tela).
+
+**Fechamento** (`POST /api/cron/bolten-apuracao`, dia 1º, `x-cron-secret`):
+fecha o mês civil anterior em cada espaço, sob lock por competência. Também há
+"Fechar apuração" no painel.
+
+**Conta real.** O fechamento garante UMA Invoice PAYABLE por competência,
+ligada à ferramenta **"Repasse Bolten"** (reaproveitada se existir; senão criada
+INATIVA e sem custo), com o previsto como valor PROVISÓRIO e vencimento no dia
+10 do mês seguinte. **Não é recorrente**: uma série PAYABLE sem cliente entraria
+no custo/hora do Precifica e seria clonada pelo motor genérico. O módulo
+Ferramentas não gera série para essa ferramenta. O admin ajusta o valor ao que a
+Bolten cobrou e marca como paga no Financeiro.
+
+**Conciliação** (`POST …/custo-bolten/apuracao`, `{ action: "reconcile" }`,
+admin): exige a conta PAGA; usa `paidAmount ?? amount`; rateia pelo previsto de
+cada linha em centavos inteiros pelo método dos maiores restos (empate pela
+chave, determinístico; previsto zero divide por igual), de modo que a soma bate
+exatamente com o total; grava `realAmount` e trava. Idempotente. A conta
+conciliada não aceita mais mudança de valor, status ou vencimento nem exclusão.
+
+**Painel** (Configurações → Precifica → Custos externos): seletor de
+competência, previsto × real × diferença (R$ e %), status e as linhas com dias
+ativos/OFF, custo unitário congelado, previsto e real rateado. Real não
+conciliado aparece como "Não conciliado", nunca zero. Margem completa é do 4D.3.
+
+**Pendências/limites:** o histórico de vínculo só existe de agora em diante; o
+que veio antes é estimado pela linha de `ClientIntegration` (um desvínculo
+seguido de novo vínculo ANTES do histórico não é recuperável e conta como
+vinculado, marcado estimado). Competência fechada/conciliada só muda por
+processo explícito de reabertura (não existe ainda).
 
 ## Fora deste PR (fases seguintes, separadas)
 

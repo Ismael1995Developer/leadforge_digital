@@ -7,6 +7,7 @@ import { createDealSchema } from "@/lib/crm/validation";
 import {
   DEAL_TEMPERATURES,
   DEAL_TEMPERATURE_LABELS,
+  DEAL_SOURCE_OPTIONS,
   type DealTemperature,
   type DealDTO,
 } from "@/lib/crm/types";
@@ -122,6 +123,7 @@ export function DealForm({
   const [objections, setObjections] = useState<CrmCatalogItemDTO[]>([]);
   const [lossReasons, setLossReasons] = useState<CrmCatalogItemDTO[]>([]);
   const [tags, setTags] = useState<CrmCatalogItemDTO[]>([]);
+  const [comboNames, setComboNames] = useState<string[]>([]);
 
   const {
     register,
@@ -200,6 +202,14 @@ export function DealForm({
       })
       .catch(() => {});
 
+    fetch("/api/painel/combos?status=ACTIVE")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.combos) {
+          setComboNames(j.combos.map((c: { name: string }) => c.name));
+        }
+      })
+      .catch(() => {});
     fetch("/api/painel/crm/catalogo?kind=OBJECTION")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
@@ -236,6 +246,13 @@ export function DealForm({
     const bMatch = clientId && b.clientId === clientId ? 0 : 1;
     return aMatch - bMatch || a.name.localeCompare(b.name);
   });
+
+  // Valor já gravado fora da lista (texto livre antigo, combo arquivado)
+  // continua selecionável: o seletor nunca apaga o que está salvo.
+  const withCurrent = (options: readonly string[], current?: string | null) =>
+    current && !options.includes(current) ? [current, ...options] : options;
+  const sourceOptions = withCurrent(DEAL_SOURCE_OPTIONS, initial?.source);
+  const interestOptions = withCurrent(comboNames, initial?.interest);
 
   const toggleTag = (name: string) => {
     const current = selectedTags ?? [];
@@ -443,11 +460,21 @@ export function DealForm({
             <label className={labelCls} htmlFor="source">
               Origem
             </label>
-            <input
-              id="source"
-              className={inputCls}
-              placeholder="indicação, site, prospecção..."
-              {...register("source")}
+            <Controller
+              control={control}
+              name="source"
+              render={({ field }) => (
+                <select id="source" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Sem origem definida
+                  </option>
+                  {sourceOptions.map((s) => (
+                    <option key={s} value={s} className="bg-navy-950">
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              )}
             />
           </div>
         </div>
@@ -468,11 +495,21 @@ export function DealForm({
             <label className={labelCls} htmlFor="interest">
               Interesse (combo/serviço)
             </label>
-            <input
-              id="interest"
-              className={inputCls}
-              placeholder="Ex.: Combo Presença Digital"
-              {...register("interest")}
+            <Controller
+              control={control}
+              name="interest"
+              render={({ field }) => (
+                <select id="interest" className={inputCls} {...field}>
+                  <option value="" className="bg-navy-950">
+                    Sem interesse definido
+                  </option>
+                  {interestOptions.map((n) => (
+                    <option key={n} value={n} className="bg-navy-950">
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              )}
             />
           </div>
         </div>

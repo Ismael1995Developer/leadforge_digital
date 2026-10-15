@@ -72,3 +72,37 @@ def test_erro_de_servidor_no_heartbeat_continua_sendo_httperror():
     api = client_com(lambda request: httpx.Response(500, json={}))
     with pytest.raises(httpx.HTTPError):
         api.heartbeat("job-1")
+
+
+def test_heartbeat_por_tempo_e_nao_por_empresa():
+    agora = [0.0]
+    batidas = []
+
+    def beat():
+        batidas.append(agora[0])
+        return False
+
+    hb = worker.ThrottledHeartbeat(beat, 15, clock=lambda: agora[0])
+
+    hb()  # primeira sempre bate
+    agora[0] = 5
+    hb()
+    agora[0] = 14.9
+    hb()
+    agora[0] = 15
+    hb()
+    agora[0] = 20
+    hb()
+
+    assert batidas == [0.0, 15]
+
+
+def test_heartbeat_repassa_pedido_de_cancelamento_e_job_que_sumiu():
+    hb = worker.ThrottledHeartbeat(lambda: True, 15, clock=lambda: 0.0)
+    assert hb() is True
+
+    def sumiu():
+        raise ScrapeAborted("heartbeat respondeu 409")
+
+    with pytest.raises(ScrapeAborted):
+        worker.ThrottledHeartbeat(sumiu, 15, clock=lambda: 0.0)()

@@ -10,6 +10,19 @@ import type { PipelineDTO } from "./pipelines/types";
 
 export type { DealStage, DealTemperature };
 
+/** Origens oferecidas no formulário do negócio. `Deal.source` segue texto
+ *  livre no backend (valores antigos e importações continuam válidos). */
+export const DEAL_SOURCE_OPTIONS = [
+  "Indicação",
+  "Site",
+  "Prospecção",
+  "Instagram",
+  "WhatsApp",
+  "Google",
+  "Evento",
+  "Outro",
+] as const;
+
 export const DEAL_TEMPERATURES: DealTemperature[] = ["COLD", "WARM", "HOT"];
 
 export const DEAL_TEMPERATURE_LABELS: Record<DealTemperature, string> = {

@@ -19,7 +19,7 @@ import socket
 import threading
 import time
 import uuid
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import httpx
 from playwright.sync_api import sync_playwright
@@ -41,6 +41,11 @@ POLL_INTERVAL_SECONDS = float(
     os.environ.get("PROSPECT_WORKER_POLL_INTERVAL_SECONDS", "5")
 )
 HEADLESS = os.environ.get("PROSPECT_WORKER_HEADLESS", "true").lower() != "false"
+# Heartbeat por TEMPO, não por empresa: cada um é uma chamada HTTP e uma linha
+# no banco. Um pedido de cancelamento (ou job expirado) é visto em até isto.
+HEARTBEAT_INTERVAL_SECONDS = max(
+    1.0, float(os.environ.get("PROSPECT_WORKER_HEARTBEAT_SECONDS", "15"))
+)
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -157,6 +162,29 @@ class ApiClient:
         resp.raise_for_status()
 
 
+class ThrottledHeartbeat:
+    """Chama `beat` no máximo uma vez a cada `interval` segundos; entre uma e
+    outra responde "sem cancelamento". A primeira chamada sempre bate."""
+
+    def __init__(
+        self,
+        beat: Callable[[], bool],
+        interval: float,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self._beat = beat
+        self._interval = interval
+        self._clock = clock
+        self._last: Optional[float] = None
+
+    def __call__(self) -> bool:
+        now = self._clock()
+        if self._last is not None and now - self._last < self._interval:
+            return False
+        self._last = now
+        return self._beat()
+
+
 def run_job(api: ApiClient, browser, job: Dict) -> None:
     job_id = job["id"]
     created_count = 0
@@ -184,15 +212,17 @@ def run_job(api: ApiClient, browser, job: Dict) -> None:
         merged_count += merged
         return created + merged > 0
 
-    def should_cancel() -> bool:
+    def heartbeat() -> bool:
         try:
             return api.heartbeat(job_id)
         except httpx.HTTPError as exc:
             # Falha de REDE no heartbeat não derruba a coleta em andamento —
-            # só tenta de novo na próxima empresa. Job que não é mais deste
+            # só tenta de novo no próximo intervalo. Job que não é mais deste
             # worker (404/409) já saiu como ScrapeAborted, sem passar aqui.
             logger.warning("Heartbeat falhou para job %s: %s", job_id, exc)
             return False
+
+    should_cancel = ThrottledHeartbeat(heartbeat, HEARTBEAT_INTERVAL_SECONDS)
 
     context = browser.new_context(
         viewport={"width": 1280, "height": 720},

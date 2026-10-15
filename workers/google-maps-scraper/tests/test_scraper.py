@@ -73,3 +73,55 @@ def test_normalize_phone_strips_formatting():
 def test_normalize_phone_handles_missing():
     assert normalize_phone(None) is None
     assert normalize_phone("") is None
+
+
+def test_should_skip_hosts_compartilhados_sem_visitar():
+    """Etapa 4 (velocidade): wa.me, link na bio, perfil do Google e
+    encurtador não são o site da empresa — visitar custava até 15 s."""
+    for site in (
+        "https://wa.me/5584999999999",
+        "https://api.whatsapp.com/send?phone=5584999999999",
+        "https://linktr.ee/autoescola",
+        "https://g.page/r/abc123",
+        "https://sites.google.com/view/clinica",
+        "https://bit.ly/abc",
+        "https://www.doctoralia.com.br/clinica-x",
+        "https://m.facebook.com/salao",
+    ):
+        assert should_skip_email_extraction(site) is True, site
+
+
+def test_should_skip_casa_por_host_nunca_por_trecho_de_texto():
+    # "x.com" está na lista; fox.com.br e box.com.br não podem casar com ele.
+    assert should_skip_email_extraction("https://fox.com.br") is False
+    assert should_skip_email_extraction("https://www.box.com.br/contato") is False
+    assert should_skip_email_extraction("https://x.com/empresa") is True
+    # "www." só sai do começo do host.
+    assert should_skip_email_extraction("https://awww.com.br") is False
+
+
+class _PaginaFalsa:
+    def __init__(self, aparece: bool):
+        self.aparece = aparece
+        self.chamadas = []
+
+    def wait_for_selector(self, selector, timeout, state):
+        self.chamadas.append((selector, timeout, state))
+        if not self.aparece:
+            raise TimeoutError("nada apareceu")
+
+
+def test_wait_for_selector_espera_todos_numa_espera_so():
+    """Antes: um seletor por vez, cada um com o timeout inteiro (até 30 s
+    por ficha com dois seletores mortos). Agora uma espera só."""
+    from scraper import wait_for_selector
+
+    pagina = _PaginaFalsa(aparece=True)
+    assert wait_for_selector(pagina, ["h1.DUwDvf", "h1.fontHeadlineLarge", "h1"], 10_000)
+    assert pagina.chamadas == [
+        ("h1.DUwDvf, h1.fontHeadlineLarge, h1", 10_000, "visible")
+    ]
+
+    pagina = _PaginaFalsa(aparece=False)
+    assert wait_for_selector(pagina, ["a", "b"], 10_000) is False
+    assert len(pagina.chamadas) == 1

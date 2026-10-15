@@ -298,6 +298,18 @@ significa job que não é mais do worker (expirado pelo reaper ou reivindicado
 por outro) e vira `ScrapeAborted`: a coleta para na hora, sem reportar, e a
 fila anda — antes o worker seguia coletando num job já expirado.
 
+**Velocidade do worker (2026-10-06).** Heartbeat por tempo
+(`PROSPECT_WORKER_HEARTBEAT_SECONDS`, padrão 15 s), não mais uma chamada HTTP
+e uma linha de evento por empresa. A espera por seletor (`wait_for_selector`)
+virou uma espera só pela lista inteira — antes cada seletor tinha o timeout
+completo em sequência, e uma classe do Google trocada custava 10–20 s por
+ficha. "Site" em host compartilhado (WhatsApp, link na bio, perfil do Google,
+encurtador, agregador — mesma lista de `company-identity.ts`, casando por
+host) não é mais visitado, e saiu a pausa fixa de 2 s depois da visita ao
+site (o ritmo do Maps já é o `DELAY_BETWEEN_BUSINESS`). A concorrência
+continua 1 job por vez (`PROSPECT_WORKER_CONCURRENCY` e
+`PROSPECT_SCRAPE_MAX_CONCURRENT_PER_TENANT`); subir exige folga de RAM na VPS.
+
 O ambiente reproduzível está em `docker-compose.local.yml`, com bancos
 separados `leadforge_local` e `leadforge_test`, credenciais locais geradas e
 worker sem acesso ao banco. Veja `docs/prospect-local.md`.

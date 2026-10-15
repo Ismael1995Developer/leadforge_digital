@@ -37,6 +37,7 @@ export const CLOSURE_REASON_LABELS: Record<TicketClosureReason, string> = {
   REQUESTER_ACCEPTED: "Solicitante confirmou",
   NO_REQUESTER_RESPONSE: "Sem resposta no prazo",
   MANAGER_DECISION: "Decisão do gestor",
+  CONVERTED_TO_PROJECT: "Convertido em projeto",
 };
 
 export const CLOSURE_CYCLE_STATUS_LABELS: Record<

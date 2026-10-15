@@ -31,6 +31,7 @@ export interface BillableRateDTO {
   space: string;
   scope: BillableRateScope;
   taskId: string | null;
+  projectPlanId: string | null;
   contractId: string | null;
   clientId: string | null;
   userId: string | null;

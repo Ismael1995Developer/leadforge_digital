@@ -127,7 +127,6 @@ export default async function EncerramentoPage({
           </p>
           <p className="mt-2 text-[11px] text-navy-100/40">
             Concluído em {formatClosureDate(r.completedAt)}
-            {r.assigneeName ? ` · ${r.assigneeName}` : ""}
           </p>
         </div>
       ))}

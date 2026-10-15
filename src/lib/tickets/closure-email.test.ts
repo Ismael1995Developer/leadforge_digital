@@ -136,3 +136,11 @@ describe("aviso interno de contestação", () => {
     expect(html).toContain("classificação financeira não mudou");
   });
 });
+
+describe("confidencialidade da execução", () => {
+  it("o e-mail ao solicitante nunca traz o responsável pela tarefa", () => {
+    const { html } = confirmation();
+    expect(html).not.toContain("Responsável");
+    expect(html).not.toContain("Ana ");
+  });
+});

@@ -19,6 +19,11 @@ import {
 } from "@/lib/relatorios/report-email";
 import { renderReportPdf } from "@/lib/relatorios/report-pdf";
 import { reportEmailBodySchema } from "@/lib/relatorios/validation";
+import {
+  externalRecipients,
+  INTERNAL_REPORT_RECIPIENTS_MESSAGE,
+  isInternalOnlyReport,
+} from "@/lib/relatorios/recipients";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,6 +72,16 @@ export async function POST(req: NextRequest) {
     }
 
     const to = [...new Set(recipients)];
+    // Relatório com executor/colaborador só vai a usuário da equipe.
+    if (isInternalOnlyReport(tipo)) {
+      const outside = await externalRecipients(ctx.tenantId, to);
+      if (outside.length > 0) {
+        return NextResponse.json(
+          { error: INTERNAL_REPORT_RECIPIENTS_MESSAGE },
+          { status: 403 },
+        );
+      }
+    }
     const snapshot = await buildReportSnapshot(tipo, ctx, filters);
     const senderName = me.name?.trim() || "Equipe";
     const attachments = attachPdf

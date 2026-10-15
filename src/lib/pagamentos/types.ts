@@ -115,3 +115,15 @@ export interface PaymentGateway {
    *  diferente). */
   cancelPayment(externalId: string): Promise<PaymentResult>;
 }
+
+/**
+ * Pagamentos do gateway ainda SEM desfecho (podem virar `approved`). Quem
+ * decide cancelar/estornar uma fatura precisa tratá-los como "dinheiro a
+ * caminho" — olhar só `pending` deixa passar `in_process`/`authorized`.
+ */
+export const IN_FLIGHT_PAYMENT_STATUSES: readonly PaymentStatus[] = [
+  "pending",
+  "in_process",
+  "authorized",
+  "in_mediation",
+];

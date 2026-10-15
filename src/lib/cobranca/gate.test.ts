@@ -1,5 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { estadoCobranca, type CobrancaStateInput } from "./gate";
+import {
+  estadoCobranca,
+  hasPartialPayment,
+  type CobrancaStateInput,
+} from "./gate";
+
+describe("hasPartialPayment — checkout não cobra de novo o que já foi recebido", () => {
+  it("sem valor pago ou zero não é parcial", () => {
+    expect(hasPartialPayment(null)).toBe(false);
+    expect(hasPartialPayment(undefined)).toBe(false);
+    expect(hasPartialPayment(0)).toBe(false);
+  });
+
+  it("qualquer valor positivo (inclusive Decimal) é parcial", () => {
+    expect(hasPartialPayment(47.5)).toBe(true);
+    expect(hasPartialPayment({ toString: () => "123.45" })).toBe(true);
+  });
+});
 
 function invoice(
   overrides: Partial<CobrancaStateInput> = {},

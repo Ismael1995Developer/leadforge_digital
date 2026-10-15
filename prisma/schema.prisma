@@ -1414,6 +1414,9 @@ model LaborCostRate {
 
 enum BillableRateScope {
   TASK
+  /// Taxa específica do PROJETO (ProjectPlan): vale sobre contrato, cliente e
+  /// colaborador — taxa de colaborador nunca substitui a do projeto.
+  PROJECT
   CONTRACT
   CLIENT
   USER_SPACE
@@ -1440,10 +1443,11 @@ model BillableRate {
   space    String
   scope    BillableRateScope
 
-  taskId     String?
-  contractId String?
-  clientId   String?
-  userId     String? // só quando scope = USER_SPACE
+  taskId        String?
+  projectPlanId String? // só quando scope = PROJECT
+  contractId    String?
+  clientId      String?
+  userId        String? // só quando scope = USER_SPACE
 
   billableCentsPerHour Int
 
@@ -1456,12 +1460,14 @@ model BillableRate {
   // Restrict (Fase 9.3B hardening) — nunca Cascade: apagar a Task/Contract/
   // Client/User de origem não pode apagar silenciosamente uma taxa faturável
   // configurada. Bloqueia o delete até a rate ser removida explicitamente.
-  task     Task?     @relation(fields: [taskId], references: [id], onDelete: Restrict)
-  contract Contract? @relation(fields: [contractId], references: [id], onDelete: Restrict)
-  client   Client?   @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  user     User?     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  task        Task?        @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  projectPlan ProjectPlan? @relation(fields: [projectPlanId], references: [id], onDelete: Restrict)
+  contract    Contract?    @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  client      Client?      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, space, scope, taskId, effectiveFrom])
+  @@index([tenantId, space, scope, projectPlanId, effectiveFrom], map: "BillableRate_project_rate_idx")
   @@index([tenantId, space, scope, contractId, effectiveFrom])
   @@index([tenantId, space, scope, clientId, effectiveFrom])
   @@index([tenantId, space, scope, userId, effectiveFrom])
@@ -3990,6 +3996,9 @@ enum TicketClosureReason {
   REQUESTER_ACCEPTED
   NO_REQUESTER_RESPONSE
   MANAGER_DECISION
+  /// Encerrado porque virou projeto (`ProjectPlan.originTicketId`): R$ 0 como
+  /// chamado; as horas passam a ser cobradas como horas do projeto.
+  CONVERTED_TO_PROJECT
 }
 
 enum TicketManagerDecision {
@@ -4900,6 +4909,7 @@ model ProjectPlan {
   /// BACKLOG, e nunca classifica bug/melhoria nem mexe em faturabilidade.
   /// `@unique`: um chamado origina no máximo um projeto — é também o que
   /// impede o duplo clique de criar dois projetos do mesmo chamado.
+  billableRates           BillableRate[]
   originTicketId          String?            @unique
   originTicket            Ticket?            @relation("ProjectPlanOriginTicket", fields: [originTicketId], references: [id], onDelete: SetNull)
   name                    String

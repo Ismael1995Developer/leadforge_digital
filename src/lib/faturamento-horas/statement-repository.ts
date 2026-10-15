@@ -8,6 +8,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { findInternalTermLeaks } from "./internal-terms";
 import { BadRequestError } from "@/lib/api-errors";
 import { isRateActiveAt } from "@/lib/jornada/finance/repository";
 import { valuateEntry } from "@/lib/jornada/finance/valuation";
@@ -30,6 +31,8 @@ export interface ClientStatementResult {
   run: BillingRunDetailDTO;
   statement: ClientStatement;
   html: string;
+  /** Categorias de termo interno achadas em texto livre (nunca o texto). */
+  internalTermHits: string[];
 }
 
 export async function loadClientStatement(
@@ -88,7 +91,25 @@ export async function loadClientStatement(
     brandName: getSpace(scope.space).name,
     greetingName: run.clientName,
   });
-  return { run, statement, html };
+
+  // Texto livre que vai ao cliente: nada de IA/agente/executor. Nomes a
+  // evitar = quem executou as linhas + agentes de IA do tenant.
+  const agents = await prisma.user.findMany({
+    where: {
+      kind: "AI",
+      tenantMemberships: { some: { tenantId: scope.tenantId } },
+    },
+    select: { name: true },
+  });
+  const internalTermHits = findInternalTermLeaks(
+    [
+      ...plans.map((p) => p.name),
+      ...tickets.flatMap((t) => [t.subject ?? "", t.protocol ?? ""]),
+      ...tasks.map((t) => t.title),
+    ],
+    [...agents.map((a) => a.name), ...lines.map((l) => l.performerName ?? "")],
+  );
+  return { run, statement, html, internalTermHits };
 }
 
 /** Custo de cada linha de tempo pela mesma apuração da Jornada. */

@@ -111,6 +111,7 @@ import {
 } from "./task-closure";
 import {
   applyManualStatusTransition,
+  CONVERTED_TICKET_MESSAGE,
   listTicketClosureCycles,
   lockTicketClosure,
   supersedeAwaitingClosure,
@@ -608,6 +609,9 @@ export async function createAdditionalTicketTask(
     });
 
     const reopen = isTicketResolvedStatus(ticket.status);
+    if (reopen && ticket.closureReason === "CONVERTED_TO_PROJECT") {
+      throw new ConflictError(CONVERTED_TICKET_MESSAGE);
+    }
     if (reopen) {
       // Trabalho novo antes da resposta do solicitante: o pedido aberto deixa
       // de valer; de CLOSED, o encerramento anterior sai da projeção (o ciclo

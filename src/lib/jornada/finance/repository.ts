@@ -35,7 +35,7 @@ import type {
   LaborCostRate,
   BillableRate,
 } from "@prisma/client";
-import { ConflictError } from "@/lib/api";
+import { ConflictError, NotFoundError } from "@/lib/api";
 import { logInfo } from "@/lib/observability/logger";
 import type {
   LaborCostRateDTO,
@@ -72,6 +72,7 @@ function toBillableRateDTO(row: BillableRate): BillableRateDTO {
     space: row.space,
     scope: row.scope,
     taskId: row.taskId,
+    projectPlanId: row.projectPlanId,
     contractId: row.contractId,
     clientId: row.clientId,
     userId: row.userId,
@@ -230,6 +231,7 @@ function billableScopeId(input: {
   scope: BillableRateScope;
   space: string;
   taskId?: string | null;
+  projectPlanId?: string | null;
   contractId?: string | null;
   clientId?: string | null;
   userId?: string | null;
@@ -237,6 +239,8 @@ function billableScopeId(input: {
   switch (input.scope) {
     case "TASK":
       return input.taskId as string;
+    case "PROJECT":
+      return input.projectPlanId as string;
     case "CONTRACT":
       return input.contractId as string;
     case "CLIENT":
@@ -257,6 +261,8 @@ function billableScopeWhere(
   switch (scope) {
     case "TASK":
       return { ...base, taskId: scopeId };
+    case "PROJECT":
+      return { ...base, projectPlanId: scopeId };
     case "CONTRACT":
       return { ...base, contractId: scopeId };
     case "CLIENT":
@@ -271,6 +277,7 @@ function billableScopeWhere(
       return {
         ...base,
         taskId: null,
+        projectPlanId: null,
         contractId: null,
         clientId: null,
         userId: null,
@@ -292,6 +299,17 @@ export async function setBillableRate(
 
   return prisma.$transaction(async (tx) => {
     await acquireBillableRateLock(tx, space, scope, scopeId);
+
+    // O projeto precisa ser DESTE tenant e espaço: nunca grava taxa de
+    // projeto alheio (a FK sozinha só prova que o id existe).
+    if (scope === "PROJECT") {
+      const plan = await tx.projectPlan.findFirst({
+        where: { id: scopeId, tenantId: TENANT_ID, space, deletedAt: null },
+        select: { id: true },
+      });
+      if (!plan)
+        throw new NotFoundError("Projeto não encontrado neste espaço.");
+    }
 
     // Sob lock: TODAS as vigências (abertas ou já encerradas) do escopo que
     // intersectam [effectiveFrom, +∞) — mesma lógica de setLaborCostRate.
@@ -326,6 +344,7 @@ export async function setBillableRate(
         space,
         scope,
         taskId: input.taskId ?? null,
+        projectPlanId: input.projectPlanId ?? null,
         contractId: input.contractId ?? null,
         clientId: input.clientId ?? null,
         userId: input.userId ?? null,
@@ -358,7 +377,7 @@ export async function setBillableRate(
 
 /**
  * Resolve o valor faturável/hora vigente em `at`, na hierarquia Task >
- * Contract > Client > User+Space > Space — para no primeiro nível que tiver
+ * Project > Contract > Client > User+Space > Space — para no primeiro nível que tiver
  * uma vigência ativa. `projectName` (Task) NUNCA entra aqui: não é chave
  * financeira, é rótulo livre.
  *
@@ -372,12 +391,14 @@ export async function resolveBillableRate(params: {
   space: string;
   at: Date;
   taskId?: string | null;
+  projectPlanId?: string | null;
   contractId?: string | null;
   clientId?: string | null;
   userId?: string | null;
 }): Promise<BillableRateResolution | null> {
   const levels: Array<{ scope: BillableRateScope; scopeId: string | null }> = [
     { scope: "TASK", scopeId: params.taskId ?? null },
+    { scope: "PROJECT", scopeId: params.projectPlanId ?? null },
     { scope: "CONTRACT", scopeId: params.contractId ?? null },
     { scope: "CLIENT", scopeId: params.clientId ?? null },
     { scope: "USER_SPACE", scopeId: params.userId ?? null },

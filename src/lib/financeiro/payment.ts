@@ -168,3 +168,62 @@ export function combinePaymentTotals(
   }
   return totals;
 }
+
+/**
+ * Situação financeira DERIVADA de um lançamento a receber — sem coluna nova.
+ * É a leitura única para relatórios, prévias de cobrança e consolidação:
+ *
+ * - `PAID` / `CANCELLED` / `CONSOLIDATED`: terminais (consolidada = dívida
+ *   transferida para outra fatura, nunca mais exigível aqui);
+ * - `PARTIAL`: PENDING com parte paga (`overdue` diz se também venceu);
+ * - `OVERDUE`: PENDING, nada pago, vencimento anterior a hoje;
+ * - `AWAITING_PAYMENT`: PENDING dentro do prazo.
+ *
+ * `dueDate` e `now` comparam por DIA (mesma convenção do restante do
+ * financeiro): vence "ontem" ou antes; hoje ainda está no prazo.
+ */
+export type InvoiceFinancialState =
+  | "AWAITING_PAYMENT"
+  | "OVERDUE"
+  | "PARTIAL"
+  | "PAID"
+  | "CANCELLED"
+  | "CONSOLIDATED";
+
+export interface InvoiceFinancialFacts extends PaymentFacts {
+  dueDate: Date;
+  /** Dívida transferida para outra fatura (consolidação aprovada). */
+  consolidated?: boolean;
+}
+
+export interface InvoiceFinancialView {
+  state: InvoiceFinancialState;
+  /** PENDING com vencimento anterior a hoje (vale também para parcial). */
+  overdue: boolean;
+  paidAmount: number;
+  remaining: number;
+}
+
+export function invoiceFinancialState(
+  i: InvoiceFinancialFacts,
+  now: Date,
+): InvoiceFinancialView {
+  const paidAmount = paidValueOf(i);
+  const remaining = remainingOf(i);
+  if (i.consolidated) {
+    return { state: "CONSOLIDATED", overdue: false, paidAmount, remaining: 0 };
+  }
+  if (i.status === "PAID") {
+    return { state: "PAID", overdue: false, paidAmount, remaining: 0 };
+  }
+  if (i.status === "CANCELLED") {
+    return { state: "CANCELLED", overdue: false, paidAmount, remaining: 0 };
+  }
+  const overdue = toDateInputValue(i.dueDate) < toDateInputValue(now);
+  const state: InvoiceFinancialState = isPartial(i)
+    ? "PARTIAL"
+    : overdue
+      ? "OVERDUE"
+      : "AWAITING_PAYMENT";
+  return { state, overdue, paidAmount, remaining };
+}

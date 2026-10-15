@@ -107,3 +107,27 @@ describe("POST /api/painel/tarefas/[id]/timer/start", () => {
     });
   });
 });
+
+describe("POST /api/painel/tarefas/[id]/timer/start — executor pelo servidor", () => {
+  it("chave de agente grava AI mesmo pedindo HUMAN", async () => {
+    requireAuthMock.mockResolvedValue({
+      id: "agente-1",
+      role: "colaborador",
+      via: "api-key",
+    });
+    await POST(req({ executor: "HUMAN" }), {
+      params: Promise.resolve({ id: "task-1" }),
+    });
+    expect(startMock).toHaveBeenCalledWith("task-1", "agente-1", "AI");
+  });
+
+  it("chave de agente sem executor também grava AI", async () => {
+    requireAuthMock.mockResolvedValue({
+      id: "agente-1",
+      role: "colaborador",
+      via: "api-key",
+    });
+    await POST(req({}), { params: Promise.resolve({ id: "task-1" }) });
+    expect(startMock).toHaveBeenCalledWith("task-1", "agente-1", "AI");
+  });
+});

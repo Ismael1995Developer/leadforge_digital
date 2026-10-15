@@ -86,6 +86,10 @@ interface TicketRef {
   protocol: string | null;
 }
 
+/** Chamado convertido não reabre: o trabalho novo vai para o projeto. */
+export const CONVERTED_TICKET_MESSAGE =
+  "Este chamado foi convertido em projeto e não pode ser reaberto. Registre o trabalho novo no projeto.";
+
 export async function lockTicketClosure(
   tx: Tx,
   ticketId: string,
@@ -299,7 +303,10 @@ export async function supersedeAwaitingClosure(
  */
 export async function applyManualStatusTransition(
   tx: Tx,
-  existing: TicketRef & { status: TicketStatus },
+  existing: TicketRef & {
+    status: TicketStatus;
+    closureReason?: TicketClosureReason | null;
+  },
   next: TicketStatus,
   opts: { actorId?: string | null; now: Date },
 ): Promise<{
@@ -317,6 +324,9 @@ export async function applyManualStatusTransition(
     });
   }
   if (existing.status === "CLOSED") {
+    if (existing.closureReason === "CONVERTED_TO_PROJECT") {
+      throw new ConflictError(CONVERTED_TICKET_MESSAGE);
+    }
     data.closedAt = null;
     data.closureReason = null;
     await trail(
@@ -417,7 +427,12 @@ export async function peekClosureToken(
       protocol: displayProtocol(row.ticket),
       subject: row.ticket.subject?.trim() || row.ticket.type,
       requestSummary: requestSummaryOf(row.ticket.description),
-      reports: parseReportSnapshot(row.reportSnapshot),
+      // Responsável é dado interno: nunca vai ao solicitante (política de
+      // confidencialidade da execução). O snapshot histórico segue intacto.
+      reports: parseReportSnapshot(row.reportSnapshot).map((r) => ({
+        ...r,
+        assigneeName: null,
+      })),
       requestedAt: row.requestedAt.toISOString(),
       deadlineAt: row.deadlineAt ? row.deadlineAt.toISOString() : null,
     },
@@ -757,6 +772,133 @@ export async function decideClosureAsManager(input: {
       ticketId: ticket.id,
       cycleId,
       closedAt: now,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Conversão do chamado em projeto
+// ---------------------------------------------------------------------------
+
+export type ConvertToProjectOutcome =
+  | { outcome: "CONVERTED"; ticketId: string; projectPlanId: string }
+  | { outcome: "ALREADY_CONVERTED"; ticketId: string; projectPlanId: string };
+
+/**
+ * Encerra o chamado como `CONVERTED_TO_PROJECT`. Exige que o projeto de
+ * origem (`ProjectPlan.originTicketId`) já exista, no mesmo tenant, espaço e
+ * cliente.
+ *
+ * Efeito financeiro (feito na LEITURA, em `faturamento-horas/collect.ts`,
+ * sem reescrever nenhuma sessão): o chamado fica R$ 0 como chamado e as
+ * sessões ainda NÃO faturadas passam a ser horas do projeto, com a taxa e a
+ * modalidade do projeto e competência pela data de cada sessão. Sessão já
+ * faturada continua faturada — a correção dela é o estorno do fechamento.
+ *
+ * Idempotente (repetir devolve `ALREADY_CONVERTED`) e serializado pela mesma
+ * trava de encerramento do chamado. Autorização (papel) é da rota.
+ */
+export async function convertTicketToProject(input: {
+  ticketId: string;
+  space: string;
+  actorId: string;
+  now?: Date;
+}): Promise<ConvertToProjectOutcome> {
+  const now = input.now ?? new Date();
+  return prisma.$transaction(async (tx): Promise<ConvertToProjectOutcome> => {
+    await lockTicketClosure(tx, input.ticketId);
+    const ticket = await tx.ticket.findFirst({
+      where: {
+        id: input.ticketId,
+        tenantId: TICKETS_TENANT_ID,
+        space: input.space,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        space: true,
+        code: true,
+        protocol: true,
+        status: true,
+        clientId: true,
+        closureReason: true,
+      },
+    });
+    if (!ticket) throw new NotFoundError("Chamado não encontrado");
+
+    const plan = await tx.projectPlan.findFirst({
+      where: {
+        originTicketId: ticket.id,
+        tenantId: ticket.tenantId,
+        space: ticket.space,
+        deletedAt: null,
+      },
+      select: { id: true, clientId: true },
+    });
+
+    if (
+      ticket.status === "CLOSED" &&
+      ticket.closureReason === "CONVERTED_TO_PROJECT"
+    ) {
+      if (!plan) throw new ConflictError("Projeto de origem não encontrado.");
+      return {
+        outcome: "ALREADY_CONVERTED",
+        ticketId: ticket.id,
+        projectPlanId: plan.id,
+      };
+    }
+    if (ticket.status === "CLOSED" || ticket.status === "CANCELLED") {
+      throw new ConflictError(
+        "O chamado já está encerrado ou cancelado e não pode ser convertido.",
+      );
+    }
+    if (!plan) {
+      throw new ConflictError(
+        "Crie o projeto a partir deste chamado antes de convertê-lo.",
+      );
+    }
+    if (!plan.clientId || plan.clientId !== ticket.clientId) {
+      throw new ConflictError(
+        "O projeto de origem precisa ser do mesmo cliente do chamado.",
+      );
+    }
+    await assertTasksAllowClose(tx, ticket);
+
+    if (ticket.status === "RESOLVED") {
+      await supersedeAwaitingClosure(tx, ticket, {
+        reason: "STATUS_CHANGE",
+        actorId: input.actorId,
+      });
+    }
+    // Atualização condicional: duas conversões concorrentes não gravam duas
+    // vezes (a trava já serializa; isto é a segunda proteção).
+    const claimed = await tx.ticket.updateMany({
+      where: {
+        id: ticket.id,
+        status: { in: ["OPEN", "IN_PROGRESS", "WAITING", "RESOLVED"] },
+      },
+      data: {
+        status: "CLOSED",
+        closedAt: now,
+        closureReason: "CONVERTED_TO_PROJECT",
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new ConflictError("O chamado mudou — atualize a tela.");
+    }
+    await trail(
+      tx,
+      ticket,
+      "ticket.closed",
+      `Chamado ${ticket.code} encerrado — ${CLOSURE_REASON_LABELS.CONVERTED_TO_PROJECT.toLowerCase()}.`,
+      { closureReason: "CONVERTED_TO_PROJECT", projectPlanId: plan.id },
+      input.actorId,
+    );
+    return {
+      outcome: "CONVERTED",
+      ticketId: ticket.id,
+      projectPlanId: plan.id,
     };
   });
 }

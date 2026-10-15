@@ -26,6 +26,7 @@ import { maskRecipient } from "@/lib/tickets/communication";
 import { QUEUE_STATUS } from "@/lib/tickets/timeline";
 import { getBillingRun, type BillingActor } from "./repository";
 import { loadClientStatement } from "./statement-repository";
+import { INTERNAL_TERMS_MESSAGE } from "./internal-terms";
 import { statementSubject, type StatementMode } from "./statement";
 import type { HourlyBillingScope } from "./types";
 
@@ -62,7 +63,7 @@ export async function sendClientStatement(
   scheduledFor: string | null;
   recipient: string;
 }> {
-  const { run, statement, html } = await loadClientStatement(
+  const { run, statement, html, internalTermHits } = await loadClientStatement(
     scope,
     id,
     input.mode,
@@ -76,6 +77,9 @@ export async function sendClientStatement(
     throw new ConflictError(
       "O relatório tem inconsistência com o total do fechamento; o envio foi bloqueado.",
     );
+  }
+  if (internalTermHits.length) {
+    throw new ConflictError(INTERNAL_TERMS_MESSAGE);
   }
   const to = await financeRecipient(scope, run.clientId);
   if (!to) {

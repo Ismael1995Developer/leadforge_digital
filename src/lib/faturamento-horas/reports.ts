@@ -398,7 +398,8 @@ async function allTimeSecondsByTask(
     where: {
       tenantId: scope.tenantId,
       space: scope.space,
-      executor: "HUMAN",
+      // HUMAN e AI: o realizado total acompanha o que o fechamento cobra.
+      executor: { in: ["HUMAN", "AI"] },
       taskId: { in: taskIds },
     },
     _sum: { seconds: true },

@@ -42,9 +42,6 @@ export function ticketExecutionCompletedSubject(
 function renderReportBlock(item: TicketExecutionReportItem): string {
   const rows = [
     emailInfoRow("Tarefa", esc(item.taskTitle)),
-    ...(item.assigneeName
-      ? [emailInfoRow("Responsável", esc(item.assigneeName))]
-      : []),
     emailInfoRow("Concluída em", esc(item.completedAtLabel)),
   ].join("");
 

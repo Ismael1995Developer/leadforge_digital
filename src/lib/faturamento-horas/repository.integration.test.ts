@@ -120,6 +120,10 @@ async function ticket(data: {
       requesterEmail: `solicitante-${number}@exemplo.test`,
       clientId: data.clientId,
       billingKind: data.billingKind,
+      // Chamado só cobra encerrado; competência = mês do encerramento.
+      status: "CLOSED",
+      closedAt: new Date("2026-09-28T15:00:00Z"),
+      closureReason: "REQUESTER_ACCEPTED",
       hourlyRateCentsSnapshot: data.rate,
       projectPlanId: data.projectPlanId ?? null,
       estimatedMinutes: data.estimatedMinutes ?? null,

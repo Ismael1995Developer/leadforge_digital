@@ -4,6 +4,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { assertTimeEntryNotFrozen } from "@/lib/faturamento-horas/frozen";
 import { Prisma } from "@prisma/client";
 import type { Task, TimeExecutor, ProjectPlanStageCode } from "@prisma/client";
 import {
@@ -2213,6 +2214,9 @@ export async function updateTimeEntry(
           entry.id,
         );
       }
+
+      // Sessão num fechamento FINALIZED/INVOICED é fato congelado.
+      await assertTimeEntryNotFrozen(tx, { tenantId, entryId });
 
       await tx.taskTimeEntry.update({
         where: { id: entryId },

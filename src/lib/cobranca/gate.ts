@@ -124,6 +124,15 @@ export async function checkPaymentReferenceGate(
   return checkContractBillingGate(invoice.contractId);
 }
 
+/** Recebimento parcial já registrado (`paidAmount` > 0) numa fatura PENDING. */
+export function hasPartialPayment(
+  paidAmount: { toString(): string } | number | null | undefined,
+): boolean {
+  if (paidAmount == null) return false;
+  const value = Number(paidAmount.toString());
+  return Number.isFinite(value) && value > 0;
+}
+
 /**
  * Resolve o contexto financeiro de uma Invoice no checkout público. O token do
  * link é a credencial pública; nenhum campo financeiro enviado pelo navegador
@@ -163,6 +172,7 @@ export async function resolveInvoiceCheckout(
       type: true,
       status: true,
       contractId: true,
+      paidAmount: true,
     },
   });
 
@@ -199,6 +209,18 @@ export async function resolveInvoiceCheckout(
       recognized: true,
       allowed: false,
       reason: "Esta cobrança possui valor inválido.",
+      invoice: null,
+    };
+  }
+  // Link e baixa pelo gateway trabalham com o valor INTEGRAL da fatura. Com
+  // recebimento parcial já registrado, cobrar o valor cheio faria o cliente
+  // pagar de novo a parte já recebida.
+  if (hasPartialPayment(invoice.paidAmount)) {
+    return {
+      recognized: true,
+      allowed: false,
+      reason:
+        "Esta cobrança já tem um pagamento parcial registrado. Entre em contato com o financeiro para o saldo restante.",
       invoice: null,
     };
   }

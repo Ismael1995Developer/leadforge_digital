@@ -13,6 +13,10 @@
 import type {
   ProjectPlanBillingModel,
   TicketBillingKind,
+  TicketClosureReason,
+  TicketStatus,
+  TimeEntryOrigin,
+  TimeExecutor,
 } from "@prisma/client";
 import { BadRequestError } from "@/lib/api-errors";
 import { valuateEntry } from "@/lib/jornada/finance/valuation";
@@ -49,12 +53,23 @@ export interface TimeEntryFact {
   seconds: number;
   regularSeconds: number | null;
   overtimeSeconds: number | null;
+  /** Quem executou. Ausente = HUMAN (chamadores antigos e testes). */
+  executor?: TimeExecutor;
+  /** Origem do registro; só `TIMER` é confiável para sessão de IA. */
+  origin?: TimeEntryOrigin | null;
   /** Projeto/chamado sem Client resolvido. */
   hasClient: boolean;
   /** Só TICKET_TIME. */
   ticket: {
     billingKind: TicketBillingKind;
     hourlyRateCentsSnapshot: number | null;
+    /**
+     * Situação do chamado. Ausente = base legada (por data da sessão, sem
+     * exigir encerramento) — usado só para comparar no dry-run.
+     */
+    status?: TicketStatus;
+    closedAt?: Date | null;
+    closureReason?: TicketClosureReason | null;
   } | null;
   /** Só PROJECT_TIME: taxa resolvida na hierarquia de BillableRate. */
   projectRate: { cents: number; source: RateSource } | null;
@@ -111,6 +126,11 @@ export function priceTimeEntry(fact: TimeEntryFact): PricedTime {
     laborCostCents: cost.laborCostCents,
   };
 
+  // Sessão de IA só conta com origem confiável (cronômetro do servidor).
+  if (fact.executor === "AI" && fact.origin !== "TIMER") {
+    return excluded("AI_ORIGIN_UNTRUSTED", base);
+  }
+
   // A modalidade vem antes de tudo: taxa configurada nunca decide, sozinha,
   // que hora de projeto é cobrável.
   if (fact.sourceType === "PROJECT_TIME") {
@@ -142,6 +162,21 @@ export function priceTimeEntry(fact: TimeEntryFact): PricedTime {
         amountCents: 0,
         nonBillableReason: kind,
       };
+    }
+    // Só chamado ENCERRADO e faturável gera cobrança; a competência é o mês
+    // do `closedAt` (a coleta já trouxe a sessão pelo encerramento).
+    const status = fact.ticket?.status;
+    if (status !== undefined) {
+      if (status === "CANCELLED") return excluded("TICKET_CANCELLED", base);
+      if (status !== "CLOSED") return excluded("TICKET_NOT_CLOSED", base);
+      if (!fact.ticket?.closedAt) {
+        return excluded("TICKET_CLOSED_WITHOUT_DATE", base);
+      }
+      // Convertido: a coleta já o trata como hora de projeto. Chegar aqui
+      // como chamado significa que o projeto de origem não está ativo.
+      if (fact.ticket?.closureReason === "CONVERTED_TO_PROJECT") {
+        return excluded("TICKET_CONVERTED_NO_PROJECT", base);
+      }
     }
     const snapshot = fact.ticket?.hourlyRateCentsSnapshot ?? null;
     rate =

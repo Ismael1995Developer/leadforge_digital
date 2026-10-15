@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyPayment,
   combinePaymentTotals,
+  invoiceFinancialState,
   isFuturePaymentDate,
   isPartial,
   paidValueOf,
@@ -137,5 +138,70 @@ describe("combinePaymentTotals — mesma leitura do DTO, por tipo", () => {
     );
     expect(totals.PAYABLE).toEqual({ open: 692.27, paid: 1005 });
     expect(totals.RECEIVABLE).toEqual({ open: 0, paid: 1000 });
+  });
+});
+
+describe("invoiceFinancialState", () => {
+  const now = new Date("2026-11-10T12:00:00.000Z");
+  const base = {
+    amount: 123.45,
+    paidAmount: null,
+    dueDate: new Date("2026-11-20T12:00:00.000Z"),
+  };
+
+  it("pendente dentro do prazo aguarda pagamento", () => {
+    const v = invoiceFinancialState({ ...base, status: "PENDING" }, now);
+    expect(v).toMatchObject({
+      state: "AWAITING_PAYMENT",
+      overdue: false,
+      remaining: 123.45,
+    });
+  });
+
+  it("vencida sem pagamento é OVERDUE; vencendo hoje ainda não", () => {
+    const venceu = new Date("2026-11-09T12:00:00.000Z");
+    expect(
+      invoiceFinancialState(
+        { ...base, status: "PENDING", dueDate: venceu },
+        now,
+      ).state,
+    ).toBe("OVERDUE");
+    expect(
+      invoiceFinancialState({ ...base, status: "PENDING", dueDate: now }, now)
+        .state,
+    ).toBe("AWAITING_PAYMENT");
+  });
+
+  it("parcial carrega só o saldo e mantém o atraso", () => {
+    const v = invoiceFinancialState(
+      {
+        ...base,
+        status: "PENDING",
+        paidAmount: 47.5,
+        dueDate: new Date("2026-11-01T12:00:00.000Z"),
+      },
+      now,
+    );
+    expect(v).toMatchObject({
+      state: "PARTIAL",
+      overdue: true,
+      paidAmount: 47.5,
+      remaining: 75.95,
+    });
+  });
+
+  it("paga, cancelada e consolidada nunca têm saldo", () => {
+    expect(
+      invoiceFinancialState({ ...base, status: "PAID" }, now),
+    ).toMatchObject({ state: "PAID", remaining: 0, paidAmount: 123.45 });
+    expect(
+      invoiceFinancialState({ ...base, status: "CANCELLED" }, now),
+    ).toMatchObject({ state: "CANCELLED", remaining: 0 });
+    expect(
+      invoiceFinancialState(
+        { ...base, status: "PENDING", consolidated: true },
+        now,
+      ).state,
+    ).toBe("CONSOLIDATED");
   });
 });

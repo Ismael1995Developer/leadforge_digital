@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BadRequestError } from "@/lib/api";
 import {
+  ASSIGNEE_PUBLIC_LABEL,
   COMMUNICATION_BODY_MAX,
   COMMUNICATION_TEMPLATES,
   communicationValues,
@@ -68,7 +69,6 @@ describe("valores", () => {
     });
     expect(v["ticket.reopenSlaDueAt"]).toBe(NOT_AVAILABLE);
     expect(v["ticket.closureReason"]).toBe(NOT_AVAILABLE);
-    expect(v["ticket.assigneeName"]).toBe(NOT_AVAILABLE);
     expect(v["ticket.completionReport"]).toBe(NOT_AVAILABLE);
     expect(v["client.companyName"]).toBe(NOT_AVAILABLE);
   });
@@ -183,5 +183,26 @@ describe("maskRecipient", () => {
     expect(maskRecipient("m@x.io")).toBe("m•••@x.io");
     expect(maskRecipient(null)).toBe(NOT_AVAILABLE);
     expect(maskRecipient("sem-arroba")).toBe(NOT_AVAILABLE);
+  });
+});
+
+describe("confidencialidade da execução", () => {
+  it("o responsável nunca chega ao solicitante, nem em modelo já salvo", () => {
+    const v = communicationValues(CTX);
+    expect(v["ticket.assigneeName"]).toBe(ASSIGNEE_PUBLIC_LABEL);
+    expect(v["ticket.assigneeName"]).not.toContain("Ana");
+    const out = renderCommunication(
+      { subject: "Oi", body: "Responsável: {{ticket.assigneeName}}" },
+      v,
+      LAYOUT,
+    );
+    expect(JSON.stringify(out)).not.toContain("Ana Técnica");
+    expect(JSON.stringify(out)).toContain(ASSIGNEE_PUBLIC_LABEL);
+  });
+
+  it("nenhum modelo padrão cita o responsável", () => {
+    for (const t of COMMUNICATION_TEMPLATES) {
+      expect(t.body).not.toMatch(/assigneeName|Responsável/i);
+    }
   });
 });

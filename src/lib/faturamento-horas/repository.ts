@@ -29,6 +29,7 @@
 import { Prisma } from "@prisma/client";
 import type { BillingRun, BillingLine, BillingRunOrigin } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { IN_FLIGHT_PAYMENT_STATUSES } from "@/lib/pagamentos/types";
 import {
   BadRequestError,
   ConflictError,
@@ -43,6 +44,8 @@ import { getPricingSettings } from "@/lib/precifica/repository";
 import { getSpace, type SpaceId } from "@/lib/spaces/config";
 import type { FinanceAccess } from "@/lib/financeiro/authz";
 import { collectFeeItems, collectTimeItems, type Db } from "./collect";
+import { diffDraftLines, STALE_DRAFT_MESSAGE } from "./draft-staleness";
+import { billingClientLockKey } from "./frozen";
 import {
   MONTHLY_INVOICE_DUE_DAYS,
   localDateAfter,
@@ -86,7 +89,7 @@ export async function lockClient(
   scope: Pick<HourlyBillingScope, "tenantId" | "space">,
   clientId: string,
 ): Promise<void> {
-  const key = `billing-run:${scope.tenantId}:${scope.space}:${clientId}`;
+  const key = billingClientLockKey(scope.tenantId, scope.space, clientId);
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key})::bigint)`;
 }
 
@@ -221,6 +224,8 @@ async function collectForClient(
   scope: HourlyBillingScope,
   clientId: string,
   period: Pick<BillingPeriod, "periodStart" | "periodEnd">,
+  /** Fechamento cujas próprias linhas não contam como "já faturadas". */
+  ownRunId?: string,
 ) {
   const filters = {
     tenantId: scope.tenantId,
@@ -233,6 +238,11 @@ async function collectForClient(
     collectTimeItems(db, filters),
     collectFeeItems(db, filters),
   ]);
+  if (ownRunId) {
+    for (const item of [...timeItems, ...feeItems]) {
+      if (item.claimedRunId === ownRunId) item.claimedRunId = null;
+    }
+  }
   const { lines, warnings } = buildLineDrafts(timeItems, feeItems);
   return { lines, warnings, totals: summarizeLines(lines) };
 }
@@ -293,6 +303,27 @@ export async function previewBillingRun(
     prisma,
     lines.map((l) => l.performedById),
   );
+  // Horas que ficam de fora por falta de vínculo (aviso, nunca cobrança).
+  const dedicated = getSpace(scope.space).clientScope === "DEDICATED_CLIENT";
+  const unlinkedAgg = await prisma.taskTimeEntry.aggregate({
+    where: {
+      tenantId: scope.tenantId,
+      space: scope.space,
+      executor: { in: ["HUMAN", "AI"] },
+      startedAt: { gte: period.periodStart, lt: period.periodEnd },
+      task: {
+        ticketId: null,
+        projectPlanId: null,
+        contractId: null,
+        dealId: null,
+        proposalId: null,
+        deletedAt: null,
+        ...(dedicated ? {} : { clientId: client.id }),
+      },
+    },
+    _count: { _all: true },
+    _sum: { seconds: true },
+  });
   return {
     clientId: client.id,
     clientName: client.companyName,
@@ -303,7 +334,13 @@ export async function previewBillingRun(
     lines: lines.map((l, i) =>
       draftToDTO(l, names, { id: `preview-${i}`, released: false }),
     ),
-    warnings,
+    warnings: {
+      ...warnings,
+      unlinked: {
+        count: unlinkedAgg._count._all,
+        seconds: unlinkedAgg._sum.seconds ?? 0,
+      },
+    },
   };
 }
 
@@ -502,6 +539,34 @@ export async function finalizeBillingRun(
   const head = await loadRun(prisma, scope, id);
   const { run, changed } = await prisma.$transaction(async (tx) => {
     await lockClient(tx, scope, head.clientId);
+
+    // Rascunho desatualizado nunca é finalizado: o que foi congelado precisa
+    // ser o que a coleta gera agora (sessão editada, taxa ou chamado mudou).
+    const draft = await loadRun(tx, scope, id);
+    if (draft.status === "DRAFT") {
+      const stored = await tx.billingLine.findMany({
+        where: { billingRunId: id, releasedAt: null },
+        select: {
+          sourceType: true,
+          sourceId: true,
+          workedSeconds: true,
+          hourlyRateCents: true,
+          amountCents: true,
+          billable: true,
+        },
+      });
+      const { lines: fresh } = await collectForClient(
+        tx,
+        scope,
+        draft.clientId,
+        draft,
+        id,
+      );
+      if (diffDraftLines(stored, fresh).length > 0) {
+        throw new ConflictError(STALE_DRAFT_MESSAGE);
+      }
+    }
+
     const result = await tx.billingRun.updateMany({
       where: {
         id,
@@ -584,7 +649,10 @@ export async function cancelBillingRun(
         );
       }
       const pendingPayment = await tx.payment.findFirst({
-        where: { reference: `invoice:${invoice.id}`, status: "pending" },
+        where: {
+          reference: `invoice:${invoice.id}`,
+          status: { in: [...IN_FLIGHT_PAYMENT_STATUSES] },
+        },
         select: { id: true },
       });
       if (pendingPayment) {

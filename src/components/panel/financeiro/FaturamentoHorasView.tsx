@@ -472,7 +472,8 @@ function Fechamentos({
           </p>
           <Totals t={preview.totals} />
           {(preview.warnings.excluded.length > 0 ||
-            preview.warnings.alreadyBilledCount > 0) && (
+            preview.warnings.alreadyBilledCount > 0 ||
+            (preview.warnings.unlinked?.count ?? 0) > 0) && (
             <div className="my-3 space-y-1 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
               {preview.warnings.excluded.map((w) => (
                 <p key={w.reason} className="flex items-center gap-1.5">
@@ -485,6 +486,15 @@ function Fechamentos({
                 <p>
                   {preview.warnings.alreadyBilledCount} item(ns) do período já
                   estão em outro fechamento ativo.
+                </p>
+              )}
+              {(preview.warnings.unlinked?.count ?? 0) > 0 && (
+                <p className="flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  {preview.warnings.unlinked?.count} apontamento(s),{" "}
+                  {hours(preview.warnings.unlinked?.seconds ?? 0)} em tarefas
+                  sem chamado nem projeto — não são cobrados até serem
+                  vinculados.
                 </p>
               )}
             </div>

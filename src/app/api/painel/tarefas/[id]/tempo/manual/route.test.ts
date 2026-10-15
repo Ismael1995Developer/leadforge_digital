@@ -133,3 +133,18 @@ describe("POST /api/painel/tarefas/[id]/tempo/manual", () => {
     });
   });
 });
+
+describe("POST /api/painel/tarefas/[id]/tempo/manual — chave de agente", () => {
+  it("recusa com 403 e não grava nada", async () => {
+    requireAuthMock.mockResolvedValue({
+      id: "agente-1",
+      role: "colaborador",
+      via: "api-key",
+    });
+    const res = await POST(req(validBody), {
+      params: Promise.resolve({ id: "task-1" }),
+    });
+    expect(res.status).toBe(403);
+    expect(createManualMock).not.toHaveBeenCalled();
+  });
+});

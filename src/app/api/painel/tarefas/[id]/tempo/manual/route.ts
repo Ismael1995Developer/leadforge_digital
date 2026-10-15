@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
+import { ForbiddenError } from "@/lib/api-errors";
 import { createManualTimeEntry } from "@/lib/tarefas/repository";
 import { manualTimeEntrySchema } from "@/lib/tarefas/validation";
 
@@ -22,6 +23,13 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const me = await requireAuth();
+    // Lançamento manual é hora HUMANA justificada por uma pessoa; agente de
+    // IA registra tempo pelo cronômetro (executor AI, definido no servidor).
+    if (me.via === "api-key") {
+      throw new ForbiddenError(
+        "Chave de agente não lança hora manual — use o cronômetro.",
+      );
+    }
     const { id } = await params;
     const body = await req.json();
 

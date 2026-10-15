@@ -5,7 +5,26 @@ cada arquivo; aqui fica o "por quê" e o que ficou de fora.
 
 ## Fonte das horas
 
-- Só `TaskTimeEntry` com `executor = HUMAN` (cronômetro ou lançamento manual).
+- `TaskTimeEntry` com `executor = HUMAN` (cronômetro ou lançamento manual)
+  **ou `AI`** — esta só com `origin = TIMER` (cronômetro do servidor);
+  sessão de IA sem origem confiável sai como `AI_ORIGIN_UNTRUSTED`, visível
+  para revisão. A IA não tem jornada: o tempo todo é hora normal. `SYSTEM` e
+  `MONITORING` nunca são faturáveis. O executor de chamada por chave de API
+  é decidido no servidor (sempre `AI`; `SYSTEM`/`MONITORING` por chave é
+  recusado) — `lib/tarefas/executor.ts`. Detalhes de executor são internos:
+  nunca vão a cliente.
+- **Chamado**: só `CLOSED` + faturável gera cobrança, e a competência é o
+  mês do `closedAt` (todas as sessões ainda não faturadas, de qualquer data).
+  `OPEN`/`IN_PROGRESS`/`WAITING`/`RESOLVED` ficam fora, visíveis como
+  `TICKET_NOT_CLOSED`; `CANCELLED` nunca cobra; `CLOSED` sem `closedAt` é
+  `TICKET_CLOSED_WITHOUT_DATE`. Reabrir apaga `closedAt`, mas o que já foi
+  faturado fica no fechamento; o trabalho novo cobra no novo encerramento.
+- **Chamado convertido em projeto** (`CONVERTED_TO_PROJECT`): R$ 0 como
+  chamado; as sessões ainda não faturadas viram horas do projeto de origem
+  (`ProjectPlan.originTicketId`), pela data da sessão, taxa e modalidade do
+  projeto, com o chamado preservado em `BillingLine.ticketId`. Convertido não
+  reabre. Sessão já faturada continua faturada (correção = estorno).
+- Só `TaskTimeEntry` com `executor = HUMAN` (regra anterior; ver acima).
   `Task.estimatedMinutes`, `Ticket.estimatedMinutes` e
   `ProjectPlan.plannedEstimatedMinutes` aparecem apenas em "estimado ×
   realizado" — nunca somam hora nem viram cobrança.
@@ -60,7 +79,12 @@ Faturamento por horas, com trilha `PROJECT_UPDATED`.
 | Chamado faturável | `Ticket.hourlyRateCentsSnapshot` | congelada na triagem — o valor que o solicitante viu |
 | Chamado não faturável (Beta, garantia, cortesia) | — | hora contada, valor zero, motivo na linha |
 | Chamado sem decisão (`PENDING`) | — | excluído até a triagem decidir |
-| Projeto | `BillableRate` → `PricingSettings.projectHourlyRateCents` → `BillableRate` SPACE | Tarefa > Contrato > Cliente > Colaborador (vigentes no instante da entrada) > **Hora de Projeto** (`PROJECT_DEFAULT`) > valor/hora do espaço legado (`SPACE`) |
+| Projeto | `BillableRate` → `PricingSettings.projectHourlyRateCents` → `BillableRate` SPACE | Tarefa > **Projeto** (`PROJECT`) > Contrato > Cliente > Colaborador (vigentes no instante da entrada) > **Hora de Projeto** (`PROJECT_DEFAULT`) > valor/hora do espaço legado (`SPACE`) |
+
+Taxa de colaborador nunca substitui, em silêncio, a taxa específica do
+projeto. A taxa de projeto é `BillableRate` de escopo `PROJECT` (com
+vigência), gravada por `setBillableRate`, que confere que o projeto é do
+mesmo tenant e espaço.
 
 **Valores padrão independentes** (Configurações → Precificação → Operação →
 "Valores padrão", gravados com `requireFinance("write")` em
@@ -136,6 +160,18 @@ Um fechamento finalizado não é reaberto. Os caminhos são:
    outro fechamento — as fontes voltam a ficar livres.
 4. **Erro depois de pago**: crédito/débito manual fora deste módulo. Um
    ajuste automático (`BillingLine` negativa) **não** foi implementado.
+
+## Integridade da sessão
+
+- Uma sessão fica em **um** fechamento ativo, em qualquer tipo
+  (`BillingLine_active_time_source_key`, `(tenantId, sourceId)` parcial).
+- Sessão em fechamento `FINALIZED`/`INVOICED` não pode ser editada
+  (`faturamento-horas/frozen.ts`, sob a mesma trava do cliente). Em `DRAFT`
+  pode, mas **finalizar** recoleta e compara com as linhas congeladas: se
+  sessão, taxa ou chamado mudaram, 409 "rascunho desatualizado — recalcule".
+- Tarefa sem chamado nem projeto não é cobrada; a prévia avisa
+  (`warnings.unlinked`) e `POST /api/painel/tarefas/[id]/vinculo`
+  (administrador por sessão) vincula depois — nunca troca vínculo existente.
 
 ## Idempotência
 

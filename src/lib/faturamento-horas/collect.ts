@@ -23,7 +23,7 @@
  * solicitante viu no e-mail.
  */
 
-import type { Prisma, BillingLineSource } from "@prisma/client";
+import type { Prisma, BillingLineSource, TimeExecutor } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isRateActiveAt } from "@/lib/jornada/finance/repository";
 import {
@@ -49,6 +49,17 @@ export interface CollectFilters {
   projectPlanId?: string;
   ticketId?: string;
   userId?: string;
+  /**
+   * Executores coletados. Padrão: HUMAN e AI (hora de IA é faturável, com
+   * origem confiável). SYSTEM e MONITORING nunca são faturáveis. O dry-run
+   * passa só HUMAN para reproduzir a regra anterior.
+   */
+  executors?: TimeExecutor[];
+  /**
+   * Base LEGADA de chamado: pela data da sessão, em qualquer status. Só o
+   * dry-run liga isto, para comparar com a regra vigente até aqui.
+   */
+  legacyTicketBasis?: boolean;
 }
 
 interface RateRow {
@@ -146,12 +157,84 @@ export async function collectTimeItems(
     };
   }
 
+  // Janela de seleção das sessões:
+  // - projeto: pela data da sessão, aberto ou não;
+  // - chamado ENCERRADO no período: TODAS as sessões ainda não faturadas,
+  //   de qualquer data (competência = mês do encerramento);
+  // - chamado não encerrado (ou encerrado sem data): só as sessões do
+  //   período, para aparecerem como "aguardando encerramento" — nunca somam.
+  const inWindow = { gte: f.periodStart, lt: f.periodEnd };
+  let timeOr: Prisma.TaskTimeEntryWhereInput[];
+  if (f.legacyTicketBasis) {
+    timeOr = [{ startedAt: inWindow }];
+  } else {
+    const ticketScope = {
+      tenantId: f.tenantId,
+      space: f.space,
+      ...(f.clientId ? { clientId: f.clientId } : {}),
+      ...(f.ticketId ? { id: f.ticketId } : {}),
+    };
+    const [closedHere, converted, notClosed] = await Promise.all([
+      db.ticket.findMany({
+        where: {
+          ...ticketScope,
+          status: "CLOSED",
+          closedAt: inWindow,
+          OR: [
+            { closureReason: null },
+            { closureReason: { not: "CONVERTED_TO_PROJECT" } },
+          ],
+        },
+        select: { id: true },
+      }),
+      // Chamado CONVERTIDO em projeto: as sessões viram horas do projeto,
+      // pela data de cada sessão (não pelo encerramento).
+      db.ticket.findMany({
+        where: {
+          ...ticketScope,
+          status: "CLOSED",
+          closureReason: "CONVERTED_TO_PROJECT",
+        },
+        select: { id: true },
+      }),
+      db.ticket.findMany({
+        where: {
+          ...ticketScope,
+          OR: [{ status: { not: "CLOSED" } }, { closedAt: null }],
+        },
+        select: { id: true },
+      }),
+    ]);
+    timeOr = [
+      { startedAt: inWindow, task: { ticketId: null } },
+      ...(closedHere.length
+        ? [{ task: { ticketId: { in: closedHere.map((t) => t.id) } } }]
+        : []),
+      ...(converted.length
+        ? [
+            {
+              startedAt: inWindow,
+              task: { ticketId: { in: converted.map((t) => t.id) } },
+            },
+          ]
+        : []),
+      ...(notClosed.length
+        ? [
+            {
+              startedAt: inWindow,
+              task: { ticketId: { in: notClosed.map((t) => t.id) } },
+            },
+          ]
+        : []),
+    ];
+  }
+
   const entries = await db.taskTimeEntry.findMany({
     where: {
       tenantId: f.tenantId,
       space: f.space,
-      executor: "HUMAN",
-      startedAt: { gte: f.periodStart, lt: f.periodEnd },
+      executor: { in: f.executors ?? ["HUMAN", "AI"] },
+      OR: timeOr,
       ...(f.userId ? { performedById: f.userId } : {}),
       task: { tenantId: f.tenantId, space: f.space, ...taskWhere },
     },
@@ -163,6 +246,9 @@ export async function collectTimeItems(
       overtimeSeconds: true,
       startedAt: true,
       performedById: true,
+      createdById: true,
+      executor: true,
+      origin: true,
       task: {
         select: {
           id: true,
@@ -204,6 +290,9 @@ export async function collectTimeItems(
             projectPlanId: true,
             billingKind: true,
             hourlyRateCentsSnapshot: true,
+            status: true,
+            closedAt: true,
+            closureReason: true,
           },
         })
       : Promise.resolve([]),
@@ -219,6 +308,35 @@ export async function collectTimeItems(
         })
       : Promise.resolve([]),
   ]);
+  // Chamados convertidos: o projeto de ORIGEM recebe as horas.
+  const convertedTicketIds = f.legacyTicketBasis
+    ? []
+    : tickets
+        .filter(
+          (t) =>
+            t.status === "CLOSED" && t.closureReason === "CONVERTED_TO_PROJECT",
+        )
+        .map((t) => t.id);
+  const originPlans = convertedTicketIds.length
+    ? await db.projectPlan.findMany({
+        where: {
+          originTicketId: { in: convertedTicketIds },
+          tenantId: f.tenantId,
+          space: f.space,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          name: true,
+          clientId: true,
+          billingModel: true,
+          originTicketId: true,
+        },
+      })
+    : [];
+  const planByOrigin = new Map(
+    originPlans.map((p) => [p.originTicketId as string, p]),
+  );
   const ticketById = new Map(tickets.map((t) => [t.id, t]));
   const planById = new Map(plans.map((p) => [p.id, p]));
 
@@ -235,6 +353,21 @@ export async function collectTimeItems(
     if (e.task.ticketId) {
       const ticket = ticketById.get(e.task.ticketId);
       if (!ticket) return [];
+      const origin = planByOrigin.get(ticket.id);
+      if (origin) {
+        // Chamado convertido: hora de PROJETO (taxa e modalidade do
+        // projeto), com o chamado preservado como origem.
+        if (f.clientId && origin.clientId !== f.clientId) return [];
+        return [
+          {
+            e,
+            sourceType: "PROJECT_TIME",
+            ticket,
+            plan: origin,
+            clientId: origin.clientId,
+          },
+        ];
+      }
       if (f.clientId && ticket.clientId !== f.clientId) return [];
       return [
         {
@@ -269,6 +402,9 @@ export async function collectTimeItems(
     ...new Set(resolved.map((r) => r.e.performedById).filter(Boolean)),
   ] as string[];
   const taskIds = [...new Set(projectEntries.map((r) => r.e.task.id))];
+  const projectIds = [
+    ...new Set(projectEntries.map((r) => r.plan?.id).filter(Boolean)),
+  ] as string[];
   const contractIds = [
     ...new Set(projectEntries.map((r) => r.e.task.contractId).filter(Boolean)),
   ] as string[];
@@ -287,6 +423,8 @@ export async function collectTimeItems(
   ];
   if (taskIds.length)
     rateScopes.push({ scope: "TASK", taskId: { in: taskIds } });
+  if (projectIds.length)
+    rateScopes.push({ scope: "PROJECT", projectPlanId: { in: projectIds } });
   if (contractIds.length)
     rateScopes.push({ scope: "CONTRACT", contractId: { in: contractIds } });
   if (clientIds.length)
@@ -325,6 +463,10 @@ export async function collectTimeItems(
     billableRates.filter((r) => r.scope === "TASK"),
     (r) => r.taskId,
   );
+  const byProject = groupBy(
+    billableRates.filter((r) => r.scope === "PROJECT"),
+    (r) => r.projectPlanId,
+  );
   const byContract = groupBy(
     billableRates.filter((r) => r.scope === "CONTRACT"),
     (r) => r.contractId,
@@ -348,6 +490,9 @@ export async function collectTimeItems(
       [RateSource, (RateRow & { billableCentsPerHour: number }) | null]
     > = [
       ["TASK", findActive(byTask.get(r.e.task.id), at)],
+      // Taxa ESPECÍFICA do projeto vale sobre contrato, cliente e
+      // colaborador: a do colaborador nunca a substitui em silêncio.
+      ["PROJECT", r.plan ? findActive(byProject.get(r.plan.id), at) : null],
       [
         "CONTRACT",
         r.e.task.contractId
@@ -388,13 +533,23 @@ export async function collectTimeItems(
     const priced = priceTimeEntry({
       sourceType: r.sourceType,
       seconds: r.e.seconds,
-      regularSeconds: r.e.regularSeconds,
-      overtimeSeconds: r.e.overtimeSeconds,
+      // IA não tem jornada: o tempo todo é hora normal (sem hora extra).
+      regularSeconds: r.e.executor === "AI" ? r.e.seconds : r.e.regularSeconds,
+      overtimeSeconds: r.e.executor === "AI" ? 0 : r.e.overtimeSeconds,
+      executor: r.e.executor,
+      origin: r.e.origin,
       hasClient: Boolean(r.clientId),
       ticket: r.ticket
         ? {
             billingKind: r.ticket.billingKind,
             hourlyRateCentsSnapshot: r.ticket.hourlyRateCentsSnapshot,
+            ...(f.legacyTicketBasis
+              ? {}
+              : {
+                  status: r.ticket.status,
+                  closedAt: r.ticket.closedAt,
+                  closureReason: r.ticket.closureReason,
+                }),
           }
         : null,
       projectRate: r.sourceType === "PROJECT_TIME" ? projectRate(r) : null,
@@ -424,9 +579,20 @@ export async function collectTimeItems(
       ticketProjectPlanId: r.ticket?.projectPlanId ?? null,
       clientId: r.clientId,
       performedById: r.e.performedById,
+      createdById: r.e.createdById,
+      executor: r.e.executor,
+      entryOrigin: r.e.origin,
+      ticketStatus: r.ticket?.status ?? null,
+      ticketClosedAt: r.ticket?.closedAt ?? null,
+      ticketClosureReason: r.ticket?.closureReason ?? null,
       startedAt: r.e.startedAt,
       priced,
-      claimedRunId: claims.get(`${r.sourceType}:${r.e.id}`) ?? null,
+      // A sessão é UMA, qualquer que seja o tipo: faturada como chamado ela
+      // não pode voltar como projeto (ex.: chamado convertido) nem o inverso.
+      claimedRunId:
+        claims.get(`PROJECT_TIME:${r.e.id}`) ??
+        claims.get(`TICKET_TIME:${r.e.id}`) ??
+        null,
     };
   });
 }

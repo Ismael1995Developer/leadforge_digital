@@ -49,7 +49,7 @@ export const COMMUNICATION_TEMPLATES = [
     label: "Atendimento em andamento",
     subject: "Chamado {{ticket.protocol}} em atendimento",
     body:
-      "Olá, {{ticket.requesterName}}.\n\nO chamado {{ticket.protocol}} — {{ticket.title}} — está em atendimento.\n\nResponsável: {{ticket.assigneeName}}\nPrioridade: {{ticket.priority}}" +
+      "Olá, {{ticket.requesterName}}.\n\nO chamado {{ticket.protocol}} — {{ticket.title}} — está em atendimento.\n\nPrioridade: {{ticket.priority}}" +
       SIGNATURE,
   },
   {
@@ -141,6 +141,9 @@ function fmtDateTime(d: Date, timeZone: string): string {
   });
 }
 
+/** O que o solicitante lê no lugar do responsável. */
+export const ASSIGNEE_PUBLIC_LABEL = "Equipe de atendimento";
+
 /** Valores reais do chamado; o que não existe vira "Não disponível". */
 export function communicationValues(
   c: CommunicationContext,
@@ -153,7 +156,10 @@ export function communicationValues(
     "ticket.status": c.statusLabel,
     "ticket.priority": c.priorityLabel,
     "ticket.requesterName": or(c.requesterName),
-    "ticket.assigneeName": or(c.assigneeName),
+    // Quem executa é dado interno (política de confidencialidade da
+    // execução): a variável existe só para não quebrar modelos já salvos e
+    // sempre resolve para o rótulo genérico, nunca para o nome da pessoa.
+    "ticket.assigneeName": ASSIGNEE_PUBLIC_LABEL,
     "ticket.slaDueAt": c.slaDueAt
       ? fmtDateTime(c.slaDueAt, c.timeZone)
       : NOT_AVAILABLE,

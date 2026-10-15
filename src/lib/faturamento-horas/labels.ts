@@ -22,6 +22,7 @@ export const BILLING_KIND_LABEL: Record<string, string> = {
 export const RATE_SOURCE_LABEL: Record<string, string> = {
   TICKET_TRIAGE: "Congelada na triagem",
   TASK: "Tarefa",
+  PROJECT: "Projeto",
   CONTRACT: "Contrato",
   CLIENT: "Cliente",
   USER_SPACE: "Colaborador",
@@ -57,6 +58,14 @@ export const EXCLUSION_LABEL: Record<string, string> = {
     "Projeto híbrido — tarefa não autorizada como adicional",
   UNCLASSIFIED: "Sem classificação normal/extra",
   TICKET_UNDECIDED: "Chamado sem decisão de faturamento",
+  TICKET_NOT_CLOSED:
+    "Chamado ainda não encerrado — cobra no mês do encerramento",
+  AI_ORIGIN_UNTRUSTED:
+    "Sessão automatizada sem origem confiável — revisar antes de cobrar",
+  TICKET_CONVERTED_NO_PROJECT:
+    "Chamado convertido em projeto sem projeto de origem ativo — revisar",
+  TICKET_CANCELLED: "Chamado cancelado",
+  TICKET_CLOSED_WITHOUT_DATE: "Chamado encerrado sem data de encerramento",
   NO_RATE: "Sem valor/hora configurado",
   NO_CLIENT: "Sem cliente vinculado",
 };

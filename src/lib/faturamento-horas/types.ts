@@ -11,6 +11,10 @@ import type {
   BillingRunOrigin,
   BillingRunStatus,
   TicketBillingKind,
+  TicketClosureReason,
+  TicketStatus,
+  TimeEntryOrigin,
+  TimeExecutor,
 } from "@prisma/client";
 
 export type { BillingLineSource, BillingRunOrigin, BillingRunStatus };
@@ -28,6 +32,8 @@ export type FeeSourceType = Extract<
 export type RateSource =
   | "TICKET_TRIAGE"
   | "TASK"
+  /** Taxa específica do projeto (`BillableRate` escopo PROJECT). */
+  | "PROJECT"
   | "CONTRACT"
   | "CLIENT"
   | "USER_SPACE"
@@ -54,6 +60,23 @@ export type ExclusionReason =
   | "UNCLASSIFIED"
   /** Chamado ainda sem decisão de faturamento (billingKind = PENDING). */
   | "TICKET_UNDECIDED"
+  /**
+   * Chamado faturável que ainda não foi encerrado (OPEN, IN_PROGRESS,
+   * WAITING, RESOLVED): só `CLOSED` + faturável gera cobrança, e a
+   * competência é o mês do encerramento. Visível, nunca some.
+   */
+  | "TICKET_NOT_CLOSED"
+  /**
+   * Sessão de IA sem origem confiável (só o cronômetro do servidor, `TIMER`,
+   * vale): fica fora e visível para revisão — nunca é backfillada.
+   */
+  | "AI_ORIGIN_UNTRUSTED"
+  /** Convertido em projeto, mas o projeto de origem não está ativo. */
+  | "TICKET_CONVERTED_NO_PROJECT"
+  /** Chamado cancelado: nunca cobra. */
+  | "TICKET_CANCELLED"
+  /** `CLOSED` sem `closedAt`: sem competência definida — corrigir o dado. */
+  | "TICKET_CLOSED_WITHOUT_DATE"
   /** Faturável, mas sem taxa configurada/congelada — nunca vira R$ 0. */
   | "NO_RATE"
   /** Projeto/chamado sem Client: não há a quem cobrar. */
@@ -97,6 +120,13 @@ export interface CollectedTimeItem {
   ticketProjectPlanId: string | null;
   clientId: string | null;
   performedById: string | null;
+  /** Campos de contexto (relatório interno e dry-run) — nunca vão ao Client. */
+  createdById?: string | null;
+  executor?: TimeExecutor;
+  entryOrigin?: TimeEntryOrigin | null;
+  ticketStatus?: TicketStatus | null;
+  ticketClosedAt?: Date | null;
+  ticketClosureReason?: TicketClosureReason | null;
   startedAt: Date;
   priced: PricedTime;
   /** Fechamento ativo que já contém esta entrada (FATURADO), se houver. */
@@ -146,6 +176,12 @@ export interface BillingWarnings {
   excluded: Array<{ reason: ExclusionReason; count: number; seconds: number }>;
   /** Fontes do período já presentes em outro fechamento ativo. */
   alreadyBilledCount: number;
+  /**
+   * Horas de tarefas SEM chamado nem projeto no período: não são cobradas e
+   * só entram depois de vinculadas (`POST /tarefas/[id]/vinculo`). Só na
+   * prévia; nunca grava nada.
+   */
+  unlinked?: { count: number; seconds: number };
 }
 
 export interface BillingRunLineDTO

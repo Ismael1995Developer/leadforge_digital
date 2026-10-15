@@ -157,6 +157,10 @@ beforeEach(async () => {
       requesterEmail: `solicitante-${number}@exemplo.test`,
       clientId: client.id,
       billingKind: "BILLABLE",
+      // Chamado só cobra encerrado; competência = mês do encerramento.
+      status: "CLOSED",
+      closedAt: new Date("2026-09-28T15:00:00Z"),
+      closureReason: "REQUESTER_ACCEPTED",
       hourlyRateCentsSnapshot: 20000,
     },
   });

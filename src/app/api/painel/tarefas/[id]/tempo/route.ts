@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { addTrackedSeconds } from "@/lib/tarefas/repository";
 import { addTimeSchema } from "@/lib/tarefas/validation";
+import { resolveTimerExecutor } from "@/lib/tarefas/executor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +43,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const { addSeconds, executor, startedAt, endedAt, note, autoStopped } =
       parsed.data;
     const trackedSeconds = await addTrackedSeconds(id, addSeconds, {
-      executor,
+      executor:
+        user.via === "api-key"
+          ? resolveTimerExecutor(user.via, executor)
+          : executor,
       startedAt,
       endedAt,
       note,

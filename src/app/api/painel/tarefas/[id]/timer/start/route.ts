@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
 import { startTimerSession } from "@/lib/tarefas/repository";
 import { startTimerSchema } from "@/lib/tarefas/validation";
+import { resolveTimerExecutor } from "@/lib/tarefas/executor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const result = await startTimerSession(
       id,
       user.id,
-      parsed.data.executor ?? "HUMAN",
+      resolveTimerExecutor(user.via, parsed.data.executor),
     );
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {

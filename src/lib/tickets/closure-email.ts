@@ -44,9 +44,6 @@ function reportsBlock(reports: ClosureReportItem[], timeZone?: string): string {
     .map((item) => {
       const rows = [
         emailInfoRow("Tarefa", esc(item.taskTitle)),
-        ...(item.assigneeName
-          ? [emailInfoRow("Responsável", esc(item.assigneeName))]
-          : []),
         emailInfoRow(
           "Concluída em",
           esc(formatClosureDate(item.completedAt, timeZone)),

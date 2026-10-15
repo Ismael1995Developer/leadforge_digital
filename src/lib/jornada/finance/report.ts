@@ -107,7 +107,13 @@ function findActive<T extends RateRow>(
 type TaskTimeEntryWithTask = Prisma.TaskTimeEntryGetPayload<{
   include: {
     task: {
-      select: { id: true; title: true; clientId: true; contractId: true };
+      select: {
+        id: true;
+        title: true;
+        clientId: true;
+        contractId: true;
+        projectPlanId: true;
+      };
     };
   };
 }>;
@@ -156,7 +162,13 @@ export async function getJornadaFinanceReport(
     orderBy: { startedAt: "asc" },
     include: {
       task: {
-        select: { id: true, title: true, clientId: true, contractId: true },
+        select: {
+          id: true,
+          title: true,
+          clientId: true,
+          contractId: true,
+          projectPlanId: true,
+        },
       },
     },
   });
@@ -214,6 +226,13 @@ export async function getJornadaFinanceReport(
         .filter((id): id is string => Boolean(id)),
     ),
   ];
+  const distinctProjectIds = [
+    ...new Set(
+      inRangeEntries
+        .map(({ entry }) => entry.task?.projectPlanId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
   const distinctContractIds = [
     ...new Set(
       inRangeEntries
@@ -222,73 +241,102 @@ export async function getJornadaFinanceReport(
     ),
   ];
 
-  const [laborRates, taskRates, contractRates, clientRates, userRates] =
-    await Promise.all([
-      distinctUserIds.length
-        ? prisma.laborCostRate.findMany({
-            where: {
-              tenantId: TENANT_ID,
-              space,
-              userId: { in: distinctUserIds },
-            },
-          })
-        : Promise.resolve([]),
-      distinctTaskIds.length
-        ? prisma.billableRate.findMany({
-            where: {
-              tenantId: TENANT_ID,
-              space,
-              scope: "TASK",
-              taskId: { in: distinctTaskIds },
-            },
-          })
-        : Promise.resolve([]),
-      distinctContractIds.length
-        ? prisma.billableRate.findMany({
-            where: {
-              tenantId: TENANT_ID,
-              space,
-              scope: "CONTRACT",
-              contractId: { in: distinctContractIds },
-            },
-          })
-        : Promise.resolve([]),
-      distinctClientIds.length
-        ? prisma.billableRate.findMany({
-            where: {
-              tenantId: TENANT_ID,
-              space,
-              scope: "CLIENT",
-              clientId: { in: distinctClientIds },
-            },
-          })
-        : Promise.resolve([]),
-      distinctUserIds.length
-        ? prisma.billableRate.findMany({
-            where: {
-              tenantId: TENANT_ID,
-              space,
-              scope: "USER_SPACE",
-              userId: { in: distinctUserIds },
-            },
-          })
-        : Promise.resolve([]),
-    ]);
+  const [
+    laborRates,
+    taskRates,
+    projectRates,
+    contractRates,
+    clientRates,
+    userRates,
+  ] = await Promise.all([
+    distinctUserIds.length
+      ? prisma.laborCostRate.findMany({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            userId: { in: distinctUserIds },
+          },
+        })
+      : Promise.resolve([]),
+    distinctTaskIds.length
+      ? prisma.billableRate.findMany({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            scope: "TASK",
+            taskId: { in: distinctTaskIds },
+          },
+        })
+      : Promise.resolve([]),
+    distinctProjectIds.length
+      ? prisma.billableRate.findMany({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            scope: "PROJECT",
+            projectPlanId: { in: distinctProjectIds },
+          },
+        })
+      : Promise.resolve([]),
+    distinctContractIds.length
+      ? prisma.billableRate.findMany({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            scope: "CONTRACT",
+            contractId: { in: distinctContractIds },
+          },
+        })
+      : Promise.resolve([]),
+    distinctClientIds.length
+      ? prisma.billableRate.findMany({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            scope: "CLIENT",
+            clientId: { in: distinctClientIds },
+          },
+        })
+      : Promise.resolve([]),
+    distinctUserIds.length
+      ? prisma.billableRate.findMany({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            scope: "USER_SPACE",
+            userId: { in: distinctUserIds },
+          },
+        })
+      : Promise.resolve([]),
+  ]);
 
   const laborByUser = groupBy(laborRates, (r) => r.userId);
   const billableByTask = groupBy(taskRates, (r) => r.taskId);
+  const billableByProject = groupBy(projectRates, (r) => r.projectPlanId);
   const billableByContract = groupBy(contractRates, (r) => r.contractId);
   const billableByClient = groupBy(clientRates, (r) => r.clientId);
   const billableByUser = groupBy(userRates, (r) => r.userId);
 
-  /** Task > Contract > Client > User+Space — para no primeiro nível ativo. */
+  /** Task > Project > Contract > Client > User+Space — para no primeiro nível ativo. */
   function resolveBillableCents(
-    task: { id: string; clientId: string | null; contractId: string | null },
+    task: {
+      id: string;
+      clientId: string | null;
+      contractId: string | null;
+      projectPlanId: string | null;
+    },
     performerId: string,
     at: Date,
   ): number | null {
     const byTask = findActive(billableByTask.get(task.id), at);
     if (byTask) return byTask.billableCentsPerHour;
+    if (task.projectPlanId) {
+      const byProject = findActive(
+        billableByProject.get(task.projectPlanId),
+        at,
+      );
+      if (byProject) return byProject.billableCentsPerHour;
+    }
     if (task.contractId) {
       const byContract = findActive(
         billableByContract.get(task.contractId),

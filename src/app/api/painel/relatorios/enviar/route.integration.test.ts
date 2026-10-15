@@ -47,6 +47,7 @@ const ids = {
   plans: [] as string[],
 };
 let admin: { id: string; role: string; name: string };
+let colabEmail = "";
 let colab: { id: string; role: string; name: string; spaces: string[] };
 let outroColab: { id: string; name: string };
 let projeto: string;
@@ -97,6 +98,10 @@ beforeAll(async () => {
   admin = { id: a.id, role: "admin", name: a.name };
   const c = await usuario("Colab Relatório", "colaborador");
   colab = { id: c.id, role: "colaborador", name: c.name, spaces: [SPACE] };
+  colabEmail = c.email;
+  await prisma.tenantMembership.create({
+    data: { tenantId: TENANT, userId: c.id },
+  });
   const o = await usuario("Outra Pessoa", "colaborador");
   outroColab = { id: o.id, name: o.name };
 
@@ -151,6 +156,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.ticket.deleteMany({ where: { id: { in: ids.tickets } } });
   await prisma.projectPlan.deleteMany({ where: { id: { in: ids.plans } } });
+  await prisma.tenantMembership.deleteMany({
+    where: { userId: { in: ids.users } },
+  });
   await prisma.user.deleteMany({ where: { id: { in: ids.users } } });
 });
 
@@ -281,7 +289,7 @@ describe("POST /api/painel/relatorios/enviar", () => {
       tipo: "jornada",
       ...MARCO,
       userId: outroColab.id,
-      recipients: ["a@example.com"],
+      recipients: [colabEmail],
       attachPdf: false,
     });
     expect(res.status).toBe(200);
@@ -289,6 +297,23 @@ describe("POST /api/painel/relatorios/enviar", () => {
     expect(mail.html).toContain(`Colaborador: ${colab.name}`);
     expect(mail.html).not.toContain(outroColab.name);
   });
+
+  it.each(["jornada", "tarefas"] as const)(
+    "%s (dado interno da execução) não vai a destinatário fora da equipe",
+    async (tipo) => {
+      sessao(admin);
+      vi.mocked(sendEmail).mockClear();
+      const res = await enviar({
+        tipo,
+        ...MARCO,
+        recipients: ["cliente-externo@example.com", colabEmail],
+        attachPdf: false,
+      });
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(await res.json())).not.toContain("cliente-externo");
+      expect(sendEmail).not.toHaveBeenCalled();
+    },
+  );
 
   it("falha do SMTP: 502 sem detalhes do erro", async () => {
     sessao(admin);

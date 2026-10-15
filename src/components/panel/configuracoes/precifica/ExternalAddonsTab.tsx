@@ -10,6 +10,7 @@ import type {
   ExternalAddonSaleBillingPeriod,
 } from "@/lib/external-addons/types";
 import { BoltenActionsPanel } from "./BoltenActionsPanel";
+import { BoltenAccrualPanel } from "./BoltenAccrualPanel";
 import { BoltenCostForecastPanel } from "./BoltenCostForecastPanel";
 import { ExternalAddonCapacityPanel } from "./ExternalAddonCapacityPanel";
 
@@ -255,6 +256,8 @@ export function ExternalAddonsTab() {
       <ExternalAddonCapacityPanel />
 
       <BoltenCostForecastPanel />
+
+      <BoltenAccrualPanel />
 
       <BoltenActionsPanel />
 

@@ -120,6 +120,9 @@ export type CommercialEventType =
   | "lifecycle.recurrence_invoice_created"
   | "lifecycle.recurrence_invoice_cancelled"
   | "lifecycle.recurrence_cancelled"
+  // Apuração mensal do custo Bolten (PR 4D.2): competência fechada e conciliada.
+  | "bolten.cost_competence_closed"
+  | "bolten.cost_competence_reconciled"
   // Destinatário principal funcional (Central Etapa 12) — sem PII de e-mail.
   | "client.functional_email_set"
   | "client.functional_email_cleared"

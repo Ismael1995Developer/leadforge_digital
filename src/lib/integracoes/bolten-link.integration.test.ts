@@ -81,6 +81,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   const ids = clientIds.splice(0);
   if (ids.length) {
+    await prisma.clientIntegrationLinkEvent.deleteMany({
+      where: { clientId: { in: ids } },
+    });
+  }
+  if (ids.length) {
     await prisma.clientIntegration.deleteMany({
       where: { clientId: { in: ids } },
     });
@@ -313,5 +318,74 @@ describe("rota genérica de integrações", () => {
       deleteIntegration(scope.clientId, "BOLTEN"),
     ).rejects.toMatchObject({ status: 400 });
     expect((await vinculos(scope.clientId))[0].deletedAt).toBeNull();
+  });
+});
+
+describe("histórico append-only do vínculo (4D.2)", () => {
+  const events = (clientId: string) =>
+    prisma.clientIntegrationLinkEvent.findMany({
+      where: { clientId, platform: "BOLTEN" },
+      orderBy: [{ occurredAt: "asc" }, { kind: "desc" }],
+    });
+
+  it("vincular grava LINKED; repetir o mesmo projeto não grava de novo", async () => {
+    const scope = await novoCliente();
+    const p = projeto();
+    const source = fonte([p]);
+
+    await linkBoltenProject(scope, p.id, null, source, NOW);
+    await linkBoltenProject(scope, p.id, null, source, NOW);
+
+    const rows = await events(scope.clientId);
+    expect(rows.map((e) => [e.kind, e.externalId])).toEqual([["LINKED", p.id]]);
+    expect(rows[0]).toMatchObject({ tenantId: TENANT, space: SPACE });
+  });
+
+  it("trocar de projeto grava UNLINKED do antigo e LINKED do novo; desvincular fecha", async () => {
+    const scope = await novoCliente();
+    const a = projeto("A");
+    const b = projeto("B");
+    const source = fonte([a, b]);
+
+    await linkBoltenProject(scope, a.id, "u1", source, NOW);
+    await linkBoltenProject(
+      scope,
+      b.id,
+      "u1",
+      source,
+      new Date(NOW.getTime() + 86_400_000),
+    );
+    await unlinkBoltenProject(scope, "u1");
+
+    const rows = await events(scope.clientId);
+    expect(rows.map((e) => [e.kind, e.externalId])).toEqual([
+      ["LINKED", a.id],
+      ["UNLINKED", a.id],
+      ["LINKED", b.id],
+      ["UNLINKED", b.id],
+    ]);
+    expect(rows.every((e) => e.actorId === "u1")).toBe(true);
+  });
+
+  it("revincular depois de desvincular grava novo LINKED (a linha é reaproveitada, o histórico não)", async () => {
+    const scope = await novoCliente();
+    const p = projeto();
+    const source = fonte([p]);
+
+    await linkBoltenProject(scope, p.id, null, source, NOW);
+    await unlinkBoltenProject(scope, null);
+    await linkBoltenProject(
+      scope,
+      p.id,
+      null,
+      source,
+      // Depois do desvínculo (que usa o relógio real).
+      new Date(Date.now() + 86_400_000),
+    );
+
+    const kinds = (await events(scope.clientId)).map((e) => e.kind);
+    expect(kinds).toEqual(["LINKED", "UNLINKED", "LINKED"]);
+    // Uma só linha de ClientIntegration serviu aos três eventos.
+    expect(await vinculos(scope.clientId)).toHaveLength(1);
   });
 });

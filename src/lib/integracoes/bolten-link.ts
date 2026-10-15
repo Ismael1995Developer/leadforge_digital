@@ -294,22 +294,51 @@ export async function linkBoltenProject(
     config: { validatedAt: now.toISOString() },
     lastError: null,
   };
+  // Vínculo ABERTO antes desta chamada (não excluído): base do histórico.
+  const openBefore =
+    existing && !existing.deletedAt && existing.externalId
+      ? existing.externalId
+      : null;
   try {
-    if (existing) {
-      await prisma.clientIntegration.update({
-        where: { id: existing.id },
-        data: { ...data, deletedAt: null },
-      });
-    } else {
-      await prisma.clientIntegration.create({
-        data: {
-          ...data,
+    // Linha e histórico juntos: o evento nunca existe sem a mudança, nem o
+    // contrário. `ClientIntegration` é reaproveitada e não guarda os períodos
+    // (apuração do custo Bolten, 4D.2); o histórico append-only guarda.
+    await prisma.$transaction(async (tx) => {
+      if (existing) {
+        await tx.clientIntegration.update({
+          where: { id: existing.id },
+          data: { ...data, deletedAt: null },
+        });
+      } else {
+        await tx.clientIntegration.create({
+          data: {
+            ...data,
+            clientId: scope.clientId,
+            platform: "BOLTEN",
+            createdById: actorId,
+          },
+        });
+      }
+      if (openBefore !== project.id) {
+        const base = {
+          tenantId: scope.tenantId,
+          space: scope.space,
           clientId: scope.clientId,
-          platform: "BOLTEN",
-          createdById: actorId,
-        },
-      });
-    }
+          platform: "BOLTEN" as const,
+          occurredAt: now,
+          actorId,
+        };
+        // Troca de projeto: encerra o anterior no mesmo instante.
+        if (openBefore) {
+          await tx.clientIntegrationLinkEvent.create({
+            data: { ...base, kind: "UNLINKED", externalId: openBefore },
+          });
+        }
+        await tx.clientIntegrationLinkEvent.create({
+          data: { ...base, kind: "LINKED", externalId: project.id },
+        });
+      }
+    });
   } catch (error) {
     // Corrida perdida para outro vínculo do mesmo projeto ou cliente.
     if (isUniqueViolation(error))
@@ -357,9 +386,26 @@ export async function unlinkBoltenProject(
   });
   if (!active) throw new NotFoundError("Cliente sem vínculo Bolten.");
 
-  await prisma.clientIntegration.update({
-    where: { id: active.id },
-    data: { deletedAt: new Date() },
+  const unlinkedAt = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.clientIntegration.update({
+      where: { id: active.id },
+      data: { deletedAt: unlinkedAt },
+    });
+    if (active.externalId) {
+      await tx.clientIntegrationLinkEvent.create({
+        data: {
+          tenantId: scope.tenantId,
+          space: scope.space,
+          clientId: scope.clientId,
+          platform: "BOLTEN",
+          kind: "UNLINKED",
+          externalId: active.externalId,
+          occurredAt: unlinkedAt,
+          actorId,
+        },
+      });
+    }
   });
   await logInfo({
     scope: "bolten",

@@ -646,6 +646,7 @@ model Client {
   boltenProjectActions      BoltenProjectAction[]
   contractedServices        ContractedService[]
   featureEntitlements       ClientFeatureEntitlement[]
+  costAccruals              ExternalAddonCostAccrual[]
   editorialPlans            EditorialPlan[]
   editorialPlanItems        EditorialPlanItem[]              @relation("EditorialPlanItemClient")
   clientDocuments           ClientDocument[]
@@ -5988,6 +5989,7 @@ model ExternalAddon {
   serviceLinks ServiceExternalAddon[]
   comboLinks   ComboExternalAddon[]
   entitlements ClientFeatureEntitlement[]
+  costAccruals ExternalAddonCostAccrual[]
 
   @@unique([tenantId, space, slug])
   @@unique([tenantId, space, featureKey])
@@ -6092,6 +6094,97 @@ model ClientFeatureEntitlement {
   @@unique([tenantId, space, clientId, featureKey, contractId, sourceType, sourceId], map: "ClientFeatureEntitlement_source_key")
   @@index([tenantId, space, clientId, featureKey, active], map: "ClientFeatureEntitlement_access_idx")
   @@index([contractId, active])
+}
+
+/// Apuração MENSAL do custo Bolten por cliente × ferramenta (PR 4D.2).
+///
+/// É informação ANALÍTICA, nunca contábil: NÃO é Invoice, NÃO é PAYABLE e não
+/// entra no lucro realizado. O custo REAL da Bolten é a Invoice PAYABLE da
+/// competência (ferramenta "Repasse Bolten"); a conciliação rateia esse total
+/// entre as linhas por `forecastAmount`.
+///
+/// Ciclo: sem linhas = EM ANDAMENTO (cálculo ao vivo, pode mudar); o
+/// FECHAMENTO grava as linhas já com `lockedAt` — dali em diante o previsto
+/// (`forecastAmount`, `unitCostSnapshot`, `unitDays`, `activeDays`, `offDays`)
+/// é IMUTÁVEL, mesmo que ExternalAddon, entitlement ou vínculo mudem; a
+/// CONCILIAÇÃO só acrescenta o realizado (`realAmount`, `realPayableInvoiceId`,
+/// `reconciledAt`). Uma linha por competência × cliente × add-on.
+model ExternalAddonCostAccrual {
+  id              String @id @default(cuid())
+  tenantId        String @default("leadforge")
+  space           String @default("marketing")
+  /// Mês civil "YYYY-MM", no fuso da operação.
+  competence      String
+  clientId        String
+  externalAddonId String
+  /// Snapshot da chave da ferramenta (ex.: "bolten.crm").
+  featureKey      String
+  /// Snapshot do modo de cobrança do add-on no fechamento.
+  billingMode     ExternalAddonCostBillingMode
+
+  /// Unidades × dias: CRM = Σ(usuários por dia); por projeto = dias ativos.
+  unitDays         Decimal @db.Decimal(10, 2)
+  /// Dias do mês com a ferramenta ativa (vigência ∩ vínculo ∩ projeto ligado).
+  activeDays       Int
+  /// Dias vigentes e vinculados em que o projeto estava DESLIGADO na Bolten.
+  offDays          Int
+  daysInMonth      Int
+  /// Custo mensal por unidade em BRL no fechamento (congelado).
+  unitCostSnapshot Decimal @db.Decimal(12, 2)
+  /// `unitCostSnapshot × unitDays ÷ daysInMonth`, em reais.
+  forecastAmount   Decimal @db.Decimal(12, 2)
+  /// O vínculo Bolten de algum dia contado vem de ESTIMATIVA (cliente vinculado
+  /// antes do histórico de vínculos existir), não de evento registrado.
+  linkEstimated    Boolean @default(false)
+
+  /// Parte do custo REAL rateada a esta linha; nulo até a conciliação.
+  realAmount           Decimal?  @db.Decimal(12, 2)
+  /// Invoice PAYABLE da competência (soft FK, sem @relation).
+  realPayableInvoiceId String?
+  reconciledAt         DateTime?
+  /// Gravado no FECHAMENTO: o previsto não é mais recalculado.
+  lockedAt             DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  client        Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  externalAddon ExternalAddon @relation(fields: [externalAddonId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, space, competence, clientId, externalAddonId], map: "ExternalAddonCostAccrual_competence_key")
+  @@index([tenantId, space, competence])
+  @@index([realPayableInvoiceId])
+}
+
+enum ClientIntegrationLinkEventKind {
+  LINKED
+  UNLINKED
+}
+
+/// Histórico APPEND-ONLY dos vínculos de cliente com uma plataforma externa
+/// (hoje: projeto Bolten). `ClientIntegration` tem UMA linha por cliente +
+/// plataforma e ela é reaproveitada ao desvincular/revincular e ao trocar de
+/// projeto — não preserva os períodos. Esta tabela só recebe linhas novas
+/// (vincular, desvincular, trocar de projeto) e nunca é atualizada; é o que a
+/// apuração do custo Bolten usa para saber QUANDO o cliente esteve vinculado.
+/// Antes de existir não há evento: o período anterior é estimado pela linha de
+/// `ClientIntegration` e marcado como estimado.
+model ClientIntegrationLinkEvent {
+  id         String                         @id @default(cuid())
+  tenantId   String
+  space      String
+  /// Soft FK (sem @relation): a trilha sobrevive à exclusão do cliente.
+  clientId   String
+  platform   IntegrationPlatform
+  kind       ClientIntegrationLinkEventKind
+  /// Id do projeto/conta na plataforma (ex.: project_id da Bolten).
+  externalId String
+  occurredAt DateTime
+  /// Soft FK — quem fez; nulo em automações.
+  actorId    String?
+  createdAt  DateTime                       @default(now())
+
+  @@index([tenantId, space, clientId, platform, occurredAt])
 }
 
 // ============================================================================

@@ -417,6 +417,7 @@ export async function updateInvoice(
 
   const { cancelReason, ...fields } = input;
   assertLifecycleSeriesEditable(existing, fields);
+  await assertBoltenReconciledInvoiceEditable(existing, fields);
   const nextStatus = fields.status ?? existing.status;
   // Cancelamento é lógico e definitivo: reabrir apagaria quem cancelou e por
   // quê, que é justamente o histórico que ele preserva.
@@ -735,6 +736,7 @@ export async function softDeleteInvoice(
   // Série do ciclo de vida (4C.2): excluir deixaria a anterior "já gerou a
   // próxima" sem sucessora e a série morreria em silêncio — cancela-se.
   assertLifecycleSeriesRemovable(existing);
+  await assertBoltenReconciledInvoiceRemovable(existing);
   const removed = await prisma.invoice.update({
     where: { id },
     data: { deletedAt: new Date() },
@@ -1120,3 +1122,42 @@ export {
   getRealizedProfit,
   PARTNER_PAYOUT_CATEGORY,
 } from "./stats";
+
+/**
+ * Conta a pagar "Repasse Bolten" já CONCILIADA com a apuração mensal (PR
+ * 4D.2): o real foi rateado e a competência travada. Mudar valor, status ou
+ * vencimento por fora desfaria o rateio — bloqueado. Anotações continuam
+ * editáveis. Só consulta o banco para PAYABLE com ferramenta.
+ */
+async function assertBoltenReconciledInvoiceEditable(
+  existing: InvoiceDTO,
+  fields: Omit<InvoiceUpdateInput, "cancelReason">,
+): Promise<void> {
+  if (existing.type !== "PAYABLE" || !existing.toolId) return;
+  const touchesMoney =
+    changesMoneyFacts(existing, fields) ||
+    (fields.status !== undefined && fields.status !== existing.status);
+  if (!touchesMoney) return;
+  const { isInvoiceLockedByBoltenCompetence } = await import(
+    "@/lib/external-addons/bolten-cost-accrual-repository"
+  );
+  if (await isInvoiceLockedByBoltenCompetence(prisma, existing.id)) {
+    throw new BadRequestError(
+      "Esta conta a pagar já foi conciliada com a apuração do custo Bolten: valor, status e vencimento não podem mais ser alterados.",
+    );
+  }
+}
+
+async function assertBoltenReconciledInvoiceRemovable(
+  existing: InvoiceDTO,
+): Promise<void> {
+  if (existing.type !== "PAYABLE" || !existing.toolId) return;
+  const { isInvoiceLockedByBoltenCompetence } = await import(
+    "@/lib/external-addons/bolten-cost-accrual-repository"
+  );
+  if (await isInvoiceLockedByBoltenCompetence(prisma, existing.id)) {
+    throw new BadRequestError(
+      "Esta conta a pagar já foi conciliada com a apuração do custo Bolten e não pode ser excluída.",
+    );
+  }
+}

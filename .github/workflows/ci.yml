@@ -13,6 +13,8 @@ on:
   workflow_dispatch:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
 
 # Cancela execução antiga da mesma branch quando chega um push novo.
 concurrency:

@@ -1,7 +1,8 @@
 name: CD - Build & Push LeadForge Digital
 
-# Deploy pull-based: o CI valida (typecheck/lint/format/build) e, se passar,
-# builda e pusha a imagem :latest no Docker Hub. O Watchtower na VPS detecta
+# Deploy pull-based: builda e pusha a imagem :latest no Docker Hub. Os testes
+# e checagens ficam no workflow CI (ci.yml), que roda em push na main e em PRs;
+# este workflow é só build/push e só roda manualmente (workflow_dispatch). O Watchtower na VPS detecta
 # a nova imagem e recria o container em ~2 min.
 # Sem SSH de entrada (a Hostinger bloqueia IPs de datacenter).
 # Ver: Skills/Projetos/DEPLOY-CICD.md
@@ -13,77 +14,7 @@ env:
   IMAGE_NAME: ismaelcodedev/leadforge-digital
 
 jobs:
-  # Gate de qualidade — não publica imagem se algo quebrar.
-  ci:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-
-    # Postgres real pros testes de integração de src/lib/social-publications/
-    # (claim atômico — precisam de concorrência de banco de verdade, não dá
-    # pra simular com mock; ver docs do módulo). O resto da suíte é função
-    # pura e não toca este serviço.
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: leadforge
-          POSTGRES_PASSWORD: leadforge_ci_pass
-          POSTGRES_DB: leadforge_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U leadforge"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-
-    env:
-      DATABASE_URL: postgresql://leadforge:leadforge_ci_pass@localhost:5432/leadforge_ci
-      TEST_DATABASE_URL: postgresql://leadforge:leadforge_ci_pass@localhost:5432/leadforge_ci
-
-    steps:
-      - name: Checkout código
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Instalar dependências
-        run: npm ci
-
-      - name: Verificar formatação (Prettier)
-        run: npm run format:check
-
-      - name: Verificar tipos (TypeScript)
-        # O tsc do projeto chega perto do heap padrão do Node no runner
-        # (OOM intermitente, exit 134); o mesmo teto do build.
-        run: npm run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
-
-      - name: Executar ESLint
-        run: npm run lint
-
-      - name: Aplicar migrations no Postgres do CI
-        run: npx prisma migrate deploy
-
-      - name: Build da aplicação
-        # next build (fase "Checking validity of types") estoura o heap
-        # padrão (~2 GB) neste monólito — mesmo OOM do CI no CD #36206342899.
-        # Runner tem ~7 GB; 6144 deixa margem pro Postgres do job.
-        run: npm run build
-        env:
-          NEXT_TELEMETRY_DISABLED: 1
-          NODE_OPTIONS: --max-old-space-size=6144
-
-      - name: Rodar testes (Vitest)
-        run: npm run test:gate
-
   build-and-push:
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

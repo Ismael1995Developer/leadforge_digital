@@ -58,6 +58,7 @@ import { EmailTesteSettings } from "./EmailTesteSettings";
 import { EmailsSettings } from "./EmailsSettings";
 import { TicketsAprovacaoSettings } from "./TicketsAprovacaoSettings";
 import { TicketsAvisosSettings } from "./TicketsAvisosSettings";
+import { ClosureAutoSettings } from "./ClosureAutoSettings";
 import { TicketsSlaSettings } from "./TicketsSlaSettings";
 
 interface Feature {
@@ -126,7 +127,12 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       // Mesma regra do card de aprovação: sem formulário de chamados no
       // espaço, não há OS para avisar.
       visible: Boolean(getTicketForm(space.id)),
-      render: () => <TicketsAvisosSettings />,
+      render: () => (
+        <>
+          <TicketsAvisosSettings />
+          <ClosureAutoSettings />
+        </>
+      ),
     },
     {
       key: "tickets-fila-sla",

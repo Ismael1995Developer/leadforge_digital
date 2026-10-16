@@ -107,8 +107,15 @@ import {
   deliverQueueEnteredEmail,
 } from "./queue-email";
 import { notifyTicketTeamSafe } from "./notifications";
-import { autoCloseCycle, listAutoCloseCandidates } from "./closure-repository";
-import { sendClosureCompletedEmail } from "./closure-notify";
+import {
+  autoCloseCycle,
+  listAutoCloseCandidates,
+  listClosureReminderCandidates,
+} from "./closure-repository";
+import {
+  sendClosureCompletedEmail,
+  sendClosureReminderEmail,
+} from "./closure-notify";
 
 /** Teto por ciclo — mesmo valor e motivo de `escalation.ts`. */
 export const DEFAULT_BATCH_LIMIT = 100;
@@ -168,6 +175,9 @@ export interface QueueSweepResult {
   /** Encerramento automático (2D): pedidos de confirmação vencidos. */
   autoCloseChecked: number;
   autoClosed: number;
+  /** Lembretes antes do encerramento automático (opcional por Space). */
+  remindersSent: number;
+  wouldRemind?: number;
 
   /** Só no modo simulação. */
   wouldAutoClose?: number;
@@ -313,6 +323,7 @@ export async function runTicketQueueSweep(
     slaBreachedNotified: 0,
     autoCloseChecked: 0,
     autoClosed: 0,
+    remindersSent: 0,
   };
 
   // ---- 1. Alertas de SLA no sino — AT_RISK / BREACHED, por espaço ----
@@ -409,6 +420,24 @@ export async function runTicketQueueSweep(
         if (!closed.closed) continue;
         result.autoClosed++;
         await sendClosureCompletedEmail(cycleId, { now });
+      }
+    }
+  }
+
+  // ---- 1c. Lembrete antes do encerramento automático (opcional por Space) ----
+  // Reserva atômica por ciclo (`reminderSentAt`): no máximo um por pedido.
+  if (!semOrcamento()) {
+    const lembretes = await listClosureReminderCandidates(now, batchLimit);
+    if (dryRun) {
+      result.wouldRemind = lembretes.length;
+    } else {
+      for (const cycleId of lembretes) {
+        if (semOrcamento()) {
+          result.partial = true;
+          break;
+        }
+        const sent = await sendClosureReminderEmail(cycleId, { now });
+        if (sent === "SENT") result.remindersSent++;
       }
     }
   }

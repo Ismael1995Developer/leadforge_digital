@@ -11,6 +11,7 @@
  * Bolten.
  */
 
+import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
 import { prisma } from "@/lib/prisma";
 import { listLinkedBoltenClients } from "@/lib/integracoes/bolten-link";
 import { operationTimeZone } from "@/lib/ciclo-vida/repository";
@@ -105,7 +106,7 @@ export async function getBoltenCostForecast(
       externalAddonId: { in: addonIds },
       clientId: { in: [...linkedIds] },
       client: { deletedAt: null },
-      contract: { status: "SIGNED", deletedAt: null },
+      AND: [SIGNED_CONTRACT_OR_SITE_PACKAGE],
       startedAt: { lt: monthEnd },
       OR: [{ active: true, endedAt: null }, { endedAt: { gte: monthStart } }],
     },
@@ -137,7 +138,8 @@ export async function getBoltenCostForecast(
   const contractTitlesByClient: Record<string, string[]> = {};
   for (const row of rows) {
     const titles = (contractTitlesByClient[row.clientId] ??= []);
-    if (!titles.includes(row.contract.title)) titles.push(row.contract.title);
+    const title = row.contract?.title ?? "Compra pelo site";
+    if (!titles.includes(title)) titles.push(title);
   }
 
   return {

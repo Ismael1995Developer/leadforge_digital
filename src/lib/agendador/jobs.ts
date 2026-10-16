@@ -45,6 +45,8 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "contratos-renovacao", schedule: { daily: "05:00" } },
   { key: "cobrancas", schedule: { daily: "08:00" } },
   { key: "crm-inatividade", schedule: { daily: "09:00" } },
+  // Checkout self-service parado em "Checkout iniciado" (4E.8): só registra.
+  { key: "checkout-abandono", schedule: { daily: "10:00" } },
   // Mensais (dia 1) — as quatro fecham o mês anterior.
   {
     key: "distribuicao-socios",

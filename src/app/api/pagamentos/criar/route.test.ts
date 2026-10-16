@@ -32,6 +32,8 @@ vi.mock("@/lib/sitePackages/checkout", () => ({
     amount: null,
     clientId: null,
     sitePackageId: null,
+    tenantId: null,
+    space: null,
   }),
 }));
 
@@ -298,13 +300,15 @@ describe("POST /api/pagamentos/criar — autoridade financeira do servidor", () 
     expect(recordPaymentMock).not.toHaveBeenCalled();
   });
 
-  it("SitePackage continua substituindo o valor do client pelo preço canônico", async () => {
+  it("SitePackage: valor, escopo e idempotência são do servidor", async () => {
     sitePackageGateMock.mockResolvedValue({
       allowed: true,
       reason: null,
       amount: 450,
       clientId: "client-1",
       sitePackageId: "pkg-1",
+      tenantId: "leadforge",
+      space: "marketing",
     });
     createPaymentMock.mockResolvedValue({
       externalId: "mp-site-package",
@@ -312,18 +316,56 @@ describe("POST /api/pagamentos/criar — autoridade financeira do servidor", () 
     });
     recordPaymentMock.mockResolvedValue({ id: "payment-site-package" });
 
+    const attemptId = "6f1c1c1e-1d6c-4d4e-9a52-0c2f3c8f6a11";
     const res = await POST(
       req(
         validBody({
           amount: 1,
+          space: "solar",
           reference: "sitepkgcheckout:client-1:pkg-1",
+          attemptId,
         }),
       ),
     );
 
     expect(res.status).toBe(200);
     expect(createPaymentMock).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 450 }),
+      expect.objectContaining({
+        amount: 450,
+        tenantId: "leadforge",
+        space: "marketing",
+        currency: "BRL",
+        idempotencyKey: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
     );
+    const first = createPaymentMock.mock.calls.at(-1)![0].idempotencyKey;
+
+    await POST(
+      req(
+        validBody({
+          reference: "sitepkgcheckout:client-1:pkg-1",
+          attemptId,
+        }),
+      ),
+    );
+    expect(createPaymentMock.mock.calls.at(-1)![0].idempotencyKey).toBe(first);
+  });
+
+  it("SitePackage sem attemptId é recusado antes do gateway", async () => {
+    sitePackageGateMock.mockResolvedValue({
+      allowed: true,
+      reason: null,
+      amount: 450,
+      clientId: "client-1",
+      sitePackageId: "pkg-1",
+      tenantId: "leadforge",
+      space: "marketing",
+    });
+    createPaymentMock.mockClear();
+    const res = await POST(
+      req(validBody({ reference: "sitepkgcheckout:client-1:pkg-1" })),
+    );
+    expect(res.status).toBe(400);
+    expect(createPaymentMock).not.toHaveBeenCalled();
   });
 });

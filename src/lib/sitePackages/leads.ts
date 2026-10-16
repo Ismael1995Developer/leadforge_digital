@@ -1,39 +1,37 @@
 /**
  * Orquestra o formulário de captura de um "Combos Site": encontra/cria o
- * Client (dedupe) e, conforme o ctaType do pacote:
- *  - TRIAL / CUSTOM_URL / PROPOSAL: cria um Deal na etapa certa do pipeline
- *    (Teste 7 dias / etapa inicial) — é um lead, precisa de acompanhamento
- *    comercial. Idempotente por (cliente, pacote) numa janela curta: um
- *    duplo-clique ou retry de rede não gera dois cards.
- *  - MERCADO_PAGO: NÃO cria Deal — é intenção de compra, não lead; o card de
- *    CRM só existiria se a compra não se completasse, o que este fluxo não
- *    modela hoje (ver [[lib/sitePackages/checkout]] para a ativação via
- *    webhook). Só o Client é preparado (dedupe) pro checkout que vem a seguir.
+ * Client (dedupe) e delega a `startAcquisition` (`lib/crm/start-acquisition`)
+ * a criação idempotente do Deal, conforme o ctaType do pacote:
+ *  - TRIAL: Deal em "Teste 7 dias" + marco/boas-vindas do ciclo de vida;
+ *  - CUSTOM_URL / PROPOSAL: Deal na etapa inicial do funil padrão (lead que
+ *    precisa de acompanhamento comercial);
+ *  - MERCADO_PAGO: com a trava `SELF_SERVICE_CHECKOUT_ENABLED` ligada (PR 4E),
+ *    Deal em "Checkout iniciado" (Aquisição Digital) — o pagamento nasce como
+ *    Invoice no passo de pagamento. Com a trava desligada (padrão), segue o
+ *    legado: NÃO cria Deal, só prepara o Client para o checkout por
+ *    `sitepkgcheckout:` (ver [[lib/sitePackages/checkout]]).
  *
  * O preço devolvido (`resolvedPrice`) é SEMPRE o resolvido aqui no backend
  * (`resolveSitePackagePrice`, a partir do banco) — nunca um valor vindo do
  * payload do formulário (item 28 do briefing Combos Site). No Deal,
- * `estimatedValue` congela esse valor no momento da criação.
+ * `estimatedValue` e `metadata.purchase` congelam esse valor.
  */
 
-import { Prisma, type PipelineStage } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import { NotFoundError } from "@/lib/api";
-import {
-  findUniqueActiveStageBySlug,
-  getDefaultPipeline,
-} from "@/lib/crm/pipelines/repository";
 import { findOrCreatePublicClient } from "@/lib/clientes/repository";
+import { buildAcquisitionAttribution } from "@/lib/crm/acquisition-attribution";
+import {
+  startAcquisition,
+  type AcquisitionMode,
+} from "@/lib/crm/start-acquisition";
+import { selfServiceCheckoutEnabled } from "@/lib/checkout/flag";
 import {
   getActiveSitePackageById,
   resolveSitePackagePrice,
 } from "./repository";
 import { SITE_PACKAGE_CATEGORY_LABELS } from "./types";
-import { LIFECYCLE_POLICY } from "@/lib/ciclo-vida/types";
-import { startCustomerTrial } from "@/lib/ciclo-vida/repository";
 
 const TENANT_ID = "leadforge";
-const DUPLICATE_WINDOW_MS = 5 * 60_000;
 
 export interface SitePackageLeadInput {
   sitePackageId: string;
@@ -57,7 +55,7 @@ export interface SitePackageLeadInput {
 
 export interface SitePackageLeadResult {
   clientId: string;
-  /** `null` só no fluxo MERCADO_PAGO — não cria Deal/card de CRM. */
+  /** `null` no fluxo MERCADO_PAGO legado (trava do 4E desligada). */
   dealId: string | null;
   ctaType: string;
   /** Preenchido nos fluxos TRIAL e CUSTOM_URL — o frontend segue pro link
@@ -66,12 +64,6 @@ export interface SitePackageLeadResult {
   resolvedPrice: number | null;
   contentId: string;
   contentName: string;
-}
-
-async function findInitialStage(pipelineId: string) {
-  return prisma.pipelineStage.findFirst({
-    where: { pipelineId, isInitial: true },
-  });
 }
 
 export async function submitSitePackageLead(
@@ -93,11 +85,8 @@ export async function submitSitePackageLead(
     space,
   });
 
-  // Mercado Pago: intenção de compra, não lead — nenhum Deal/card de CRM
-  // aqui. O cliente já está pronto (dedupe acima) pro checkout que vem a
-  // seguir; a ativação de verdade acontece em settleSitePackagePurchase...
-  // (webhook), nunca neste passo de formulário.
-  if (pkg.ctaType === "MERCADO_PAGO") {
+  // Compra direta legada: intenção de compra, não lead — nenhum Deal aqui.
+  if (pkg.ctaType === "MERCADO_PAGO" && !selfServiceCheckoutEnabled()) {
     return {
       clientId: client.id,
       dealId: null,
@@ -109,131 +98,50 @@ export async function submitSitePackageLead(
     };
   }
 
-  // Duplo-clique / retry de rede no mesmo formulário: reaproveita o Deal já
-  // criado nos últimos minutos pro mesmo cliente+pacote em vez de duplicar o
-  // card no CRM (§13 do briefing Combos Site).
-  const recentDuplicate = await prisma.deal.findFirst({
-    where: {
-      tenantId: TENANT_ID,
-      space,
-      clientId: client.id,
-      sitePackageId: pkg.id,
-      stage: { notIn: ["WON", "LOST"] },
-      createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+  const mode: AcquisitionMode =
+    pkg.ctaType === "TRIAL"
+      ? "TRIAL"
+      : pkg.ctaType === "MERCADO_PAGO"
+        ? "DIRECT"
+        : "LEAD";
+
+  const acquisition = await startAcquisition({
+    tenantId: TENANT_ID,
+    space,
+    client: {
+      id: client.id,
+      name: input.nome,
+      whatsapp: input.whatsapp,
     },
-    orderBy: { createdAt: "desc" },
-  });
-  if (recentDuplicate) {
-    const existingMetadata =
-      recentDuplicate.metadata &&
-      typeof recentDuplicate.metadata === "object" &&
-      !Array.isArray(recentDuplicate.metadata)
-        ? (recentDuplicate.metadata as Record<string, unknown>)
-        : {};
-    const enrichedMetadata: Record<string, unknown> = {
-      ...existingMetadata,
-      marketingConsent: input.marketingConsent,
-    };
-    if (input.marketingConsent) {
-      if (input.fbc && !enrichedMetadata.fbc) enrichedMetadata.fbc = input.fbc;
-      if (input.fbp && !enrichedMetadata.fbp) enrichedMetadata.fbp = input.fbp;
-    } else {
-      delete enrichedMetadata.fbc;
-      delete enrichedMetadata.fbp;
-    }
-    if (
-      enrichedMetadata.marketingConsent !== existingMetadata.marketingConsent ||
-      enrichedMetadata.fbc !== existingMetadata.fbc ||
-      enrichedMetadata.fbp !== existingMetadata.fbp
-    ) {
-      await prisma.deal.update({
-        where: { id: recentDuplicate.id },
-        data: { metadata: enrichedMetadata as Prisma.InputJsonValue },
-      });
-    }
-    return {
-      clientId: client.id,
-      dealId: recentDuplicate.id,
-      ctaType: pkg.ctaType,
-      redirectUrl: pkg.destinationUrl,
-      resolvedPrice,
-      contentId: pkg.id,
-      contentName: pkg.name,
-    };
-  }
-
-  const isTrial = pkg.ctaType === "TRIAL";
-  // TRIAL vai pra "Teste 7 dias" — hoje isso é o pipeline "Aquisição
-  // Digital", resolvido pelo slug (nunca pelo nome do pipeline). Se ainda
-  // não existir pra este tenant+space (Space novo, ou nunca migrado),
-  // degrada pro pipeline padrão (Prospecção) com a etapa inicial — mesma
-  // rede de segurança que já existia antes da Fase 9.
-  const trialStage = isTrial
-    ? await findUniqueActiveStageBySlug(TENANT_ID, space, "teste_7_dias")
-    : null;
-  let resolvedPipelineId: string;
-  let stage: { id: string; category: PipelineStage["category"] } | null;
-  if (trialStage) {
-    resolvedPipelineId = trialStage.pipelineId;
-    stage = trialStage;
-  } else {
-    const pipeline = await getDefaultPipeline(TENANT_ID, space);
-    resolvedPipelineId = pipeline.id;
-    stage = isTrial ? null : await findInitialStage(pipeline.id);
-  }
-
-  const now = new Date();
-  const trialDays = pkg.trialDays ?? LIFECYCLE_POLICY.defaultTrialDays;
-
-  const deal = await prisma.deal.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      title: `${categoryLabel}: ${pkg.name} — ${input.nome}`,
-      clientId: client.id,
-      stage: stage?.category ?? "NEW_LEAD",
-      pipelineId: resolvedPipelineId,
-      stageId: stage?.id,
-      estimatedValue: resolvedPrice ?? undefined,
-      source: `Site (${categoryLabel})`,
-      interest: pkg.name,
-      sitePackageId: pkg.id,
-      comboId: pkg.comboId,
+    pkg,
+    mode,
+    // UTM chega do navegador: sanitizado e normalizado no servidor (4E.2).
+    attribution: buildAcquisitionAttribution({
       utmSource: input.utmSource,
       utmMedium: input.utmMedium,
       utmCampaign: input.utmCampaign,
       utmContent: input.utmContent,
       utmTerm: input.utmTerm,
-      trialStartedAt: isTrial ? now : undefined,
-      trialEndsAt: isTrial
-        ? new Date(now.getTime() + trialDays * 86_400_000)
-        : undefined,
-      nextAction: isTrial
-        ? `Acompanhar teste grátis de ${trialDays} dias (${pkg.name})`
-        : pkg.ctaType === "CUSTOM_URL"
-          ? `Acompanhar lead redirecionado (${pkg.name})`
-          : `Entrar em contato pelo WhatsApp: ${input.whatsapp}`,
-      metadata: {
-        pageUrl: input.pageUrl ?? null,
-        ip: input.ip ?? null,
-        userAgent: input.userAgent ?? null,
-        marketingConsent: input.marketingConsent,
-        fbc: input.marketingConsent ? (input.fbc ?? null) : null,
-        fbp: input.marketingConsent ? (input.fbp ?? null) : null,
-      } as Prisma.InputJsonValue,
+    }),
+    sourceLabel: `Site (${categoryLabel})`,
+    consent: {
+      marketingConsent: input.marketingConsent,
+      fbc: input.fbc,
+      fbp: input.fbp,
+      pageUrl: input.pageUrl,
+      ip: input.ip,
+      userAgent: input.userAgent,
     },
   });
 
-  // Ciclo de vida (PR 4A): marco do início + boas-vindas do teste. Nunca
-  // lança — o formulário público conclui mesmo se o e-mail falhar.
-  if (isTrial) await startCustomerTrial(deal.id, { now });
-
   return {
     clientId: client.id,
-    dealId: deal.id,
+    dealId: acquisition.dealId,
     ctaType: pkg.ctaType,
     redirectUrl:
-      isTrial || pkg.ctaType === "CUSTOM_URL" ? pkg.destinationUrl : null,
+      mode === "TRIAL" || pkg.ctaType === "CUSTOM_URL"
+        ? pkg.destinationUrl
+        : null,
     resolvedPrice,
     contentId: pkg.id,
     contentName: pkg.name,

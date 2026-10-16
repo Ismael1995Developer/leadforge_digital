@@ -20,6 +20,7 @@
  * aba Tráfego.
  */
 
+import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "@/lib/external-addons/entitlement-origin";
 import { prisma } from "@/lib/prisma";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getActiveSpaceId } from "@/lib/spaces/server";
@@ -67,7 +68,7 @@ async function findIntegrationContext(clientId: string) {
         space,
         featureKey: "analytics.traffic",
         active: true,
-        contract: { status: "SIGNED", deletedAt: null },
+        AND: [SIGNED_CONTRACT_OR_SITE_PACKAGE],
       },
       select: { id: true },
     }),

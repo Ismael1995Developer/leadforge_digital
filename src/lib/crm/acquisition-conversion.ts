@@ -32,8 +32,15 @@ import { getCurrentTenantId } from "@/lib/tenant/context";
 import { recordCommercialEventTx } from "@/lib/comercial/eventos";
 import { acquireStageTransitionLock } from "@/lib/crm/stage-lock";
 import { findUniqueActiveStageBySlug } from "@/lib/crm/pipelines/repository";
-import { CHECKOUT_STAGE_SLUG } from "@/lib/ciclo-vida/types";
+import {
+  CHECKOUT_STAGE_SLUG,
+  LIFECYCLE_POLICY,
+  LIFECYCLE_STAGE_SLUG,
+} from "@/lib/ciclo-vida/types";
+import { startCustomerTrial } from "@/lib/ciclo-vida/repository";
 import { resolveSitePackagePrice } from "@/lib/sitePackages/dto";
+import { buildPurchaseSnapshot } from "@/lib/crm/start-acquisition";
+import type { Prisma } from "@prisma/client";
 
 export interface AcquisitionConversionResult {
   dealId: string;
@@ -97,6 +104,7 @@ export async function convertDealToAcquisition(input: {
           stageId: true,
           pipelineId: true,
           trialStartedAt: true,
+          metadata: true,
         },
       });
       if (!deal) throw new NotFoundError("Negócio não encontrado.");
@@ -135,6 +143,16 @@ export async function convertDealToAcquisition(input: {
       const position = await tx.deal.count({
         where: { stageId: target.id, deletedAt: null },
       });
+      // Mesma venda congelada do self-service (`startAcquisition`): preço,
+      // período e add-ons incluídos no momento da conversão; origem
+      // PROSPECCAO quando o negócio ainda não tinha atribuição.
+      const currentMetadata =
+        deal.metadata &&
+        typeof deal.metadata === "object" &&
+        !Array.isArray(deal.metadata)
+          ? (deal.metadata as Record<string, unknown>)
+          : {};
+      const purchase = await buildPurchaseSnapshot(tx, sitePackage, new Date());
       await tx.deal.update({
         where: { id: deal.id },
         data: {
@@ -144,6 +162,13 @@ export async function convertDealToAcquisition(input: {
           position,
           sitePackageId: sitePackage.id,
           estimatedValue: price,
+          metadata: {
+            ...currentMetadata,
+            attribution: currentMetadata.attribution ?? {
+              origin: "PROSPECCAO",
+            },
+            purchase,
+          } as unknown as Prisma.InputJsonValue,
         },
       });
 
@@ -176,4 +201,126 @@ export async function convertDealToAcquisition(input: {
     },
     { timeout: 15_000 },
   );
+}
+
+export interface StartConvertedTrialResult {
+  dealId: string;
+  trialStartedAt: string;
+  trialEndsAt: string;
+  trialDays: number;
+}
+
+/**
+ * Inicia o teste grátis de um negócio convertido (PR 4E.10): sai de "Checkout
+ * iniciado" para "Teste 7 dias" com as datas do teste, e o ciclo de vida
+ * registra o marco e as boas-vindas (`startCustomerTrial`, idempotente). É a
+ * mesma saída que o formulário do site faz no TRIAL — os fluxos de
+ * Prospecção, site e admin terminam no mesmo Deal/ciclo.
+ *
+ * Tudo decidido sob o lock do Deal: o duplo clique recebe 409. Os dias vêm
+ * do pacote (`trialDays`) ou da política do ciclo — nunca do navegador.
+ */
+export async function startTrialForAcquisitionDeal(input: {
+  dealId: string;
+  userId?: string;
+}): Promise<StartConvertedTrialResult> {
+  const [tenantId, space] = await Promise.all([
+    getCurrentTenantId(),
+    getActiveSpaceId(),
+  ]);
+  const now = new Date();
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      await acquireStageTransitionLock(tx, tenantId, space, input.dealId);
+
+      const deal = await tx.deal.findFirst({
+        where: { id: input.dealId, tenantId, space, deletedAt: null },
+        select: {
+          id: true,
+          clientId: true,
+          stage: true,
+          pipelineId: true,
+          trialStartedAt: true,
+          sitePackage: { select: { name: true, trialDays: true } },
+          pipelineStage: { select: { slug: true } },
+        },
+      });
+      if (!deal) throw new NotFoundError("Negócio não encontrado.");
+      if (!deal.clientId) {
+        throw new BadRequestError(
+          "Vincule um cliente ao negócio antes de iniciar o teste.",
+        );
+      }
+      if (deal.stage === "WON" || deal.stage === "LOST") {
+        throw new BadRequestError(
+          "Negócio ganho ou perdido não pode iniciar teste.",
+        );
+      }
+      if (deal.trialStartedAt) {
+        throw new ConflictError("O teste deste negócio já foi iniciado.");
+      }
+      if (deal.pipelineStage?.slug !== CHECKOUT_STAGE_SLUG) {
+        throw new BadRequestError(
+          'Só um negócio em "Checkout iniciado" pode iniciar o teste.',
+        );
+      }
+      if (!deal.sitePackage) {
+        throw new BadRequestError("O negócio não tem pacote definido.");
+      }
+
+      const target = await findUniqueActiveStageBySlug(
+        tenantId,
+        space,
+        LIFECYCLE_STAGE_SLUG.TRIAL,
+        undefined,
+        undefined,
+        tx,
+      );
+      if (!target || target.pipelineId !== deal.pipelineId) {
+        throw new BadRequestError(
+          'A etapa "Teste 7 dias" não está configurada neste funil.',
+        );
+      }
+
+      const trialDays =
+        deal.sitePackage.trialDays ?? LIFECYCLE_POLICY.defaultTrialDays;
+      const endsAt = new Date(now.getTime() + trialDays * 86_400_000);
+      const position = await tx.deal.count({
+        where: { stageId: target.id, deletedAt: null },
+      });
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: {
+          stageId: target.id,
+          stage: target.category,
+          position,
+          trialStartedAt: now,
+          trialEndsAt: endsAt,
+          nextAction: `Acompanhar teste grátis de ${trialDays} dias (${deal.sitePackage.name})`,
+        },
+      });
+      await recordCommercialEventTx(tx, {
+        tenantId,
+        space,
+        type: "deal.stage_changed",
+        message: 'Etapa alterada para "Teste 7 dias" (teste iniciado).',
+        dealId: deal.id,
+        userId: input.userId,
+        metadata: { to: target.id, origin: "start_trial" },
+      });
+      return { dealId: deal.id, now, endsAt, trialDays };
+    },
+    { timeout: 15_000 },
+  );
+
+  // Marco do teste + boas-vindas (idempotente, nunca lança).
+  await startCustomerTrial(result.dealId, { now: result.now });
+
+  return {
+    dealId: result.dealId,
+    trialStartedAt: result.now.toISOString(),
+    trialEndsAt: result.endsAt.toISOString(),
+    trialDays: result.trialDays,
+  };
 }

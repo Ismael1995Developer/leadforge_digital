@@ -19,6 +19,7 @@
  *   do catálogo — o que foi vendido não muda quando a tabela muda.
  */
 
+import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
 import { prisma } from "@/lib/prisma";
 import { listLinkedBoltenClients } from "@/lib/integracoes/bolten-link";
 import { getPostizChannelUsage } from "@/lib/social-publications/postiz-usage";
@@ -108,7 +109,7 @@ export async function getExternalAddonCapacityMetrics(
       externalAddonId,
       active: true,
       client: { deletedAt: null },
-      contract: { status: "SIGNED", deletedAt: null },
+      AND: [SIGNED_CONTRACT_OR_SITE_PACKAGE],
     },
     select: {
       clientId: true,

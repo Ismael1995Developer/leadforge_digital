@@ -129,10 +129,7 @@ export function PacoteCheckout({ view }: { view: SitePackagePurchaseView }) {
           )}
           space="marketing"
           payerEmail={view.payerEmail ?? undefined}
-          payerDocType={view.payerDocType ?? undefined}
-          payerDocNumber={view.payerDocNumber ?? undefined}
           payerName={view.payerName ?? undefined}
-          payerPhone={view.payerPhone ?? undefined}
           onResult={setResult}
         />
       )}

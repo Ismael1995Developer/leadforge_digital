@@ -66,6 +66,7 @@ import { EnviarEmailModal } from "./EnviarEmailModal";
 import { Modal } from "@/components/panel/Modal";
 import { PropostaForm } from "@/components/panel/propostas/PropostaForm";
 import { ConvertToAcquisition } from "./ConvertToAcquisition";
+import { StartAcquisitionTrial } from "./StartAcquisitionTrial";
 import { LIFECYCLE_PIPELINE_STAGES } from "@/lib/ciclo-vida/types";
 
 const brl = new Intl.NumberFormat("pt-BR", {
@@ -370,6 +371,22 @@ export function DealDetail({
                         dealId={deal.id}
                         hasClient={Boolean(deal.clientId)}
                         onConverted={() => {
+                          loadDeal();
+                          onChanged();
+                        }}
+                      />
+                    </div>
+                  )}
+
+                {/* Convertido e parado no checkout: inicia o teste (4E.10). */}
+                {deal.stage !== "WON" &&
+                  deal.stage !== "LOST" &&
+                  deal.stageSlug === "checkout_iniciado" &&
+                  deal.clientId && (
+                    <div className="mt-4">
+                      <StartAcquisitionTrial
+                        dealId={deal.id}
+                        onStarted={() => {
                           loadDeal();
                           onChanged();
                         }}

@@ -1,5 +1,6 @@
 "use client";
 
+import { checkoutInfoLine, dialogSubmitLabel } from "@/lib/sitePackages/cta";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
@@ -206,6 +207,11 @@ export function SitePackageLeadDialog({
         );
       }
 
+      if (json.ctaType === "MERCADO_PAGO" && json.checkoutUrl) {
+        setDone("redirecting");
+        router.push(json.checkoutUrl);
+        return;
+      }
       if (json.ctaType === "MERCADO_PAGO" && json.clientId) {
         setDone("redirecting");
         router.push(`/pagamento/pacote/${pkg.id}?c=${json.clientId}`);
@@ -396,6 +402,12 @@ export function SitePackageLeadDialog({
               </p>
             )}
 
+            {checkoutInfoLine(pkg) && (
+              <p className="text-center text-xs text-gray-500">
+                {checkoutInfoLine(pkg)}
+              </p>
+            )}
+
             <button
               type="submit"
               disabled={submitting}
@@ -406,13 +418,7 @@ export function SitePackageLeadDialog({
               ) : (
                 <Send className="h-4 w-4" />
               )}
-              {pkg.ctaType === "MERCADO_PAGO"
-                ? "Continuar para pagamento"
-                : pkg.ctaType === "TRIAL"
-                  ? "Começar teste grátis"
-                  : pkg.ctaType === "CUSTOM_URL"
-                    ? "Continuar"
-                    : "Enviar solicitação"}
+              {dialogSubmitLabel(pkg)}
             </button>
 
             <p className="text-center text-[11px] text-gray-400">

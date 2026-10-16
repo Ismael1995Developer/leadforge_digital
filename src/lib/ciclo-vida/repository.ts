@@ -73,6 +73,10 @@ import {
 } from "./status";
 import { lifecycleEmail, whatsappLink } from "./emails";
 import {
+  endSelfServiceEntitlements,
+  ensureSelfServiceActivation,
+} from "./activation";
+import {
   CUSTOMER_LIFECYCLE_STATES,
   DEFAULT_LIFECYCLE_TIMEZONE,
   LIFECYCLE_POLICY,
@@ -774,6 +778,29 @@ export async function reconcileDealLifecycle(
       email: "none",
     };
   }
+  // Ativação comercial da compra self-service (PR 4E.6): fora do lock e da
+  // transação, idempotente e reexecutada a cada rodada — uma falha aqui nunca
+  // desfaz pagamento/estado e o próximo reconcile repara.
+  if (outcome.derived === "ACTIVE" || outcome.derived === "CANCELLED") {
+    try {
+      if (outcome.derived === "ACTIVE") {
+        await ensureSelfServiceActivation({ tenantId, space, dealId });
+      } else {
+        await endSelfServiceEntitlements({ tenantId, space, dealId });
+      }
+    } catch (err) {
+      await logWarn({
+        scope: "ciclo-vida",
+        action: "self-service-activation",
+        error: err,
+        message: `Negócio ${dealId}: a ativação comercial da compra não foi concluída; a próxima reconciliação tenta de novo.`,
+        tenantId,
+        space,
+        metadata: { dealId },
+      }).catch(() => undefined);
+    }
+  }
+
   const { plan } = outcome;
   if (!plan) {
     return {

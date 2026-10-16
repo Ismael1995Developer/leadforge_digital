@@ -43,6 +43,7 @@ import {
   type CompetenceComparison,
 } from "./bolten-cost-accrual";
 import { forecastMonthFor } from "./bolten-cost-forecast";
+import { LIVE_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
 import { loadBoltenLinkWindows } from "./bolten-link-history";
 import {
   BOLTEN_REPASSE_CATEGORY,
@@ -125,7 +126,7 @@ export async function computeCompetenceLines(
       space: scope.space,
       externalAddonId: { in: tools.map((tool) => tool.externalAddonId) },
       client: { deletedAt: null },
-      contract: { deletedAt: null },
+      AND: [LIVE_CONTRACT_OR_SITE_PACKAGE],
       startedAt: { lt: monthEnd },
       OR: [{ active: true, endedAt: null }, { endedAt: { gte: monthStart } }],
     },

@@ -1,6 +1,12 @@
 import { z } from "zod";
 import type { ExternalAddon } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
+
+export {
+  LIVE_CONTRACT_OR_SITE_PACKAGE,
+  SIGNED_CONTRACT_OR_SITE_PACKAGE,
+} from "./entitlement-origin";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import type {
   ProposalAddonSnapshot,
@@ -230,9 +236,156 @@ export async function hasActiveFeatureEntitlement(
       featureKey,
       active: true,
       client: { tenantId: tenantOverride, space, deletedAt: null },
-      contract: { status: "SIGNED", deletedAt: null },
+      AND: [SIGNED_CONTRACT_OR_SITE_PACKAGE],
     },
     select: { id: true },
   });
   return Boolean(entitlement);
+}
+
+// ---------------------------------------------------------------------------
+// Compra self-service (PR 4E.7): direito contratado SEM contrato
+// ---------------------------------------------------------------------------
+
+/**
+ * Concede, de forma idempotente, o direito dos add-ons INCLUÍDOS no pacote
+ * comprado pelo site (snapshot congelado em `Deal.metadata.purchase`). Origem
+ * `SITE_PACKAGE`, `sourceId` = pacote, `contractId` nulo; a unicidade é do
+ * índice parcial da migration. Reativa uma linha encerrada (compra depois de
+ * cancelamento) em vez de duplicar. `attributedMonthlyPrice` é o do snapshot
+ * (mesma regra do contrato) e NÃO é recalculado em reprocessamento.
+ *
+ * Direito contratado ≠ acesso efetivo: quem decide o acesso hoje é o estado do
+ * ciclo de vida (`effectiveAccess`); suspender NÃO apaga o direito.
+ */
+export async function grantSitePackageEntitlements(input: {
+  tenantId: string;
+  space: string;
+  clientId: string;
+  sitePackageId: string;
+  addons: unknown;
+  startedAt: Date;
+}): Promise<{ granted: number }> {
+  const snapshots = parseExternalAddonSnapshots(input.addons);
+  if (snapshots.length === 0) return { granted: 0 };
+
+  const addons = await prisma.externalAddon.findMany({
+    where: {
+      id: { in: [...new Set(snapshots.map((s) => s.externalAddonId))] },
+      tenantId: input.tenantId,
+      space: input.space,
+    },
+  });
+  const addonById = new Map(addons.map((addon) => [addon.id, addon]));
+
+  let granted = 0;
+  for (const snapshot of snapshots) {
+    const addon = addonById.get(snapshot.externalAddonId);
+    // Add-on apagado/de outro escopo: nunca concede por id solto do snapshot.
+    if (!addon) continue;
+    const key = {
+      tenantId: input.tenantId,
+      space: input.space,
+      clientId: input.clientId,
+      featureKey: snapshot.featureKey,
+      sourceType: "SITE_PACKAGE" as const,
+      sourceId: input.sitePackageId,
+      contractId: null,
+    };
+    const existing = await prisma.clientFeatureEntitlement.findFirst({
+      where: key,
+      select: { id: true, active: true },
+    });
+    if (existing) {
+      if (!existing.active) {
+        await prisma.clientFeatureEntitlement.update({
+          where: { id: existing.id },
+          data: {
+            active: true,
+            endedAt: null,
+            startedAt: input.startedAt,
+            quantity: snapshot.quantity,
+          },
+        });
+        granted += 1;
+      }
+      continue;
+    }
+    try {
+      await prisma.clientFeatureEntitlement.create({
+        data: {
+          ...key,
+          externalAddonId: addon.id,
+          quantity: snapshot.quantity,
+          active: true,
+          startedAt: input.startedAt,
+          attributedMonthlyPrice: attributedMonthlyPriceForSnapshot(
+            addon,
+            snapshot,
+          ),
+        },
+      });
+      granted += 1;
+    } catch (err) {
+      // Concessão concorrente (webhook + cron): o índice parcial garante uma
+      // linha; a segunda tentativa apenas reconhece que já existe.
+      if (
+        !(err instanceof Error) ||
+        !("code" in err) ||
+        (err as { code?: string }).code !== "P2002"
+      ) {
+        throw err;
+      }
+    }
+  }
+  return { granted };
+}
+
+/** Encerra (sem apagar) o direito da compra self-service — cliente cancelado. */
+export async function endSitePackageEntitlements(input: {
+  tenantId: string;
+  space: string;
+  clientId: string;
+  sitePackageId: string;
+  endedAt?: Date;
+}): Promise<number> {
+  const result = await prisma.clientFeatureEntitlement.updateMany({
+    where: {
+      tenantId: input.tenantId,
+      space: input.space,
+      clientId: input.clientId,
+      sourceType: "SITE_PACKAGE",
+      sourceId: input.sitePackageId,
+      contractId: null,
+      active: true,
+    },
+    data: { active: false, endedAt: input.endedAt ?? new Date() },
+  });
+  return result.count;
+}
+
+export type EffectiveAccess = "FULL" | "READ_ONLY" | "NONE";
+
+/**
+ * Acesso EFETIVO a partir do estado do ciclo de vida e da existência do
+ * direito contratado — função pura, sem banco. Suspensão e cancelamento
+ * restringem o acesso sem apagar o direito (que segue existindo para custo,
+ * margem e reativação). Teste grátis dá acesso pelo estado, não por linha.
+ */
+export function effectiveAccess(
+  lifecycleState: string | null,
+  hasEntitlement: boolean,
+): EffectiveAccess {
+  switch (lifecycleState) {
+    case "TRIAL":
+      return "FULL";
+    case "ACTIVE":
+    case "GRACE_PERIOD":
+      return hasEntitlement ? "FULL" : "NONE";
+    case "READ_ONLY":
+      return hasEntitlement ? "READ_ONLY" : "NONE";
+    default:
+      // AWAITING_PAYMENT, SUSPENDED, CANCELLED, null
+      return "NONE";
+  }
 }

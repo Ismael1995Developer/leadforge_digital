@@ -25,6 +25,13 @@ export type CommercialEventType =
   | "deal.stage_changed"
   // Lead de Prospecção convertido em cliente de Aquisição Digital (pacote escolhido).
   | "deal.converted_to_acquisition"
+  // Self-service (PR 4E): intenção de compra, Invoice do checkout, abandono,
+  // falha e direito (entitlement) concedido na ativação.
+  | "checkout.started"
+  | "checkout.invoice_created"
+  | "checkout.abandoned"
+  | "checkout.failed"
+  | "acquisition.entitlement_granted"
   | "deal.assignee_changed"
   | "deal.temperature_changed"
   | "deal.value_changed"

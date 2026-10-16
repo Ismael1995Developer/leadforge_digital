@@ -6084,6 +6084,9 @@ enum FeatureEntitlementSourceType {
   SERVICE
   COMBO
   DIRECT
+  // Compra self-service pelo site (PR 4E.7): sem contrato — `contractId` nulo,
+  // `sourceId` = SitePackage.id. Unicidade por índice parcial na migration.
+  SITE_PACKAGE
 }
 
 // Registro historico da liberacao comercial. O acesso efetivo existe quando
@@ -6097,7 +6100,8 @@ model ClientFeatureEntitlement {
   featureKey             String
   sourceType             FeatureEntitlementSourceType
   sourceId               String
-  contractId             String
+  // Nulo SÓ na origem SITE_PACKAGE (compra self-service, PR 4E.7).
+  contractId             String?
   proposalId             String?
   quantity               Decimal                      @default(1) @db.Decimal(10, 2)
   active                 Boolean                      @default(true)
@@ -6116,7 +6120,7 @@ model ClientFeatureEntitlement {
 
   client        Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
   externalAddon ExternalAddon @relation(fields: [externalAddonId], references: [id], onDelete: Restrict)
-  contract      Contract      @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  contract      Contract?     @relation(fields: [contractId], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, space, clientId, featureKey, contractId, sourceType, sourceId], map: "ClientFeatureEntitlement_source_key")
   @@index([tenantId, space, clientId, featureKey, active], map: "ClientFeatureEntitlement_access_idx")

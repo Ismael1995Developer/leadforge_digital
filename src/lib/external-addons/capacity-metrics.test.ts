@@ -26,6 +26,7 @@ vi.mock("@/lib/integracoes/bolten-link", () => ({
   listLinkedBoltenClients: mocks.boltenLinked,
 }));
 
+import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
 import {
   getExternalAddonCapacityMetrics,
   listCapacityAddonMetrics,
@@ -185,7 +186,8 @@ describe("getExternalAddonCapacityMetrics — clientes ativos", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           active: true,
-          contract: { status: "SIGNED", deletedAt: null },
+          // Só contrato ASSINADO e vivo — ou a compra self-service (4E.7).
+          AND: [SIGNED_CONTRACT_OR_SITE_PACKAGE],
           client: { deletedAt: null },
         }),
       }),

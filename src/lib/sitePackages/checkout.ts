@@ -57,6 +57,10 @@ export interface SitePackageCheckoutGateResult {
   amount: number | null;
   clientId: string | null;
   sitePackageId: string | null;
+  /** Escopo AUTORITATIVO (do SitePackage no banco) — a rota o aplica no
+   *  Payment em vez do `space`/tenant que o navegador mandou (PR 4E.1). */
+  tenantId: string | null;
+  space: string | null;
 }
 
 /** Portão aplicado à `reference` do checkout público
@@ -74,6 +78,8 @@ export async function checkSitePackageCheckoutGate(
       amount: null,
       clientId: null,
       sitePackageId: null,
+      tenantId: null,
+      space: null,
     };
   }
   const { clientId, sitePackageId } = parsed;
@@ -89,6 +95,8 @@ export async function checkSitePackageCheckoutGate(
       amount: null,
       clientId,
       sitePackageId,
+      tenantId: null,
+      space: null,
     };
   }
 
@@ -100,22 +108,39 @@ export async function checkSitePackageCheckoutGate(
       amount: null,
       clientId,
       sitePackageId,
+      tenantId: null,
+      space: null,
     };
   }
 
   // Já existe uma ativação (ContractedService) pra esta referência exata? Já
   // foi pago antes — não deixa gerar um segundo pagamento pro mesmo intent.
-  const alreadyPaid = await prisma.contractedService.findFirst({
-    where: { clientId, sitePackageId, deletedAt: null },
-    select: { id: true },
-  });
-  if (alreadyPaid) {
+  // Também um pagamento já APROVADO para esta referência (webhook ainda não
+  // processado): sem isso, duas tentativas simultâneas passavam as duas pelo
+  // portão e geravam duas cobranças reais.
+  const [alreadyPaid, approvedPayment] = await Promise.all([
+    prisma.contractedService.findFirst({
+      where: { clientId, sitePackageId, deletedAt: null },
+      select: { id: true },
+    }),
+    prisma.payment.findFirst({
+      where: {
+        tenantId: TENANT_ID,
+        reference: buildSitePackageCheckoutReference(clientId, sitePackageId),
+        status: "approved",
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (alreadyPaid || approvedPayment) {
     return {
       allowed: false,
       reason: "Este pacote já foi contratado por este cliente.",
       amount: null,
       clientId,
       sitePackageId,
+      tenantId: null,
+      space: null,
     };
   }
 
@@ -127,9 +152,19 @@ export async function checkSitePackageCheckoutGate(
       amount: null,
       clientId,
       sitePackageId,
+      tenantId: null,
+      space: null,
     };
   }
-  return { allowed: true, reason: null, amount, clientId, sitePackageId };
+  return {
+    allowed: true,
+    reason: null,
+    amount,
+    clientId,
+    sitePackageId,
+    tenantId: pkg.tenantId,
+    space: pkg.space,
+  };
 }
 
 /**
@@ -219,9 +254,6 @@ export interface SitePackagePurchaseView {
   packageName: string;
   payerEmail: string | null;
   payerName: string | null;
-  payerPhone: string | null;
-  payerDocType: "CPF" | "CNPJ" | null;
-  payerDocNumber: string | null;
 }
 
 /** Dados pra renderizar a página pública de checkout de um pacote
@@ -238,9 +270,6 @@ export async function getSitePackagePurchaseView(
       companyName: true,
       contactName: true,
       email: true,
-      whatsapp: true,
-      personType: true,
-      cpfCnpj: true,
     },
   });
   if (!client) return null;
@@ -263,15 +292,9 @@ export async function getSitePackagePurchaseView(
     amount,
     description: `${pkg.name} — LeadForge Digital`,
     packageName: pkg.name,
+    // Documento e telefone NÃO voltam nesta view pública (a URL leva só o
+    // clientId): o Brick os coleta no próprio formulário (PR 4E.1).
     payerEmail: client.email ?? null,
     payerName: client.contactName ?? client.companyName ?? null,
-    payerPhone: client.whatsapp ?? null,
-    payerDocType:
-      client.personType === "PJ"
-        ? "CNPJ"
-        : client.personType === "PF"
-          ? "CPF"
-          : null,
-    payerDocNumber: client.cpfCnpj ?? null,
   };
 }

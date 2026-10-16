@@ -144,6 +144,25 @@ export async function POST(req: NextRequest) {
     }
     if (packageGate.amount !== null) {
       input.amount = packageGate.amount;
+      // Escopo, moeda e chave de idempotência são do SERVIDOR (PR 4E.1): o
+      // `space`/tenant do corpo não é autoridade (gravaria o Payment no
+      // espaço errado) e uma chave aleatória por requisição duplicava a
+      // cobrança em clique duplo. A tentativa é a do navegador (`attemptId`,
+      // um UUID por montagem do Brick): mesma tentativa = mesmo pedido.
+      if (!attemptId) {
+        return NextResponse.json(
+          { error: "Tentativa de pagamento inválida." },
+          { status: 400 },
+        );
+      }
+      input.tenantId = packageGate.tenantId ?? undefined;
+      input.space = packageGate.space ?? undefined;
+      input.currency = "BRL";
+      input.idempotencyKey = createHash("sha256")
+        .update(
+          `sitepkg:${packageGate.clientId}:${packageGate.sitePackageId}:${attemptId}`,
+        )
+        .digest("hex");
     }
 
     let result;

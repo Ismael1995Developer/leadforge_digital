@@ -17,6 +17,7 @@ import {
   ListOrdered,
   Mail,
   Mails,
+  Network,
   Plug,
   ShieldAlert,
   ShieldCheck,
@@ -44,6 +45,7 @@ import { WaFlowsSettings } from "./WaFlowsSettings";
 import { EmpresaSettings } from "./EmpresaSettings";
 import { EmpresaHorarioSettings } from "./EmpresaHorarioSettings";
 import { N8nSettings } from "./N8nSettings";
+import { ProvedoresSettings } from "./provedores/ProvedoresSettings";
 import { DatasComemorativasSettings } from "./DatasComemorativasSettings";
 import { LembretesEditorialSettings } from "./LembretesEditorialSettings";
 import { ContractTemplatesSettings } from "./ContractTemplatesSettings";
@@ -337,6 +339,15 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       description:
         "Cadastre a URL e a API key do n8n para listar workflows, acompanhar execuções e diagnosticar a conexão da aba Automações.",
       render: () => <N8nSettings />,
+    },
+    {
+      key: "provedores",
+      icon: Network,
+      iconColor: "text-violet-300",
+      title: "Provedores",
+      description:
+        "Sistemas externos revendidos sob a marca da LeadForge: o que cada um sabe fazer (criar, suspender, reativar, encerrar), se é automático ou manual, e as operações pendentes para você confirmar.",
+      render: () => <ProvedoresSettings />,
     },
     {
       key: "quick-replies",

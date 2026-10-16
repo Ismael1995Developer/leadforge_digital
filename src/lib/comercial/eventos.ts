@@ -127,6 +127,14 @@ export type CommercialEventType =
   | "lifecycle.recurrence_invoice_created"
   | "lifecycle.recurrence_invoice_cancelled"
   | "lifecycle.recurrence_cancelled"
+  // Provider Framework (PR 5A, lib/provedores): trilha no negócio das operações
+  // em providers externos (`ProviderOperation`). O tipo da operação vai em
+  // `metadata.kind`; nunca há payload nem id completo de conta.
+  | "provider.operation_requested"
+  | "provider.operation_cancelled"
+  | "provider.operation_applied"
+  | "provider.operation_escalated"
+  | "provider.outcome_unknown"
   // Apuração mensal do custo Bolten (PR 4D.2): competência fechada e conciliada.
   | "bolten.cost_competence_closed"
   | "bolten.cost_competence_reconciled"

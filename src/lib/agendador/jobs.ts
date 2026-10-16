@@ -29,6 +29,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "notificacoes-telegram", schedule: { every: 5 } },
   { key: "wa-flows", schedule: { every: 5 } },
   { key: "postiz-dispatch", schedule: { every: 5 } },
+  // Executor das operações em providers (Provider Framework, 5A.7): a rota só
+  // age nas plataformas listadas em PROVIDER_OPERATIONS_ENABLED (vazia = nada).
+  { key: "provedores-operacoes", schedule: { every: 5 } },
   { key: "prospect-scrape-reaper", schedule: { every: 10 } },
   { key: "tickets-fila-sla", schedule: { every: 30 } },
   { key: "tickets-aprovacao-escalonamento", schedule: { every: 30 } },

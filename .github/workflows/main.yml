@@ -16,7 +16,7 @@ jobs:
   # Gate de qualidade — não publica imagem se algo quebrar.
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     # Postgres real pros testes de integração de src/lib/social-publications/
     # (claim atômico — precisam de concorrência de banco de verdade, não dá

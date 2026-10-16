@@ -19,21 +19,33 @@ const brl = new Intl.NumberFormat("pt-BR", {
  */
 export function Pacotes({
   sitePackages,
+  id = "pacotes",
+  title = "Pacotes para cada momento do seu negócio",
+  description = "Comece pelo que faz sentido agora e evolua conforme o negócio cresce. Cada pacote é ajustado ao seu cenário no diagnóstico.",
+  footnote = "Também atendemos serviços avulsos: landing pages, sites, setup de Meta e Google Ads, Google Meu Negócio, automação de WhatsApp/CRM e manutenção de sites.",
+  origin = "Pacotes",
 }: {
   sitePackages: PublicSitePackageDTO[];
+  /** Âncora da seção; as páginas de produto usam `planos`. */
+  id?: string;
+  title?: string;
+  description?: string;
+  /** `null` esconde a nota de rodapé (páginas de produto). */
+  footnote?: string | null;
+  /** Prefixo da origem do lead (analytics/CRM). */
+  origin?: string;
 }) {
   if (sitePackages.length === 0) return null;
 
   return (
-    <Section id="pacotes" background="default">
+    <Section id={id} background="default">
       <Container>
         <div className="mb-16 text-center">
           <h2 className="mb-4 text-3xl font-bold text-zinc-900 dark:text-white sm:text-4xl">
-            Pacotes para cada momento do seu negócio
+            {title}
           </h2>
           <p className="mx-auto max-w-3xl text-xl text-zinc-600 dark:text-zinc-400">
-            Comece pelo que faz sentido agora e evolua conforme o negócio
-            cresce. Cada pacote é ajustado ao seu cenário no diagnóstico.
+            {description}
           </p>
         </div>
 
@@ -103,7 +115,7 @@ export function Pacotes({
                   <div className="mt-auto">
                     <SitePackageCtaButton
                       pkg={pkg}
-                      origin={`Pacotes:${pkg.name}`}
+                      origin={`${origin}:${pkg.name}`}
                       className={`group/btn inline-flex w-full items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-transform hover:scale-[1.02] ${
                         pkg.highlighted
                           ? "bg-gradient-to-r from-orange-500 to-orange-400 text-white shadow"
@@ -120,11 +132,11 @@ export function Pacotes({
           ))}
         </div>
 
-        <p className="mt-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
-          Também atendemos serviços avulsos: landing pages, sites, setup de Meta
-          e Google Ads, Google Meu Negócio, automação de WhatsApp/CRM e
-          manutenção de sites.
-        </p>
+        {footnote && (
+          <p className="mt-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            {footnote}
+          </p>
+        )}
       </Container>
     </Section>
   );

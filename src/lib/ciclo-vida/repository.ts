@@ -43,6 +43,10 @@ import {
 } from "@/lib/cobranca/repository";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { boltenProjectActionsEnabled } from "@/lib/bolten-acoes/flag";
+import {
+  cancelProviderOperationsOutsideLifecycle,
+  syncProviderOperationsForClient,
+} from "@/lib/provedores/sync";
 import { lifecycleRecurrenceEnabled } from "./recorrencia-flag";
 import { syncLifecycleRecurrence } from "./recorrencia-repository";
 import {
@@ -499,7 +503,13 @@ export async function reconcileDealLifecycle(
 
       if (derived === null) {
         await syncBolten(null);
-        return { derived, applied, plan: null, chargeInvoiceId: null };
+        return {
+          derived,
+          applied,
+          plan: null,
+          chargeInvoiceId: null,
+          clientId: client.id,
+        };
       }
 
       // ---- Cobrança do fim do teste (1ª mensalidade) ----
@@ -592,7 +602,13 @@ export async function reconcileDealLifecycle(
       if (applied === derived) {
         await syncBolten(derived);
         await syncRecurrence(derived);
-        return { derived, applied, plan: null, chargeInvoiceId };
+        return {
+          derived,
+          applied,
+          plan: null,
+          chargeInvoiceId,
+          clientId: client.id,
+        };
       }
 
       // ---- Transição ----
@@ -722,7 +738,13 @@ export async function reconcileDealLifecycle(
         queued,
         unblock: derived === "ACTIVE" || applied === "SUSPENDED",
       };
-      return { derived, applied, plan, chargeInvoiceId };
+      return {
+        derived,
+        applied,
+        plan,
+        chargeInvoiceId,
+        clientId: client.id,
+      };
     },
     { timeout: 20_000 },
   );
@@ -799,6 +821,31 @@ export async function reconcileDealLifecycle(
         metadata: { dealId },
       }).catch(() => undefined);
     }
+  }
+
+  // Provider Framework (PR 5A.5): DEPOIS do commit e da ativação comercial,
+  // fora do lock do Deal. O provider é efeito colateral do ciclo — o planner
+  // relê os fatos e só grava a fila (`ProviderOperation`); não chama rede e
+  // NUNCA toca Invoice, Payment, estado do ciclo, recorrência, e-mail nem
+  // entitlement. Falha vira log técnico e a próxima rodada refaz. Com
+  // `PROVIDER_OPERATIONS_ENABLED` vazia a chamada sai na primeira linha.
+  try {
+    await syncProviderOperationsForClient({
+      tenantId,
+      space,
+      clientId: outcome.clientId,
+      now,
+    });
+  } catch (err) {
+    await logWarn({
+      scope: "ciclo-vida",
+      action: "provider-operations-sync",
+      error: err,
+      message: `Negócio ${dealId}: o planner de providers não concluiu; a próxima reconciliação tenta de novo.`,
+      tenantId,
+      space,
+      metadata: { dealId },
+    }).catch(() => undefined);
   }
 
   const { plan } = outcome;
@@ -1139,6 +1186,26 @@ export async function runCustomerLifecycleCycle(
         space,
       });
     }
+  }
+  // Provider Framework (5A.5): pendência de cliente que saiu do ciclo.
+  try {
+    await cancelProviderOperationsOutsideLifecycle({
+      tenantId: TENANT_ID,
+      space,
+      evaluatedClientIds: deals.map((deal) => deal.clientId),
+      cycleStartedAt: ctx.now,
+      now: ctx.now,
+    });
+  } catch (err) {
+    result.errors++;
+    await logWarn({
+      scope: "ciclo-vida",
+      action: "provider-operations-sweep",
+      error: err,
+      message:
+        "Falha ao cancelar operações de providers de clientes fora do ciclo.",
+      space,
+    });
   }
   return result;
 }

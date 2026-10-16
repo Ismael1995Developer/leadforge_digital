@@ -12,8 +12,18 @@ import { BadRequestError, NotFoundError } from "@/lib/api";
 import { getActiveSpaceId } from "@/lib/spaces/server";
 import { getCurrentTenantId } from "@/lib/tenant/context";
 import { getClient } from "@/lib/clientes/repository";
-import type { ClientIntegrationDTO } from "./types";
+import {
+  INTEGRATION_PLATFORMS,
+  type ClientIntegrationDTO,
+  type ConfigurableIntegrationPlatform,
+} from "./types";
 import type { IntegrationUpsertInput } from "./validation";
+
+function isConfigurablePlatform(
+  value: string,
+): value is ConfigurableIntegrationPlatform {
+  return (INTEGRATION_PLATFORMS as readonly string[]).includes(value);
+}
 
 function toDTO(i: ClientIntegration): ClientIntegrationDTO {
   return {
@@ -124,11 +134,13 @@ export async function deleteIntegration(
   clientId: string,
   platform: string,
 ): Promise<void> {
-  // O vínculo Bolten só se desfaz pela rota própria, que exige admin; esta
-  // rota genérica aceita qualquer usuário autenticado.
-  if (platform === "BOLTEN") {
+  // ALLOWLIST: esta rota aceita qualquer usuário autenticado, então só remove
+  // as plataformas da ficha genérica. Postiz, Bolten e qualquer provider novo
+  // têm fluxo próprio (admin, com validação no provider) e nunca caem aqui —
+  // uma lista de recusados esqueceria o próximo provider.
+  if (!isConfigurablePlatform(platform)) {
     throw new BadRequestError(
-      "O vínculo Bolten é removido pela seção Bolten da aba Integrações.",
+      "Esta integração é removida pela seção própria da aba Integrações.",
     );
   }
   const space = await getActiveSpaceId();
@@ -138,7 +150,7 @@ export async function deleteIntegration(
       tenantId,
       space,
       clientId,
-      platform: platform as IntegrationUpsertInput["platform"],
+      platform,
       deletedAt: null,
     },
     select: { id: true },

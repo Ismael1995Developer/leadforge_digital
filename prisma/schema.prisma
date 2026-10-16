@@ -644,6 +644,7 @@ model Client {
   contracts                 Contract[]
   integrations              ClientIntegration[]
   boltenProjectActions      BoltenProjectAction[]
+  providerOperations        ProviderOperation[]
   contractedServices        ContractedService[]
   featureEntitlements       ClientFeatureEntitlement[]
   costAccruals              ExternalAddonCostAccrual[]
@@ -737,6 +738,101 @@ enum BoltenProjectActionCancelReason {
   SYSTEM_STALE // o ciclo de vida mudou e a ação não é mais necessária
   LINK_REMOVED // o cliente não tem mais projeto Bolten vinculado
   PROJECT_CHANGED // o vínculo passou a apontar para outro projeto
+}
+
+// ---------------------------------------------------------------------------
+// Provider Framework (PR 5A): fila GENÉRICA de operações em providers externos
+// (white-label). O ciclo de vida do cliente decide o estado desejado; esta
+// tabela registra o que precisa ser feito no provider (API ou operador) e o
+// que já foi aplicado. O Bolten continua na `BoltenProjectAction` (legado,
+// converge no 5B.1).
+// ---------------------------------------------------------------------------
+
+enum ProviderOperationKind {
+  PROVISION
+  SUSPEND
+  REACTIVATE
+  CANCEL
+}
+
+enum ProviderExecutionMode {
+  API // a LeadForge executa (cron)
+  MANUAL // um operador executa e confirma
+}
+
+enum ProviderOperationStatus {
+  PENDING
+  APPLIED
+  CANCELLED
+}
+
+enum ProviderOperationCancelReason {
+  SYSTEM_STALE // o ciclo de vida mudou e a operação não é mais necessária
+  LINK_REMOVED // o cliente não tem mais conta vinculada no provider
+  BINDING_CHANGED // o vínculo passou a apontar para outra conta
+}
+
+model ProviderOperation {
+  id       String @id @default(cuid())
+  tenantId String
+  space    String
+  clientId String
+  // Negócio do ciclo de vida que originou a operação (soft-FK: sobrevive ao negócio).
+  dealId   String?
+
+  // Valor de IntegrationPlatform = chave do registry (`lib/provedores`).
+  platform      IntegrationPlatform
+  // Soft-FK: `ClientIntegration` é uma linha por cliente+plataforma e é reaproveitada.
+  integrationId String?
+  // Snapshot do id da conta no provider. Nulo em PROVISION (a conta ainda não existe).
+  externalRef   String?
+
+  kind          ProviderOperationKind
+  // Congelado na criação: quem executa esta operação.
+  executionMode ProviderExecutionMode
+  status        ProviderOperationStatus @default(PENDING)
+  // Ordem das operações do cliente neste provider (1, 2, 3…), atribuída sob lock.
+  sequence      Int
+
+  requestedAt DateTime
+  // Estado do ciclo de vida que tornou a operação necessária (ex.: "SUSPENDED").
+  reason      String
+  // "<PLATFORM>:<clientId>:<sequence>" — o banco é o árbitro contra duplicidade.
+  dedupKey    String
+
+  // Execução por API (5A.7): tentativas, lease e incerteza.
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  leaseUntil     DateTime?
+  lastAttemptAt  DateTime?
+  // Código sanitizado (ProviderErrorCode) — nunca mensagem nem payload.
+  lastErrorCode  String?
+  // O provider PODE ter aplicado (5xx/timeout em escrita): não repetir às cegas.
+  outcomeUnknown Boolean   @default(false)
+  // Operação API que virou pendência humana.
+  escalatedAt    DateTime?
+
+  appliedAt     DateTime?
+  confirmedAt   DateTime?
+  // Nulo = aplicada pelo executor (API).
+  confirmedById String?
+  cancelledAt   DateTime?
+  cancelReason  ProviderOperationCancelReason?
+  note          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  // Além destes, a migration cria dois índices ÚNICOS PARCIAIS que o Prisma não
+  // expressa — no máximo UMA PENDING por (tenantId, space, clientId, platform) e
+  // no máximo UMA por (tenantId, space, platform, externalRef) quando externalRef
+  // não é nulo: a operação é na conta, e uma conta pode mudar de cliente.
+
+  @@unique([tenantId, dedupKey])
+  @@index([tenantId, space, status, executionMode, nextAttemptAt])
+  @@index([tenantId, space, clientId, platform, sequence])
+  @@index([tenantId, space, platform, externalRef, status])
 }
 
 model BoltenProjectAction {

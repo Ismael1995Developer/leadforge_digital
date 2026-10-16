@@ -17,6 +17,8 @@ import { Contact } from "../components/sections/Contact";
 import { WhatsAppFloat } from "../components/shared/WhatsAppFloat";
 import { NewsletterPopup } from "../components/shared/NewsletterPopup";
 import { listPublicSitePackages } from "@/lib/sitePackages/repository";
+import { buildHomeItems, produtosDaHome } from "@/content/produtos";
+import { ProdutosHome } from "@/components/sections/ProdutosHome";
 
 // <Pacotes /> lê os pacotes (Presença/Crescimento/Operação Digital) do banco
 // (editáveis em Comercial > Combos Site) — a página precisa ser dinâmica pra
@@ -39,6 +41,15 @@ export default async function HomePage() {
     placement: "PACKAGES",
     category: "PACOTES_DIGITAIS",
   });
+  // Seção de produtos (5A.11): preço e período vêm dos SitePackages dos planos.
+  const produtosHome = produtosDaHome();
+  const produtoPlans =
+    produtosHome.length > 0
+      ? await listPublicSitePackages({
+          slugs: [...new Set(produtosHome.flatMap((p) => p.planSlugs))],
+        })
+      : [];
+  const produtoItems = buildHomeItems(produtosHome, produtoPlans);
 
   return (
     <>
@@ -51,6 +62,7 @@ export default async function HomePage() {
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />
         <Projects showStack={false} />
+        <ProdutosHome items={produtoItems} />
         <Pacotes sitePackages={sitePackages} />
         <WhatsAppIaSection />
         <BioGeneratorSection />

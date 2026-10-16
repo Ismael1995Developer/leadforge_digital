@@ -68,6 +68,9 @@ export const AUDIT_TYPES = [
   "BOLTEN_ACTION_CONFIRMED",
   // Conciliação da apuração mensal do custo Bolten com a conta a pagar real.
   "BOLTEN_COST_RECONCILED",
+  // Provider Framework (lib/provedores): operador confirma/resolve a operação.
+  "PROVIDER_OPERATION_CONFIRMED",
+  "PROVIDER_OPERATION_RESOLVED",
 ] as const;
 
 export type AuditType = (typeof AUDIT_TYPES)[number];
@@ -131,6 +134,9 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   PROSPECT_SEARCH_DELETED: "Pesquisa de prospecção excluída",
   BOLTEN_ACTION_CONFIRMED: "Ação na Bolten confirmada",
   BOLTEN_COST_RECONCILED: "Custo Bolten conciliado",
+  PROVIDER_OPERATION_CONFIRMED: "Operação em provider confirmada",
+  PROVIDER_OPERATION_RESOLVED:
+    "Operação em provider com resultado incerto resolvida",
 };
 
 /**
@@ -196,6 +202,15 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
   ],
   // Só o que o operador registrou — nunca a observação livre (`note`).
   BoltenProjectAction: ["action", "status", "appliedAt", "clientId"],
+  // Nunca a observação livre (`note`) nem o id da conta no provider.
+  ProviderOperation: [
+    "platform",
+    "kind",
+    "status",
+    "appliedAt",
+    "clientId",
+    "resolution",
+  ],
   // Sem valor, valor pago, descrição, observação nem categoria: a trilha é
   // lida por administradores que podem não ver remuneração, e o valor de um
   // salário, o nome de quem recebe ou um "Folha de pagamento" vazariam aqui.

@@ -306,7 +306,7 @@ As rotinas:
 lançamento da conta a receber — ver `docs/financeiro-horas.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
 `notificacoes-telegram` (aviso de ausência pelo bot nativo — ver
 `docs/telegram-ativacao.md`),
-`postiz-dispatch`, `precos-recalculo`, `prospect-scrape-reaper`, `retencao`,
+`postiz-dispatch`, `precos-recalculo`, `provedores-operacoes` (executor do Provider Framework — ver `docs/architecture/provedores.md`), `prospect-scrape-reaper`, `retencao`,
 `tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.
 
@@ -433,6 +433,7 @@ até ser removida.
 | **Analytics** | `src/lib/analytics` | tráfego do site do cliente via Umami self-hosted isolado (provider desacoplado); aba Analytics dentro de Campanhas — ver `docs/architecture/umami-analytics.md` |
 | **Calendário Editorial** | `src/lib/calendario-editorial`, `src/lib/planejamento-editorial`, `src/lib/social-publications` | planejamento de conteúdo, geração assistida, mídias e publicação agendada |
 | **Ciclo de vida SaaS** | `src/lib/ciclo-vida` | estado do cliente do produto (teste, aguardando pagamento, ativo, carência, somente leitura, suspenso, cancelado) DERIVADO de teste e faturas; espelhado no pipeline "Aquisição Digital", com cobrança do fim do teste, bloqueio ao suspender e um e-mail por transição — ver `docs/architecture/ciclo-vida-cliente.md` |
+| **Provider Framework** | `src/lib/provedores` | revenda white-label de software de terceiros: registry de providers (capabilities API/manual), fila `ProviderOperation` (criar/suspender/reativar/encerrar) dirigida pelo ciclo de vida, executor com lease e operação manual do admin; o provider é efeito colateral e nunca autoridade — ver `docs/architecture/provedores.md` |
 | **Pagamentos** | `src/lib/pagamentos` | gateway provider-agnóstico (hoje Mercado Pago): criação, webhook, cancelamento |
 | **Tracking** | `src/lib/tracking` | Meta Pixel + Conversions API com hash, atribuição, eventos de compra do CRM |
 | **Usuários** | `src/lib/usuarios`, `src/lib/auth`, `src/lib/2fa`, `src/lib/vinculos` | contas, papéis, permissões por espaço, 2FA, vínculos societários |

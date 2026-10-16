@@ -420,7 +420,10 @@ export async function listPublicSitePackages(filters: {
   placement?: SitePackagePlacement;
   category?: SitePackageCategory;
   space?: string;
+  /** Só estes pacotes (páginas de produto); vazio = nenhum, nunca "todos". */
+  slugs?: readonly string[];
 }): Promise<PublicSitePackageDTO[]> {
+  if (filters.slugs && filters.slugs.length === 0) return [];
   const where: Prisma.SitePackageWhereInput = {
     tenantId: TENANT_ID,
     space: filters.space ?? "marketing",
@@ -429,6 +432,7 @@ export async function listPublicSitePackages(filters: {
   };
   if (filters.placement) where.placements = { has: filters.placement };
   if (filters.category) where.category = filters.category;
+  if (filters.slugs) where.slug = { in: [...filters.slugs] };
   const rows = await prisma.sitePackage.findMany({
     where,
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],

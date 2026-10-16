@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { absoluteUrl } from "@/lib/site";
+import { PRODUTOS, produtoPath } from "@/content/produtos";
 import {
   ATENDIMENTO_PATH,
   ESTADOS_ATENDIDOS,
@@ -56,6 +57,8 @@ const REGIAO_ATUALIZADA_EM: Record<Regiao, string> = {
 
 /** Data de uma URL: a própria, senão a da região (páginas regionais). */
 function dataDeAtualizacao(path: string): string {
+  const produto = PRODUTOS.find((p) => produtoPath(p.slug) === path);
+  if (produto) return produto.updatedAt;
   const propria = ATUALIZADO_EM[path];
   if (propria) return propria;
   const estado = ESTADOS_ATENDIDOS.find(
@@ -98,6 +101,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     { path: "/politicas/termos", changeFrequency: "yearly", priority: 0.3 },
     { path: "/politicas/cookies", changeFrequency: "yearly", priority: 0.3 },
+    // Páginas de produto (5A.11): a lista vem de `content/produtos`.
+    ...PRODUTOS.map((p) => ({
+      path: produtoPath(p.slug),
+      changeFrequency: "weekly" as const,
+      priority: 0.85,
+    })),
     // "Onde atendemos": as MESMAS URLs que as rotas geram (fonte única em
     // src/content/atendimento.ts) — localidade nova entra aqui sozinha.
     ...pathsRegionais().map((path) => ({

@@ -6,6 +6,7 @@ import {
   isBoltenProvider,
   usesBoltenNamespace,
 } from "./bolten-catalog";
+import { providerMappingIssue } from "@/lib/provedores/mapping";
 
 const numberFromInput = (value: unknown): unknown => {
   if (value === "" || value === null || value === undefined) return undefined;
@@ -127,6 +128,16 @@ export const createExternalAddonSchema = externalAddonObject.superRefine(
       });
     }
     refineBoltenCatalog(value, ctx);
+    // Provider registrado no Provider Framework: lista fechada e chave neutra;
+    // provider não registrado segue válido (catálogo só de custo).
+    const mapping = providerMappingIssue(value);
+    if (mapping) {
+      ctx.addIssue({
+        code: "custom",
+        path: [mapping.path],
+        message: mapping.message,
+      });
+    }
     // Sem capacidade o rateio por unidade seria divisão por zero — o custo
     // alocado viraria 0 e contaminaria preço de serviço e proposta em
     // silêncio. Exigir aqui é mais barato que descobrir depois na proposta.

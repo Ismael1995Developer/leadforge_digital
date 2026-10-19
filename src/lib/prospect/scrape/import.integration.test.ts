@@ -45,7 +45,7 @@ import {
   getDealCommercialDiagnosis,
   saveDealCommercialDiagnosis,
 } from "@/lib/crm/repository";
-import { importScrapeCompaniesToCrm } from "./import";
+import { importScrapeCompaniesToCrm, importScrapeJobToCrm } from "./import";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
@@ -449,5 +449,117 @@ describe("importScrapeCompaniesToCrm (integração — Postgres real)", () => {
         where: { tenantId: TENANT_ID, space: SPACE, clientId: first.clientId },
       }),
     ).toBe(1);
+  });
+});
+
+describe("importScrapeJobToCrm — 'Importar todos' de uma busca", () => {
+  const createdJobIds: string[] = [];
+  const createdSearchIds: string[] = [];
+
+  /** Busca + execução direto no banco. As empresas NÃO recebem `searchId`:
+   *  quem diz que pertencem à execução é o evento `results_appended` (como o
+   *  worker grava), e assim a limpeza não depende da ordem dos afterEach. */
+  async function seedJob(
+    status: "CONCLUIDO" | "PROCESSANDO" = "CONCLUIDO",
+    space: string = SPACE,
+  ) {
+    const search = await prisma.prospectSearch.create({
+      data: { tenantId: TENANT_ID, space, name: `Busca ${randomUUID()}` },
+    });
+    createdSearchIds.push(search.id);
+    const job = await prisma.prospectScrapeJob.create({
+      data: {
+        tenantId: TENANT_ID,
+        space,
+        searchId: search.id,
+        status,
+        maxResults: 10,
+      },
+    });
+    createdJobIds.push(job.id);
+    return job;
+  }
+
+  async function appendToJob(jobId: string, companyIds: string[]) {
+    await prisma.prospectScrapeJobEvent.create({
+      data: { jobId, type: "results_appended", payload: { companyIds } },
+    });
+  }
+
+  afterEach(async () => {
+    const jobIds = createdJobIds.splice(0);
+    if (jobIds.length) {
+      await prisma.prospectScrapeJobEvent.deleteMany({
+        where: { jobId: { in: jobIds } },
+      });
+      await prisma.prospectScrapeJob.deleteMany({
+        where: { id: { in: jobIds } },
+      });
+    }
+    const searchIds = createdSearchIds.splice(0);
+    if (searchIds.length) {
+      await prisma.prospectSearch.deleteMany({
+        where: { id: { in: searchIds } },
+      });
+    }
+  });
+
+  it("8. importa todas as empresas da busca, pulando as já importadas e as descartadas", async () => {
+    const job = await seedJob();
+    const a = await createCompany();
+    const b = await createCompany();
+    const descartada = await createCompany({ status: "DESCARTADA" });
+    const jaImportada = await createCompany({ status: "CONVERTIDA" });
+    // Mesmo espaço, mas de OUTRA busca: "todos" não pode alcançá-la.
+    const deOutraBusca = await createCompany();
+    await appendToJob(job.id, [a.id, b.id, descartada.id, jaImportada.id]);
+
+    const results = await importScrapeJobToCrm(job.id);
+    results.forEach(trackClientForCleanup);
+
+    expect(results.map((r) => r.companyId).sort()).toEqual([a.id, b.id].sort());
+    expect(results.every((r) => !r.error && r.clientCreated)).toBe(true);
+    const status = async (id: string) =>
+      (await prisma.prospectCompany.findUniqueOrThrow({ where: { id } }))
+        .status;
+    expect(await status(a.id)).toBe("CONVERTIDA");
+    expect(await status(b.id)).toBe("CONVERTIDA");
+    expect(await status(descartada.id)).toBe("DESCARTADA");
+    expect(await status(deOutraBusca.id)).toBe("COLETADA");
+  });
+
+  it("9. clicar de novo não duplica nada: devolve lista vazia", async () => {
+    const job = await seedJob();
+    const a = await createCompany();
+    await appendToJob(job.id, [a.id]);
+
+    const [first] = await importScrapeJobToCrm(job.id);
+    trackClientForCleanup(first);
+
+    expect(await importScrapeJobToCrm(job.id)).toEqual([]);
+    expect(
+      await prisma.deal.count({
+        where: { tenantId: TENANT_ID, space: SPACE, clientId: first.clientId },
+      }),
+    ).toBe(1);
+  });
+
+  it("10. busca ainda em andamento é recusada — o worker segue anexando empresas", async () => {
+    const job = await seedJob("PROCESSANDO");
+    const a = await createCompany();
+    await appendToJob(job.id, [a.id]);
+
+    await expect(importScrapeJobToCrm(job.id)).rejects.toThrow(/em andamento/);
+    expect(
+      (await prisma.prospectCompany.findUniqueOrThrow({ where: { id: a.id } }))
+        .status,
+    ).toBe("COLETADA");
+  });
+
+  it("11. busca de outro espaço não é encontrada", async () => {
+    const job = await seedJob("CONCLUIDO", "particular");
+    await expect(importScrapeJobToCrm(job.id)).rejects.toThrow(
+      "Busca não encontrada.",
+    );
   });
 });

@@ -333,6 +333,23 @@ describe("failScrapeJobSchema / importScrapeCompaniesSchema", () => {
         .companyIds,
     ).toEqual(["id1", "id2"]);
   });
+
+  it("importScrapeCompaniesSchema aceita a busca inteira (jobId) no lugar dos ids", () => {
+    expect(importScrapeCompaniesSchema.parse({ jobId: "job-1" })).toEqual({
+      jobId: "job-1",
+    });
+  });
+
+  it("importScrapeCompaniesSchema exige exatamente um: ids OU busca", () => {
+    expect(() => importScrapeCompaniesSchema.parse({})).toThrow();
+    expect(() =>
+      importScrapeCompaniesSchema.parse({
+        companyIds: ["id1"],
+        jobId: "job-1",
+      }),
+    ).toThrow();
+    expect(() => importScrapeCompaniesSchema.parse({ jobId: "  " })).toThrow();
+  });
 });
 
 describe("scrapeMetricsSchema", () => {

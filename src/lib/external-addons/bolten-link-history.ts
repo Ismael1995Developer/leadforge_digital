@@ -1,17 +1,19 @@
 /**
- * Períodos em que o cliente esteve VINCULADO a um projeto Bolten (PR 4D.2).
+ * Períodos em que o cliente esteve VINCULADO a uma conta de um provider (PR
+ * 4D.2; genérico por plataforma desde o 5B.2.1 — o Bolten é um caso).
  *
  * Fonte: `ClientIntegrationLinkEvent`, histórico append-only gravado a cada
- * vincular / desvincular / trocar de projeto (`integracoes/bolten-link`). A
- * linha de `ClientIntegration` NÃO serve: é uma por cliente e é reaproveitada,
- * então um desvínculo seguido de novo vínculo apagaria o intervalo sem vínculo.
+ * vincular / desvincular / trocar de conta (`integracoes/bolten-link`, PROVISION
+ * do framework). A linha de `ClientIntegration` NÃO serve: é uma por cliente e
+ * é reaproveitada, então um desvínculo seguido de novo vínculo apagaria o
+ * intervalo sem vínculo.
  *
  * Antes de o histórico existir não há evento, e este módulo NÃO inventa
  * histórico: usa a melhor evidência (as datas da própria linha) e marca a
  * janela como `estimated`. Daqui para frente tudo vem de evento.
  */
 
-import type { PrismaClient, Prisma } from "@prisma/client";
+import type { IntegrationPlatform, PrismaClient, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { AccrualWindow } from "./bolten-cost-accrual";
 
@@ -115,8 +117,21 @@ export function buildLinkWindows(
 }
 
 /** Janelas de vínculo Bolten por cliente, de um tenant/espaço. SOMENTE LEITURA. */
-export async function loadBoltenLinkWindows(
+export function loadBoltenLinkWindows(
   scope: { tenantId: string; space: string },
+  clientIds: readonly string[],
+  db: Db = prisma,
+): Promise<Map<string, LinkWindow[]>> {
+  return loadLinkWindows(scope, "BOLTEN", clientIds, db);
+}
+
+/**
+ * Janelas de vínculo com a conta do provider `platform`, por cliente, de um
+ * tenant/espaço. SOMENTE LEITURA; nada de outro tenant, espaço ou plataforma.
+ */
+export async function loadLinkWindows(
+  scope: { tenantId: string; space: string },
+  platform: IntegrationPlatform,
   clientIds: readonly string[],
   db: Db = prisma,
 ): Promise<Map<string, LinkWindow[]>> {
@@ -128,7 +143,7 @@ export async function loadBoltenLinkWindows(
       where: {
         tenantId: scope.tenantId,
         space: scope.space,
-        platform: "BOLTEN",
+        platform,
         clientId: { in: [...clientIds] },
       },
       select: {
@@ -143,7 +158,7 @@ export async function loadBoltenLinkWindows(
       where: {
         tenantId: scope.tenantId,
         space: scope.space,
-        platform: "BOLTEN",
+        platform,
         clientId: { in: [...clientIds] },
       },
       select: {

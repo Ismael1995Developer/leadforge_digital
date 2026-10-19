@@ -33,6 +33,7 @@ import type {
 import { ConflictError } from "@/lib/api-errors";
 import { recordCommercialEventTx } from "@/lib/comercial/eventos";
 import type { CustomerLifecycleState } from "@/lib/ciclo-vida/types";
+import { frameworkGoverns } from "./legacy-queue";
 import {
   decideProviderOperation,
   type ProviderBindingRef,
@@ -347,9 +348,9 @@ export async function syncProviderOperation(
     now: Date;
   },
 ): Promise<ProviderSyncOutcome> {
-  // Provider com fila própria (Bolten) NUNCA grava aqui: a
-  // `BoltenProjectAction` segue como a fila dele até o 5B.1.
-  if (input.def.legacyQueue || input.def.key !== input.platform) {
+  // Provider com fila própria (Bolten) só grava aqui depois do cutover
+  // (`BOLTEN_QUEUE=framework`); antes disso a fila dele é a legada.
+  if (!frameworkGoverns(input.def) || input.def.key !== input.platform) {
     throw new Error(
       "Provider com fila própria (ou plataforma divergente) não usa a fila do framework.",
     );

@@ -30,6 +30,10 @@ import { prisma } from "@/lib/prisma";
 import { recordCommercialEventTx } from "@/lib/comercial/eventos";
 import type { CustomerLifecycleState } from "@/lib/ciclo-vida/types";
 import {
+  acquireProviderClientLock,
+  cancelPendingOperation,
+} from "@/lib/provedores/repository";
+import {
   buildBoltenOffPeriods,
   decideBoltenAction,
   desiredExternalState,
@@ -167,6 +171,198 @@ export interface BoltenActionPlan {
   foreign: (BoltenPendingRow & { reason: BoltenActionCancelReason })[];
 }
 
+// ---------------------------------------------------------------------------
+// As duas filas (5B.1): a legada e a genérica (`ProviderOperation`, BOLTEN)
+// ---------------------------------------------------------------------------
+//
+// Até o cutover a fila genérica só tem CÓPIAS das ações daqui (mesma
+// sequence, mesmas datas), e as leituras abaixo dão exatamente o resultado da
+// legada. Depois de um ROLLBACK do cutover (`BOLTEN_QUEUE` de volta a
+// `legacy`), ela pode ter operações que nasceram no framework — e a fila
+// legada precisa enxergá-las para não pedir de novo o que já foi feito nem
+// reutilizar uma sequence.
+
+const BOLTEN_PLATFORM = "BOLTEN" as const;
+
+/** Ordem do estado aplicado: confirmação mais recente (sem data = mais nova). */
+function appliedOrder(row: { confirmedAt: Date | null; createdAt: Date }) {
+  return [
+    row.confirmedAt?.getTime() ?? Number.POSITIVE_INFINITY,
+    row.createdAt.getTime(),
+  ];
+}
+
+function isLater(
+  a: { confirmedAt: Date | null; createdAt: Date },
+  b: { confirmedAt: Date | null; createdAt: Date },
+): boolean {
+  const [ac, at] = appliedOrder(a);
+  const [bc, bt] = appliedOrder(b);
+  return ac > bc || (ac === bc && at > bt);
+}
+
+/** Última ação APLICADA do projeto nas duas filas (empate: a legada). */
+export async function lastAppliedOfProject(
+  db: Db,
+  scope: Pick<BoltenActionScope, "tenantId" | "space">,
+  externalProjectId: string,
+): Promise<{ action: BoltenProjectActionKind } | null> {
+  const order = [
+    { confirmedAt: "desc" as const },
+    { createdAt: "desc" as const },
+  ];
+  const [legacy, framework] = await Promise.all([
+    db.boltenProjectAction.findFirst({
+      where: {
+        tenantId: scope.tenantId,
+        space: scope.space,
+        externalProjectId,
+        status: "APPLIED",
+      },
+      orderBy: order,
+      select: { action: true, confirmedAt: true, createdAt: true },
+    }),
+    db.providerOperation.findFirst({
+      where: {
+        tenantId: scope.tenantId,
+        space: scope.space,
+        platform: BOLTEN_PLATFORM,
+        externalRef: externalProjectId,
+        status: "APPLIED",
+        kind: { in: ["SUSPEND", "REACTIVATE"] },
+      },
+      orderBy: order,
+      select: { kind: true, confirmedAt: true, createdAt: true },
+    }),
+  ]);
+  if (framework && (!legacy || isLater(framework, legacy))) {
+    return {
+      action:
+        framework.kind === "SUSPEND"
+          ? "DEACTIVATE_PROJECT"
+          : "REACTIVATE_PROJECT",
+    };
+  }
+  return legacy ? { action: legacy.action } : null;
+}
+
+/** `appliedAt` mais recente do projeto nas duas filas (linha do tempo do OFF). */
+export async function latestAppliedAtOfProject(
+  db: Db,
+  scope: Pick<BoltenActionScope, "tenantId" | "space">,
+  externalProjectId: string,
+): Promise<Date | null> {
+  const [legacy, framework] = await Promise.all([
+    db.boltenProjectAction.aggregate({
+      where: {
+        tenantId: scope.tenantId,
+        space: scope.space,
+        externalProjectId,
+        status: "APPLIED",
+      },
+      _max: { appliedAt: true },
+    }),
+    db.providerOperation.aggregate({
+      where: {
+        tenantId: scope.tenantId,
+        space: scope.space,
+        platform: BOLTEN_PLATFORM,
+        externalRef: externalProjectId,
+        status: "APPLIED",
+      },
+      _max: { appliedAt: true },
+    }),
+  ]);
+  const dates = [legacy._max.appliedAt, framework._max.appliedAt].filter(
+    (d): d is Date => d !== null,
+  );
+  return dates.length > 0
+    ? new Date(Math.max(...dates.map((d) => d.getTime())))
+    : null;
+}
+
+/** Próxima sequence do cliente, contínua nas duas filas (o `dedupKey` é o mesmo). */
+async function nextBoltenSequence(
+  tx: Prisma.TransactionClient,
+  scope: BoltenActionScope,
+): Promise<number> {
+  const where = {
+    tenantId: scope.tenantId,
+    space: scope.space,
+    clientId: scope.clientId,
+  };
+  const [legacy, framework] = await Promise.all([
+    tx.boltenProjectAction.aggregate({ where, _max: { sequence: true } }),
+    tx.providerOperation.aggregate({
+      where: { ...where, platform: BOLTEN_PLATFORM },
+      _max: { sequence: true },
+    }),
+  ]);
+  return Math.max(legacy._max.sequence ?? 0, framework._max.sequence ?? 0) + 1;
+}
+
+/**
+ * Depois de um rollback do cutover, a pendência que o framework deixou aberta
+ * para este cliente não tem mais quem a opere (a tela genérica recusa o
+ * Bolten fora do modo `framework`): o SISTEMA a cancela, e a fila legada
+ * decide do zero. Cópias (que têm a ação legada de mesma sequence) nunca são
+ * tocadas. Chamar sob os locks da sync legada; toma o do cliente+provider.
+ */
+async function cancelFrameworkPendingAfterRollback(
+  tx: Prisma.TransactionClient,
+  scope: BoltenActionScope,
+  now: Date,
+): Promise<number> {
+  const pending = await tx.providerOperation.findMany({
+    where: {
+      tenantId: scope.tenantId,
+      space: scope.space,
+      clientId: scope.clientId,
+      platform: BOLTEN_PLATFORM,
+      status: "PENDING",
+    },
+    select: {
+      id: true,
+      dealId: true,
+      kind: true,
+      platform: true,
+      sequence: true,
+    },
+  });
+  if (pending.length === 0) return 0;
+  const copied = new Set(
+    (
+      await tx.boltenProjectAction.findMany({
+        where: {
+          tenantId: scope.tenantId,
+          space: scope.space,
+          clientId: scope.clientId,
+          sequence: { in: pending.map((op) => op.sequence) },
+        },
+        select: { sequence: true },
+      })
+    ).map((row) => row.sequence),
+  );
+  let cancelled = 0;
+  for (const op of pending) {
+    if (copied.has(op.sequence)) continue;
+    await acquireProviderClientLock(tx, {
+      ...scope,
+      platform: BOLTEN_PLATFORM,
+    });
+    const done = await cancelPendingOperation(tx, {
+      tenantId: scope.tenantId,
+      space: scope.space,
+      operation: op,
+      reason: "SYSTEM_STALE",
+      note: "A fila do Bolten voltou para a legada (BOLTEN_QUEUE).",
+      now,
+    });
+    if (done === "cancelled") cancelled += 1;
+  }
+  return cancelled;
+}
+
 /** Monta o plano para um vínculo já lido. Só SELECTs. */
 export async function planForLink(
   db: Db,
@@ -196,16 +392,7 @@ export async function planForLink(
   // A ordem é a da confirmação — só existe ação nova depois de a anterior ser
   // resolvida, então a mais recente confirmada é o estado atual.
   const lastApplied = link
-    ? await db.boltenProjectAction.findFirst({
-        where: {
-          tenantId: scope.tenantId,
-          space: scope.space,
-          externalProjectId: link.externalProjectId,
-          status: "APPLIED",
-        },
-        orderBy: [{ confirmedAt: "desc" }, { createdAt: "desc" }],
-        select: { action: true },
-      })
+    ? await lastAppliedOfProject(db, scope, link.externalProjectId)
     : null;
 
   const foreignRows = link
@@ -336,6 +523,7 @@ export async function syncBoltenAction(
   };
   await acquireBoltenClientLock(tx, scope);
   const link = await lockLinkedProject(tx, scope);
+  await cancelFrameworkPendingAfterRollback(tx, scope, input.now);
   const plan = await planForLink(tx, scope, link, input.lifecycleState);
 
   const outcome: BoltenSyncOutcome = {
@@ -372,15 +560,7 @@ export async function syncBoltenAction(
   }
 
   if (decision.create && plan.link && input.lifecycleState) {
-    const last = await tx.boltenProjectAction.aggregate({
-      where: {
-        tenantId: input.tenantId,
-        space: input.space,
-        clientId: input.clientId,
-      },
-      _max: { sequence: true },
-    });
-    const sequence = (last._max.sequence ?? 0) + 1;
+    const sequence = await nextBoltenSequence(tx, scope);
     // `create` puro, sem ON CONFLICT: sob os três locks e com o que estava
     // velho já cancelado, o banco não tem por que recusar. Se recusar (dedupKey
     // ou um dos índices de PENDING única), há um escritor fora deste fluxo — e

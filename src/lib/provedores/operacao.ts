@@ -33,6 +33,7 @@ import {
   type ClientLifecycleContext,
 } from "./lifecycle-facts";
 import { providerOperationsEnabledFor } from "./flag";
+import { frameworkGoverns } from "./legacy-queue";
 import { currentProviderRegistry } from "./registry";
 import {
   acquireProviderClientLock,
@@ -178,10 +179,22 @@ export async function listProviderOperations(
     now?: Date;
   },
 ): Promise<ProviderOperationList> {
+  // Provider com fila própria fora do modo `framework` (Bolten em legacy ou
+  // shadow): as linhas dele aqui são CÓPIAS da fila legada, operadas lá.
+  const hidden = currentProviderRegistry()
+    .list()
+    .filter((def) => def.legacyQueue && !frameworkGoverns(def))
+    .map((def) => def.key as IntegrationPlatform);
+  const platformFilter: Prisma.ProviderOperationWhereInput = {
+    AND: [
+      ...(options.platform ? [{ platform: options.platform }] : []),
+      ...(hidden.length > 0 ? [{ platform: { notIn: hidden } }] : []),
+    ],
+  };
   const base = {
     tenantId: scope.tenantId,
     space: scope.space,
-    ...(options.platform ? { platform: options.platform } : {}),
+    ...platformFilter,
   } as const;
   const pendingWhere = { ...base, status: "PENDING" as const };
   const historyWhere = {
@@ -208,7 +221,7 @@ export async function listProviderOperations(
     enabledPlatforms: currentProviderRegistry()
       .list()
       .filter(
-        (def) => !def.legacyQueue && providerOperationsEnabledFor(def.key),
+        (def) => providerOperationsEnabledFor(def.key) && frameworkGoverns(def),
       )
       .map((def) => def.key),
     view: options.view,
@@ -263,8 +276,12 @@ function effectiveAppliedAt(input: { appliedAt?: Date }, now: Date): Date {
 
 function requireFrameworkProvider(platform: string): ProviderDefinition {
   const def = currentProviderRegistry().get(platform);
-  if (!def || def.legacyQueue) {
-    throw new ConflictError("Este provider não usa a fila do framework.");
+  if (!def || !frameworkGoverns(def)) {
+    throw new ConflictError(
+      def?.legacyQueue
+        ? `Este provider ainda é operado pela fila própria. ${def.legacyQueue.hint}`
+        : "Este provider não usa a fila do framework.",
+    );
   }
   // Enquanto a plataforma não está na trava nenhuma sync roda, então não há
   // como revalidar com segurança: a tela fica em modo de prévia.

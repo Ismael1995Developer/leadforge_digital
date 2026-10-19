@@ -6,9 +6,12 @@ import {
   executionFor,
   getProviderDefinition,
   normalizeProviderKey,
+  POSTIZ_PROVIDER_DEFINITION,
+  providerCostProfile,
   providerRegistry,
   validateProviderDefinition,
 } from "./registry";
+import { decideProviderOperation } from "./status";
 import { makeFixtureProviders } from "./testing/fakes";
 import type { ProviderDefinition } from "./types";
 
@@ -22,15 +25,19 @@ const base: ProviderDefinition = {
 };
 
 describe("registry de producção", () => {
-  it("só conhece o Bolten, como fila legada", () => {
-    expect(providerRegistry.list().map((d) => d.key)).toEqual(["BOLTEN"]);
-    expect(BOLTEN_PROVIDER_DEFINITION.legacyQueue).toBe(true);
+  it("conhece o Bolten (fila legada) e o Postiz (pausa interna)", () => {
+    expect(providerRegistry.list().map((d) => d.key)).toEqual([
+      "BOLTEN",
+      "POSTIZ",
+    ]);
+    expect(BOLTEN_PROVIDER_DEFINITION.legacyQueue?.env).toBe("BOLTEN_QUEUE");
   });
 
   it("busca ignora maiúsculas e espaços; desconhecido devolve null", () => {
     expect(getProviderDefinition(" bolten ")?.key).toBe("BOLTEN");
     expect(getProviderDefinition("Bolten")?.key).toBe("BOLTEN");
-    expect(getProviderDefinition("postiz")).toBeNull();
+    expect(getProviderDefinition("postiz")?.key).toBe("POSTIZ");
+    expect(getProviderDefinition("umami")).toBeNull();
     expect(getProviderDefinition("")).toBeNull();
     expect(getProviderDefinition(null)).toBeNull();
     expect(normalizeProviderKey(" x y ")).toBe("X Y");
@@ -111,5 +118,81 @@ describe("validação do registry", () => {
     expect(() => createProviderRegistry([{ ...base, key: "umami" }])).toThrow(
       /maiúsculas/,
     );
+  });
+});
+
+describe("Postiz no registry (5B.6.1)", () => {
+  const def = POSTIZ_PROVIDER_DEFINITION;
+  const bound = { externalRef: "group-1" };
+
+  it("pausa interna: SUSPEND/REACTIVATE por API (sem rede), sem PROVISION nem CANCEL", async () => {
+    expect(def.capabilities).toEqual({ SUSPEND: "API", REACTIVATE: "API" });
+    expect(def.cancelFallback).toBe("SUSPEND");
+    const adapter = def.adapter!();
+    expect(adapter.isConfigured()).toBe(true);
+    await expect(
+      adapter.suspend!("group-1", { idempotencyKey: "op", requestId: "r" }),
+    ).resolves.toBeUndefined();
+    expect(adapter.provision).toBeUndefined();
+    expect(adapter.cancel).toBeUndefined();
+  });
+
+  it("suspenso e cancelado pausam; somente leitura e aguardando pagamento mantêm; nunca cria conta", () => {
+    const decide = (
+      lifecycle: Parameters<typeof decideProviderOperation>[0]["lifecycle"],
+      over: Partial<Parameters<typeof decideProviderOperation>[0]> = {},
+    ) =>
+      decideProviderOperation({
+        def,
+        lifecycle,
+        binding: bound,
+        lastApplied: null,
+        pending: null,
+        wanted: true,
+        ...over,
+      });
+    expect(decide("SUSPENDED")).toMatchObject({
+      create: "SUSPEND",
+      execution: "API",
+    });
+    expect(decide("CANCELLED")).toMatchObject({
+      create: "SUSPEND",
+      execution: "API",
+    });
+    expect(decide("READ_ONLY")).toMatchObject({ create: null, cancel: null });
+    expect(decide("AWAITING_PAYMENT")).toMatchObject({
+      create: null,
+      cancel: null,
+    });
+    expect(decide("ACTIVE", { lastApplied: "SUSPEND" })).toMatchObject({
+      create: "REACTIVATE",
+    });
+    // Sem grupo vinculado: nada de PROVISION automático.
+    expect(decide("ACTIVE", { binding: null })).toMatchObject({
+      create: null,
+      unsupported: "PROVISION",
+    });
+  });
+
+  it("perfil de custo: dia pausado continua custando; assinatura já existente; sem perfil = não configurado", () => {
+    expect(providerCostProfile("postiz")).toMatchObject({
+      status: "CONFIGURED",
+      profile: { offDaysBillable: true, realCost: { kind: "SUBSCRIPTION" } },
+    });
+    expect(providerCostProfile("BOLTEN")).toMatchObject({
+      profile: {
+        offDaysBillable: false,
+        realCost: { kind: "COMPETENCE_PAYABLE", toolName: "Repasse Bolten" },
+      },
+    });
+    expect(providerCostProfile("UMAMI")).toEqual({
+      status: "NOT_CONFIGURED",
+      reason: "UNREGISTERED",
+    });
+    const semPerfil = createProviderRegistry([{ ...base, key: "GOOGLE_ADS" }]);
+    expect(providerCostProfile("GOOGLE_ADS", semPerfil)).toEqual({
+      status: "NOT_CONFIGURED",
+      reason: "NO_PROFILE",
+    });
   });
 });

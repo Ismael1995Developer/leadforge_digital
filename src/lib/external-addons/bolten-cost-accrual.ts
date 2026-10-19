@@ -19,12 +19,11 @@
  */
 
 import {
-  activeDaysOfMonth,
   daysInCalendarMonth,
   forecastMonthFor,
-  prorateMonthlyAmount,
   type ForecastMonth,
 } from "./bolten-cost-forecast";
+import { computeProviderAccruals } from "./provider-cost-accrual";
 
 export type AccrualBillingMode = "PER_UNIT_MONTHLY" | "PER_CLIENT_MONTHLY";
 
@@ -118,6 +117,9 @@ function round2(value: number): number {
  *   origens (combo + avulso) — `unitDays` são os dias da UNIÃO das vigências.
  * - Sem vínculo Bolten no dia, não há custo. Dia OFF não é cobrado, mas é
  *   contado em `offDays` para a tela explicar a diferença.
+ *
+ * Desde o 5B.2.2 é o motor genérico (`computeProviderAccruals`) com o perfil
+ * do Bolten (dia desligado não conta) — o golden prova que é o mesmo centavo.
  */
 export function computeBoltenAccruals(input: {
   month: ForecastMonth;
@@ -129,105 +131,25 @@ export function computeBoltenAccruals(input: {
   /** Janelas em que o projeto do cliente esteve DESLIGADO. */
   offWindowsByClient: ReadonlyMap<string, readonly AccrualWindow[]>;
 }): AccrualLine[] {
-  const { month, timeZone } = input;
-  const toolByKey = new Map(input.tools.map((tool) => [tool.featureKey, tool]));
-
-  const groups = new Map<string, AccrualEntitlementInput[]>();
-  for (const entitlement of input.entitlements) {
-    if (!toolByKey.has(entitlement.featureKey)) continue;
-    const key = `${entitlement.clientId}\u0000${entitlement.featureKey}`;
-    const group = groups.get(key);
-    if (group) group.push(entitlement);
-    else groups.set(key, [entitlement]);
-  }
-
-  const lines: AccrualLine[] = [];
-  for (const group of groups.values()) {
-    const tool = toolByKey.get(group[0].featureKey)!;
-    const clientId = group[0].clientId;
-    const links = (input.linkWindowsByClient.get(clientId) ?? []).map(
-      (window) => ({
-        window,
-        days: new Set(activeDaysOfMonth(window, month, timeZone)),
-      }),
-    );
-    if (links.every((link) => link.days.size === 0)) continue;
-    const offs = (input.offWindowsByClient.get(clientId) ?? []).map(
-      (window) => ({
-        window,
-        days: new Set(activeDaysOfMonth(window, month, timeZone)),
-      }),
-    );
-    // Um desligamento vale para o PROJETO dele; sem projeto informado (dado
-    // antigo), vale para qualquer vínculo do cliente.
-    const isOff = (projectId: string | null | undefined, day: number) =>
-      offs.some(
-        (off) =>
-          off.days.has(day) &&
-          (!off.window.projectId ||
-            !projectId ||
-            off.window.projectId === projectId),
-      );
-
-    const entitledDays = group.map(
-      (entitlement) => new Set(activeDaysOfMonth(entitlement, month, timeZone)),
-    );
-
-    let activeDays = 0;
-    let offDays = 0;
-    let unitDays = 0;
-    let linkEstimated = false;
-    for (let day = 1; day <= month.daysInMonth; day += 1) {
-      let units = 0;
-      let entitled = false;
-      group.forEach((entitlement, index) => {
-        if (!entitledDays[index].has(day)) return;
-        entitled = true;
-        units += Math.max(0, entitlement.quantity);
-      });
-      const covering = links.filter((link) => link.days.has(day));
-      if (!entitled || covering.length === 0) continue;
-      const live = covering.filter(
-        (link) => !isOff(link.window.projectId, day),
-      );
-      if (live.length === 0) {
-        offDays += 1;
-        continue;
-      }
-      activeDays += 1;
-      unitDays += tool.billingMode === "PER_UNIT_MONTHLY" ? units : 1;
-      // Só é estimado se NENHUM evento registrado sustenta o dia.
-      if (live.every((link) => link.window.estimated)) linkEstimated = true;
-    }
-    if (activeDays === 0 && offDays === 0) continue;
-
-    lines.push({
-      clientId,
-      clientName: group[0].clientName,
-      externalAddonId: tool.externalAddonId,
-      featureKey: tool.featureKey,
-      toolName: tool.commercialName,
-      billingMode: tool.billingMode,
-      unitDays: round2(unitDays),
-      activeDays,
-      offDays,
-      daysInMonth: month.daysInMonth,
-      unitCostSnapshot: round2(tool.unitCostBRL),
-      forecastAmount: prorateMonthlyAmount(
-        tool.unitCostBRL * unitDays,
-        1,
-        month.daysInMonth,
-      ),
-      linkEstimated,
-    });
-  }
-
-  return lines.sort(
-    (a, b) =>
-      a.clientName.localeCompare(b.clientName, "pt-BR") ||
-      a.toolName.localeCompare(b.toolName, "pt-BR") ||
-      a.externalAddonId.localeCompare(b.externalAddonId),
-  );
+  const { lines } = computeProviderAccruals({
+    ...input,
+    offDaysBillable: false,
+  });
+  return lines.map((line) => ({
+    clientId: line.clientId,
+    clientName: line.clientName,
+    externalAddonId: line.externalAddonId,
+    featureKey: line.featureKey,
+    toolName: line.toolName,
+    billingMode: line.billingMode as AccrualBillingMode,
+    unitDays: line.unitDays,
+    activeDays: line.activeDays,
+    offDays: line.offDays,
+    daysInMonth: line.daysInMonth,
+    unitCostSnapshot: line.unitCostSnapshot,
+    forecastAmount: line.forecastAmount,
+    linkEstimated: line.linkEstimated,
+  }));
 }
 
 /** Reais → centavos inteiros (sem erro de ponto flutuante). */

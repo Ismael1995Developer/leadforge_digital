@@ -21,16 +21,16 @@
 
 import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
 import { prisma } from "@/lib/prisma";
-import { listLinkedBoltenClients } from "@/lib/integracoes/bolten-link";
+import { listLinkedClients } from "@/lib/integracoes/bolten-link";
 import { getPostizChannelUsage } from "@/lib/social-publications/postiz-usage";
-import { PostizProvider } from "@/lib/social-publications/postiz-provider";
+import { asIntegrationPlatform } from "@/lib/provedores/platform";
+import { getProviderDefinition } from "@/lib/provedores/registry";
 import {
   externalAddonAllocatedCost,
   externalAddonEffectiveMargin,
   externalAddonUnitCost,
   externalAddonUtilizationPercent,
 } from "./pricing";
-import { isBoltenProvider } from "./bolten-catalog";
 import type {
   ExternalAddonCapacityMetricsDTO,
   ExternalAddonClientUsageDTO,
@@ -52,41 +52,49 @@ export interface CapacityUsageRow {
 }
 
 /**
- * De onde vem o consumo de cada provedor. Postiz mede canais configurados;
- * outro fornecedor entra aqui em vez de espalhar regra pelo módulo.
+ * De onde vem o consumo de cada provedor — quem diz é o registry
+ * (`ProviderDefinition.usage`), não o nome do fornecedor:
  *
- * Bolten: a API não informa usuários nem ferramentas em uso. O consumo é o
- * CONTRATADO (`quantity` dos entitlements: usuários no CRM, 1 por projeto nas
- * demais), e só de quem tem projeto vinculado — a ponta operacional.
+ *  - `PROVIDER_CHANNELS` (Postiz): canais configurados no provider;
+ *  - `CONTRACTED_UNITS_OF_LINKED` (Bolten): a API não informa usuários nem
+ *    ferramentas em uso, então o consumo é o CONTRATADO (`quantity` dos
+ *    entitlements: usuários no CRM, 1 por projeto nas demais), e só de quem
+ *    tem conta vinculada — a ponta operacional.
+ *
+ * Provider fora do registry (ou sem fonte) não tem consumo medido.
  */
 async function resolveUsage(
   provider: string,
   scope: { tenantId: string; space: string },
   contractedUnits: ReadonlyMap<string, number>,
 ): Promise<CapacityUsageRow[]> {
-  if (isPostiz(provider)) return getPostizChannelUsage(scope);
-  if (isBoltenProvider(provider)) {
-    const linked = await listLinkedBoltenClients(scope);
-    return linked.map((client) => ({
-      ...client,
-      channelsUsed: contractedUnits.get(client.clientId) ?? 0,
-    }));
+  const def = getProviderDefinition(provider);
+  const platform = def ? asIntegrationPlatform(def.key) : null;
+  if (!def || !platform) return [];
+  switch (def.usage) {
+    case "PROVIDER_CHANNELS":
+      return getPostizChannelUsage(scope);
+    case "CONTRACTED_UNITS_OF_LINKED": {
+      const linked = await listLinkedClients(scope, platform);
+      return linked.map((client) => ({
+        ...client,
+        channelsUsed: contractedUnits.get(client.clientId) ?? 0,
+      }));
+    }
+    default:
+      return [];
   }
-  return [];
-}
-
-function isPostiz(provider: string): boolean {
-  return provider.trim().toLowerCase() === "postiz";
 }
 
 /**
  * Credencial do fornecedor no servidor — booleano local, sem rede e sem
  * expor a chave. `null` para fornecedor cuja credencial a LeadForge não
- * gerencia (aí a pergunta não se aplica). A Bolten fica `null` por ora: o
- * botão "Testar conexão" do painel chama o teste da Postiz.
+ * gerencia (aí a pergunta não se aplica; o Bolten fica `null` por ora: o
+ * botão "Testar conexão" do painel chama o teste da Postiz).
  */
 function credentialConfiguredFor(provider: string): boolean | null {
-  return isPostiz(provider) ? new PostizProvider().isConfigured() : null;
+  const def = getProviderDefinition(provider);
+  return def?.credentialConfigured ? def.credentialConfigured() : null;
 }
 
 export async function getExternalAddonCapacityMetrics(

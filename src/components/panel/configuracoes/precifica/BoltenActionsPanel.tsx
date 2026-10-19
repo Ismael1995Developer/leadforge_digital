@@ -101,8 +101,11 @@ export function BoltenActionsPanel() {
     void load(view, page);
   }, [load, view, page]);
 
+  // Depois do cutover (5B.1.3) esta fila é só histórico: a operação do Bolten
+  // acontece em Configurações → Provedores.
+  const historyOnly = list?.queueMode === "framework";
   // Em modo de prévia a tela mostra o que a primeira rodada abriria.
-  const previewMode = list !== null && !list.enabled;
+  const previewMode = list !== null && !list.enabled && !historyOnly;
   useEffect(() => {
     if (!previewMode) return;
     fetch("/api/painel/bolten-acoes/previsao")
@@ -128,10 +131,25 @@ export function BoltenActionsPanel() {
       <div>
         <h4 className="text-sm font-semibold text-white">Ações Bolten</h4>
         <p className="text-xs text-navy-100/45">
-          Execute a ação na Área do Parceiro da Bolten e, depois, confirme aqui
-          para registrar quando foi feita.
+          {historyOnly
+            ? "Histórico das ações registradas antes da migração para a tela de Provedores."
+            : "Execute a ação na Área do Parceiro da Bolten e, depois, confirme aqui para registrar quando foi feita."}
         </p>
       </div>
+
+      {historyOnly && (
+        <p
+          role="status"
+          className="flex items-start gap-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 p-3 text-xs text-sky-100"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            A fila do Bolten agora é operada em Configurações → Provedores. Esta
+            lista é só histórico: nada novo nasce aqui e nada pode ser
+            confirmado.
+          </span>
+        </p>
+      )}
 
       {previewMode && (
         <div className="space-y-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100">

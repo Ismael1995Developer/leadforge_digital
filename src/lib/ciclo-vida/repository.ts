@@ -43,6 +43,8 @@ import {
 } from "@/lib/cobranca/repository";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
 import { boltenProjectActionsEnabled } from "@/lib/bolten-acoes/flag";
+import { legacyQueueModeOf } from "@/lib/provedores/legacy-queue";
+import { BOLTEN_PROVIDER_DEFINITION } from "@/lib/provedores/registry";
 import {
   cancelProviderOperationsOutsideLifecycle,
   syncProviderOperationsForClient,
@@ -398,7 +400,12 @@ export async function reconcileDealLifecycle(
   ctx: LifecycleContext,
 ): Promise<ReconcileResult> {
   const { tenantId, space, now } = ctx;
-  const boltenActionsOn = boltenProjectActionsEnabled();
+  // Cutover do Bolten (5B.1.3): com `BOLTEN_QUEUE=framework` a fila legada
+  // vira histórico — nem a sync dela nem o evento antigo rodam aqui; quem
+  // decide é o planner do Provider Framework, depois do commit.
+  const boltenLegacyQueue =
+    legacyQueueModeOf(BOLTEN_PROVIDER_DEFINITION) !== "framework";
+  const boltenActionsOn = boltenLegacyQueue && boltenProjectActionsEnabled();
   let boltenSyncFailure: unknown = null;
   let recurrenceSyncFailure: unknown = null;
   let recurrenceGatewayCleanup: string | null = null;
@@ -717,7 +724,7 @@ export async function reconcileDealLifecycle(
         // aberta ou cancelada). Depois do `state_changed`, para a linha do
         // tempo do negócio contar na ordem em que aconteceu.
         await syncBolten(derived);
-      } else if (boltenAction && boltenLinked) {
+      } else if (boltenLegacyQueue && boltenAction && boltenLinked) {
         // Trava desligada: comportamento anterior ao 4B, só o evento.
         await recordCommercialEventTx(tx, {
           tenantId,
@@ -1166,8 +1173,12 @@ export async function runCustomerLifecycleCycle(
   }
 
   // Ação Bolten pendente de cliente que saiu do ciclo: ninguém mais o
-  // reconcilia, então a sync por negócio nunca a cancelaria.
-  if (boltenProjectActionsEnabled()) {
+  // reconcilia, então a sync por negócio nunca a cancelaria. Depois do
+  // cutover a varredura é a do framework (abaixo).
+  if (
+    boltenProjectActionsEnabled() &&
+    legacyQueueModeOf(BOLTEN_PROVIDER_DEFINITION) !== "framework"
+  ) {
     try {
       await cancelBoltenActionsOutsideLifecycle({
         tenantId: TENANT_ID,

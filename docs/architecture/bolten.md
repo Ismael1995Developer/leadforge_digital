@@ -510,6 +510,12 @@ real: o custo real é a fatura da Bolten, conciliada em etapa posterior (4D.2).
 
 ## Ações manuais no projeto (PR 4B.1)
 
+> **5B.1:** a fila destas ações converge para a fila genérica do Provider
+> Framework por `BOLTEN_QUEUE` (`legacy` padrão → `shadow` → `framework`), com
+> cópia idempotente, shadow, cutover e rollback — ver
+> `docs/architecture/provedores.md`, "Convergência do Bolten". Enquanto o modo
+> for `legacy`, tudo abaixo vale como está.
+
 A Bolten não tem API para ativar ou desativar projeto. A LeadForge **não
 executa nada**: registra o que o operador precisa fazer na Área do Parceiro
 (`BoltenProjectAction`) e, a partir do 4B.2, quando ele fez. Nenhum

@@ -15,6 +15,10 @@
  *
  * É chamado DEPOIS do commit do reconcile (nunca dentro do lock do Deal) e
  * não faz chamada de rede. Trava vazia = zero leitura e zero escrita.
+ *
+ * Provider com fila própria (Bolten, 5B.1): em `shadow` o planner só compara
+ * as decisões com a fila legada (nada gravado); em `framework` a fila legada
+ * é copiada (idempotente) para a genérica ANTES de decidir.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -35,6 +39,10 @@ import {
   governedDefinitions,
   loadWantedProviderKeys,
 } from "./client-providers";
+import { enabledProviderPlatforms } from "./flag";
+import { legacyQueueModeOf } from "./legacy-queue";
+import { legacyQueueAdapter } from "./legacy-queues";
+import { currentProviderRegistry } from "./registry";
 import {
   acquireProviderClientLock,
   cancelPendingOperation,
@@ -74,7 +82,16 @@ export async function syncProviderOperationsForClient(
     registry: input.registry,
     enabled: input.enabled,
   });
-  if (defs.length === 0) return { ...result, skipped: "disabled" };
+  const enabled = input.enabled ?? enabledProviderPlatforms();
+  // Fila própria em `shadow`: só compara (não depende da trava, não grava).
+  const shadowDefs = (input.registry ?? currentProviderRegistry())
+    .list()
+    .filter(
+      (def) => def.legacyQueue && legacyQueueModeOf(def, enabled) === "shadow",
+    );
+  if (defs.length === 0 && shadowDefs.length === 0) {
+    return { ...result, skipped: "disabled" };
+  }
 
   // Mesmo recorte do ciclo de vida: sem ele não há estado desejado.
   if (
@@ -107,8 +124,82 @@ export async function syncProviderOperationsForClient(
   );
   const dealId = deal?.dealId ?? null;
 
+  if (shadowDefs.length > 0) {
+    const facts = dealId ? await loadLifecycleFacts(prisma, ctx, dealId) : null;
+    for (const def of shadowDefs) {
+      try {
+        await legacyQueueAdapter(def.key)?.shadow({
+          ...scope,
+          dealId,
+          lifecycle: facts?.derived ?? null,
+        });
+      } catch (err) {
+        result.errors += 1;
+        await logWarn({
+          scope: "provedores",
+          action: "shadow",
+          error: err,
+          message: `Cliente ${input.clientId}: a comparação shadow de ${def.key} não concluiu.`,
+          tenantId: input.tenantId,
+          space: input.space,
+          metadata: { platform: def.key },
+        }).catch(() => undefined);
+      }
+    }
+  }
+  if (defs.length === 0) return result;
+
+  // Fila própria no cutover: a genérica fica em dia com a legada ANTES de
+  // decidir (mesma ordem de locks da cópia: fila legada → cliente+provider).
+  // Se a cópia falhar, o provider NÃO é planejado nesta rodada — decidir
+  // sobre uma cópia incompleta poderia pedir de novo o que já foi pedido.
+  const blocked = new Set<string>();
+  for (const def of defs) {
+    const legacy = def.legacyQueue ? legacyQueueAdapter(def.key) : null;
+    if (!legacy) continue;
+    try {
+      const copy = await prisma.$transaction(
+        (tx) => legacy.beforeFrameworkSync(tx, scope),
+        TX_OPTIONS,
+      );
+      if (copy.conflicts.length > 0) {
+        await logWarn({
+          scope: "provedores",
+          action: "legacy-copy",
+          message: `Cliente ${input.clientId}: a cópia da fila legada de ${def.key} tem conflitos; ver o relatório de paridade.`,
+          tenantId: input.tenantId,
+          space: input.space,
+          metadata: {
+            platform: def.key,
+            conflicts: copy.conflicts.map((c) => ({
+              sequence: c.sequence,
+              reason: c.reason,
+            })),
+          },
+        }).catch(() => undefined);
+      }
+    } catch (err) {
+      blocked.add(def.key);
+      result.errors += 1;
+      await logWarn({
+        scope: "provedores",
+        action: "legacy-copy",
+        error: err,
+        message: `Cliente ${input.clientId}: a cópia da fila legada de ${def.key} falhou; o provider fica para a próxima rodada.`,
+        tenantId: input.tenantId,
+        space: input.space,
+        metadata: { platform: def.key },
+      }).catch(() => undefined);
+    }
+  }
+
   // Filtro barato, fora de transação: só entra em transação quem é governado.
-  const governed = await governedDefinitions(prisma, scope, dealId, defs);
+  const governed = await governedDefinitions(
+    prisma,
+    scope,
+    dealId,
+    defs.filter((def) => !blocked.has(def.key)),
+  );
 
   for (const { def } of governed) {
     const platform = asIntegrationPlatform(def.key);

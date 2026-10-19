@@ -19,7 +19,7 @@
  * docs/architecture/bolten.md). Só o projeto e quando ele foi validado.
  */
 
-import { Prisma } from "@prisma/client";
+import { Prisma, type IntegrationPlatform } from "@prisma/client";
 import {
   BadRequestError,
   ConflictError,
@@ -174,15 +174,27 @@ export interface BoltenLinkedClient {
  * não excluído) — a ponta operacional das métricas de custo. Só banco: a API
  * da Bolten não informa usuários nem ferramentas em uso.
  */
-export async function listLinkedBoltenClients(scope: {
+export function listLinkedBoltenClients(scope: {
   tenantId: string;
   space: string;
 }): Promise<BoltenLinkedClient[]> {
+  return listLinkedClients(scope, "BOLTEN");
+}
+
+/**
+ * Clientes do tenant/espaço com conta CONECTADA no provider `platform`
+ * (vínculo vivo, cliente não excluído) — mesma regra do Bolten, por
+ * plataforma (5B.2.4).
+ */
+export async function listLinkedClients(
+  scope: { tenantId: string; space: string },
+  platform: IntegrationPlatform,
+): Promise<BoltenLinkedClient[]> {
   const rows = await prisma.clientIntegration.findMany({
     where: {
       tenantId: scope.tenantId,
       space: scope.space,
-      platform: "BOLTEN",
+      platform,
       status: "CONNECTED",
       deletedAt: null,
       externalId: { not: null },

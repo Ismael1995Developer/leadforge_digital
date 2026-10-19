@@ -13,7 +13,7 @@
  * só decide o que mostrar; as rotas de exclusão exigem `requireAdmin`.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { Pager } from "@/components/panel/clientes/comercial/Pager";
 
 interface ProspectSearchListItemDTO {
   id: string;
@@ -81,12 +82,18 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  // Só a resposta da última consulta vale (cliques rápidos em "Próxima").
+  const lastRequest = useRef(0);
 
-  const load = useCallback((includeArchived: boolean) => {
+  const load = useCallback((includeArchived: boolean, targetPage: number) => {
+    const request = ++lastRequest.current;
     setLoading(true);
-    fetch(
-      `/api/painel/prospect/searches${includeArchived ? "?includeArchived=1" : ""}`,
-    )
+    const params = new URLSearchParams({ page: String(targetPage) });
+    if (includeArchived) params.set("includeArchived", "1");
+    fetch(`/api/painel/prospect/searches?${params}`)
       .then(async (r) => {
         if (!r.ok) {
           const payload = await r.json().catch(() => null);
@@ -97,14 +104,27 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
         }
         return r.json();
       })
-      .then((payload) => setSearches(payload?.searches ?? []))
+      .then((payload) => {
+        if (request !== lastRequest.current) return;
+        const rows: ProspectSearchListItemDTO[] = payload?.searches ?? [];
+        // A página ficou vazia (ex.: arquivou/excluiu a última dela): volta uma.
+        if (rows.length === 0 && targetPage > 1) {
+          setPage(targetPage - 1);
+          return;
+        }
+        setSearches(rows);
+        setTotal(payload?.total ?? rows.length);
+        if (payload?.pageSize) setPageSize(payload.pageSize);
+      })
       .catch(() => toast.error("Não foi possível carregar as pesquisas."))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (request === lastRequest.current) setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
-    if (expanded) load(showArchived);
-  }, [expanded, showArchived, load]);
+    if (expanded) load(showArchived, page);
+  }, [expanded, showArchived, page, load]);
 
   const archive = useCallback(
     async (search: ProspectSearchListItemDTO) => {
@@ -129,12 +149,12 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           return;
         }
         toast.success("Pesquisa arquivada.");
-        load(showArchived);
+        load(showArchived, page);
       } finally {
         setBusyId(null);
       }
     },
-    [load, showArchived],
+    [load, showArchived, page],
   );
 
   const restore = useCallback(
@@ -153,12 +173,12 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           return;
         }
         toast.success("Pesquisa restaurada.");
-        load(showArchived);
+        load(showArchived, page);
       } finally {
         setBusyId(null);
       }
     },
-    [load, showArchived],
+    [load, showArchived, page],
   );
 
   const remove = useCallback(
@@ -187,12 +207,12 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
             ? `Pesquisa excluída: ${result.companiesDeleted} empresa(s) apagada(s); ${result.convertedCompanies} continua(m) no CRM.`
             : `Pesquisa excluída: ${result.companiesDeleted} empresa(s) apagada(s).`,
         );
-        load(showArchived);
+        load(showArchived, page);
       } finally {
         setBusyId(null);
       }
     },
-    [load, showArchived],
+    [load, showArchived, page],
   );
 
   const failed = searches.filter(isFailed);
@@ -230,11 +250,11 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
           ? `${result.deleted.length} pesquisa(s) excluída(s); ${result.skipped.length} não se qualificava(m) mais e ficou(aram).`
           : `${result.deleted.length} pesquisa(s) excluída(s).`,
       );
-      load(showArchived);
+      load(showArchived, page);
     } finally {
       setBulkBusy(false);
     }
-  }, [searches, load, showArchived]);
+  }, [searches, load, showArchived, page]);
 
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5">
@@ -263,7 +283,10 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
               <input
                 type="checkbox"
                 checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
+                onChange={(e) => {
+                  setShowArchived(e.target.checked);
+                  setPage(1);
+                }}
                 className="h-3.5 w-3.5 rounded border-white/20 bg-transparent"
               />
               Mostrar arquivadas
@@ -285,6 +308,7 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
                 Excluir {failed.length} com falha
+                {total > pageSize ? " nesta página" : ""}
               </Button>
             )}
           </div>
@@ -399,6 +423,12 @@ export function SearchHistoryPanel({ isAdmin = false }: { isAdmin?: boolean }) {
               ))}
             </div>
           )}
+          <Pager
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            onChange={setPage}
+          />
         </div>
       )}
     </div>

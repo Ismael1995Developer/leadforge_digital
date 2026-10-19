@@ -969,37 +969,68 @@ export interface ScrapeJobListItemDTO extends ScrapeJobDTO {
   state: string | null;
 }
 
+/** Itens por página nas listagens do painel (Buscas e Histórico de pesquisas).
+ *  Antes havia só um teto fixo (50 buscas / 100 pesquisas) e as mais antigas
+ *  sumiam da tela sem como chegar nelas. */
+export const PROSPECT_LIST_PAGE_SIZE = 20;
+
+/** Página pedida (1, 2, …); valor inválido vira 1. */
+function listPage(page: number | undefined): number {
+  return Math.max(1, Math.floor(page ?? 1) || 1);
+}
+
+export interface ScrapeJobListPage {
+  jobs: ScrapeJobListItemDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export async function listScrapeJobs(
   filters: {
     searchId?: string;
+    page?: number;
   } = {},
-): Promise<ScrapeJobListItemDTO[]> {
+): Promise<ScrapeJobListPage> {
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
-  const jobs = await prisma.prospectScrapeJob.findMany({
-    where: {
-      tenantId,
-      space,
-      ...(filters.searchId ? { searchId: filters.searchId } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-    include: {
-      search: { select: { keyword: true, city: true, state: true } },
-      events: {
-        where: { type: { in: ["completed", "cancelled"] } },
-        orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { payload: true },
+  const page = listPage(filters.page);
+  const where = {
+    tenantId,
+    space,
+    ...(filters.searchId ? { searchId: filters.searchId } : {}),
+  };
+  const [total, jobs] = await Promise.all([
+    prisma.prospectScrapeJob.count({ where }),
+    prisma.prospectScrapeJob.findMany({
+      where,
+      // `id` desempata buscas criadas no mesmo instante: sem isso a mesma
+      // busca poderia aparecer em duas páginas (ou em nenhuma).
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * PROSPECT_LIST_PAGE_SIZE,
+      take: PROSPECT_LIST_PAGE_SIZE,
+      include: {
+        search: { select: { keyword: true, city: true, state: true } },
+        events: {
+          where: { type: { in: ["completed", "cancelled"] } },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { payload: true },
+        },
       },
-    },
-  });
-  return jobs.map((job) => ({
-    ...toScrapeJobDTO(job, metricsFromPayload(job.events[0]?.payload)),
-    keyword: job.search.keyword ?? "",
-    city: job.search.city ?? "",
-    state: job.search.state,
-  }));
+    }),
+  ]);
+  return {
+    jobs: jobs.map((job) => ({
+      ...toScrapeJobDTO(job, metricsFromPayload(job.events[0]?.payload)),
+      keyword: job.search.keyword ?? "",
+      city: job.search.city ?? "",
+      state: job.search.state,
+    })),
+    total,
+    page,
+    pageSize: PROSPECT_LIST_PAGE_SIZE,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1316,27 +1347,42 @@ async function searchItemWithStatus(
  * Lista as pesquisas do espaço ativo — por padrão só as ATIVAS
  * (`deletedAt: null`); `includeArchived` também traz as arquivadas, mais
  * antigas por último (a UI usa isso pra uma aba "Arquivadas" separada).
+ * Paginada (`PROSPECT_LIST_PAGE_SIZE` por página), com o total para a UI.
  */
+export interface ProspectSearchListPage {
+  searches: ProspectSearchListItemDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export async function listProspectSearches(
-  filters: { includeArchived?: boolean } = {},
-): Promise<ProspectSearchListItemDTO[]> {
+  filters: { includeArchived?: boolean; page?: number } = {},
+): Promise<ProspectSearchListPage> {
   const tenantId = await getCurrentTenantId();
   const space = await getActiveSpaceId();
+  const page = listPage(filters.page);
+  const where = {
+    tenantId,
+    space,
+    ...(filters.includeArchived ? {} : { deletedAt: null }),
+  };
 
-  const searches = await prisma.prospectSearch.findMany({
-    where: {
-      tenantId,
-      space,
-      ...(filters.includeArchived ? {} : { deletedAt: null }),
-    },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: { _count: { select: { companies: true } } },
-  });
-  if (searches.length === 0) return [];
+  const [total, searches] = await Promise.all([
+    prisma.prospectSearch.count({ where }),
+    prisma.prospectSearch.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * PROSPECT_LIST_PAGE_SIZE,
+      take: PROSPECT_LIST_PAGE_SIZE,
+      include: { _count: { select: { companies: true } } },
+    }),
+  ]);
+  const result = { total, page, pageSize: PROSPECT_LIST_PAGE_SIZE };
+  if (searches.length === 0) return { searches: [], ...result };
 
   // Uma consulta agregada pra todos os jobs ativos das pesquisas listadas —
-  // nunca N consultas (uma por pesquisa) numa lista de até 100 linhas.
+  // nunca N consultas (uma por pesquisa) numa página da lista.
   const activeCounts = await prisma.prospectScrapeJob.groupBy({
     by: ["searchId"],
     where: {
@@ -1352,13 +1398,16 @@ export async function listProspectSearches(
     searches.map((s) => s.id),
   );
 
-  return searches.map((s) =>
-    toSearchListItemDTO(
-      s,
-      activeBySearch.get(s.id) ?? 0,
-      lastStatusBySearch.get(s.id) ?? null,
+  return {
+    searches: searches.map((s) =>
+      toSearchListItemDTO(
+        s,
+        activeBySearch.get(s.id) ?? 0,
+        lastStatusBySearch.get(s.id) ?? null,
+      ),
     ),
-  );
+    ...result,
+  };
 }
 
 /**

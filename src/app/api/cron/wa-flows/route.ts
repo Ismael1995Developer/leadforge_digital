@@ -10,9 +10,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
-import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
+import {
+  GatewayError,
+  gwJson,
+  isSendPausedError,
+} from "@/lib/whatsapp/gateway";
 import {
   advanceDueInstances,
+  cancelFlowInstanceOnPausedSend,
   rescheduleFailedFlowStep,
 } from "@/lib/whatsapp/flows/repository";
 import { logWarn } from "@/lib/observability/logger";
@@ -40,6 +45,7 @@ export async function POST(req: NextRequest) {
     const jobs = await advanceDueInstances();
     let sent = 0;
     let failed = 0;
+    let paused = 0;
     let lastError: string | undefined;
     for (const job of jobs) {
       try {
@@ -55,6 +61,13 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         // Uma conta desconectada não deve travar o avanço das outras.
         if (!(err instanceof GatewayError)) throw err;
+        // Conta com o envio pausado: encerra o fluxo — nada fica guardado
+        // para sair sozinho quando a pausa acabar.
+        if (isSendPausedError(err)) {
+          await cancelFlowInstanceOnPausedSend(job);
+          paused++;
+          continue;
+        }
         // O gateway respondeu com erro ou estava fora: o passo NÃO saiu.
         // Devolve o passo à instância para o próximo ciclo tentar de novo —
         // antes ele já estava marcado como enviado e se perdia.
@@ -71,12 +84,21 @@ export async function POST(req: NextRequest) {
         metadata: { sent, failed, lastError },
       });
     }
+    if (paused > 0) {
+      await logWarn({
+        scope: "whatsapp.flows",
+        action: "cron-send-paused",
+        message: `${paused} fluxo(s) encerrado(s): envio pausado na conta`,
+        metadata: { sent, paused },
+      });
+    }
 
     return NextResponse.json({
       ok: true,
       advanced: jobs.length,
       sent,
       failed,
+      paused,
     });
   } catch (error) {
     return handleApiError(error);

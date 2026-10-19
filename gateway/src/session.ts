@@ -85,6 +85,14 @@ const PROTOCOL_MESSAGE_EDIT = 14;
 const STUB_CIPHERTEXT = 2;
 /** `WebMessageInfo.Status.ERROR`: o servidor recusou a mensagem enviada. */
 const ACK_STATUS_ERROR = 0;
+
+/** Envio recusado porque a conta está com o envio pausado (`sendPaused`). */
+export class SendPausedError extends Error {
+  constructor() {
+    super("Envio pausado nesta conta.");
+    this.name = "SendPausedError";
+  }
+}
 /** Campos de `Message` que acompanham o conteúdo mas não são mensagem. */
 const NON_CONTENT_FIELDS = new Set([
   "messageContextInfo",
@@ -230,9 +238,10 @@ export class WaSession {
         displayName: parsed.displayName,
         autoReplyText: parsed.autoReplyText,
         notify: parsed.notify !== false,
+        sendPaused: parsed.sendPaused === true,
       };
     } catch {
-      return { autoReply: false, notify: true };
+      return { autoReply: false, notify: true, sendPaused: false };
     }
   }
 
@@ -1356,13 +1365,17 @@ export class WaSession {
 
   /**
    * Único caminho de envio de mensagem: envia e guarda o conteúdo gerado
-   * para um eventual pedido de reenvio (`getMessageForRetry`).
+   * para um eventual pedido de reenvio (`getMessageForRetry`). Com o envio
+   * pausado nesta conta, recusa aqui — nenhum caminho de saída escapa.
+   * Reenvio pedido pelo WhatsApp de mensagem JÁ enviada não passa por aqui
+   * (é protocolo do Baileys) e continua funcionando.
    */
   private async sendViaSocket(
     jid: string,
     content: AnyMessageContent,
     options?: MiscMessageGenerationOptions,
   ): Promise<WAMessage | undefined> {
+    if (this.config.sendPaused) throw new SendPausedError();
     if (!this.sock) throw new Error("Sessão não conectada");
     const sent = await this.sock.sendMessage(jid, content, options);
     const id = sent?.key?.id;
@@ -1878,6 +1891,9 @@ export class WaSession {
 
   private async maybeAutoReply(jid: string): Promise<void> {
     if (!this.config.autoReply || !this.config.autoReplyText) return;
+    // Pausada: nem tenta nem consome o intervalo de 6h — ao despausar, a
+    // próxima mensagem do cliente é que dispara (nada sai acumulado).
+    if (this.config.sendPaused) return;
     if (jid.endsWith("@g.us")) return;
     const now = Date.now();
     if (now - (this.autoRepliedAt.get(jid) ?? 0) < AUTO_REPLY_COOLDOWN_MS)
@@ -1932,6 +1948,9 @@ export class WaSession {
   }
 
   private async throttle(): Promise<void> {
+    // Conta pausada falha na hora (sem esperar o intervalo anti-ban nem
+    // marcar `lastSendAt`); `sendViaSocket` repete a checagem como garantia.
+    if (this.config.sendPaused) throw new SendPausedError();
     const now = Date.now();
     const base = Math.max(0, this.lastSendAt + SEND_MIN_DELAY_MS - now);
     const wait = base + Math.floor(Math.random() * SEND_JITTER_MS);

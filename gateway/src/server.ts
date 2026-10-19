@@ -2,6 +2,7 @@ import Fastify, { type FastifyReply } from "fastify";
 import { env } from "./env";
 import { logger } from "./logger";
 import { SessionManager } from "./session-manager";
+import { sendFailure } from "./send-errors";
 import type { SessionConfig, SessionEvent, WaMessageSender } from "./types";
 
 const app = Fastify({
@@ -34,6 +35,12 @@ function ensureAllowed(id: string, reply: FastifyReply): boolean {
     return false;
   }
   return true;
+}
+
+/** Responde a falha de um envio (pausa da conta = 423 com código próprio). */
+function replySendFailure(reply: FastifyReply, err: unknown) {
+  const { status, body } = sendFailure(err);
+  return reply.code(status).send(body);
 }
 
 /** Decodifica um header enviado pelo Next (percent-encoded, para unicode). */
@@ -231,7 +238,7 @@ app.post<{
       message: await manager.get(req.params.id).send(jid, text, quotedId, sender),
     };
   } catch (err) {
-    return reply.code(409).send({ error: (err as Error).message });
+    return replySendFailure(reply, err);
   }
 });
 
@@ -248,7 +255,7 @@ app.post<{
     const message = await manager.get(req.params.id).forwardMessage(mid, toJid);
     return { message };
   } catch (err) {
-    return reply.code(409).send({ error: (err as Error).message });
+    return replySendFailure(reply, err);
   }
 });
 
@@ -267,7 +274,7 @@ app.post<{
     const message = await manager.get(req.params.id).deleteMessage(jid, mid, mode);
     return { message };
   } catch (err) {
-    return reply.code(409).send({ error: (err as Error).message });
+    return replySendFailure(reply, err);
   }
 });
 
@@ -284,7 +291,7 @@ app.post<{
     const message = await manager.get(req.params.id).react(jid, mid, emoji);
     return { message };
   } catch (err) {
-    return reply.code(409).send({ error: (err as Error).message });
+    return replySendFailure(reply, err);
   }
 });
 
@@ -336,6 +343,7 @@ app.put<{
     autoReply?: boolean;
     autoReplyText?: string | null;
     notify?: boolean;
+    sendPaused?: boolean;
   };
 }>("/sessions/:id/config", async (req, reply) => {
   if (!ensureAllowed(req.params.id, reply)) return;
@@ -349,6 +357,13 @@ app.put<{
     patch.autoReplyText = body.autoReplyText?.trim() || undefined;
   }
   if (typeof body.notify === "boolean") patch.notify = body.notify;
+  if (typeof body.sendPaused === "boolean") {
+    patch.sendPaused = body.sendPaused;
+    logger.warn(
+      { session: req.params.id, sendPaused: body.sendPaused },
+      body.sendPaused ? "envio pausado nesta conta" : "envio retomado nesta conta",
+    );
+  }
   return { config: manager.get(req.params.id).setConfig(patch) };
 });
 
@@ -395,7 +410,7 @@ app.post<{ Params: { id: string } }>(
         .sendMedia(jid, { buffer, mimetype, fileName, caption, quotedId });
       return { message };
     } catch (err) {
-      return reply.code(409).send({ error: (err as Error).message });
+      return replySendFailure(reply, err);
     }
   },
 );
@@ -418,7 +433,7 @@ app.post<{ Params: { id: string } }>(
         .sendVoice(jid, buffer, quotedId);
       return { message };
     } catch (err) {
-      return reply.code(409).send({ error: (err as Error).message });
+      return replySendFailure(reply, err);
     }
   },
 );

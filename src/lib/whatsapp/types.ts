@@ -291,6 +291,8 @@ export interface WaAccountConfig {
   autoReply: boolean;
   autoReplyText?: string;
   notify: boolean;
+  /** Envio pausado nesta conta (gateway recusa toda saída; receber segue). */
+  sendPaused?: boolean;
 }
 
 /** Conta de WhatsApp exposta ao painel (id = espaço). */

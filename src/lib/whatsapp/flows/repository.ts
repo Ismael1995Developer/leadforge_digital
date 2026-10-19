@@ -290,3 +290,20 @@ export async function rescheduleFailedFlowStep(
     },
   });
 }
+
+/**
+ * O envio foi recusado porque a conta está com o envio PAUSADO: encerra a
+ * instância (`cancelled`) em vez de reagendar. Reagendar faria o passo sair
+ * sozinho quando a pausa acabasse — mensagem atrasada, fora de contexto. O
+ * cron só avança `running`, e a instância continua existindo, então a
+ * conversa também não recomeça o fluxo. Condicional como o reagendamento:
+ * só age se a instância ainda está neste passo.
+ */
+export async function cancelFlowInstanceOnPausedSend(
+  job: FlowSendJob,
+): Promise<void> {
+  await prisma.waFlowInstance.updateMany({
+    where: { id: job.instanceId, stepIndex: job.stepIndex },
+    data: { status: "cancelled", nextSendAt: null },
+  });
+}

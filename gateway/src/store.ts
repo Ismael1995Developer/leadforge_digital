@@ -231,6 +231,29 @@ export class SessionStore {
   }
 
   /**
+   * Recibo que voltou por OUTRO endereço do mesmo contato (`@lid` × número)
+   * do que o usado no envio: procura a mensagem enviada por nós só pelo id,
+   * em todas as conversas. Ids de envio são aleatórios; se houver mais de uma
+   * mensagem enviada com o mesmo id, não arrisca e devolve `undefined`.
+   */
+  updateSentMessageStatusById(
+    id: string,
+    status: number,
+  ): WaMessage | undefined {
+    let found: WaMessage | undefined;
+    for (const list of this.messages.values()) {
+      for (const msg of list) {
+        if (msg.id !== id || !msg.fromMe) continue;
+        if (found) return undefined;
+        found = msg;
+      }
+    }
+    return found
+      ? this.updateMessageStatus(found.chatId, id, status)
+      : undefined;
+  }
+
+  /**
    * A mesma mensagem chegou de novo, agora com conteúdo, depois de ter sido
    * gravada como placeholder (`type: "other"` sem texto) — é o que acontece
    * quando o WhatsApp entrega antes de conseguir decifrar e reenvia em

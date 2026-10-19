@@ -117,6 +117,16 @@ afterEach(async () => {
 });
 
 describe("mensagem de ausência", () => {
+  it("mensagem que chegou sem decifrar não dispara; a versão decifrada (mesmo id) dispara", async () => {
+    const decifrada = inbound(PERSON);
+    const placeholder: WaMessage = { ...decifrada, text: "", type: "other" };
+    expect(await touchInboxOnMessage(SPACE, placeholder)).toBeNull();
+    expect(await touchInboxOnMessage(SPACE, decifrada)).toMatchObject({
+      jid: PERSON,
+      text: "estamos fora",
+    });
+  });
+
   it("fora do horário responde a pessoa, mas nunca o grupo", async () => {
     expect(await touchInboxOnMessage(SPACE, inbound(GROUP))).toBeNull();
 

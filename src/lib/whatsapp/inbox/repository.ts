@@ -578,9 +578,13 @@ export async function touchInboxOnMessage(
 
   // Ausência é resposta a UMA pessoa: em grupo ela sairia para todos os
   // participantes (a resposta automática do gateway já ignora grupos).
+  // Mensagem que chegou sem decifrar (placeholder `other` sem texto) também
+  // não dispara: a versão decifrada chega depois com o mesmo id e passa por
+  // aqui de novo.
   if (
     !incoming ||
     isGroupJid(message.chatId) ||
+    (message.type === "other" && !message.text) ||
     Date.now() - messageAt.getTime() > RECENT_INBOUND_WINDOW_MS
   ) {
     return null;

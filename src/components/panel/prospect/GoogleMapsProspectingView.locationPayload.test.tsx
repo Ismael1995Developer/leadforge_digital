@@ -45,7 +45,7 @@ describe("GoogleMapsProspectingView — payload de criação do job com Estado/C
     render(<GoogleMapsProspectingView />);
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/painel/prospect/scrape-jobs",
+        "/api/painel/prospect/scrape-jobs?page=1",
       ),
     );
 
@@ -78,7 +78,7 @@ describe("GoogleMapsProspectingView — payload de criação do job com Estado/C
     render(<GoogleMapsProspectingView />);
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/painel/prospect/scrape-jobs",
+        "/api/painel/prospect/scrape-jobs?page=1",
       ),
     );
 
@@ -109,7 +109,7 @@ describe("GoogleMapsProspectingView — payload de criação do job com Estado/C
 
   it("mantém a linha resumida e mostra métricas e motivo sob demanda", async () => {
     fetchMock.mockImplementation((url: string) => {
-      if (url === "/api/painel/prospect/scrape-jobs") {
+      if (url.startsWith("/api/painel/prospect/scrape-jobs?")) {
         return Promise.resolve({
           ok: true,
           json: async () => ({

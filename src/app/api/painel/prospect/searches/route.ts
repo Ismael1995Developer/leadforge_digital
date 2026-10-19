@@ -1,7 +1,8 @@
 /**
  * GET /api/painel/prospect/searches — histórico de pesquisas de prospecção
  * (Google Maps) do espaço ativo. `?includeArchived=1` também traz as
- * arquivadas (aba "Arquivadas" da UI); por padrão só as ativas.
+ * arquivadas (aba "Arquivadas" da UI); por padrão só as ativas. Paginada:
+ * `?page=N` → `{ searches, total, page, pageSize }`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
@@ -16,8 +17,10 @@ export async function GET(req: NextRequest) {
     await requireAuth();
     const { searchParams } = new URL(req.url);
     const includeArchived = searchParams.get("includeArchived") === "1";
-    const searches = await listProspectSearches({ includeArchived });
-    return NextResponse.json({ searches });
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
+    return NextResponse.json(
+      await listProspectSearches({ includeArchived, page }),
+    );
   } catch (error) {
     return handleApiError(error);
   }

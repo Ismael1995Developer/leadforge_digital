@@ -28,6 +28,7 @@ import {
   type ScrapeCompanyDetailDTO,
 } from "./CompanyDetailsModal";
 import { SearchHistoryPanel } from "./SearchHistoryPanel";
+import { Pager } from "@/components/panel/clientes/comercial/Pager";
 
 interface ScrapeJobDTO {
   id: string;
@@ -134,15 +135,27 @@ export function GoogleMapsProspectingView({
     null,
   );
 
+  const [jobsPage, setJobsPage] = useState(1);
+  const [jobsTotal, setJobsTotal] = useState(0);
+  const [jobsPageSize, setJobsPageSize] = useState(20);
+  // A busca selecionada continua com as métricas na tela mesmo quando o
+  // usuário vai para outra página da lista.
+  const [selectedJobSnapshot, setSelectedJobSnapshot] =
+    useState<ScrapeJobDTO | null>(null);
+
   const firstLoad = useRef(true);
-  const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+  // Só a resposta da última consulta vale (cliques rápidos ou o polling).
+  const lastJobsRequest = useRef(0);
+  const selectedJob =
+    jobs.find((job) => job.id === selectedJobId) ?? selectedJobSnapshot;
 
   const loadJobs = useCallback(() => {
+    const request = ++lastJobsRequest.current;
     if (firstLoad.current) {
       setLoadingJobs(true);
       firstLoad.current = false;
     }
-    fetch("/api/painel/prospect/scrape-jobs")
+    fetch(`/api/painel/prospect/scrape-jobs?page=${jobsPage}`)
       .then(async (r) => {
         if (!r.ok) {
           const payload = await r.json().catch(() => null);
@@ -151,10 +164,27 @@ export function GoogleMapsProspectingView({
         }
         return r.json();
       })
-      .then((payload) => setJobs(payload?.jobs ?? []))
+      .then((payload) => {
+        if (request !== lastJobsRequest.current) return;
+        const rows: ScrapeJobDTO[] = payload?.jobs ?? [];
+        // A página ficou vazia (ex.: pesquisas excluídas): volta uma.
+        if (rows.length === 0 && jobsPage > 1) {
+          setJobsPage(jobsPage - 1);
+          return;
+        }
+        setJobs(rows);
+        setJobsTotal(payload?.total ?? rows.length);
+        if (payload?.pageSize) setJobsPageSize(payload.pageSize);
+      })
       .catch(() => toast.error("Não foi possível carregar as buscas."))
       .finally(() => setLoadingJobs(false));
-  }, []);
+  }, [jobsPage]);
+
+  /** Busca nova aparece no topo: volta para a primeira página. */
+  const showFirstJobsPage = useCallback(() => {
+    if (jobsPage === 1) loadJobs();
+    else setJobsPage(1);
+  }, [jobsPage, loadJobs]);
 
   useEffect(() => loadJobs(), [loadJobs]);
 
@@ -191,6 +221,7 @@ export function GoogleMapsProspectingView({
   const selectJob = useCallback(
     (job: ScrapeJobDTO) => {
       setSelectedJobId(job.id);
+      setSelectedJobSnapshot(job);
       loadCompanies(job.id);
     },
     [loadCompanies],
@@ -221,12 +252,12 @@ export function GoogleMapsProspectingView({
         toast.success("Busca enfileirada — o worker vai processá-la.");
         setForm(initialForm);
         setManual(false);
-        loadJobs();
+        showFirstJobsPage();
       } finally {
         setCreating(false);
       }
     },
-    [form, formValid, loadJobs],
+    [form, formValid, showFirstJobsPage],
   );
 
   const cancelJob = useCallback(
@@ -650,6 +681,12 @@ export function GoogleMapsProspectingView({
             })}
           </div>
         )}
+        <Pager
+          page={jobsPage}
+          pageSize={jobsPageSize}
+          total={jobsTotal}
+          onChange={setJobsPage}
+        />
       </div>
 
       {selectedJob?.metrics && (

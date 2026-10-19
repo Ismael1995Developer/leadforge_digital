@@ -22,8 +22,9 @@ export async function GET(req: NextRequest) {
     await requireAuth();
     const { searchParams } = new URL(req.url);
     const searchId = searchParams.get("searchId")?.trim() || undefined;
-    const jobs = await listScrapeJobs({ searchId });
-    return NextResponse.json({ jobs });
+    const page = Math.max(1, Number(searchParams.get("page")) || 1);
+    // `{ jobs, total, page, pageSize }` — a lista "Buscas" é paginada.
+    return NextResponse.json(await listScrapeJobs({ searchId, page }));
   } catch (error) {
     return handleApiError(error);
   }

@@ -37,9 +37,12 @@ import {
   deleteFailedProspectSearches,
   deleteProspectSearch,
   listProspectSearches,
+  listScrapeJobs,
+  PROSPECT_LIST_PAGE_SIZE,
   restoreProspectSearch,
 } from "./repository";
 import { ConflictError, NotFoundError } from "@/lib/api";
+import { getCurrentTenantId } from "@/lib/tenant/context";
 
 vi.spyOn(spacesServer, "getActiveSpaceId").mockResolvedValue("marketing");
 vi.spyOn(spacesServer, "getActiveSpace").mockResolvedValue(
@@ -156,10 +159,12 @@ describe("listProspectSearches", () => {
     });
     await archiveProspectSearch(searchId);
 
-    const ativas = await listProspectSearches();
+    const { searches: ativas } = await listProspectSearches();
     expect(ativas.some((s) => s.id === searchId)).toBe(false);
 
-    const comArquivadas = await listProspectSearches({ includeArchived: true });
+    const { searches: comArquivadas } = await listProspectSearches({
+      includeArchived: true,
+    });
     expect(comArquivadas.some((s) => s.id === searchId)).toBe(true);
   });
 
@@ -174,14 +179,14 @@ describe("listProspectSearches", () => {
     await archiveProspectSearch(searchId);
 
     const [found] = await listProspectSearches({ includeArchived: true }).then(
-      (rows) => rows.filter((r) => r.id === searchId),
+      ({ searches: rows }) => rows.filter((r) => r.id === searchId),
     );
     expect(found.companiesCount).toBe(2);
   });
 
   it("activeJobCount conta só AGENDADO/PROCESSANDO — job em outro status não entra", async () => {
     const searchId = await seedSearch();
-    const [found] = await listProspectSearches().then((rows) =>
+    const [found] = await listProspectSearches().then(({ searches: rows }) =>
       rows.filter((r) => r.id === searchId),
     );
     // O job recém-criado por seedSearch está AGENDADO.
@@ -198,7 +203,9 @@ describe("listProspectSearches", () => {
       },
     });
     try {
-      const rows = await listProspectSearches({ includeArchived: true });
+      const { searches: rows } = await listProspectSearches({
+        includeArchived: true,
+      });
       expect(rows.some((s) => s.id === alheia.id)).toBe(false);
     } finally {
       await prisma.prospectSearch.delete({ where: { id: alheia.id } });
@@ -309,14 +316,14 @@ describe("archiveProspectSearch / restoreProspectSearch — idempotência, escop
     createdSearchIds.push(search.id);
 
     await archiveProspectSearch(search.id);
-    expect((await listProspectSearches()).some((s) => s.id === search.id)).toBe(
-      false,
-    );
+    expect(
+      (await listProspectSearches()).searches.some((s) => s.id === search.id),
+    ).toBe(false);
 
     await restoreProspectSearch(search.id);
-    expect((await listProspectSearches()).some((s) => s.id === search.id)).toBe(
-      true,
-    );
+    expect(
+      (await listProspectSearches()).searches.some((s) => s.id === search.id),
+    ).toBe(true);
   });
 
   it("id inexistente → NotFoundError com mensagem clara (nunca erro técnico de banco)", async () => {
@@ -595,7 +602,7 @@ describe("deleteFailedProspectSearches — excluir as com falha", () => {
       data: { status: "CONCLUIDO", completedAt: new Date() },
     });
 
-    const listadas = await listProspectSearches();
+    const { searches: listadas } = await listProspectSearches();
     const statusDe = (id: string) =>
       listadas.find((s) => s.id === id)?.lastJobStatus;
     expect(statusDe(falhou)).toBe("FALHA");
@@ -618,5 +625,115 @@ describe("deleteFailedProspectSearches — excluir as com falha", () => {
         where: { id: { in: [concluiu, recuperada] } },
       }),
     ).toBe(2);
+  });
+});
+
+describe("paginação — Histórico de pesquisas e lista Buscas", () => {
+  // Tenant próprio: a contagem não pode depender de dados de outros testes.
+  const TENANT_PAG = `pag-${randomUUID().slice(0, 8)}`;
+  const BASE = Date.UTC(2026, 0, 1);
+
+  afterEach(async () => {
+    vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+    await prisma.prospectScrapeJob.deleteMany({
+      where: { tenantId: TENANT_PAG },
+    });
+    await prisma.prospectSearch.deleteMany({ where: { tenantId: TENANT_PAG } });
+  });
+
+  /** n pesquisas, cada uma com uma busca concluída; devolve os ids da mais
+   *  antiga para a mais nova. */
+  async function seed(n: number) {
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const createdAt = new Date(BASE + i * 60_000);
+      const search = await prisma.prospectSearch.create({
+        data: {
+          tenantId: TENANT_PAG,
+          space: SPACE,
+          name: `Pesquisa ${i}`,
+          source: "GOOGLE_MAPS_SCRAPER",
+          createdAt,
+        },
+      });
+      await prisma.prospectScrapeJob.create({
+        data: {
+          tenantId: TENANT_PAG,
+          space: SPACE,
+          searchId: search.id,
+          maxResults: 10,
+          status: "CONCLUIDO",
+          completedAt: createdAt,
+          createdAt,
+        },
+      });
+      ids.push(search.id);
+    }
+    vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_PAG);
+    return ids;
+  }
+
+  it("pesquisas: páginas de 20, mais nova primeiro, sem repetir nem perder nenhuma", async () => {
+    const ids = await seed(PROSPECT_LIST_PAGE_SIZE + 5);
+
+    const p1 = await listProspectSearches({ page: 1 });
+    const p2 = await listProspectSearches({ page: 2 });
+    const p3 = await listProspectSearches({ page: 3 });
+
+    expect(p1).toMatchObject({ total: 25, page: 1, pageSize: 20 });
+    expect(p1.searches).toHaveLength(20);
+    expect(p1.searches[0].id).toBe(ids[24]);
+    expect(p2.searches).toHaveLength(5);
+    expect(p2.searches.at(-1)?.id).toBe(ids[0]);
+    expect(p3).toMatchObject({ searches: [], total: 25, page: 3 });
+
+    const vistos = [...p1.searches, ...p2.searches].map((s) => s.id);
+    expect(new Set(vistos).size).toBe(25);
+    expect([...vistos].sort()).toEqual([...ids].sort());
+  });
+
+  it("pesquisas: o total respeita o filtro de arquivadas", async () => {
+    const ids = await seed(23);
+    await prisma.prospectSearch.updateMany({
+      where: { id: { in: ids.slice(0, 3) } },
+      data: { deletedAt: new Date() },
+    });
+
+    expect((await listProspectSearches()).total).toBe(20);
+    expect((await listProspectSearches({ includeArchived: true })).total).toBe(
+      23,
+    );
+  });
+
+  it("buscas: páginas de 20, mais nova primeiro; filtro por pesquisa conta só a dela", async () => {
+    const ids = await seed(PROSPECT_LIST_PAGE_SIZE + 5);
+
+    const p1 = await listScrapeJobs({ page: 1 });
+    const p2 = await listScrapeJobs({ page: 2 });
+    expect(p1).toMatchObject({ total: 25, page: 1, pageSize: 20 });
+    expect(p1.jobs).toHaveLength(20);
+    expect(p1.jobs[0].searchId).toBe(ids[24]);
+    expect(p2.jobs).toHaveLength(5);
+    expect(p2.jobs.at(-1)?.searchId).toBe(ids[0]);
+    expect(new Set([...p1.jobs, ...p2.jobs].map((j) => j.id)).size).toBe(25);
+
+    const daPrimeira = await listScrapeJobs({ searchId: ids[0] });
+    expect(daPrimeira.total).toBe(1);
+    expect(daPrimeira.jobs[0].searchId).toBe(ids[0]);
+  });
+
+  it("página inválida vira a primeira", async () => {
+    await seed(2);
+    for (const page of [0, -3, Number.NaN, 1.7]) {
+      expect((await listProspectSearches({ page })).page).toBe(1);
+      expect((await listScrapeJobs({ page })).page).toBe(1);
+    }
+  });
+
+  it("outro tenant nunca entra na contagem", async () => {
+    const ids = await seed(3);
+    vi.mocked(getCurrentTenantId).mockResolvedValue(TENANT_ID);
+    const { searches } = await listProspectSearches({ includeArchived: true });
+    expect(searches.some((s) => ids.includes(s.id))).toBe(false);
   });
 });

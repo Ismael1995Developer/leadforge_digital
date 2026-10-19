@@ -5,6 +5,8 @@
  * via /api/internal/prospect/scrape-jobs/claim), acompanha status/cancela, e
  * permite selecionar resultados coletados pra importar no CRM (reusa as
  * regras existentes de dedup — ver src/lib/prospect/scrape/import.ts).
+ * "Importar todos" na linha da busca importa tudo dela de uma vez; a lista
+ * de empresas é montada no servidor.
  *
  * Sem componente de "tabela com seleção múltipla" pronto no projeto — a
  * seleção é um Set<string> local + coluna de checkbox no DataTable
@@ -103,6 +105,42 @@ function fmtDateTime(iso: string): string {
   });
 }
 
+interface ImportResultRow {
+  companyName: string;
+  alreadyConverted: boolean;
+  error?: string;
+}
+
+/** Resumo da importação em avisos — o mesmo para os selecionados e para o
+ *  "Importar todos" de uma busca. */
+function announceImportResults(results: ImportResultRow[]): void {
+  // Nunca conta "não alreadyConverted" como sucesso — isso incluiria
+  // quem falhou. As 3 categorias são mutuamente exclusivas: falhou
+  // (error presente) > já estava convertida > importada agora.
+  const failed = results.filter((r) => r.error);
+  const alreadyConverted = results.filter(
+    (r) => !r.error && r.alreadyConverted,
+  );
+  const imported = results.filter((r) => !r.error && !r.alreadyConverted);
+
+  if (imported.length > 0) {
+    toast.success(
+      `${imported.length} empresa(s) importada(s) para o CRM (Cliente + Negócio).`,
+    );
+  }
+  if (alreadyConverted.length > 0) {
+    toast.info(`${alreadyConverted.length} empresa(s) já estavam importadas.`);
+  }
+  if (failed.length > 0) {
+    // Motivo da primeira falha ajuda sem virar uma parede de texto —
+    // o usuário pode conferir cada uma em "Ver detalhes"/no histórico.
+    toast.error(
+      `${failed.length} empresa(s) não foram importadas: ${failed[0].error}` +
+        (failed.length > 1 ? ` (e mais ${failed.length - 1}).` : "."),
+    );
+  }
+}
+
 const initialForm = {
   keyword: "",
   city: "",
@@ -131,6 +169,9 @@ export function GoogleMapsProspectingView({
     new Set(),
   );
   const [importing, setImporting] = useState(false);
+  const [importingAllJobId, setImportingAllJobId] = useState<string | null>(
+    null,
+  );
   const [detailsCompany, setDetailsCompany] = useState<ScrapeCompanyDTO | null>(
     null,
   );
@@ -314,46 +355,59 @@ export function GoogleMapsProspectingView({
         return;
       }
       const payload = (await response.json()) as {
-        results: {
-          companyName: string;
-          alreadyConverted: boolean;
-          error?: string;
-        }[];
+        results: ImportResultRow[];
       };
-      // Nunca conta "não alreadyConverted" como sucesso — isso incluiria
-      // quem falhou. As 3 categorias são mutuamente exclusivas: falhou
-      // (error presente) > já estava convertida > importada agora.
-      const failed = payload.results.filter((r) => r.error);
-      const alreadyConverted = payload.results.filter(
-        (r) => !r.error && r.alreadyConverted,
-      );
-      const imported = payload.results.filter(
-        (r) => !r.error && !r.alreadyConverted,
-      );
-
-      if (imported.length > 0) {
-        toast.success(
-          `${imported.length} empresa(s) importada(s) para o CRM (Cliente + Negócio).`,
-        );
-      }
-      if (alreadyConverted.length > 0) {
-        toast.info(
-          `${alreadyConverted.length} empresa(s) já estavam importadas.`,
-        );
-      }
-      if (failed.length > 0) {
-        // Motivo da primeira falha ajuda sem virar uma parede de texto —
-        // o usuário pode conferir cada uma em "Ver detalhes"/no histórico.
-        toast.error(
-          `${failed.length} empresa(s) não foram importadas: ${failed[0].error}` +
-            (failed.length > 1 ? ` (e mais ${failed.length - 1}).` : "."),
-        );
-      }
+      announceImportResults(payload.results);
       if (selectedJobId) loadCompanies(selectedJobId);
     } finally {
       setImporting(false);
     }
   }, [selectedCompanyIds, selectedJobId, loadCompanies]);
+
+  /** "Importar todos" de uma busca: o servidor monta a lista (pula as já
+   *  importadas e as descartadas). Um por vez — clique duplo não reenvia. */
+  const importAll = useCallback(
+    async (job: ScrapeJobDTO) => {
+      if (importingAllJobId) return;
+      if (
+        !window.confirm(
+          `Importar para o CRM todas as empresas encontradas em "${job.keyword}" (${job.resultCount})?\n\n` +
+            "Cada uma vira Cliente + Negócio no funil. As já importadas e as descartadas são puladas.",
+        )
+      ) {
+        return;
+      }
+      setImportingAllJobId(job.id);
+      try {
+        const response = await fetch("/api/painel/prospect/companies/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jobId: job.id }),
+        });
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null);
+          toast.error(payload?.error || "Não foi possível importar.");
+          return;
+        }
+        const payload = (await response.json()) as {
+          results: ImportResultRow[];
+        };
+        if (payload.results.length === 0) {
+          toast.info(
+            "Nada a importar: as empresas desta busca já estão no CRM ou foram descartadas.",
+          );
+        } else {
+          announceImportResults(payload.results);
+        }
+        if (selectedJobId === job.id) loadCompanies(job.id);
+      } catch {
+        toast.error("Não foi possível importar.");
+      } finally {
+        setImportingAllJobId(null);
+      }
+    },
+    [importingAllJobId, selectedJobId, loadCompanies],
+  );
 
   const columns = useMemo<ColumnDef<ScrapeCompanyDTO>[]>(
     () => [
@@ -674,6 +728,36 @@ export function GoogleMapsProspectingView({
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                       {job.cancelRequestedAt ? "Cancelando…" : "Cancelar"}
+                    </span>
+                  )}
+                  {!IN_FLIGHT.has(job.status) && job.resultCount > 0 && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-disabled={importingAllJobId !== null}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void importAll(job);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.stopPropagation();
+                          void importAll(job);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-orange-400/30 px-2 py-1 text-xs font-medium text-orange-300 hover:bg-orange-500/10 hover:text-orange-200 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    >
+                      {importingAllJobId === job.id ? (
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {importingAllJobId === job.id
+                        ? "Importando…"
+                        : "Importar todos"}
                     </span>
                   )}
                 </button>

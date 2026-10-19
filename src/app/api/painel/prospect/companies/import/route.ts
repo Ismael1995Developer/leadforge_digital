@@ -4,11 +4,17 @@
  * EXISTENTES de dedup (findOrCreateClientIdentity + createDeal — ver
  * scrape/import.ts). Uma empresa com dado inválido no lote não derruba as
  * demais — ver `ImportResult.error`.
+ *
+ * Com `{ jobId }` no lugar de `{ companyIds }` é o "Importar todos" de uma
+ * busca: a lista de empresas sai do servidor (`importScrapeJobToCrm`).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError } from "@/lib/api";
-import { importScrapeCompaniesToCrm } from "@/lib/prospect/scrape/import";
+import {
+  importScrapeCompaniesToCrm,
+  importScrapeJobToCrm,
+} from "@/lib/prospect/scrape/import";
 import { importScrapeCompaniesSchema } from "@/lib/prospect/scrape/validation";
 
 export const runtime = "nodejs";
@@ -18,10 +24,9 @@ export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth();
     const parsed = importScrapeCompaniesSchema.parse(await req.json());
-    const results = await importScrapeCompaniesToCrm(
-      parsed.companyIds,
-      user.id,
-    );
+    const results = parsed.jobId
+      ? await importScrapeJobToCrm(parsed.jobId, user.id)
+      : await importScrapeCompaniesToCrm(parsed.companyIds ?? [], user.id);
     return NextResponse.json({ results });
   } catch (error) {
     return handleApiError(error);

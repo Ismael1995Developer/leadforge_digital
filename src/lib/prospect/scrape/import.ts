@@ -31,6 +31,7 @@ import { findOrCreateClientIdentity } from "@/lib/clientes/identity";
 import type { ClientDTO } from "@/lib/clientes/types";
 import { createDeal, prefillDealDigitalPresence } from "@/lib/crm/repository";
 import { googleMapsPlaceId } from "./company-identity";
+import { listScrapeCompanies } from "./repository";
 import type {
   DigitalPresenceDiagnosisPrefill,
   DigitalPresencePrefillField,
@@ -488,4 +489,42 @@ export async function importScrapeCompaniesToCrm(
   }
 
   return results;
+}
+
+/** Status que o "Importar todos" pula: já está no CRM, ou alguém descartou. */
+const SKIPPED_BY_IMPORT_ALL = new Set(["CONVERTIDA", "DESCARTADA"]);
+
+/**
+ * "Importar todos" de uma busca: importa as empresas que a tela de
+ * Resultados mostra para esta execução — a mesma lista de
+ * `listScrapeCompanies`, montada aqui no servidor com escopo de tenant e
+ * espaço. Pula as já convertidas e as descartadas; o resto segue as regras
+ * do import manual (dedup, falha isolada por empresa, idempotência).
+ *
+ * Busca ainda em andamento é recusada: o worker continua anexando empresas,
+ * e "todos" viraria "os que chegaram até o clique".
+ */
+export async function importScrapeJobToCrm(
+  jobId: string,
+  userId?: string,
+): Promise<ImportResult[]> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  const job = await prisma.prospectScrapeJob.findFirst({
+    where: { id: jobId, tenantId, space },
+    select: { status: true },
+  });
+  if (!job) throw new NotFoundError("Busca não encontrada.");
+  if (job.status === "AGENDADO" || job.status === "PROCESSANDO") {
+    throw new ConflictError(
+      "A busca ainda está em andamento. Aguarde terminar para importar todos.",
+    );
+  }
+
+  const companies = await listScrapeCompanies({ jobId });
+  const ids = companies
+    .filter((company) => !SKIPPED_BY_IMPORT_ALL.has(company.status))
+    .map((company) => company.id);
+  if (ids.length === 0) return [];
+  return importScrapeCompaniesToCrm(ids, userId);
 }

@@ -28,6 +28,14 @@ export class GatewayError extends Error {
   }
 }
 
+/** Código do gateway para envio recusado por conta com o envio pausado. */
+export const SEND_PAUSED_ERROR_CODE = "SEND_PAUSED";
+
+/** O gateway recusou o envio porque a conta está com o envio pausado. */
+export function isSendPausedError(error: unknown): boolean {
+  return error instanceof GatewayError && error.code === SEND_PAUSED_ERROR_CODE;
+}
+
 /** Corpo de erro padrão do gateway. */
 interface GatewayErrorBody {
   error?: string;

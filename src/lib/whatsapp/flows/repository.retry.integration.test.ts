@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import {
   advanceDueInstances,
+  cancelFlowInstanceOnPausedSend,
   rescheduleFailedFlowStep,
   startInstanceIfNeeded,
 } from "./repository";
@@ -178,5 +179,40 @@ describe("cron sobreposto", () => {
     const mine = runs.flat().filter((j) => j.instanceId === first!.instanceId);
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ stepIndex: 1 });
+  });
+});
+
+describe("envio recusado por conta pausada", () => {
+  it("encerra a instância: o cron não reenvia e a conversa não recomeça o fluxo", async () => {
+    await createFlow(["boas-vindas", "segundo passo"]);
+    const jid = chat();
+    const first = await startInstanceIfNeeded(SPACE, jid);
+    expect(first).not.toBeNull();
+
+    await cancelFlowInstanceOnPausedSend(first!);
+
+    const instance = await prisma.waFlowInstance.findUniqueOrThrow({
+      where: { id: first!.instanceId },
+    });
+    expect(instance).toMatchObject({ status: "cancelled", nextSendAt: null });
+
+    // Mesmo vencida, a instância encerrada nunca volta ao cron…
+    await prisma.waFlowInstance.update({
+      where: { id: first!.instanceId },
+      data: { nextSendAt: new Date(Date.now() - 1000) },
+    });
+    expect(await jobsFor(first!.instanceId)).toEqual([]);
+    // …e uma nova mensagem da mesma conversa não reinicia o fluxo.
+    expect(await startInstanceIfNeeded(SPACE, jid)).toBeNull();
+  });
+
+  it("não age se a instância já saiu deste passo", async () => {
+    await createFlow(["boas-vindas", "segundo passo"]);
+    const first = await startInstanceIfNeeded(SPACE, chat());
+    await cancelFlowInstanceOnPausedSend({ ...first!, stepIndex: 7 });
+    const instance = await prisma.waFlowInstance.findUniqueOrThrow({
+      where: { id: first!.instanceId },
+    });
+    expect(instance.status).toBe("running");
   });
 });

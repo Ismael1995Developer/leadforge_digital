@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { shouldRecheck, tokenRevoked } from "./revocation";
+import {
+  SHORT_SESSION_MS,
+  shortSessionExpired,
+  shortSessionExpiry,
+  shouldRecheck,
+  tokenRevoked,
+} from "./revocation";
 
 const MARCO = new Date("2026-09-16T12:00:00.000Z");
 /** `iat` do JWT é em SEGUNDOS — errar a unidade aqui derrubaria todo mundo. */
@@ -74,6 +80,29 @@ describe("tokenRevoked", () => {
         active: true,
       }),
     ).toBe(true);
+  });
+});
+
+describe("sessão curta — 'Permanecer conectado' desmarcado", () => {
+  const login = MARCO.getTime();
+
+  it("marcado não ganha prazo: vale a sessão longa do NextAuth", () => {
+    expect(shortSessionExpiry(true, login)).toBeUndefined();
+  });
+
+  it("desmarcado vence no prazo fixo contado do login, nem um ms antes", () => {
+    const expiresAt = shortSessionExpiry(false, login);
+    expect(expiresAt).toBe(login + SHORT_SESSION_MS);
+    expect(shortSessionExpired(expiresAt, login + SHORT_SESSION_MS - 1)).toBe(
+      false,
+    );
+    expect(shortSessionExpired(expiresAt, login + SHORT_SESSION_MS)).toBe(true);
+  });
+
+  it("token sem prazo (sessão longa ou emitido antes da regra) nunca vence aqui", () => {
+    expect(shortSessionExpired(undefined, login + 365 * 86_400_000)).toBe(
+      false,
+    );
   });
 });
 

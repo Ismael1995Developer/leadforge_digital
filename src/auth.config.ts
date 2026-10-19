@@ -1,4 +1,8 @@
 import type { NextAuthConfig } from "next-auth";
+import {
+  shortSessionExpired,
+  shortSessionExpiry,
+} from "@/lib/monitoramento/revocation";
 
 export const authConfig: NextAuthConfig = {
   session: { strategy: "jwt" },
@@ -19,6 +23,22 @@ export const authConfig: NextAuthConfig = {
         token.whatsappSpaces =
           (user as { whatsappSpaces?: string[] }).whatsappSpaces ?? [];
         token.tenantId = (user as { tenantId?: string }).tenantId;
+        // "Permanecer conectado" desmarcado → prazo fixo gravado no token.
+        // Fica aqui, e não em `auth.ts`, para o middleware aplicar a mesma
+        // régua. Sem a informação, vale a sessão longa (comportamento antigo).
+        const expiresAt = shortSessionExpiry(
+          (user as { stayConnected?: boolean }).stayConnected !== false,
+          Date.now(),
+        );
+        if (expiresAt) token.sessionExpiresAt = expiresAt;
+      }
+      if (
+        shortSessionExpired(
+          token.sessionExpiresAt as number | undefined,
+          Date.now(),
+        )
+      ) {
+        return null;
       }
       return token;
     },

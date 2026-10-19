@@ -13,8 +13,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api";
-import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
 import {
+  GatewayError,
+  gwJson,
+  isSendPausedError,
+} from "@/lib/whatsapp/gateway";
+import {
+  cancelFlowInstanceOnPausedSend,
   rescheduleFailedFlowStep,
   startInstanceIfNeeded,
 } from "@/lib/whatsapp/flows/repository";
@@ -68,6 +73,16 @@ export async function POST(req: NextRequest) {
         // ficar reenviando isso. O 1º passo volta para a instância e o cron
         // tenta de novo (antes ele se perdia).
         if (!(err instanceof GatewayError)) throw err;
+        // Conta com o envio pausado: encerra o fluxo em vez de reagendar —
+        // nada fica guardado para sair quando a pausa acabar.
+        if (isSendPausedError(err)) {
+          await cancelFlowInstanceOnPausedSend(job);
+          return NextResponse.json({
+            ok: true,
+            started: true,
+            sendPaused: true,
+          });
+        }
         await rescheduleFailedFlowStep(job);
         await logWarn({
           scope: "whatsapp.flows",

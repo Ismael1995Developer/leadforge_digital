@@ -195,6 +195,12 @@ export interface SessionConfig {
   autoReplyText?: string;
   /** Mostra notificações no navegador para esta conta (default true). */
   notify: boolean;
+  /**
+   * Envio pausado nesta conta: toda mensagem de saída é recusada (painel,
+   * agentes, fluxo, resposta automática, ausência) — nada fica em fila para
+   * sair depois. Receber, ler e as outras contas seguem normais. Default false.
+   */
+  sendPaused: boolean;
 }
 
 /** Eventos publicados no barramento de cada sessão (e via SSE). */

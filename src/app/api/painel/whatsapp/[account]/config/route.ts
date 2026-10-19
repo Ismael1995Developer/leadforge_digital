@@ -1,5 +1,6 @@
 /**
- * GET  /api/painel/whatsapp/[account]/config — config da conta (nome/auto-reply).
+ * GET  /api/painel/whatsapp/[account]/config — config da conta (nome/auto-reply/
+ *      envio pausado).
  * PUT  — atualiza a config (admin).
  */
 
@@ -33,6 +34,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
           autoReply: body.autoReply,
           autoReplyText: body.autoReplyText,
           notify: body.notify,
+          // Pausar/retomar o envio da conta (só admin, como o resto da config).
+          sendPaused:
+            typeof body.sendPaused === "boolean" ? body.sendPaused : undefined,
         }),
       }),
     { admin: true },

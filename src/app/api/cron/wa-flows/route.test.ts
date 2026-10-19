@@ -11,6 +11,7 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/lib/whatsapp/flows/repository", () => ({
   advanceDueInstances: vi.fn(),
+  cancelFlowInstanceOnPausedSend: vi.fn().mockResolvedValue(undefined),
   rescheduleFailedFlowStep: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/whatsapp/gateway", async (importOriginal) => ({
@@ -23,6 +24,7 @@ vi.mock("@/lib/observability/logger", () => ({
 
 import {
   advanceDueInstances,
+  cancelFlowInstanceOnPausedSend,
   rescheduleFailedFlowStep,
   type FlowSendJob,
 } from "@/lib/whatsapp/flows/repository";
@@ -32,6 +34,7 @@ import { POST } from "./route";
 
 const advanceMock = vi.mocked(advanceDueInstances);
 const rescheduleMock = vi.mocked(rescheduleFailedFlowStep);
+const cancelMock = vi.mocked(cancelFlowInstanceOnPausedSend);
 const gwJsonMock = vi.mocked(gwJson);
 const logWarnMock = vi.mocked(logWarn);
 
@@ -80,6 +83,24 @@ describe("POST /api/cron/wa-flows", () => {
     expect(rescheduleMock).toHaveBeenCalledWith(job(2));
     expect(logWarnMock).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "whatsapp.flows", action: "cron-send" }),
+    );
+  });
+
+  it("conta com envio pausado: encerra o fluxo, não reagenda para depois", async () => {
+    advanceMock.mockResolvedValue([job(1), job(2)]);
+    gwJsonMock
+      .mockRejectedValueOnce(
+        new GatewayError(423, "Envio pausado nesta conta.", "SEND_PAUSED"),
+      )
+      .mockResolvedValueOnce({ message: {} });
+
+    const res = await POST(cronRequest());
+
+    expect(await res.json()).toMatchObject({ sent: 1, failed: 0, paused: 1 });
+    expect(cancelMock).toHaveBeenCalledWith(job(1));
+    expect(rescheduleMock).not.toHaveBeenCalled();
+    expect(logWarnMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "cron-send-paused" }),
     );
   });
 

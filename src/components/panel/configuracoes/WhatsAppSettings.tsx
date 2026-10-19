@@ -296,6 +296,7 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
   const [autoReply, setAutoReply] = useState(false);
   const [autoReplyText, setAutoReplyText] = useState("");
   const [notify, setNotify] = useState(true);
+  const [sendPaused, setSendPaused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -308,6 +309,7 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
         setAutoReply(c.autoReply);
         setAutoReplyText(c.autoReplyText ?? "");
         setNotify(c.notify);
+        setSendPaused(c.sendPaused === true);
         setLoaded(true);
       })
       .catch(() => active && setLoaded(true));
@@ -325,6 +327,7 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
         autoReply,
         autoReplyText,
         notify,
+        sendPaused,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -385,6 +388,35 @@ function AccountConfigForm({ account }: { account: SpaceId }) {
         <p className="mt-1 text-[11px] text-navy-100/30">
           Enviada 1× por conversa a cada 6h, só em conversas individuais.
         </p>
+      </div>
+
+      <div
+        className={
+          sendPaused
+            ? "rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"
+            : undefined
+        }
+      >
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-white">
+          <input
+            type="checkbox"
+            checked={sendPaused}
+            onChange={(e) => setSendPaused(e.target.checked)}
+            className="h-4 w-4 accent-amber-500"
+          />
+          Pausar envios desta conta
+        </label>
+        <p className="mt-1 text-[11px] text-navy-100/40">
+          Nada sai por este número: painel, agentes de IA, fluxos, resposta
+          automática e ausência são recusados. Receber mensagens continua normal
+          e as outras contas não são afetadas. O que for recusado não é enviado
+          depois.
+        </p>
+        {sendPaused && (
+          <p className="mt-2 text-xs font-medium text-amber-200">
+            Envio pausado — lembre de retomar quando o atendimento voltar.
+          </p>
+        )}
       </div>
 
       <button

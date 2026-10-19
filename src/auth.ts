@@ -25,6 +25,9 @@ const loginSchema = z.object({
   token: z.string().trim().optional(),
   // Token do Cloudflare Turnstile (anti-bot) — validado se estiver habilitado.
   turnstileToken: z.string().optional(),
+  // "Permanecer conectado" — credencial chega como texto. Ausente = sessão
+  // longa, o comportamento de antes da opção existir.
+  stayConnected: z.enum(["true", "false"]).optional(),
 });
 
 /** Lê um cookie do header da requisição (para o selo de dispositivo confiável). */
@@ -255,6 +258,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           spaces: user.spaces,
           whatsappSpaces: user.whatsappSpaces,
           tenantId: user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId(),
+          stayConnected: parsed.data.stayConnected !== "false",
         };
       },
     }),

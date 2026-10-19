@@ -1,0 +1,41 @@
+/**
+ * /login com sessão já aberta (aba nova, "Entrar" do site) vai direto ao
+ * painel — antes mostrava o formulário e parecia que a sessão tinha caído.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { auth, redirect } = vi.hoisted(() => ({
+  auth: vi.fn(),
+  redirect: vi.fn((url: string) => {
+    // O `redirect` real interrompe a renderização lançando exceção.
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
+}));
+
+vi.mock("@/auth", () => ({ auth }));
+vi.mock("next/navigation", () => ({ redirect }));
+// O formulário é client component (next-auth/react, Turnstile): fora daqui.
+vi.mock("./LoginForm", () => ({ LoginForm: () => null }));
+
+import LoginPage from "./page";
+import { LoginForm } from "./LoginForm";
+
+beforeEach(() => {
+  auth.mockReset();
+  redirect.mockClear();
+});
+
+describe("página /login", () => {
+  it("com sessão válida, manda para o painel em vez de pedir login de novo", async () => {
+    auth.mockResolvedValue({ user: { id: "u1" } });
+    await expect(LoginPage()).rejects.toThrow("NEXT_REDIRECT:/dashboard");
+    expect(redirect).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("sem sessão (ou revogada/vencida — auth() devolve null), mostra o formulário", async () => {
+    auth.mockResolvedValue(null);
+    const page = await LoginPage();
+    expect(redirect).not.toHaveBeenCalled();
+    expect(page.type).toBe(LoginForm);
+  });
+});

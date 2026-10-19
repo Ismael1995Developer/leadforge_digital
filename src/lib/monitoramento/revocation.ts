@@ -6,6 +6,9 @@
  * para apagar. Então revogar é mover um marco no usuário
  * (`User.sessionsValidFrom`) e recusar, na validação, todo token emitido
  * antes dele. Quem chama é `src/auth.ts`.
+ *
+ * O prazo da sessão curta ("Permanecer conectado" desmarcado) também mora
+ * aqui; quem chama é `src/auth.config.ts`, que roda inclusive no middleware.
  */
 
 export interface TokenFacts {
@@ -29,6 +32,38 @@ export function tokenRevoked(facts: TokenFacts): boolean {
   if (!facts.sessionsValidFrom) return false;
   if (facts.issuedAtSeconds === undefined) return true;
   return facts.issuedAtSeconds * 1000 < facts.sessionsValidFrom.getTime();
+}
+
+/**
+ * Prazo da sessão de quem DESMARCA "Permanecer conectado" no login.
+ *
+ * Marcado (o padrão), vale a sessão longa do NextAuth: 30 dias, renovada com
+ * o uso. Desmarcado, o prazo é fixo a partir do login e não se renova — o
+ * computador compartilhado não fica aberto até o mês seguinte. O prazo mora
+ * no próprio token (`sessionExpiresAt`), não no cookie: cookie "de sessão do
+ * navegador" sobrevive à restauração de abas do Chrome/Edge, então não
+ * garante nada.
+ */
+export const SHORT_SESSION_HOURS = 12;
+export const SHORT_SESSION_MS = SHORT_SESSION_HOURS * 60 * 60 * 1000;
+
+/** Prazo fixo da sessão curta, ou `undefined` para a sessão longa padrão. */
+export function shortSessionExpiry(
+  stayConnected: boolean,
+  nowMs: number,
+): number | undefined {
+  return stayConnected ? undefined : nowMs + SHORT_SESSION_MS;
+}
+
+/**
+ * `true` quando a sessão curta venceu. Token sem prazo — sessão longa, ou
+ * emitido antes desta regra existir — nunca vence por aqui.
+ */
+export function shortSessionExpired(
+  expiresAtMs: number | undefined,
+  nowMs: number,
+): boolean {
+  return typeof expiresAtMs === "number" && nowMs >= expiresAtMs;
 }
 
 /**

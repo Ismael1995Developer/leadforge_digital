@@ -12,6 +12,8 @@
 import { prisma } from "@/lib/prisma";
 import { asIntegrationPlatform } from "./client-providers";
 import { enabledProviderPlatforms } from "./flag";
+import { frameworkGoverns } from "./legacy-queue";
+import { legacyQueueAdapter } from "./legacy-queues";
 import {
   currentProviderRegistry,
   deriveProviderMode,
@@ -54,9 +56,6 @@ export interface ProviderOverview {
   legacyHint: string | null;
 }
 
-const BOLTEN_HINT =
-  "As ações do Bolten seguem na tela Configurações → Precificação → Custos externos → Ações Bolten.";
-
 function isConfigured(def: ProviderDefinition): boolean | null {
   if (!def.adapter) return null;
   try {
@@ -71,7 +70,8 @@ async function legacyOverview(
   def: ProviderDefinition,
 ): Promise<Pick<ProviderOverview, "boundClients" | "pending" | "lastAction">> {
   const platform = asIntegrationPlatform(def.key);
-  const [boundClients, pending, last] = await Promise.all([
+  const legacy = legacyQueueAdapter(def.key);
+  const [boundClients, summary] = await Promise.all([
     platform
       ? prisma.clientIntegration.count({
           where: {
@@ -82,31 +82,18 @@ async function legacyOverview(
           },
         })
       : 0,
-    def.key === "BOLTEN"
-      ? prisma.boltenProjectAction.count({
-          where: { ...scope, status: "PENDING" },
-        })
-      : 0,
-    def.key === "BOLTEN"
-      ? prisma.boltenProjectAction.findFirst({
-          where: { ...scope, status: "APPLIED", appliedAt: { not: null } },
-          orderBy: { appliedAt: "desc" },
-          select: { action: true, appliedAt: true },
-        })
-      : null,
+    legacy ? legacy.summary(prisma, scope) : null,
   ]);
   return {
     boundClients,
-    pending,
-    lastAction:
-      last?.appliedAt != null
-        ? {
-            kind:
-              last.action === "DEACTIVATE_PROJECT" ? "SUSPEND" : "REACTIVATE",
-            at: last.appliedAt.toISOString(),
-            execution: "MANUAL",
-          }
-        : null,
+    pending: summary?.pending ?? 0,
+    lastAction: summary?.lastApplied
+      ? {
+          kind: summary.lastApplied.kind,
+          at: summary.lastApplied.appliedAt.toISOString(),
+          execution: "MANUAL",
+        }
+      : null,
   };
 }
 
@@ -123,8 +110,8 @@ export async function getProvidersOverview(
       platform: def.key,
       displayName: def.displayName,
       mode: deriveProviderMode(def),
-      legacyQueue: def.legacyQueue === true,
-      enabled: !def.legacyQueue && enabled.has(def.key),
+      legacyQueue: !frameworkGoverns(def, enabled),
+      enabled: enabled.has(def.key) && frameworkGoverns(def, enabled),
       configured: isConfigured(def),
       capabilities: (
         Object.entries(def.capabilities) as [
@@ -134,7 +121,7 @@ export async function getProvidersOverview(
       ).map(([capability, execution]) => ({ capability, execution })),
     };
 
-    if (def.legacyQueue) {
+    if (def.legacyQueue && !frameworkGoverns(def, enabled)) {
       const legacy = await legacyOverview(scope, def);
       out.push({
         ...base,
@@ -142,7 +129,7 @@ export async function getProvidersOverview(
         escalated: 0,
         outcomeUnknown: 0,
         maxAttempts: 0,
-        legacyHint: def.key === "BOLTEN" ? BOLTEN_HINT : null,
+        legacyHint: def.legacyQueue.hint,
       });
       continue;
     }

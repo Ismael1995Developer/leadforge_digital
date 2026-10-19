@@ -6223,12 +6223,14 @@ model ClientFeatureEntitlement {
   @@index([contractId, active])
 }
 
-/// Apuração MENSAL do custo Bolten por cliente × ferramenta (PR 4D.2).
+/// Apuração MENSAL do custo de um provider por cliente × ferramenta (PR 4D.2,
+/// do Bolten; por provider desde o 5B.2.3 — `provider`).
 ///
 /// É informação ANALÍTICA, nunca contábil: NÃO é Invoice, NÃO é PAYABLE e não
-/// entra no lucro realizado. O custo REAL da Bolten é a Invoice PAYABLE da
-/// competência (ferramenta "Repasse Bolten"); a conciliação rateia esse total
-/// entre as linhas por `forecastAmount`.
+/// entra no lucro realizado. O custo REAL é a Invoice PAYABLE da competência
+/// (Bolten: ferramenta "Repasse Bolten"; ver o perfil de custo no registry de
+/// providers); a conciliação rateia esse total entre as linhas por
+/// `forecastAmount` (a capacidade ociosa fica com o provider, sem linha).
 ///
 /// Ciclo: sem linhas = EM ANDAMENTO (cálculo ao vivo, pode mudar); o
 /// FECHAMENTO grava as linhas já com `lockedAt` — dali em diante o previsto
@@ -6263,6 +6265,12 @@ model ExternalAddonCostAccrual {
   /// O vínculo Bolten de algum dia contado vem de ESTIMATIVA (cliente vinculado
   /// antes do histórico de vínculos existir), não de evento registrado.
   linkEstimated    Boolean @default(false)
+  /// Snapshot da chave do provider no registry (ex.: "BOLTEN"). Nulo só em
+  /// linha anterior ao 5B.2.3 — a migration fez o backfill para "BOLTEN".
+  provider              String?
+  /// Teto do plano no fechamento (MONTHLY_FIXED_WITH_CAPACITY); nulo nos
+  /// outros modos. Reconstrói a capacidade ociosa de competência fechada.
+  capacityUnitsSnapshot Int?
 
   /// Parte do custo REAL rateada a esta linha; nulo até a conciliação.
   realAmount           Decimal?  @db.Decimal(12, 2)
@@ -6280,6 +6288,7 @@ model ExternalAddonCostAccrual {
 
   @@unique([tenantId, space, competence, clientId, externalAddonId], map: "ExternalAddonCostAccrual_competence_key")
   @@index([tenantId, space, competence])
+  @@index([tenantId, space, competence, provider])
   @@index([realPayableInvoiceId])
 }
 

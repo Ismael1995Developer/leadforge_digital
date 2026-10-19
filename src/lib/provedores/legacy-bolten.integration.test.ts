@@ -59,7 +59,7 @@ describe("Bolten legado", () => {
   it("está no registry de produção como provider de fila própria, só manual", () => {
     const def = getProviderDefinition("bolten");
     expect(def).toBe(BOLTEN_PROVIDER_DEFINITION);
-    expect(def?.legacyQueue).toBe(true);
+    expect(def?.legacyQueue?.env).toBe("BOLTEN_QUEUE");
     expect(deriveProviderMode(def!)).toBe("MANUAL");
     expect(providerRegistry.list().map((d) => d.key)).toContain("BOLTEN");
   });

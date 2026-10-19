@@ -15,11 +15,20 @@
  * O filtro SQL é o espelho exato de `NOT_POSTIZ_CLIENT`: lá o n8n exclui
  * quem tem opt-in POSTIZ, aqui só entra quem tem. As duas filas são
  * complementares e disjuntas por construção.
+ *
+ * Pausa pelo ciclo de vida (5B.6.2, `postiz-pausa.ts`): com POSTIZ na trava
+ * do Provider Framework, cliente suspenso/cancelado não é selecionado (o LIMIT
+ * nunca é gasto com quem não pode sair) e publicação vencida há mais de 24 h
+ * na reativação vai para revisão manual em vez de sair sozinha.
  */
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/observability/logger";
+import {
+  flagPostizJobsForReviewAfterPause,
+  postizDispatchFilterSql,
+} from "./postiz-pausa";
 import { PostizProviderError } from "./postiz-provider";
 import {
   POSTIZ_OUTCOME_UNKNOWN_CODE,
@@ -72,6 +81,7 @@ export async function listDuePostizJobs(
           AND ci."deletedAt" IS NULL
           AND ci."config"->>'publishingProvider' = 'POSTIZ'
       )
+      ${postizDispatchFilterSql()}
     ORDER BY j."scheduledAt" ASC
     LIMIT ${limit}
   `);
@@ -85,6 +95,8 @@ export async function listDuePostizJobs(
 export async function dispatchDuePostizJobs(
   limit = DEFAULT_LIMIT,
 ): Promise<PostizDispatchSummary> {
+  // Vencida há mais de 24 h na reativação: revisão manual, nunca automático.
+  await flagPostizJobsForReviewAfterPause();
   const due = await listDuePostizJobs(limit);
   const summary: PostizDispatchSummary = {
     selecionados: due.length,

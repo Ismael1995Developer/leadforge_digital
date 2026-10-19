@@ -13,9 +13,9 @@ Código: `src/lib/provedores/`. Telas: Configurações → **Provedores**. Rotas
 - Não é autoridade de nada: o provider é **efeito colateral** do ciclo de vida.
   Erro, atraso ou queda de um provider nunca altera `Invoice`, `Payment`,
   estado do ciclo, recorrência 4C, e-mail nem entitlement.
-- Não substitui o Bolten. O Bolten é registrado como provider **legado**
-  (`legacyQueue`) e continua na `BoltenProjectAction`, nas ações manuais 4B,
-  nos períodos desligados e no custo 4D. A convergência é o 5B.1.
+- Não substitui o Bolten por conta própria. O Bolten tem fila própria
+  (`legacyQueue`, `BoltenProjectAction`) e só passa para a fila genérica no
+  cutover explícito (`BOLTEN_QUEUE=framework`, ver "Convergência do Bolten").
 
 ## Fontes da verdade
 
@@ -113,7 +113,7 @@ conta (`externalRef`), relendo o vínculo depois do lock. Operação com **lease
 
 `PROVIDER_OPERATIONS_ENABLED` = **lista explícita** de plataformas. Vazia =
 planner, varredura, executor e confirmação não leem nem gravam nada. `true`,
-`all` e `*` não ligam nada. `BOLTEN` é ignorado enquanto tiver fila própria.
+`all` e `*` não ligam nada. `BOLTEN` só conta com `BOLTEN_QUEUE=framework`.
 Antes de incluir uma plataforma, conferir
 `GET /api/painel/provedores/previsao` (admin, só leitura, zero escrita).
 Rollback: tirar a plataforma da lista (as operações ficam como histórico).
@@ -143,6 +143,9 @@ e seção na home. Preço, período, trial, CTA e checkout vêm do `SitePackage`
 
 ## Checklist para integrar um provider novo
 
+Resumo abaixo; o template completo (API, sandbox, idempotência, webhook,
+custo, trial, segredos, smoke test) é `docs/architecture/provedores-onboarding.md`.
+
 1. **Adapter** — migration (valor em `IntegrationPlatform` + índice único
    parcial do `externalId`), variáveis de ambiente no `env.example`, adapter com
    `providerFetch` (host fixo) e testes de contrato com fetch fake; um script de
@@ -156,8 +159,126 @@ e seção na home. Preço, período, trial, CTA e checkout vêm do `SitePackage`
 6. **Testes e rollout** — jornada com fixture, prévia, depois a plataforma em
    `PROVIDER_OPERATIONS_ENABLED`.
 
-## Fica para o 5B
+## 5B — convergência do Bolten, custo por provider e Postiz
 
-Convergência do Bolten (5B.1); custo/apuração por provider e do teste (5B.2);
-primeiro adapter real (5B.3); `SYNC` de quantidades/ferramentas (5B.4); primeiro
-webhook de provider (5B.5); Postiz respeitar `SUSPENDED` (5B.6).
+### Convergência do Bolten (5B.1)
+
+`BOLTEN_QUEUE` (declarada no registry, `legacyQueue.env`; ver
+`legacy-queue.ts`) escolhe quem manda:
+
+| Modo | Fila que manda | O framework | Tela |
+| --- | --- | --- | --- |
+| `legacy` (padrão) | `BoltenProjectAction` | ignora o Bolten | Ações Bolten |
+| `shadow` | `BoltenProjectAction` | só **decide e compara** (nada gravado) | Ações Bolten |
+| `framework` | `ProviderOperation` | planner + confirmação | Provedores (a antiga vira histórico) |
+
+Valor inválido = `legacy` + aviso. `framework` **só** vale com `BOLTEN` também
+em `PROVIDER_OPERATIONS_ENABLED`; sem isso = `legacy` + aviso (nunca meio
+cutover). A tabela antiga **nunca** é apagada nem alterada pela convergência.
+
+**Cópia** (`bolten-copia.ts`): DEACTIVATE_PROJECT → SUSPEND, REACTIVATE_PROJECT
+→ REACTIVATE, PROJECT_CHANGED → BINDING_CHANGED, `executionMode` MANUAL,
+`dedupKey` `BOLTEN:<cliente>:<sequence>` — o mesmo formato do planner, então a
+sequence segue contínua. Idempotente; acompanha a legada só para a frente;
+chave de outra ação, cópia resolvida diferente ou pendência ocupada viram
+**conflito no relatório** (nada é sobrescrito, nenhum erro de unicidade é
+engolido). Locks: fila legada → cliente+provider.
+
+**Dias OFF**: `listProviderOffPeriods` lê a **união** das duas filas,
+deduplicada por cliente + sequence (`off-periods.ts`) — em qualquer modo e
+depois de rollback. O golden prova o mesmo centavo com as ações na legada, nas
+duas e só na genérica.
+
+**Shadow** (`bolten-shadow.ts`): para cada cliente reconciliado, a decisão da
+legada × a decisão do planner genérico sobre o MESMO estado. `MATCH`;
+`KNOWN_KEEP_OFF` = divergência **aprovada** (decisão 1: em AWAITING_PAYMENT /
+READ_ONLY com o projeto OFF, a legada religa e o framework mantém OFF até o
+pagamento); `UNEXPLAINED` = qualquer outra (log técnico WARN). `copyLag` só
+avisa que falta rodar a cópia.
+
+**Cutover** (`framework`): o ciclo não chama mais `syncBoltenAction` nem grava o
+evento antigo; antes de decidir, o planner copia a fila legada do cliente
+(idempotente); a confirmação antiga responde **409**; a tela antiga mostra o
+aviso de histórico; o Bolten aparece em Provedores como provider do framework.
+
+**Rollback** (voltar a `legacy`): a fila legada passa a ler as duas filas para
+"última ação aplicada do projeto", "linha do tempo do `appliedAt`" e "próxima
+sequence" (`bolten-acoes/repository.ts`) — sabe o que o framework aplicou e não
+reutiliza sequence; a pendência que o framework deixou aberta é **cancelada
+pelo sistema** (SYSTEM_STALE, nota de rollback). Sem operação nativa o
+resultado é idêntico ao de antes.
+
+Procedimento (operador; nada disso roda sozinho):
+
+1. `npx tsx scripts/provedores-bolten.ts copia --tenant=… --space=… --confirm-database=…`
+   (dry-run) → `--apply`;
+2. `… paridade` — faltando, divergentes, nativas e dias OFF divergentes = 0;
+3. `BOLTEN_QUEUE=shadow` por alguns ciclos; `… shadow` — **`UNEXPLAINED` = 0**
+   (se houver, PARAR);
+4. `BOLTEN` em `PROVIDER_OPERATIONS_ENABLED` + `BOLTEN_QUEUE=framework`;
+   `… copia --apply` de novo (última cópia, idempotente).
+
+Rollback: `BOLTEN_QUEUE=legacy`. Nada é apagado; a `ProviderOperation` fica
+como histórico e a cópia seguinte não colide.
+
+### Custo por provider (5B.2)
+
+Perfil no registry (`ProviderDefinition.cost`): `offDaysBillable` e
+`realCost` — `COMPETENCE_PAYABLE` (a apuração lança UMA conta a pagar por
+provider/competência: Bolten, "Repasse Bolten") ou `SUBSCRIPTION` (a conta já
+existe no Financeiro; a apuração **nunca** lança outra e a conciliação aponta
+para ela, que tem de ser da ferramenta do perfil, paga e não pode conciliar
+outra competência). Provider sem perfil (ou fora do registry) = **"custo não
+configurado"** — erro explícito, nunca custo zero.
+
+| Provider | Dia OFF conta? | Custo real |
+| --- | --- | --- |
+| Bolten | não | `COMPETENCE_PAYABLE` "Repasse Bolten" |
+| Postiz | sim | `SUBSCRIPTION` da ferramenta "Postiz" |
+
+Motor puro (`provider-cost-accrual.ts`, `computeProviderAccruals`):
+PER_UNIT_MONTHLY = Σ unidade × dia; PER_CLIENT_MONTHLY = dia ativo;
+MONTHLY_FIXED_WITH_CAPACITY = só a capacidade **usada** vai ao cliente (unidade
+= plano ÷ teto) e a **ociosa é overhead do provider**; MONTHLY_FIXED = 100%
+overhead, nunca rateado. **Teste grátis entra no custo** (unidades do add-on
+congelado em `purchase.addons` quando ainda não há entitlement) e é marcado:
+`trialDays`/`trialAmount` na apuração ao vivo e, no fechamento, por linha na
+trilha (`metadata.trial` do evento). `computeBoltenAccruals` é o motor com o
+perfil do Bolten (golden: mesmo centavo).
+
+Apuração (`bolten-cost-accrual-repository.ts`): fechamento, lock e conciliação
+por tenant + espaço + competência + **provider**; migration aditiva
+`20261020100000_external_addon_cost_accrual_provider` (`provider` nulável com
+backfill `BOLTEN`, `capacityUnitsSnapshot`, índice competência/provider). A
+capacidade ociosa entra no rateio do real como peso do provider (sem linha).
+Fechada e conciliada continuam imutáveis. As telas e rotas do Bolten usam os
+invólucros de sempre e leem só as linhas do Bolten; o cron mensal continua
+fechando só o Bolten.
+
+Previsão e capacidade (5B.2.4): fornecedor, `featureKeys`, fonte de consumo
+(`usage`) e credencial (`credentialConfigured`) vêm do registry — sem
+`if (provider === …)` em `capacity-metrics.ts` e na previsão ao vivo.
+
+### Postiz (5B.6)
+
+Registrado com SUSPEND/REACTIVATE **internos** (`postiz-interno.ts`: modo API,
+adapter sem rede — o executor aplica sozinho), sem PROVISION (o grupo é
+vinculado à mão) e sem CANCEL (cancelado cai em SUSPEND). `ClientIntegration`
+não é tocado. Só age com `POSTIZ` em `PROVIDER_OPERATIONS_ENABLED`; lista vazia
+= efeito zero.
+
+Publicação (`social-publications/postiz-pausa.ts`): pausado = SUSPEND/CANCEL
+pendente do cliente **ou** última operação aplicada da conta = SUSPEND/CANCEL.
+O SQL do dispatcher exclui o pausado (o lote nunca é gasto com quem não pode
+sair — sem fome); "Publicar agora" e "Tentar novamente" recusam (409) antes de
+qualquer envio. READ_ONLY / AWAITING_PAYMENT mantêm como está. Reativado:
+publicação que já tinha vencido há **mais de 24 h** na reativação vira FALHA
+`POSTIZ_REVISAO_POS_PAUSA` e só sai pelo "Tentar novamente". A fila legada do
+n8n não foi alterada.
+
+### Ficou para depois
+
+5B.1.4 (remover a escrita do Bolten legado), 5B.2.5 (margem por provider —
+depende do 4D.4 na main), 5B.2.6, 5B.3.2 (primeiro adapter real), 5B.4.x
+(`SYNC`), 5B.5.1 (webhook real). Novo provider: ver o template
+`docs/architecture/provedores-onboarding.md`.

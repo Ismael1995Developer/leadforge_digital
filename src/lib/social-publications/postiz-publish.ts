@@ -24,6 +24,7 @@ import { BadRequestError, ConflictError, NotFoundError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { recordJobEvent } from "./events";
 import { syncContentPostAfterJobChange } from "./repository";
+import { isPostizClientPaused, POSTIZ_PAUSED_MESSAGE } from "./postiz-pausa";
 import { PostizProvider, PostizProviderError } from "./postiz-provider";
 import {
   getPostizPublishTarget,
@@ -101,9 +102,25 @@ export async function retryPostizTextNow(
 ): Promise<SocialPublicationJob> {
   const job = await prisma.socialPublicationJob.findFirst({
     where: { id: input.jobId, tenantId: input.tenantId, space: input.space },
-    select: { id: true, status: true, externalId: true, lastErrorCode: true },
+    select: {
+      id: true,
+      status: true,
+      externalId: true,
+      lastErrorCode: true,
+      clientId: true,
+    },
   });
   if (!job) throw new NotFoundError("Job de publicação não encontrado.");
+  // Cliente pausado pelo ciclo de vida: nada é resetado nem reenviado.
+  if (
+    await isPostizClientPaused({
+      tenantId: input.tenantId,
+      space: input.space,
+      clientId: job.clientId,
+    })
+  ) {
+    throw new ConflictError(POSTIZ_PAUSED_MESSAGE);
+  }
 
   if (job.externalId) {
     throw new ConflictError(
@@ -189,6 +206,10 @@ export async function publishPostizTextNow(
     space: job.space,
     clientId: job.clientId,
   };
+  // Cliente suspenso/cancelado (5B.6.2): nem o botão nem o scheduler publicam.
+  if (await isPostizClientPaused(scope)) {
+    throw new ConflictError(POSTIZ_PAUSED_MESSAGE);
+  }
   // Defesa em profundidade: a rota já ramificou, mas um job de cliente LEGACY
   // nunca pode sair por aqui (seria o caso "dois executores no mesmo job").
   if ((await resolveSocialPublishingProvider(scope)) !== "POSTIZ") {

@@ -54,6 +54,43 @@ export type ProviderOperationCancelReason =
   | "LINK_REMOVED"
   | "BINDING_CHANGED";
 
+/**
+ * De onde vem o custo REAL do provider numa competência (5B.2):
+ *  - `COMPETENCE_PAYABLE`: a apuração lança UMA conta a pagar por competência,
+ *    ancorada na ferramenta `toolName` (Bolten: "Repasse Bolten");
+ *  - `SUBSCRIPTION`: a conta já existe no Financeiro (assinatura da ferramenta
+ *    `toolName`); a apuração NUNCA lança outra — só concilia com a que existe.
+ */
+export type ProviderRealCost =
+  | { kind: "COMPETENCE_PAYABLE"; toolName: string; category: string }
+  | { kind: "SUBSCRIPTION"; toolName: string };
+
+/** Perfil de custo do provider. Sem perfil = "custo não configurado", nunca zero. */
+export interface ProviderCostProfile {
+  /** Dia em que a conta estava DESLIGADA no provider continua custando? */
+  offDaysBillable: boolean;
+  realCost: ProviderRealCost;
+}
+
+/**
+ * Fila própria anterior ao framework (Bolten). `env` é a variável que escolhe
+ * quem manda: `legacy` (padrão), `shadow` ou `framework` — ver
+ * `legacy-queue.ts`. Enquanto não for `framework`, planner, executor e
+ * confirmação do framework ignoram o provider.
+ */
+export interface ProviderLegacyQueue {
+  env: string;
+  /** Onde operar o provider enquanto a fila legada manda. */
+  hint: string;
+}
+
+/** De onde vem o consumo da capacidade (tela de custos externos). */
+export type ProviderUsageSource =
+  /** Unidades CONTRATADAS (entitlements) de quem tem conta vinculada. */
+  | "CONTRACTED_UNITS_OF_LINKED"
+  /** Canais configurados no provider (Postiz). */
+  | "PROVIDER_CHANNELS";
+
 export interface ProviderDefinition {
   /** Valor de `IntegrationPlatform` (mesma chave de `ClientIntegration`). */
   key: string;
@@ -71,8 +108,17 @@ export interface ProviderDefinition {
   featureKeys?: readonly string[];
   /** Texto da pendência humana, por operação (obrigatório se MANUAL). */
   manualInstructions: Partial<Record<ProviderOperationKind, string>>;
-  /** Fila própria (Bolten): planner e executor do framework a ignoram. */
-  legacyQueue?: true;
+  /** Fila própria (Bolten): o framework só a governa em modo `framework`. */
+  legacyQueue?: ProviderLegacyQueue;
   /** Fábrica do adapter; obrigatória se alguma capability for API. */
   adapter?: () => ProviderAdapter;
+  /** Perfil de custo (5B.2). Ausente = "custo não configurado". */
+  cost?: ProviderCostProfile;
+  /** Fonte do consumo da capacidade (5B.2.4). Ausente = sem consumo medido. */
+  usage?: ProviderUsageSource;
+  /**
+   * Credencial do provider no servidor (booleano local, sem rede); ausente =
+   * a LeadForge não gerencia credencial dele.
+   */
+  credentialConfigured?: () => boolean;
 }

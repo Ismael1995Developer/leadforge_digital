@@ -8,8 +8,15 @@
  */
 
 import { BOLTEN_CATALOG } from "@/lib/external-addons/bolten-catalog";
+import {
+  BOLTEN_REPASSE_CATEGORY,
+  BOLTEN_REPASSE_TOOL_NAME,
+} from "@/lib/external-addons/bolten-repasse";
+import { PostizProvider } from "@/lib/social-publications/postiz-provider";
+import { postizInternalAdapter } from "./postiz-interno";
 import type {
   ProviderCapability,
+  ProviderCostProfile,
   ProviderDefinition,
   ProviderDerivedMode,
   ProviderExecution,
@@ -78,6 +85,16 @@ export function validateProviderDefinition(def: ProviderDefinition): string[] {
       `${def.key}: cancelFallback SUSPEND exige a capability SUSPEND.`,
     );
   }
+  if (def.legacyQueue && !/^[A-Z][A-Z0-9_]{1,63}$/.test(def.legacyQueue.env)) {
+    problems.push(
+      `${def.key}: legacyQueue.env precisa ser um nome de variável.`,
+    );
+  }
+  if (def.cost && !def.cost.realCost.toolName.trim()) {
+    problems.push(
+      `${def.key}: o custo real exige a ferramenta correspondente.`,
+    );
+  }
   return problems;
 }
 
@@ -130,14 +147,18 @@ export function executionFor(
 }
 
 /**
- * Providers com fila própria legada (Bolten) vivem aqui só como registro:
- * `BoltenProjectAction` continua sendo a fila, e as ações manuais, os períodos
- * desligados e o custo 4D seguem exatamente como estão (convergência no 5B.1).
+ * Bolten: fila própria legada (`BoltenProjectAction`) até o cutover (5B.1).
+ * `BOLTEN_QUEUE` escolhe quem manda — `legacy` (padrão), `shadow` ou
+ * `framework` (ver `legacy-queue.ts`). Custo: dia desligado NÃO conta e o real
+ * é UMA conta a pagar "Repasse Bolten" por competência (4D.2).
  */
 export const BOLTEN_PROVIDER_DEFINITION: ProviderDefinition = {
   key: "BOLTEN",
   displayName: "Bolten",
-  legacyQueue: true,
+  legacyQueue: {
+    env: "BOLTEN_QUEUE",
+    hint: "As ações do Bolten seguem na tela Configurações → Precificação → Custos externos → Ações Bolten.",
+  },
   // Lista histórica (imutável): validada pelas regras do próprio catálogo.
   featureKeys: BOLTEN_CATALOG.map((entry) => entry.featureKey),
   capabilities: { SUSPEND: "MANUAL", REACTIVATE: "MANUAL" },
@@ -147,11 +168,45 @@ export const BOLTEN_PROVIDER_DEFINITION: ProviderDefinition = {
     SUSPEND: "Desativar o projeto do cliente na Bolten (Área do Parceiro).",
     REACTIVATE: "Reativar o projeto do cliente na Bolten (Área do Parceiro).",
   },
+  cost: {
+    offDaysBillable: false,
+    realCost: {
+      kind: "COMPETENCE_PAYABLE",
+      toolName: BOLTEN_REPASSE_TOOL_NAME,
+      category: BOLTEN_REPASSE_CATEGORY,
+    },
+  },
+  usage: "CONTRACTED_UNITS_OF_LINKED",
+};
+
+/**
+ * Postiz (5B.6): SUSPEND/REACTIVATE INTERNOS — a pausa é o estado aplicado na
+ * fila, respeitado pelo dispatcher de publicações; nenhuma chamada ao Postiz.
+ * Sem PROVISION automático (o grupo é vinculado à mão) e sem CANCEL (cai em
+ * SUSPEND). Só age com POSTIZ em `PROVIDER_OPERATIONS_ENABLED`: lista vazia =
+ * efeito zero. Custo: assinatura da agência com teto — dia pausado continua
+ * custando (o plano é pago de qualquer jeito).
+ */
+export const POSTIZ_PROVIDER_DEFINITION: ProviderDefinition = {
+  key: "POSTIZ",
+  displayName: "Postiz",
+  capabilities: { SUSPEND: "API", REACTIVATE: "API" },
+  adapter: postizInternalAdapter,
+  boundBaseline: "ON",
+  cancelFallback: "SUSPEND",
+  manualInstructions: {},
+  cost: {
+    offDaysBillable: true,
+    realCost: { kind: "SUBSCRIPTION", toolName: "Postiz" },
+  },
+  usage: "PROVIDER_CHANNELS",
+  credentialConfigured: () => new PostizProvider().isConfigured(),
 };
 
 /** Registry de produção. Provider novo entra aqui (checklist do onboarding). */
 export const providerRegistry: ProviderRegistry = createProviderRegistry([
   BOLTEN_PROVIDER_DEFINITION,
+  POSTIZ_PROVIDER_DEFINITION,
 ]);
 
 /** Override só para testes (undefined = registry de produção). */
@@ -173,4 +228,27 @@ export function getProviderDefinition(
   provider: string | null | undefined,
 ): ProviderDefinition | null {
   return currentProviderRegistry().get(provider);
+}
+
+export type ProviderCostResolution =
+  | {
+      status: "CONFIGURED";
+      def: ProviderDefinition;
+      profile: ProviderCostProfile;
+    }
+  | {
+      /** Nunca vira custo zero: a tela e a apuração mostram "não configurado". */
+      status: "NOT_CONFIGURED";
+      reason: "UNREGISTERED" | "NO_PROFILE";
+    };
+
+/** Perfil de custo do provider, ou o motivo de não haver (5B.2.1). */
+export function providerCostProfile(
+  provider: string | null | undefined,
+  registry: ProviderRegistry = currentProviderRegistry(),
+): ProviderCostResolution {
+  const def = registry.get(provider);
+  if (!def) return { status: "NOT_CONFIGURED", reason: "UNREGISTERED" };
+  if (!def.cost) return { status: "NOT_CONFIGURED", reason: "NO_PROFILE" };
+  return { status: "CONFIGURED", def, profile: def.cost };
 }

@@ -22,8 +22,11 @@ vi.mock("@/lib/social-publications/postiz-usage", () => ({
   getPostizChannelUsage: mocks.postizUsage,
 }));
 
+// O consumo vem do registry (5B.2.4): o Bolten lê os vinculados da plataforma.
 vi.mock("@/lib/integracoes/bolten-link", () => ({
   listLinkedBoltenClients: mocks.boltenLinked,
+  listLinkedClients: (scope: unknown, platform: string) =>
+    platform === "BOLTEN" ? mocks.boltenLinked(scope) : Promise.resolve([]),
 }));
 
 import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";

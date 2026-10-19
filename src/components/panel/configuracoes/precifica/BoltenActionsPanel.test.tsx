@@ -43,6 +43,7 @@ const pendingAction = {
 function list(overrides: Record<string, unknown> = {}) {
   return {
     enabled: true,
+    queueMode: "legacy",
     view: "pending",
     items: [pendingAction],
     page: 1,
@@ -108,6 +109,31 @@ describe("BoltenActionsPanel", () => {
         name: "Confirmar que executei na Bolten",
       }),
     ).toBeNull();
+  });
+
+  it("depois do cutover (BOLTEN_QUEUE=framework) a lista é só histórico", async () => {
+    fetchMock.mockResolvedValue(
+      ok(list({ enabled: false, queueMode: "framework" })),
+    );
+    render(<BoltenActionsPanel />);
+
+    expect(
+      await screen.findByText(/agora é operada em Configurações → Provedores/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Histórico das ações registradas/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/confirme aqui/)).toBeNull();
+    expect(screen.getByText("Loja Alfa")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Confirmar que executei na Bolten",
+      }),
+    ).toBeNull();
+    // Nem a prévia da implantação legada é buscada.
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("previsao")),
+    ).toBe(false);
   });
 
   it("modal: mostra os dados e o aviso, envia appliedAt e recarrega a lista", async () => {

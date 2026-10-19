@@ -31,11 +31,17 @@ import {
 } from "@/lib/ciclo-vida/repository";
 import type { CustomerLifecycleState } from "@/lib/ciclo-vida/types";
 import { acquireStageTransitionLock } from "@/lib/crm/stage-lock";
+import {
+  legacyQueueModeOf,
+  type LegacyQueueMode,
+} from "@/lib/provedores/legacy-queue";
+import { BOLTEN_PROVIDER_DEFINITION } from "@/lib/provedores/registry";
 import { isSpaceId } from "@/lib/spaces/config";
 import { boltenProjectActionsEnabled } from "./flag";
 import {
   acquireBoltenClientLock,
   BOLTEN_ACTION_MESSAGE,
+  latestAppliedAtOfProject,
   lockLinkedProject,
   planForLink,
   syncBoltenAction,
@@ -77,6 +83,11 @@ export interface BoltenActionView {
 export interface BoltenActionList {
   /** A criação automática está ligada neste ambiente? */
   enabled: boolean;
+  /**
+   * Quem manda na fila do Bolten (`BOLTEN_QUEUE`). Em `framework` esta tela é
+   * só histórico: a operação está em Configurações → Provedores (5B.1.3).
+   */
+  queueMode: LegacyQueueMode;
   view: "pending" | "history";
   items: BoltenActionView[];
   page: number;
@@ -205,8 +216,10 @@ export async function listBoltenActions(
     }),
   ]);
 
+  const queueMode = legacyQueueModeOf(BOLTEN_PROVIDER_DEFINITION);
   return {
-    enabled: boltenProjectActionsEnabled(),
+    enabled: boltenProjectActionsEnabled() && queueMode !== "framework",
+    queueMode,
     view: options.view,
     items: await toViews(scope, rows),
     page,
@@ -266,6 +279,14 @@ export async function confirmBoltenAction(input: {
     select: { clientId: true, dealId: true },
   });
   if (!head) throw new NotFoundError("Ação Bolten não encontrada.");
+
+  // Depois do cutover (`BOLTEN_QUEUE=framework`) a fila legada é histórico: a
+  // operação acontece na tela de Provedores, sobre a fila genérica.
+  if (legacyQueueModeOf(BOLTEN_PROVIDER_DEFINITION) === "framework") {
+    throw new ConflictError(
+      "A fila do Bolten agora é operada em Configurações → Provedores. Esta lista é só histórico.",
+    );
+  }
 
   // Enquanto a trava de implantação está desligada nenhuma sync roda, então
   // não há como revalidar com segurança: a tela fica em modo de prévia.
@@ -338,21 +359,15 @@ export async function confirmBoltenAction(input: {
       }
 
       // A reativação só vale depois da desativação: appliedAt retroativo não
-      // pode embaralhar a linha do tempo do projeto (períodos OFF do 4D.2).
-      const previous = await tx.boltenProjectAction.findFirst({
-        where: {
-          ...scope,
-          externalProjectId: row.externalProjectId,
-          status: "APPLIED",
-          appliedAt: { not: null },
-        },
-        orderBy: { appliedAt: "desc" },
-        select: { appliedAt: true },
-      });
-      if (
-        previous?.appliedAt &&
-        effectiveAppliedAt.getTime() < previous.appliedAt.getTime()
-      ) {
+      // pode embaralhar a linha do tempo do projeto (períodos OFF do 4D.2) —
+      // nas DUAS filas (depois de um rollback do cutover, a genérica também
+      // tem ações aplicadas deste projeto).
+      const previousAt = await latestAppliedAtOfProject(
+        tx,
+        scope,
+        row.externalProjectId,
+      );
+      if (previousAt && effectiveAppliedAt.getTime() < previousAt.getTime()) {
         throw new BadRequestError(
           "A data não pode ser anterior à última ação confirmada deste projeto.",
         );

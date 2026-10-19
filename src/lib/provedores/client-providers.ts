@@ -10,25 +10,23 @@
  *
  * "Querido" é a ÚNICA coisa que autoriza criar conta nova (PROVISION); as
  * demais transições são governadas pelo ciclo de vida. A lista é filtrada
- * pelo registry, pela trava e por `legacyQueue` (Bolten fica de fora).
+ * pelo registry, pela trava e pela fila própria (Bolten só entra com
+ * `BOLTEN_QUEUE=framework`).
  */
 
-import { IntegrationPlatform } from "@prisma/client";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { IntegrationPlatform, Prisma, PrismaClient } from "@prisma/client";
 import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "@/lib/external-addons/entitlement-origin";
 import { parseExternalAddonSnapshots } from "@/lib/external-addons/entitlements";
 import { enabledProviderPlatforms } from "./flag";
+import { frameworkGoverns } from "./legacy-queue";
+import { asIntegrationPlatform } from "./platform";
 import { currentProviderRegistry, normalizeProviderKey } from "./registry";
 import type { ProviderRegistry } from "./registry";
 import type { ProviderDefinition } from "./types";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-const PLATFORMS = new Set<string>(Object.values(IntegrationPlatform));
-
-export function asIntegrationPlatform(key: string): IntegrationPlatform | null {
-  return PLATFORMS.has(key) ? (key as IntegrationPlatform) : null;
-}
+export { asIntegrationPlatform };
 
 /**
  * Providers que o framework pode governar agora: registrados, com fila
@@ -47,8 +45,8 @@ export function activeProviderDefinitions(
     .list()
     .filter(
       (def) =>
-        !def.legacyQueue &&
         enabled.has(def.key) &&
+        frameworkGoverns(def, enabled) &&
         asIntegrationPlatform(def.key) !== null,
     );
 }
@@ -59,7 +57,7 @@ export function framedProviderDefinitions(
 ): ProviderDefinition[] {
   return registry
     .list()
-    .filter((def) => !def.legacyQueue && asIntegrationPlatform(def.key));
+    .filter((def) => frameworkGoverns(def) && asIntegrationPlatform(def.key));
 }
 
 export interface ClientScope {

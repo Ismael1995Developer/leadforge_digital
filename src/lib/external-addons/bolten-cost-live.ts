@@ -1,5 +1,6 @@
 /**
- * Previsto ao vivo do custo Bolten no mês corrente (PR 4D.1).
+ * Previsto ao vivo do custo Bolten no mês corrente (PR 4D.1; por provider do
+ * registry desde o 5B.2.4 — o Bolten é um caso, com o mesmo resultado).
  *
  * SOMENTE LEITURA: lê add-ons, entitlements e vínculos do tenant/espaço e
  * devolve números. Não grava nada, não cria conta a pagar, não chama a API da
@@ -13,9 +14,12 @@
 
 import { SIGNED_CONTRACT_OR_SITE_PACKAGE } from "./entitlement-origin";
 import { prisma } from "@/lib/prisma";
-import { listLinkedBoltenClients } from "@/lib/integracoes/bolten-link";
+import { BadRequestError } from "@/lib/api-errors";
+import { listLinkedClients } from "@/lib/integracoes/bolten-link";
 import { operationTimeZone } from "@/lib/ciclo-vida/repository";
-import { BOLTEN_PROVIDER, isBoltenFeatureKey } from "./bolten-catalog";
+import { asIntegrationPlatform } from "@/lib/provedores/platform";
+import { getProviderDefinition } from "@/lib/provedores/registry";
+import { BOLTEN_PROVIDER } from "./bolten-catalog";
 import { externalAddonUnitCost } from "./pricing";
 import {
   computeBoltenCostForecast,
@@ -30,11 +34,31 @@ export interface BoltenCostForecastReport extends BoltenCostForecast {
   contractTitlesByClient: Record<string, string[]>;
 }
 
-export async function getBoltenCostForecast(
+export function getBoltenCostForecast(
   scope: { tenantId: string; space: string },
   now: Date = new Date(),
   timeZone?: string,
 ): Promise<BoltenCostForecastReport> {
+  return getProviderCostForecast(scope, BOLTEN_PROVIDER, now, timeZone);
+}
+
+/**
+ * Previsto ao vivo do mês para UM provider do registry (5B.2.4): os add-ons
+ * cujo fornecedor é a chave dele (e, com lista fechada, só as `featureKey`
+ * dela), dos clientes com conta CONECTADA na plataforma dele. Por usuário e
+ * por cliente; os demais modos ficam com a apuração (capacidade/fixo).
+ */
+export async function getProviderCostForecast(
+  scope: { tenantId: string; space: string },
+  providerKey: string,
+  now: Date = new Date(),
+  timeZone?: string,
+): Promise<BoltenCostForecastReport> {
+  const def = getProviderDefinition(providerKey);
+  const platform = def ? asIntegrationPlatform(def.key) : null;
+  if (!def || !platform) {
+    throw new BadRequestError("Provider desconhecido.");
+  }
   const tz = timeZone ?? (await operationTimeZone());
   const month = forecastMonthFor(now, tz);
 
@@ -42,7 +66,7 @@ export async function getBoltenCostForecast(
     where: {
       tenantId: scope.tenantId,
       space: scope.space,
-      provider: BOLTEN_PROVIDER,
+      provider: def.key,
     },
     select: {
       id: true,
@@ -58,7 +82,9 @@ export async function getBoltenCostForecast(
   const tools: ForecastToolInput[] = [];
   const addonIds: string[] = [];
   for (const addon of addons) {
-    if (!isBoltenFeatureKey(addon.featureKey)) continue;
+    if (def.featureKeys && !def.featureKeys.includes(addon.featureKey)) {
+      continue;
+    }
     if (
       addon.costBillingMode !== "PER_UNIT_MONTHLY" &&
       addon.costBillingMode !== "PER_CLIENT_MONTHLY"
@@ -91,7 +117,7 @@ export async function getBoltenCostForecast(
     };
   }
 
-  const linked = await listLinkedBoltenClients(scope);
+  const linked = await listLinkedClients(scope, platform);
   const linkedIds = new Set(linked.map((client) => client.clientId));
 
   // Vigência que toca o mês: começou antes do fim do mês e ainda estava em

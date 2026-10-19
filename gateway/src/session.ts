@@ -894,6 +894,24 @@ export class WaSession {
       return;
     }
 
+    // Placeholder: o WhatsApp entregou e a decifragem falhou (Bad MAC, sessão
+    // ausente…). O Baileys deixa o motivo em `messageStubParameters`. Sem este
+    // registro a falha era invisível (o log do Baileys fica desligado). Não
+    // leva número, id nem conteúdo, só o tipo de endereço.
+    const undecrypted = !content && msg.messageStubType === STUB_CIPHERTEXT;
+    if (undecrypted) {
+      logger.warn(
+        {
+          session: this.id,
+          motivo: decryptFailureReason(msg.messageStubParameters),
+          endereco: addressKind(jid),
+          fromMe: Boolean(msg.key?.fromMe),
+          live,
+        },
+        "mensagem chegou sem decifrar",
+      );
+    }
+
     const fromMe = Boolean(msg.key?.fromMe);
     const id =
       msg.key?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -960,6 +978,9 @@ export class WaSession {
           "placeholder substituído pela mensagem decifrada",
         );
         this.publishMessageUpdate(resolved, live);
+        // O placeholder não disparou automação (não dá para responder ao que
+        // não se leu); a versão decifrada dispara agora.
+        if (live && !resolved.fromMe) this.triggerAutomations(jid);
         return;
       }
       // Reentrega do WhatsApp (reconexão, backfill sobreposto) — o
@@ -1001,10 +1022,9 @@ export class WaSession {
     if (live) {
       this.emit({ type: "message", message: waMsg });
       this.emit({ type: "chat", chat: stored });
-      if (!fromMe) {
-        void this.maybeAutoReply(jid);
-        void this.notifyFlowWebhook(jid);
-      }
+      // Mensagem que chegou sem decifrar não dispara resposta automática nem
+      // fluxo: quando a versão decifrada chegar (mesmo id), ela dispara.
+      if (!fromMe && !undecrypted) this.triggerAutomations(jid);
     } else {
       // Histórico (`messaging-history.set`) e mensagens espelhadas do celular
       // (`messages.upsert` type "append"): fora do SSE de propósito — o painel
@@ -1097,7 +1117,24 @@ export class WaSession {
         "WhatsApp recusou a mensagem enviada",
       );
     }
-    const updated = this.store.updateMessageStatus(jid, id, status);
+    let updated = this.store.updateMessageStatus(jid, id, status);
+    if (!updated) {
+      // O recibo pode voltar por outro endereço do mesmo contato (`@lid` ×
+      // número) do que o usado no envio. Antes ele era descartado em
+      // silêncio e o ✓ do painel nunca avançava.
+      updated = this.store.updateSentMessageStatusById(id, status);
+      if (updated) {
+        logger.info(
+          {
+            session: this.id,
+            enderecoDoRecibo: addressKind(jid),
+            enderecoDoEnvio: addressKind(updated.chatId),
+            status,
+          },
+          "recibo casado pelo id (endereço diferente do envio)",
+        );
+      }
+    }
     if (updated) this.emit({ type: "message", message: updated });
   }
 
@@ -1833,6 +1870,12 @@ export class WaSession {
   }
 
   /** Resposta automática — respeitando cooldown e só em conversas individuais. */
+  /** Resposta automática + aviso de fluxo de uma mensagem recebida ao vivo. */
+  private triggerAutomations(jid: string): void {
+    void this.maybeAutoReply(jid);
+    void this.notifyFlowWebhook(jid);
+  }
+
   private async maybeAutoReply(jid: string): Promise<void> {
     if (!this.config.autoReply || !this.config.autoReplyText) return;
     if (jid.endsWith("@g.us")) return;
@@ -2019,6 +2062,22 @@ function normalizeJid(input: string): string {
  * package.json: "Reutilizável em outros projetos"), então os dois mapas
  * precisam ser mantidos em sincronia manualmente ao adicionar um tipo novo.
  */
+/** Tipo de endereço para log — nunca o número. */
+function addressKind(jid: string): "lid" | "numero" | "grupo" | "outro" {
+  if (jid.endsWith("@lid")) return "lid";
+  if (jid.endsWith("@s.whatsapp.net")) return "numero";
+  if (jid.endsWith("@g.us")) return "grupo";
+  return "outro";
+}
+
+/** Motivo da falha de decifragem (ex.: "Bad MAC"), sem sequências de dígitos. */
+function decryptFailureReason(params: unknown): string {
+  const first = Array.isArray(params) ? params[0] : undefined;
+  return typeof first === "string" && first
+    ? first.replace(/\d{6,}/g, "<num>").slice(0, 80)
+    : "desconhecido";
+}
+
 function placeholderFor(type: WaMessageType): string {
   switch (type) {
     case "image":

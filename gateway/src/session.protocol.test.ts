@@ -258,6 +258,112 @@ describe("mensagem entregue antes de ser decifrada", () => {
       "original",
     );
   });
+
+  it("o placeholder não dispara resposta automática nem fluxo; a versão decifrada dispara", async () => {
+    const { session } = await startSession();
+    // Privados de propósito: o teste observa só SE a automação foi acionada.
+    const auto = session as unknown as {
+      maybeAutoReply: (jid: string) => Promise<void>;
+      notifyFlowWebhook: (jid: string) => Promise<void>;
+    };
+    const autoReply = vi
+      .spyOn(auto, "maybeAutoReply")
+      .mockResolvedValue(undefined);
+    const flow = vi.spyOn(auto, "notifyFlowWebhook").mockResolvedValue(undefined);
+
+    upsert([
+      {
+        key: { remoteJid: JID, id: "m-1", fromMe: false },
+        messageTimestamp: 1000,
+        messageStubType: 2, // CIPHERTEXT
+        messageStubParameters: ["Bad MAC"],
+      },
+    ]);
+    expect(autoReply).not.toHaveBeenCalled();
+    expect(flow).not.toHaveBeenCalled();
+
+    upsert([text("m-1", "chegou de verdade")]);
+    expect(autoReply).toHaveBeenCalledTimes(1);
+    expect(flow).toHaveBeenCalledTimes(1);
+    expect(autoReply).toHaveBeenCalledWith(JID);
+  });
+
+  it("mensagem comum recebida continua disparando a automação uma vez", async () => {
+    const { session } = await startSession();
+    const auto = session as unknown as {
+      maybeAutoReply: (jid: string) => Promise<void>;
+      notifyFlowWebhook: (jid: string) => Promise<void>;
+    };
+    const autoReply = vi
+      .spyOn(auto, "maybeAutoReply")
+      .mockResolvedValue(undefined);
+    const flow = vi.spyOn(auto, "notifyFlowWebhook").mockResolvedValue(undefined);
+
+    upsert([text("m-1", "oi")]);
+    upsert([text("m-1", "oi")]); // reentrega: não dispara de novo
+    expect(autoReply).toHaveBeenCalledTimes(1);
+    expect(flow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("recibo de entrega por outro endereço (@lid × número)", () => {
+  const LID = "157500000000001@lid";
+
+  function sent(id: string, remoteJid = JID) {
+    return {
+      key: { remoteJid, id, fromMe: true },
+      messageTimestamp: 1000,
+      message: { conversation: "enviada" },
+    };
+  }
+
+  it("recibo que volta pelo @lid atualiza a mensagem enviada pelo número", async () => {
+    const { session, events } = await startSession();
+    upsert([sent("s-1")]);
+
+    socket.emit("messages.update", [
+      { key: { remoteJid: LID, id: "s-1" }, update: { status: 3 } },
+    ]);
+
+    expect(session.getStore().getMessageById(JID, "s-1")?.ackStatus).toBe(3);
+    expect(
+      events.some(
+        (e) =>
+          e.type === "message" &&
+          e.message.id === "s-1" &&
+          e.message.chatId === JID &&
+          e.message.ackStatus === 3,
+      ),
+    ).toBe(true);
+  });
+
+  it("recibo pelo mesmo endereço continua funcionando", async () => {
+    const { session } = await startSession();
+    upsert([sent("s-1")]);
+    socket.emit("messages.update", [
+      { key: { remoteJid: JID, id: "s-1" }, update: { status: 4 } },
+    ]);
+    expect(session.getStore().getMessageById(JID, "s-1")?.ackStatus).toBe(4);
+  });
+
+  it("id enviado em duas conversas: o recibo por outro endereço não altera nenhuma", async () => {
+    const { session } = await startSession();
+    const OUTRO = "5511977776666@s.whatsapp.net";
+    upsert([sent("dup", JID), sent("dup", OUTRO)]);
+    socket.emit("messages.update", [
+      { key: { remoteJid: LID, id: "dup" }, update: { status: 3 } },
+    ]);
+    expect(session.getStore().getMessageById(JID, "dup")?.ackStatus).toBeUndefined();
+    expect(session.getStore().getMessageById(OUTRO, "dup")?.ackStatus).toBeUndefined();
+  });
+
+  it("recibo de mensagem desconhecida é ignorado sem erro", async () => {
+    const { session } = await startSession();
+    socket.emit("messages.update", [
+      { key: { remoteJid: LID, id: "nao-existe" }, update: { status: 3 } },
+    ]);
+    expect(session.getStore().getMessageById(LID, "nao-existe")).toBeUndefined();
+  });
 });
 
 describe("envelopes sem conteúdo", () => {

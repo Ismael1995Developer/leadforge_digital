@@ -323,6 +323,40 @@ describe("updateMessageStatus", () => {
   });
 });
 
+describe("updateSentMessageStatusById (recibo por outro endereço)", () => {
+  const NUMERO = "5554999999999@s.whatsapp.net";
+  const OUTRA = "5511988887777@s.whatsapp.net";
+
+  it("acha a mensagem enviada pelo id, mesmo gravada em outra conversa", () => {
+    const store = new SessionStore(dir);
+    store.addMessage(makeMessage({ id: "s1", fromMe: true }));
+    const updated = store.updateSentMessageStatusById("s1", 3);
+    expect(updated).toMatchObject({ id: "s1", chatId: NUMERO, ackStatus: 3 });
+  });
+
+  it("não casa mensagem recebida (só as enviadas por nós)", () => {
+    const store = new SessionStore(dir);
+    store.addMessage(makeMessage({ id: "r1", fromMe: false }));
+    expect(store.updateSentMessageStatusById("r1", 3)).toBeUndefined();
+    expect(store.getMessageById(NUMERO, "r1")?.ackStatus).toBeUndefined();
+  });
+
+  it("id repetido em duas conversas: não arrisca e não altera nada", () => {
+    const store = new SessionStore(dir);
+    store.addMessage(makeMessage({ id: "dup", fromMe: true }));
+    store.addMessage(makeMessage({ id: "dup", fromMe: true, chatId: OUTRA }));
+    expect(store.updateSentMessageStatusById("dup", 3)).toBeUndefined();
+    expect(store.getMessageById(NUMERO, "dup")?.ackStatus).toBeUndefined();
+    expect(store.getMessageById(OUTRA, "dup")?.ackStatus).toBeUndefined();
+  });
+
+  it("continua sem regredir o status", () => {
+    const store = new SessionStore(dir);
+    store.addMessage(makeMessage({ id: "s1", fromMe: true, ackStatus: 4 }));
+    expect(store.updateSentMessageStatusById("s1", 3)?.ackStatus).toBe(4);
+  });
+});
+
 describe("markDeleted", () => {
   it("marca deleted e zera texto/mídia", () => {
     const store = new SessionStore(dir);

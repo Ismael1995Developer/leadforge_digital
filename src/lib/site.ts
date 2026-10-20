@@ -295,9 +295,13 @@ export function breadcrumbSchema(trilha: readonly Breadcrumb[]) {
   };
 }
 
-/** Uma área em `areaServed` (schema.org). */
+/**
+ * Uma área em `areaServed` (schema.org). `Place` é para localidade que não é
+ * município — um balneário dentro de outra cidade (ex.: Capão Novo, em Capão
+ * da Canoa) não vira `City`.
+ */
 export interface AreaServida {
-  "@type": "City" | "State" | "Country";
+  "@type": "City" | "State" | "Country" | "Place";
   name: string;
 }
 

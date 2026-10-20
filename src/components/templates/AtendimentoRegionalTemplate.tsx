@@ -67,7 +67,7 @@ const DIAS_PT: Record<string, string> = {
 };
 
 /** "de segunda a sexta, das 8h às 18h" — derivado de `EMPRESA.atendimento`. */
-function horarioAtendimento(): string {
+export function horarioAtendimento(): string {
   const { dias, abre, fecha } = EMPRESA.atendimento;
   const hora = (h: string) => `${Number(h.slice(0, 2))}h`;
   const primeiro = DIAS_PT[dias[0]];
@@ -75,8 +75,9 @@ function horarioAtendimento(): string {
   return `de ${primeiro} a ${ultimo}, das ${hora(abre)} às ${hora(fecha)}`;
 }
 
-/** Como a contratação acontece a distância — igual para toda região. */
-const ETAPAS_CONTRATACAO = [
+/** Como a contratação acontece a distância — igual para toda região (e para
+ *  as páginas de serviço por cidade do Litoral Norte). */
+export const ETAPAS_CONTRATACAO = [
   {
     titulo: "Conversa inicial",
     texto:

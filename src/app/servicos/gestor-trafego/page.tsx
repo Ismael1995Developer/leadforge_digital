@@ -17,6 +17,7 @@ import {
   tituloDaPagina,
   type PerguntaFrequente,
 } from "@/lib/site";
+import { ServicoLocalLinks } from "@/components/shared/ServicoLocalLinks";
 
 const PAGE_PATH = "/servicos/gestor-trafego";
 
@@ -258,6 +259,11 @@ export default function GestorTrafegoPage() {
                 </li>
               </ul>
             </section>
+
+            <ServicoLocalLinks
+              servico="trafego"
+              className="border-t border-zinc-200 pt-8 dark:border-zinc-800"
+            />
           </Container>
         </Section>
 

@@ -4,7 +4,24 @@ import { GET as getLlms } from "@/app/llms.txt/route";
 import { GET as getLlmsFull } from "@/app/llms-full.txt/route";
 import { EMPRESA, SERVICOS_COM_PAGINA, SITE_URL } from "@/lib/site";
 import { ESTADOS_ATENDIDOS, ONDE_ATENDEMOS } from "@/content/atendimento";
+import {
+  PAGINAS_SERVICO_LOCAL,
+  pathServicoLocal,
+} from "@/content/litoral-norte";
 import { LLMS_FULL_PATH, montarLlmsFullTxt, montarLlmsTxt } from "./llms";
+
+describe("páginas de serviço no Litoral Norte nos arquivos para IA", () => {
+  it("o llms.txt linka cada uma e o llms-full traz o texto delas", () => {
+    const resumo = montarLlmsTxt();
+    const completo = montarLlmsFullTxt();
+    for (const p of PAGINAS_SERVICO_LOCAL) {
+      expect(resumo).toContain(`${SITE_URL}${pathServicoLocal(p)}`);
+      expect(completo).toContain(p.h1);
+      expect(completo).toContain(p.contexto.paragrafos[0]);
+      expect(completo).toContain(p.perguntas[0].resposta);
+    }
+  });
+});
 
 const urlsDoSitemap = new Set(sitemap().map((e) => e.url.replace(/\/$/, "")));
 

@@ -350,6 +350,16 @@ describe("failScrapeJobSchema / importScrapeCompaniesSchema", () => {
     ).toThrow();
     expect(() => importScrapeCompaniesSchema.parse({ jobId: "  " })).toThrow();
   });
+
+  it("importScrapeCompaniesSchema aceita 'todas as buscas' (all: true), sozinho", () => {
+    expect(importScrapeCompaniesSchema.parse({ all: true })).toEqual({
+      all: true,
+    });
+    expect(() => importScrapeCompaniesSchema.parse({ all: false })).toThrow();
+    expect(() =>
+      importScrapeCompaniesSchema.parse({ all: true, jobId: "job-1" }),
+    ).toThrow();
+  });
 });
 
 describe("scrapeMetricsSchema", () => {

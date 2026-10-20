@@ -528,3 +528,36 @@ export async function importScrapeJobToCrm(
   if (ids.length === 0) return [];
   return importScrapeCompaniesToCrm(ids, userId);
 }
+
+/**
+ * "Importar todas as buscas": o mesmo que `importScrapeJobToCrm`, para todas
+ * as execuções do espaço que já terminaram (concluídas, com falha ou
+ * canceladas — o que o worker já coletou continua valendo). As que ainda
+ * estão rodando ficam de fora e entram numa próxima vez. Uma empresa que
+ * aparece em mais de uma busca é importada uma vez só.
+ */
+export async function importAllScrapeJobsToCrm(
+  userId?: string,
+): Promise<ImportResult[]> {
+  const tenantId = await getCurrentTenantId();
+  const space = await getActiveSpaceId();
+  const jobs = await prisma.prospectScrapeJob.findMany({
+    where: {
+      tenantId,
+      space,
+      status: { notIn: ["AGENDADO", "PROCESSANDO"] },
+      resultCount: { gt: 0 },
+    },
+    select: { id: true },
+  });
+
+  const ids = new Set<string>();
+  for (const job of jobs) {
+    const companies = await listScrapeCompanies({ jobId: job.id });
+    for (const company of companies) {
+      if (!SKIPPED_BY_IMPORT_ALL.has(company.status)) ids.add(company.id);
+    }
+  }
+  if (ids.size === 0) return [];
+  return importScrapeCompaniesToCrm([...ids], userId);
+}

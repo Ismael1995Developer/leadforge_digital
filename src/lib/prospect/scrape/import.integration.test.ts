@@ -45,7 +45,11 @@ import {
   getDealCommercialDiagnosis,
   saveDealCommercialDiagnosis,
 } from "@/lib/crm/repository";
-import { importScrapeCompaniesToCrm, importScrapeJobToCrm } from "./import";
+import {
+  importAllScrapeJobsToCrm,
+  importScrapeCompaniesToCrm,
+  importScrapeJobToCrm,
+} from "./import";
 
 const TENANT_ID = "leadforge";
 const SPACE = "marketing";
@@ -561,5 +565,83 @@ describe("importScrapeJobToCrm — 'Importar todos' de uma busca", () => {
     await expect(importScrapeJobToCrm(job.id)).rejects.toThrow(
       "Busca não encontrada.",
     );
+  });
+
+  /** Busca com empresas anexadas e `resultCount` como o worker deixa. */
+  async function seedJobWith(
+    status: "CONCLUIDO" | "PROCESSANDO",
+    companyIds: string[],
+    space: string = SPACE,
+  ) {
+    const job = await seedJob(status, space);
+    await prisma.prospectScrapeJob.update({
+      where: { id: job.id },
+      data: { resultCount: companyIds.length },
+    });
+    await appendToJob(job.id, companyIds);
+    return job;
+  }
+
+  it("12. 'todas as buscas' importa as de todas as buscas terminadas, uma vez só cada empresa", async () => {
+    const a = await createCompany();
+    const b = await createCompany();
+    const compartilhada = await createCompany();
+    const descartada = await createCompany({ status: "DESCARTADA" });
+    await seedJobWith("CONCLUIDO", [a.id, compartilhada.id, descartada.id]);
+    await seedJobWith("CONCLUIDO", [b.id, compartilhada.id]);
+
+    const results = await importAllScrapeJobsToCrm();
+    results.forEach(trackClientForCleanup);
+
+    const mine = results.filter((r) =>
+      [a.id, b.id, compartilhada.id, descartada.id].includes(r.companyId),
+    );
+    expect(mine.map((r) => r.companyId).sort()).toEqual(
+      [a.id, b.id, compartilhada.id].sort(),
+    );
+    expect(mine.every((r) => !r.error && r.clientCreated)).toBe(true);
+    expect(
+      (
+        await prisma.prospectCompany.findUniqueOrThrow({
+          where: { id: descartada.id },
+        })
+      ).status,
+    ).toBe("DESCARTADA");
+    expect(
+      await prisma.deal.count({
+        where: {
+          tenantId: TENANT_ID,
+          space: SPACE,
+          clientId: mine.find((r) => r.companyId === compartilhada.id)!
+            .clientId,
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("13. 'todas as buscas' deixa de fora a busca em andamento e a de outro espaço", async () => {
+    const andamento = await createCompany();
+    const outroEspaco = await createCompany({ space: "particular" });
+    await seedJobWith("PROCESSANDO", [andamento.id]);
+    await seedJobWith("CONCLUIDO", [outroEspaco.id], "particular");
+
+    const results = await importAllScrapeJobsToCrm();
+    results.forEach(trackClientForCleanup);
+
+    const ids = results.map((r) => r.companyId);
+    expect(ids).not.toContain(andamento.id);
+    expect(ids).not.toContain(outroEspaco.id);
+  });
+
+  it("14. 'todas as buscas' clicada de novo não duplica nada", async () => {
+    const a = await createCompany();
+    await seedJobWith("CONCLUIDO", [a.id]);
+
+    const first = await importAllScrapeJobsToCrm();
+    first.forEach(trackClientForCleanup);
+    const second = await importAllScrapeJobsToCrm();
+
+    expect(first.map((r) => r.companyId)).toContain(a.id);
+    expect(second.map((r) => r.companyId)).not.toContain(a.id);
   });
 });

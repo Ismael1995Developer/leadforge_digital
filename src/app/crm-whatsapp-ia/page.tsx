@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import HeaderHome from "../../components/layout/HeaderHome";
 import { Footer } from "../../components/layout/Footer";
 import { CrmWhatsappIaBody } from "../../components/plataforma/CrmWhatsappIaBody";
+import { Container } from "../../components/ui/Container";
+import { Section } from "../../components/ui/Section";
+import { ServicoLocalLinks } from "@/components/shared/ServicoLocalLinks";
 
 const BASE_URL = "https://leadforgedigital.com.br";
 const PAGE_PATH = "/crm-whatsapp-ia";
@@ -52,6 +55,15 @@ export default function CrmWhatsappIaPage() {
     <>
       <HeaderHome />
       <CrmWhatsappIaBody />
+      {/* Fora do CrmWhatsappIaBody de propósito: o mesmo corpo serve a landing
+          de anúncio (/crm-whatsapp-ia-lp), que não deve ganhar estes links.
+          O último bloco do corpo já é "muted" e traz o próprio respiro de
+          baixo: sem zerar o padding de cima, os dois somavam o dobro. */}
+      <Section background="muted" className="pt-0 sm:pt-0 lg:pt-0">
+        <Container>
+          <ServicoLocalLinks servico="crm" />
+        </Container>
+      </Section>
       <Footer />
     </>
   );

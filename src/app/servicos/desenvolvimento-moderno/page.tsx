@@ -18,6 +18,7 @@ import {
   tituloDaPagina,
   type PerguntaFrequente,
 } from "@/lib/site";
+import { ServicoLocalLinks } from "@/components/shared/ServicoLocalLinks";
 
 const PAGE_PATH = "/servicos/desenvolvimento-moderno";
 
@@ -256,6 +257,11 @@ export default function DesenvolvimentoModernoPage() {
                 </li>
               </ul>
             </section>
+
+            <ServicoLocalLinks
+              servico="sites"
+              className="border-t border-zinc-200 pt-8 dark:border-zinc-800"
+            />
           </Container>
         </Section>
 

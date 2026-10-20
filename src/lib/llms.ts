@@ -26,6 +26,11 @@ import {
   pathEstado,
 } from "@/content/atendimento";
 import type { PaginaRegional } from "@/content/atendimento/tipos";
+import {
+  PAGINAS_SERVICO_LOCAL,
+  pathServicoLocal,
+  type PaginaServicoLocal,
+} from "@/content/litoral-norte";
 
 export const LLMS_FULL_PATH = "/llms-full.txt";
 
@@ -69,6 +74,16 @@ export function montarLlmsTxt(): string {
       ),
     ]),
     "",
+    ...(PAGINAS_SERVICO_LOCAL.length > 0
+      ? [
+          "## Serviços no Litoral Norte (RS)",
+          "",
+          ...PAGINAS_SERVICO_LOCAL.map((p) =>
+            link(p.titulo, pathServicoLocal(p), p.descricao),
+          ),
+          "",
+        ]
+      : []),
     "## Empresa",
     "",
     ...INSTITUCIONAIS.map((p) => link(p.nome, p.path)),
@@ -117,6 +132,36 @@ function paginaRegional(
   ];
 }
 
+function paginaServicoLocal(pagina: PaginaServicoLocal): string[] {
+  return [
+    `### ${pagina.h1}`,
+    "",
+    `URL: ${absoluteUrl(pathServicoLocal(pagina))}`,
+    "",
+    ...pagina.hero.flatMap((p) => [p, ""]),
+    `${pagina.contexto.titulo}:`,
+    "",
+    ...pagina.contexto.paragrafos.flatMap((p) => [p, ""]),
+    `${pagina.calendario.titulo}:`,
+    "",
+    ...pagina.calendario.fases.map(
+      (f) => `- ${f.fase} (${f.objetivo}): ${f.texto}`,
+    ),
+    "",
+    "Problemas comuns e como a LeadForge resolve:",
+    "",
+    ...pagina.problemas.map((p) => `- ${p.problema} ${p.solucao}`),
+    "",
+    ...pagina.beneficios.map((b) => `- ${b.titulo}: ${b.texto}`),
+    "",
+    "Segmentos atendidos:",
+    "",
+    ...pagina.segmentos.map((s) => `- ${s.titulo}: ${s.texto}`),
+    "",
+    ...perguntas(pagina.perguntas),
+  ];
+}
+
 export function montarLlmsFullTxt(): string {
   const linhas = [
     ...cabecalho(),
@@ -146,6 +191,13 @@ export function montarLlmsFullTxt(): string {
         paginaRegional("####", cidade, pathCidade(estado, cidade)),
       ),
     ]),
+    ...(PAGINAS_SERVICO_LOCAL.length > 0
+      ? [
+          "## Serviços no Litoral Norte (RS)",
+          "",
+          ...PAGINAS_SERVICO_LOCAL.flatMap(paginaServicoLocal),
+        ]
+      : []),
   ];
   return linhas.join("\n");
 }

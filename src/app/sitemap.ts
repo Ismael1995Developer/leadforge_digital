@@ -9,6 +9,11 @@ import {
   pathsRegionais,
   type Regiao,
 } from "@/content/atendimento";
+import {
+  PAGINAS_SERVICO_LOCAL,
+  pathServicoLocal,
+  pathsServicoLocal,
+} from "@/content/litoral-norte";
 
 /**
  * Sitemap com as rotas indexáveis do site.
@@ -30,9 +35,9 @@ import {
 const ATUALIZADO_EM: Record<string, string> = {
   "/": "2026-10-09",
   "/servicos": "2026-10-12",
-  "/crm-whatsapp-ia": "2026-10-05",
-  "/servicos/gestor-trafego": "2026-10-05",
-  "/servicos/desenvolvimento-moderno": "2026-10-05",
+  "/crm-whatsapp-ia": "2026-10-20",
+  "/servicos/gestor-trafego": "2026-10-20",
+  "/servicos/desenvolvimento-moderno": "2026-10-20",
   "/servicos/wordpress": "2026-10-05",
   "/diagnostico": "2026-08-01",
   "/portfolio": "2026-09-29",
@@ -59,6 +64,8 @@ const REGIAO_ATUALIZADA_EM: Record<Regiao, string> = {
 function dataDeAtualizacao(path: string): string {
   const produto = PRODUTOS.find((p) => produtoPath(p.slug) === path);
   if (produto) return produto.updatedAt;
+  const local = PAGINAS_SERVICO_LOCAL.find((p) => pathServicoLocal(p) === path);
+  if (local) return local.atualizadoEm;
   const propria = ATUALIZADO_EM[path];
   if (propria) return propria;
   const estado = ESTADOS_ATENDIDOS.find(
@@ -113,6 +120,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       path,
       changeFrequency: "monthly" as const,
       priority: path === ATENDIMENTO_PATH ? 0.7 : 0.6,
+    })),
+    // Serviço × localidade do Litoral Norte: as MESMAS URLs que as rotas
+    // geram (fonte única em src/content/litoral-norte).
+    ...pathsServicoLocal().map((path) => ({
+      path,
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
     })),
   ];
 

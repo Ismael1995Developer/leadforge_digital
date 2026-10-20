@@ -11,7 +11,12 @@ import { Container } from "../../../components/ui/Container";
 import { Section } from "../../../components/ui/Section";
 import { MarketingSection } from "../../../components/sections/MarketingSection";
 import { Contact } from "../../../components/sections/Contact";
-import { EMPRESA, servicoSchema, type PerguntaFrequente } from "@/lib/site";
+import {
+  EMPRESA,
+  servicoSchema,
+  tituloDaPagina,
+  type PerguntaFrequente,
+} from "@/lib/site";
 
 const PAGE_PATH = "/servicos/gestor-trafego";
 
@@ -19,7 +24,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "gestão de tráfego pago".
   // Secundárias: Google Ads, Meta Ads, anúncios no Instagram, geração de
   // leads, campanhas para pequenas empresas, Caxias do Sul.
-  title: "Gestão de Tráfego Pago em Caxias do Sul: Google Ads e Meta Ads",
+  title: tituloDaPagina(
+    "Gestão de Tráfego Pago em Caxias do Sul: Google Ads e Meta Ads",
+  ),
   description:
     "Gestão de tráfego pago em Caxias do Sul para pequenas empresas: campanhas de Google Ads e Meta Ads criadas, monitoradas e otimizadas para gerar leads qualificados. Peça uma proposta.",
   keywords: [

@@ -64,16 +64,18 @@ describe("metadados e canonical", () => {
 
   it("estado e cidade com título e canonical da própria URL", async () => {
     const mg = await estadoPage.generateMetadata(params({ uf: "mg" }));
-    expect(mg.title).toBe(
-      "Marketing digital para empresas mineiras: sites e anúncios",
-    );
+    // 58 caracteres: com " | LeadForge Digital" passaria de 60, então sai
+    // sem a marca (`tituloDaPagina`).
+    expect(mg.title).toEqual({
+      absolute: "Marketing digital para empresas mineiras: sites e anúncios",
+    });
     expect(mg.alternates?.canonical).toBe("/atendimento/mg");
 
     const bento = await cidadePage.generateMetadata(
       params({ uf: "rs", cidade: "bento-goncalves" }),
     );
     expect(bento.alternates?.canonical).toBe("/atendimento/rs/bento-goncalves");
-    expect(String(bento.title)).toContain("Bento Gonçalves");
+    expect(JSON.stringify(bento.title)).toContain("Bento Gonçalves");
   });
 
   it("localidade desconhecida não ganha metadata", async () => {

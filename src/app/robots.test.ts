@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import robots from "./robots";
+import robots, { ROBOS_DE_IA } from "./robots";
 import { SITE_URL } from "@/lib/site";
 
 const PRIVADOS = [
@@ -11,37 +11,57 @@ const PRIVADOS = [
   "/pagamento/",
 ];
 
-function regraGeral() {
+function regras() {
   const { rules } = robots();
-  const lista = Array.isArray(rules) ? rules : [rules];
-  expect(lista).toHaveLength(1);
-  const [regra] = lista;
-  expect(regra.userAgent).toBe("*");
-  return regra;
+  return Array.isArray(rules) ? rules : [rules];
 }
 
-function disallows(): string[] {
-  const { disallow } = regraGeral();
+function regraDe(agente: string) {
+  const regra = regras().find((r) =>
+    Array.isArray(r.userAgent)
+      ? r.userAgent.includes(agente)
+      : r.userAgent === agente,
+  );
+  expect(regra, agente).toBeDefined();
+  return regra!;
+}
+
+function disallows(agente: string): string[] {
+  const { disallow } = regraDe(agente);
   if (disallow === undefined) return [];
   return Array.isArray(disallow) ? disallow : [disallow];
 }
 
 describe("robots.txt", () => {
   it("libera o site para todos os rastreadores", () => {
-    expect(regraGeral().allow).toBe("/");
+    expect(regraDe("*").allow).toBe("/");
   });
 
   it("não bloqueia os recursos do Next necessários à renderização", () => {
-    expect(disallows().filter((p) => p.startsWith("/_next"))).toEqual([]);
+    expect(disallows("*").filter((p) => p.startsWith("/_next"))).toEqual([]);
   });
 
   it("mantém bloqueados exatamente os caminhos privados", () => {
-    expect([...disallows()].sort()).toEqual([...PRIVADOS].sort());
+    expect([...disallows("*")].sort()).toEqual([...PRIVADOS].sort());
   });
 
   it("aponta o sitemap e o host canônicos", () => {
     const doc = robots();
     expect(doc.sitemap).toBe(`${SITE_URL}/sitemap.xml`);
     expect(doc.host).toBe(SITE_URL);
+  });
+
+  it("os 14 robôs de IA têm regra explícita, liberada", () => {
+    expect(ROBOS_DE_IA).toHaveLength(14);
+    expect(new Set(ROBOS_DE_IA).size).toBe(ROBOS_DE_IA.length);
+    for (const robo of ROBOS_DE_IA) expect(regraDe(robo).allow).toBe("/");
+  });
+
+  // Grupo com nome substitui o `*` para aquele robô: sem repetir os
+  // bloqueios, a área logada ficaria liberada justamente para eles.
+  it("o grupo dos robôs de IA repete os mesmos bloqueios do *", () => {
+    for (const robo of ROBOS_DE_IA) {
+      expect([...disallows(robo)].sort(), robo).toEqual([...PRIVADOS].sort());
+    }
   });
 });

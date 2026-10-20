@@ -8,7 +8,12 @@ import { Container } from "../../../components/ui/Container";
 import { Section } from "../../../components/ui/Section";
 import { ServiceSalesTemplate } from "../../../components/templates/ServiceSalesTemplate";
 import { Contact } from "../../../components/sections/Contact";
-import { EMPRESA, servicoSchema, type PerguntaFrequente } from "@/lib/site";
+import {
+  EMPRESA,
+  servicoSchema,
+  tituloDaPagina,
+  type PerguntaFrequente,
+} from "@/lib/site";
 
 const PAGE_PATH = "/servicos/wordpress";
 
@@ -16,7 +21,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "criação de sites em WordPress".
   // Secundárias: manutenção de sites WordPress, site institucional, blog,
   // WooCommerce, SEO para empresas.
-  title: "Criação e Manutenção de Sites em WordPress em Caxias do Sul",
+  title: tituloDaPagina(
+    "Criação e Manutenção de Sites em WordPress em Caxias do Sul",
+  ),
   description:
     "Criação e manutenção de sites em WordPress em Caxias do Sul: institucionais, blogs e lojas WooCommerce, otimizados para o Google e fáceis de atualizar sem depender de código.",
   keywords: [

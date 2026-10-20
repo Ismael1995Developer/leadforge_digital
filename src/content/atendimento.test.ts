@@ -168,6 +168,22 @@ describe("metadados próprios", () => {
     expect(meta.alternates?.canonical).toBe("/atendimento/rs/farroupilha");
     expect(meta.openGraph?.url).toBe("/atendimento/rs/farroupilha");
   });
+
+  it("a marca só entra no <title> quando cabe nos 60 caracteres", () => {
+    const curto = metadataRegional({
+      titulo: "Sites em Farroupilha",
+      descricao: "D",
+      path: "/x",
+    });
+    expect(curto.title).toBe("Sites em Farroupilha");
+    const longo = "Sites, tráfego pago e WhatsApp com IA no Rio Grande do Sul";
+    const meta = metadataRegional({
+      titulo: longo,
+      descricao: "D",
+      path: "/x",
+    });
+    expect(meta.title).toEqual({ absolute: longo });
+  });
 });
 
 describe("conteúdo próprio por região", () => {

@@ -18,7 +18,7 @@
  */
 
 import type { Metadata } from "next";
-import { EMPRESA, type ServicoComPaginaId } from "@/lib/site";
+import { EMPRESA, tituloDaPagina, type ServicoComPaginaId } from "@/lib/site";
 import { services } from "@/content/services";
 import { CENTRO_OESTE } from "./centro-oeste";
 import { NORDESTE } from "./nordeste";
@@ -149,7 +149,7 @@ export function metadataRegional(pagina: {
 }): Metadata {
   const tituloCompleto = `${pagina.titulo} | ${EMPRESA.nome}`;
   return {
-    title: pagina.titulo,
+    title: tituloDaPagina(pagina.titulo),
     description: pagina.descricao,
     alternates: { canonical: pagina.path },
     openGraph: {

@@ -27,7 +27,7 @@ import { LeadCtaButton } from "@/components/shared/LeadCtaButton";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { ScrollReveal } from "../../components/ui/ScrollReveal";
-import { EMPRESA, SCHEMA_IDS, absoluteUrl } from "@/lib/site";
+import { EMPRESA, SCHEMA_IDS, absoluteUrl, tituloDaPagina } from "@/lib/site";
 
 const PAGE_PATH = "/sobre";
 
@@ -35,8 +35,10 @@ const DESCRICAO =
   "Conheça a LeadForge Digital: missão, visão e valores de quem une marketing digital, CRM e automação comercial para o crescimento de pequenas empresas.";
 
 export const metadata: Metadata = {
-  // A marca é anexada pelo template do layout raiz — não repetir aqui.
-  title: "Sobre nós: tecnologia e marketing para pequenos negócios",
+  // A marca é anexada pelo template do layout raiz quando cabe — não repetir aqui.
+  title: tituloDaPagina(
+    "Sobre nós: tecnologia e marketing para pequenos negócios",
+  ),
   description: DESCRICAO,
   alternates: { canonical: PAGE_PATH },
   openGraph: {

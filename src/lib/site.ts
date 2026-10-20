@@ -13,6 +13,7 @@
  * derivado de PLATAFORMA.whatsapp pra não abrir uma segunda fonte.
  */
 
+import type { Metadata } from "next";
 import { PLATAFORMA } from "@/content/plataforma";
 
 /** Domínio canônico, sem barra final (usado para montar URLs absolutas). */
@@ -250,6 +251,26 @@ export const websiteSchema = {
 /* -------------------------------------------------------------------------- */
 /*                          Construtores por página                            */
 /* -------------------------------------------------------------------------- */
+
+/** Quanto do `<title>` o buscador exibe: acima disso o título sai cortado. */
+export const TITULO_MAX = 60;
+
+/** Sufixo da marca que o template do layout raiz acrescenta ao título. */
+export const SUFIXO_MARCA_TITULO = ` | ${EMPRESA.nome}`;
+
+/**
+ * `<title>` de uma página a partir do nome dela. A marca entra (pelo template
+ * do layout) só quando cabe nos 60 caracteres que o buscador mostra; senão o
+ * nome sai sozinho, porque com a marca o corte comeria o próprio assunto. O
+ * Google já exibe o nome do site acima do resultado, a partir do WebSite do
+ * dado estruturado. Nome que passa de 60 sozinho continua cortado: aí o
+ * conserto é encurtar o texto.
+ */
+export function tituloDaPagina(nome: string): NonNullable<Metadata["title"]> {
+  return nome.length + SUFIXO_MARCA_TITULO.length <= TITULO_MAX
+    ? nome
+    : { absolute: nome };
+}
 
 export interface Breadcrumb {
   nome: string;

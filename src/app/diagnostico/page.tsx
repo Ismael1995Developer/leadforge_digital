@@ -11,6 +11,7 @@ import {
 import HeaderHome from "@/components/layout/HeaderHome";
 import { Footer } from "@/components/layout/Footer";
 import { DiagnosticoClient } from "@/components/diagnostico/DiagnosticoClient";
+import { tituloDaPagina } from "@/lib/site";
 
 const URL = "https://leadforgedigital.com.br/diagnostico";
 const TITLE = "Diagnóstico Digital Gratuito — Analise seu Site em Segundos";
@@ -18,7 +19,7 @@ const DESCRIPTION =
   "Análise gratuita e instantânea da presença digital do seu site: segurança (HTTPS), velocidade, SEO, adaptação ao celular e canais de contato. Receba uma nota de 0 a 100 e o que melhorar — sem instalar nada.";
 
 export const metadata: Metadata = {
-  title: TITLE,
+  title: tituloDaPagina(TITLE),
   description: DESCRIPTION,
   keywords: [
     "diagnóstico digital gratuito",

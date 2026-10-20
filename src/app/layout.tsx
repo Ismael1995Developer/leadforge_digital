@@ -15,6 +15,7 @@ import { CookieBanner } from "@/features/cookies/components";
 import {
   EMPRESA,
   SITE_URL,
+  SUFIXO_MARCA_TITULO,
   organizacaoSchema,
   websiteSchema,
 } from "@/lib/site";
@@ -45,7 +46,8 @@ export const metadata: Metadata = {
     // Repetir "LeadForge Digital" no title da página gera duplicação
     // ("Assunto — LeadForge Digital | LeadForge Digital") e come caracteres
     // úteis do snippet.
-    template: "%s | LeadForge Digital",
+    // Mesmo sufixo que `tituloDaPagina` conta para decidir se a marca cabe.
+    template: `%s${SUFIXO_MARCA_TITULO}`,
   },
   description:
     "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM, automação e SEO local para pequenos negócios da Serra Gaúcha gerarem leads e organizarem o atendimento.",
@@ -139,6 +141,17 @@ export default function RootLayout({
       {/* suppressHydrationWarning: extensões de navegador (ex.: ClickUp) injetam
           classes/atributos no <body> antes da hidratação — não é estado da app. */}
       <body className="font-sans antialiased" suppressHydrationWarning>
+        {/* Entidades sitewide (organização + site) com @id estável, para que os
+            schemas de página (Service, FAQPage, BreadcrumbList) apontem pra elas
+            em vez de repetir os dados da empresa e arriscar divergir.
+            No COMEÇO do <body>: depois da página, o bloco ficava a ~255 KB do
+            topo na home, e quem lê o HTML (buscador, IA) chega nele por último. */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify([organizacaoSchema, websiteSchema]),
+          }}
+        />
         <AppProviders>
           <LeadDialogProvider>
             <SitePackageLeadDialogProvider>
@@ -146,15 +159,6 @@ export default function RootLayout({
             </SitePackageLeadDialogProvider>
           </LeadDialogProvider>
         </AppProviders>
-        {/* Entidades sitewide (organização + site) com @id estável, para que os
-            schemas de página (Service, FAQPage, BreadcrumbList) apontem pra elas
-            em vez de repetir os dados da empresa e arriscar divergir. */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify([organizacaoSchema, websiteSchema]),
-          }}
-        />
         <GoogleAnalytics />
         <MetaPixel />
         <UmamiAnalytics />

@@ -9,7 +9,12 @@ import { MetaContactLink } from "@/components/shared/MetaContactLink";
 import { Container } from "../../components/ui/Container";
 import { Section } from "../../components/ui/Section";
 import { Contact } from "../../components/sections/Contact";
-import { EMPRESA, SERVICOS_COM_PAGINA, absoluteUrl } from "@/lib/site";
+import {
+  EMPRESA,
+  SERVICOS_COM_PAGINA,
+  absoluteUrl,
+  tituloDaPagina,
+} from "@/lib/site";
 
 const PAGE_PATH = "/servicos";
 
@@ -17,7 +22,9 @@ export const metadata: Metadata = {
   // Página-índice: nomeia os serviços que lista. "Marketing digital, sites e
   // automação em Caxias do Sul" é o termo da HOME — repetido aqui, as duas
   // disputavam a mesma busca. Cada serviço tem a própria página e termo.
-  title: "Serviços: Tráfego Pago, Sites, WordPress e CRM com IA",
+  title: tituloDaPagina(
+    "Serviços: Tráfego Pago, Sites, WordPress e CRM com IA",
+  ),
   description:
     "Compare os serviços da LeadForge Digital — gestão de tráfego pago, criação de sites e landing pages, sites em WordPress e CRM com IA no WhatsApp — e veja qual resolve o gargalo da sua empresa.",
   keywords: [

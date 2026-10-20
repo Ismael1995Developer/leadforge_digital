@@ -12,7 +12,12 @@ import { Section } from "../../../components/ui/Section";
 import { DesenvolvimentoSection } from "../../../components/sections/DesenvolvimentoSection";
 import { BeyondWebsiteSection } from "../../../components/sections/BeyondWebsiteSection";
 import { Contact } from "../../../components/sections/Contact";
-import { EMPRESA, servicoSchema, type PerguntaFrequente } from "@/lib/site";
+import {
+  EMPRESA,
+  servicoSchema,
+  tituloDaPagina,
+  type PerguntaFrequente,
+} from "@/lib/site";
 
 const PAGE_PATH = "/servicos/desenvolvimento-moderno";
 
@@ -20,7 +25,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "criação de sites profissionais".
   // Secundárias: desenvolvimento de sites, criação de landing pages,
   // sites em Next.js, SEO para empresas, performance web.
-  title: "Criação de Sites Profissionais e Landing Pages em Caxias do Sul",
+  title: tituloDaPagina(
+    "Criação de Sites Profissionais e Landing Pages em Caxias do Sul",
+  ),
   description:
     "Criação de sites profissionais e landing pages em Caxias do Sul com Next.js e React: carregamento rápido, estrutura preparada para SEO e foco em converter visita em contato. Peça um orçamento.",
   keywords: [

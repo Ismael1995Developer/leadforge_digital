@@ -105,6 +105,9 @@ function fmtDateTime(iso: string): string {
   });
 }
 
+/** Valor de `importingAllJobId` quando a importação é a de todas as buscas. */
+const ALL_JOBS = "__all__";
+
 interface ImportResultRow {
   companyName: string;
   alreadyConverted: boolean;
@@ -364,25 +367,29 @@ export function GoogleMapsProspectingView({
     }
   }, [selectedCompanyIds, selectedJobId, loadCompanies]);
 
-  /** "Importar todos" de uma busca: o servidor monta a lista (pula as já
-   *  importadas e as descartadas). Um por vez — clique duplo não reenvia. */
+  /** "Importar todos" de uma busca (`job`) ou de todas as buscas (`null`): o
+   *  servidor monta a lista (pula as já importadas e as descartadas). Um por
+   *  vez — clique duplo não reenvia. */
   const importAll = useCallback(
-    async (job: ScrapeJobDTO) => {
+    async (job: ScrapeJobDTO | null) => {
       if (importingAllJobId) return;
+      const consequence =
+        "Cada uma vira Cliente + Negócio no funil. As já importadas e as descartadas são puladas.";
       if (
         !window.confirm(
-          `Importar para o CRM todas as empresas encontradas em "${job.keyword}" (${job.resultCount})?\n\n` +
-            "Cada uma vira Cliente + Negócio no funil. As já importadas e as descartadas são puladas.",
+          job
+            ? `Importar para o CRM todas as empresas encontradas em "${job.keyword}" (${job.resultCount})?\n\n${consequence}`
+            : `Importar para o CRM todas as empresas de TODAS as buscas já terminadas?\n\n${consequence}\n\nBuscas ainda em andamento ficam de fora.`,
         )
       ) {
         return;
       }
-      setImportingAllJobId(job.id);
+      setImportingAllJobId(job ? job.id : ALL_JOBS);
       try {
         const response = await fetch("/api/painel/prospect/companies/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jobId: job.id }),
+          body: JSON.stringify(job ? { jobId: job.id } : { all: true }),
         });
         if (!response.ok) {
           const payload = await response.json().catch(() => null);
@@ -394,12 +401,16 @@ export function GoogleMapsProspectingView({
         };
         if (payload.results.length === 0) {
           toast.info(
-            "Nada a importar: as empresas desta busca já estão no CRM ou foram descartadas.",
+            job
+              ? "Nada a importar: as empresas desta busca já estão no CRM ou foram descartadas."
+              : "Nada a importar: as empresas das buscas já estão no CRM ou foram descartadas.",
           );
         } else {
           announceImportResults(payload.results);
         }
-        if (selectedJobId === job.id) loadCompanies(job.id);
+        if (selectedJobId && (!job || selectedJobId === job.id)) {
+          loadCompanies(selectedJobId);
+        }
       } catch {
         toast.error("Não foi possível importar.");
       } finally {
@@ -654,7 +665,26 @@ export function GoogleMapsProspectingView({
       <SearchHistoryPanel isAdmin={isAdmin} />
 
       <div>
-        <h2 className="mb-3 text-lg font-semibold text-white">Buscas</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-white">Buscas</h2>
+          {jobs.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={importingAllJobId !== null}
+              onClick={() => void importAll(null)}
+            >
+              {importingAllJobId === ALL_JOBS ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="h-4 w-4" aria-hidden="true" />
+              )}
+              {importingAllJobId === ALL_JOBS
+                ? "Importando…"
+                : "Importar todas as buscas"}
+            </Button>
+          )}
+        </div>
         {loadingJobs ? (
           <p className="text-sm text-navy-100/40">Carregando…</p>
         ) : jobs.length === 0 ? (

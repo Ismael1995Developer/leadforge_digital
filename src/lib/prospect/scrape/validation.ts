@@ -253,17 +253,20 @@ export const scrapeMetricsSchema = z.object({
 
 export type ScrapeMetrics = z.infer<typeof scrapeMetricsSchema>;
 
-/** Importação pro CRM: as empresas marcadas na tela (`companyIds`) OU todas
- *  as de uma busca (`jobId`, botão "Importar todos") — nesse caso a lista é
- *  montada no servidor, nunca vinda da tela. Exatamente um dos dois. */
+/** Importação pro CRM: as empresas marcadas na tela (`companyIds`), todas as
+ *  de uma busca (`jobId`, "Importar todos") OU as de todas as buscas
+ *  (`all`, "Importar todas as buscas") — nos dois últimos a lista é montada
+ *  no servidor, nunca vinda da tela. Exatamente um dos três. */
 export const importScrapeCompaniesSchema = z
   .object({
     companyIds: z.array(z.string().trim().min(1)).min(1).max(200).optional(),
     jobId: z.string().trim().min(1).max(40).optional(),
+    all: z.literal(true).optional(),
   })
-  .refine((v) => (v.companyIds ? 1 : 0) + (v.jobId ? 1 : 0) === 1, {
-    message: "Informe as empresas ou a busca a importar.",
-  });
+  .refine(
+    (v) => (v.companyIds ? 1 : 0) + (v.jobId ? 1 : 0) + (v.all ? 1 : 0) === 1,
+    { message: "Informe as empresas, a busca ou todas as buscas a importar." },
+  );
 
 /** "Excluir as com falha" — os ids vêm da tela; o critério (última execução
  *  em FALHA) é reconferido no servidor, nunca confiado. */

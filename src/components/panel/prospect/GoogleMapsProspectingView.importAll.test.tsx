@@ -114,4 +114,25 @@ describe("GoogleMapsProspectingView — Importar todos", () => {
     expect(await screen.findByText("vazia")).toBeInTheDocument();
     expect(screen.queryByText("Importar todos")).not.toBeInTheDocument();
   });
+
+  it("'Importar todas as buscas' confirma e envia { all: true }", async () => {
+    serveJobs([job("j-1", "pizzaria"), job("j-2", "padaria")]);
+    render(<GoogleMapsProspectingView />);
+
+    fireEvent.click(await screen.findByText("Importar todas as buscas"));
+
+    await waitFor(() => expect(importCalls()).toHaveLength(1));
+    expect(confirmMock.mock.calls[0][0]).toContain("TODAS as buscas");
+    expect(JSON.parse(importCalls()[0][1].body)).toEqual({ all: true });
+  });
+
+  it("'Importar todas as buscas' sem confirmar não importa nada", async () => {
+    serveJobs([job("j-1", "pizzaria")]);
+    confirmMock.mockReturnValue(false);
+    render(<GoogleMapsProspectingView />);
+
+    fireEvent.click(await screen.findByText("Importar todas as buscas"));
+
+    expect(importCalls()).toHaveLength(0);
+  });
 });

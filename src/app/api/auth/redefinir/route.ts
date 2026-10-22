@@ -35,7 +35,9 @@ export async function POST(req: NextRequest) {
     const hash = await bcrypt.hash(parsed.data.password, 12);
     await prisma.user.update({
       where: { id: userId },
-      data: { password: hash },
+      // Redefinir a senha derruba toda sessão aberta antes: quem invadiu a
+      // conta não continua dentro com o cookie que já tinha.
+      data: { password: hash, sessionsValidFrom: new Date() },
     });
 
     // Invalida quaisquer outros tokens pendentes desse usuário.

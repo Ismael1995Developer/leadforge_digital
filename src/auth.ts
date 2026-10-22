@@ -12,7 +12,8 @@ import {
 } from "@/lib/2fa/service";
 import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
 import { verifyTurnstile } from "@/lib/turnstile";
-import { shouldRecheck, tokenRevoked } from "@/lib/monitoramento/revocation";
+import { shouldRecheck } from "@/lib/monitoramento/revocation";
+import { revalidateSessionToken } from "@/lib/auth/session-claims";
 import { recordAccess } from "@/lib/monitoramento/access";
 import { recordActivity } from "@/lib/auditoria/repository";
 import { getDefaultTenantId } from "@/lib/tenant/context";
@@ -99,22 +100,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         return token;
       }
 
-      const record = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { active: true, sessionsValidFrom: true },
-      });
-      if (
-        !record ||
-        tokenRevoked({
-          issuedAtSeconds: token.iat as number | undefined,
-          sessionsValidFrom: record.sessionsValidFrom,
-          active: record.active,
-        })
-      ) {
-        return null;
-      }
-      token.checkedAt = agora;
-      return token;
+      // Descarta a sessão revogada e renova papel/espaços do banco.
+      return revalidateSessionToken(token, agora);
     },
   },
   providers: [

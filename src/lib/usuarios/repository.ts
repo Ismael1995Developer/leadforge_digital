@@ -298,6 +298,13 @@ export async function updateUser(
       data.emailNotifications = [...new Set(input.emailNotifications)];
     }
     if (passwordHash) data.password = passwordHash;
+    // Senha ou e-mail trocados: toda sessão aberta antes disto deixa de valer
+    // (o JWT é a sessão; sem mover o marco, quem tinha o cookie seguia dentro).
+    // Papel e espaços NÃO derrubam: o `jwt` os relê do banco na janela de
+    // conferência (`auth/session-claims.ts`).
+    if (passwordHash || input.email !== undefined) {
+      data.sessionsValidFrom = new Date();
+    }
 
     return tx.user.update({ where: { id }, data });
   });

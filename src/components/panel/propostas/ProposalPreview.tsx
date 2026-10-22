@@ -19,10 +19,10 @@ import {
   UsersRound,
 } from "lucide-react";
 import Image from "next/image";
-import {
-  computeFinalTotal,
-  splitProposalAmounts,
-} from "@/lib/propostas/status";
+import { splitProposalAmounts } from "@/lib/propostas/status";
+import { activePixDiscountBps } from "@/lib/propostas/commercial-terms";
+import { formatBps } from "@/lib/propostas/commercial-display";
+import { applyDiscountBps } from "@/lib/propostas/payment-methods";
 import {
   isRecurringProposalItem,
   proposalItemLineTotal,
@@ -140,6 +140,11 @@ export function ProposalPreview({
         })
       : null;
   const initialTotal = amounts.recurringNet + amounts.setupNet;
+  // Linha "Pix: R$ x (n% off)" só com o desconto Pix EXPLICITAMENTE ativo no
+  // snapshot comercial (nunca por padrão; proposta v1 não tem desconto).
+  const pixBps = activePixDiscountBps(proposal.commercialTermsSnapshot);
+  const pixPrice = (total: number) =>
+    applyDiscountBps(Math.round(total * 100), pixBps) / 100;
   const cadence = proposal.billingCadence
     ? (recurrenceLabel[proposal.billingCadence] ?? "personalizada")
     : singleItem?.recurrence
@@ -390,11 +395,10 @@ export function ProposalPreview({
                           Implantação: {brl.format(singleItem.setupPrice)}
                         </p>
                       ) : null}
-                      {proposal.billingPlanVersion !== 2 ? (
+                      {pixBps > 0 ? (
                         <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                          Pix:{" "}
-                          {brl.format(computeFinalTotal(proposal.total, "pix"))}{" "}
-                          (5% off)
+                          Pix: {brl.format(pixPrice(proposal.total))} (
+                          {formatBps(pixBps)} off)
                         </p>
                       ) : null}
                     </>
@@ -430,11 +434,10 @@ export function ProposalPreview({
                           -{proposal.discount}% de desconto aplicado
                         </p>
                       ) : null}
-                      {proposal.billingPlanVersion !== 2 ? (
+                      {pixBps > 0 ? (
                         <p className="mt-2 rounded-md bg-emerald-500/20 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-                          Pix:{" "}
-                          {brl.format(computeFinalTotal(initialTotal, "pix"))}{" "}
-                          (5% off)
+                          Pix: {brl.format(pixPrice(initialTotal))} (
+                          {formatBps(pixBps)} off)
                         </p>
                       ) : null}
                     </>

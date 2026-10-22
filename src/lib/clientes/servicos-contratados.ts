@@ -5,6 +5,7 @@
  * congelada (Proposal/Contract). Escopado pelo espaço ativo; soft delete.
  */
 
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { NotFoundError } from "@/lib/api";
 import type {
@@ -86,41 +87,67 @@ export async function createContractedService(
 ): Promise<ContractedServiceDTO> {
   const space = spaceOverride ?? (await getActiveSpaceId());
 
-  if (input.paymentReference) {
-    const existing = await prisma.contractedService.findFirst({
-      where: { paymentReference: input.paymentReference, deletedAt: null },
-    });
-    if (existing) return toDTO(existing);
-  } else if (input.contractId || input.proposalId) {
-    const existing = await prisma.contractedService.findFirst({
-      where: {
-        ...(input.contractId
-          ? { contractId: input.contractId }
-          : { proposalId: input.proposalId }),
+  // Mesma chave dos índices únicos parciais (migration FIX.12): referência de
+  // pagamento; contrato + serviço; proposta + serviço (sem contrato).
+  const findExisting = async () => {
+    if (input.paymentReference) {
+      return prisma.contractedService.findFirst({
+        where: {
+          tenantId: TENANT_ID,
+          paymentReference: input.paymentReference,
+          deletedAt: null,
+        },
+      });
+    }
+    if (input.contractId || input.proposalId) {
+      return prisma.contractedService.findFirst({
+        where: {
+          tenantId: TENANT_ID,
+          space,
+          ...(input.contractId
+            ? { contractId: input.contractId }
+            : { contractId: null, proposalId: input.proposalId }),
+          serviceId: input.serviceId,
+          deletedAt: null,
+        },
+      });
+    }
+    return null;
+  };
+
+  const existing = await findExisting();
+  if (existing) return toDTO(existing);
+
+  try {
+    const c = await prisma.contractedService.create({
+      data: {
+        tenantId: TENANT_ID,
+        space,
+        clientId: input.clientId,
+        contractId: input.contractId ?? null,
+        proposalId: input.proposalId ?? null,
+        sitePackageId: input.sitePackageId ?? null,
         serviceId: input.serviceId,
-        deletedAt: null,
+        serviceName: input.serviceName,
+        price: input.price ?? null,
+        pricePeriod: input.pricePeriod ?? null,
+        paymentReference: input.paymentReference ?? null,
+        origin: input.origin ?? null,
       },
     });
-    if (existing) return toDTO(existing);
+    return toDTO(c);
+  } catch (err) {
+    // Corrida (webhook × webhook, webhook × polling): a outra chamada gravou
+    // primeiro e o índice único recusou esta. Relê e devolve a que existe.
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      const winner = await findExisting();
+      if (winner) return toDTO(winner);
+    }
+    throw err;
   }
-
-  const c = await prisma.contractedService.create({
-    data: {
-      tenantId: TENANT_ID,
-      space,
-      clientId: input.clientId,
-      contractId: input.contractId ?? null,
-      proposalId: input.proposalId ?? null,
-      sitePackageId: input.sitePackageId ?? null,
-      serviceId: input.serviceId,
-      serviceName: input.serviceName,
-      price: input.price ?? null,
-      pricePeriod: input.pricePeriod ?? null,
-      paymentReference: input.paymentReference ?? null,
-      origin: input.origin ?? null,
-    },
-  });
-  return toDTO(c);
 }
 
 export async function updateContractedServiceStatus(

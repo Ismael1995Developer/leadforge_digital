@@ -10,6 +10,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { ContractPreview } from "@/components/panel/comercial/ContractPreview";
+import {
+  NextStepAction,
+  type NextStepView,
+} from "@/components/public/NextStepAction";
 import type { ContractDTO } from "@/lib/contratos/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 
@@ -17,12 +21,17 @@ export function ContractSignature({
   contract,
   company,
   token,
+  initialNext,
 }: {
   contract: ContractDTO;
   company: CompanyInfoDTO;
   token: string;
+  /** Próximo passo resolvido no servidor (contrato já assinado ao abrir). */
+  initialNext?: NextStepView | null;
 }) {
   const [status, setStatus] = useState(contract.status);
+  const [next, setNext] = useState<NextStepView | null>(initialNext ?? null);
+  const [justSigned, setJustSigned] = useState(false);
   const [signedByName, setSignedByName] = useState("");
   const [signedByDocument, setSignedByDocument] = useState("");
   const [pending, setPending] = useState(false);
@@ -47,10 +56,13 @@ export function ContractSignature({
       });
       const data = (await res.json()) as {
         status?: ContractDTO["status"];
+        next?: NextStepView;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "request failed");
       if (data.status) setStatus(data.status);
+      setNext(data.next ?? null);
+      setJustSigned(true);
     } catch (e) {
       setError(
         e instanceof Error && e.message !== "request failed"
@@ -72,7 +84,12 @@ export function ContractSignature({
           </div>
         }
         title="Contrato assinado!"
-        message="Assinatura registrada com sucesso. Nossa equipe já foi notificada e vai dar continuidade aos próximos passos."
+        message={
+          next?.kind === "PAYMENT"
+            ? "Assinatura registrada com sucesso. Falta apenas o pagamento da cobrança inicial, que também foi enviada para o seu e-mail."
+            : "Assinatura registrada com sucesso. Nossa equipe já foi notificada e vai dar continuidade aos próximos passos."
+        }
+        action={<NextStepAction next={next} autoRedirect={justSigned} />}
         accent="emerald"
         company={company}
       />
@@ -157,12 +174,14 @@ function ResponseScreen({
   message,
   accent,
   company,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   message: string;
   accent: "emerald" | "slate";
   company: CompanyInfoDTO;
+  action?: ReactNode;
 }) {
   const gradientClass =
     accent === "emerald"
@@ -180,6 +199,7 @@ function ResponseScreen({
       <p className="mt-4 max-w-sm text-base leading-7 text-slate-600">
         {message}
       </p>
+      {action}
       <div className="mt-10 w-full max-w-xs space-y-3 border-t border-slate-200 pt-6 text-sm text-slate-500">
         <p className="flex items-center justify-center gap-2.5">
           <MessageCircle className="h-4.5 w-4.5 text-blue-600" />

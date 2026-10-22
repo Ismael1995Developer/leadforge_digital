@@ -15,7 +15,6 @@ import {
 import { NotFoundError, BadRequestError, ConflictError } from "@/lib/api";
 import {
   canTransition,
-  computeFinalTotal,
   defaultValidUntil,
   isAwaitingAcceptance,
   isExpired,
@@ -73,6 +72,9 @@ import type {
   QuoteCalculationSnapshot,
 } from "./types";
 import { hasAnyRecurringItem } from "./types";
+import { monthsForCadence } from "@/lib/shared/recurrence";
+import { logError } from "@/lib/observability/logger";
+import { startOfOperationDayUtc } from "@/lib/shared/dates";
 import type {
   ProposalCreateInput,
   ProposalItemLine,
@@ -83,6 +85,26 @@ import {
   validateProposalBillingPlanState,
 } from "./billing-plan";
 import { parseCommercialTermsV2 } from "./commercial-terms";
+import {
+  resolveInitialCharge,
+  resolveRecurringAmountCents,
+} from "./initial-charge";
+import {
+  createInitialChargeInvoicesTx,
+  isUniqueViolation,
+  loadAcceptedBillingSnapshot,
+  operationTimeZoneSafe,
+  resolveProposalNextStep,
+  sendInitialChargeEmailSafe,
+  type NextStep,
+} from "./initial-charge-invoice";
+import { isPaymentMethodAllowed } from "./payment-methods";
+import {
+  initialChargeStateOf,
+  worstInitialChargeState,
+  type ProposalBillingStatus,
+} from "./billing-status";
+import { estadoCobranca } from "@/lib/cobranca/gate";
 import {
   deriveCanonicalProposal,
   getAmbiguityResolutionCandidates,
@@ -936,17 +958,6 @@ function todayStr(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/**
- * Validade da cobrança avulsa: exatamente 24h a partir de agora (do aceite).
- * ISO com hora — o Financeiro grava `new Date(dueDate)` sem revalidar o
- * formato date-only da API (chamada interna), então a precisão do prazo é
- * mantida. Ver syncProposalInvoice / settle de cobrança.
- */
-const AVULSO_CHARGE_HOURS = 24;
-function chargeExpiryIso(): string {
-  return new Date(Date.now() + AVULSO_CHARGE_HOURS * 3600 * 1000).toISOString();
-}
-
 /** Cadências válidas de cobrança recorrente do Financeiro (sem BIWEEKLY, que
  *  o Zod de `billingCadence` já nunca permite gravar aqui — só estreita o
  *  tipo pro TS, já que `ProposalDTO.billingCadence` herda o enum completo do
@@ -955,19 +966,6 @@ function toInvoiceCadence(
   cadence: Recurrence | null,
 ): "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "YEARLY" | undefined {
   return cadence && cadence !== "BIWEEKLY" ? cadence : undefined;
-}
-
-/** Mesmo dia do mês seguinte (clampa no último dia do mês alvo). Usada para
- *  o valor de setup/avulso, que só deve ser lançado no mês subsequente ao
- *  aceite da proposta, nunca no mesmo mês. */
-function nextMonthStr(): string {
-  const d = new Date();
-  const day = d.getDate();
-  const year = d.getFullYear();
-  const month = d.getMonth() + 1; // já é o mês seguinte (getMonth() é 0-based)
-  const lastDay = new Date(year, month + 1, 0).getDate();
-  const target = new Date(year, month, Math.min(day, lastDay));
-  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}-${String(target.getDate()).padStart(2, "0")}`;
 }
 
 /**
@@ -1044,134 +1042,169 @@ async function syncProposalInvoice(
   space?: SpaceId,
   expectedStatus: ProposalStatus = "ACCEPTED",
 ): Promise<number> {
-  return withProposalInvoiceLock(proposal.id, async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Proposal" WHERE id = ${proposal.id} FOR UPDATE`;
-    const fresh = await tx.proposal.findFirst({
-      where: {
-        id: proposal.id,
-        tenantId: proposal.tenantId,
-        space: space ?? proposal.space,
-        deletedAt: null,
-      },
-      select: { status: true },
+  const effectiveSpace: SpaceId =
+    space ?? (isSpaceId(proposal.space) ? proposal.space : "marketing");
+  let emailInvoiceId: string | null = null;
+  let created = 0;
+  // Resolvido antes da transação: dentro dela só se usa o client da própria tx.
+  const timeZone = await operationTimeZoneSafe();
+  try {
+    created = await withProposalInvoiceLock(proposal.id, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Proposal" WHERE id = ${proposal.id} FOR UPDATE`;
+      const fresh = await tx.proposal.findFirst({
+        where: {
+          id: proposal.id,
+          tenantId: proposal.tenantId,
+          space: effectiveSpace,
+          deletedAt: null,
+        },
+        select: { status: true },
+      });
+      if (!fresh || fresh.status !== expectedStatus) {
+        throw new ProposalNotInExpectedStatusError(expectedStatus);
+      }
+      const result = await syncProposalInvoiceUnlocked(
+        tx,
+        proposal,
+        userId,
+        contractId,
+        effectiveSpace,
+        expectedStatus === "ACCEPTED" ? "ACCEPTANCE" : "SIGNATURE",
+        timeZone,
+      );
+      emailInvoiceId = result.createdInitialInvoiceId;
+      return result.created;
     });
-    if (!fresh || fresh.status !== expectedStatus) {
-      throw new ProposalNotInExpectedStatusError(expectedStatus);
-    }
-    return syncProposalInvoiceUnlocked(proposal, userId, contractId, space);
-  });
+  } catch (err) {
+    // O índice único parcial recusou: outra gravação (reconciliador, outra
+    // aba) criou a cobrança inicial entre a releitura e o INSERT. A fatura
+    // existe — o chamador a relê; nunca vira erro para o cliente.
+    if (isUniqueViolation(err)) return 0;
+    throw err;
+  }
+
+  if (emailInvoiceId) {
+    await logCommercialEvent({
+      tenantId: proposal.tenantId,
+      space: effectiveSpace,
+      dealId: proposal.dealId,
+      type: "billing.initial_charge_created",
+      message: `Cobrança inicial da proposta "${proposal.title}" criada.`,
+      invoiceId: emailInvoiceId,
+      proposalId: proposal.id,
+      contractId,
+      userId,
+    });
+    // Pós-commit e nunca lança: e-mail que falha vira pendência registrada
+    // (billing.emission_failed), não desfaz proposta nem fatura.
+    await sendInitialChargeEmailSafe({
+      invoiceId: emailInvoiceId,
+      proposalId: proposal.id,
+      space: effectiveSpace,
+      tenantId: proposal.tenantId,
+    });
+  }
+  return created;
 }
 
 async function syncProposalInvoiceUnlocked(
+  tx: Prisma.TransactionClient,
   proposal: ProposalDTO,
-  userId?: string,
-  contractId?: string,
-  space?: SpaceId,
-): Promise<number> {
-  // Soma TODOS os itens (Fase 9) — recorrentes num balde, avulsos+setup de
-  // combo recorrente no outro (splitProposalAmounts, fonte única também
-  // usada pelo texto do contrato). Antes só o item[0] era somado.
-  const {
-    recurringNet,
-    setupNet,
-    hasRecurring: recurring,
-  } = splitProposalAmounts(proposal.items, proposal.discount ?? 0);
-  // Pix (§14) aplica 5% adicional sobre o valor já calculado — desconto real
-  // (antes desta fase, o "Pix: total×0.95" era só texto decorativo, sem
-  // afetar a fatura gerada).
-  const recurringAmount = computeFinalTotal(
-    recurringNet,
+  userId: string | undefined,
+  contractId: string | undefined,
+  space: SpaceId,
+  moment: "ACCEPTANCE" | "SIGNATURE",
+  timeZone: string,
+): Promise<{ created: number; createdInitialInvoiceId: string | null }> {
+  // Valores SEMPRE do snapshot aceito (ProposalVersion da acceptedVersion),
+  // nunca da proposta editável.
+  const snapshot = await loadAcceptedBillingSnapshot(proposal, tx);
+  // Valor cheio da mensalidade (a SÉRIE nunca herda desconto Pix) e o valor da
+  // 1ª ocorrência quando o cliente escolheu Pix.
+  const recurringCents = resolveRecurringAmountCents(snapshot, null);
+  const recurringPixCents = resolveRecurringAmountCents(
+    snapshot,
     proposal.paymentMethod,
   );
-  const needsRecurringFee = recurring && recurringAmount > 0;
-
-  const setupAmount = computeFinalTotal(setupNet, proposal.paymentMethod);
-  // Avulso (sem NENHUM item recorrente): esta é a ÚNICA linha exigida — a
-  // cobrança de todos os itens avulsos somados, sob lineType SETUP (nunca
-  // precisa de RECURRING_FEE, needsRecurringFee acima já é sempre false
-  // nesse caso).
-  const needsSetup = setupAmount > 0;
+  const needsRecurringFee = recurringCents > 0;
 
   // Idempotência por LINHA, não por "existe alguma fatura da proposta": uma
-  // falha isolada na criação de uma das duas linhas (ex.: SETUP falhou depois
-  // da RECURRING_FEE já ter sido criada) não pode bloquear pra sempre a
-  // criação da que falta — reprocessar (ex.: syncInvoicesForSignedContract
-  // chamada de novo) precisa criar só o que ainda não existe.
-  // Hotfix pós-#286 (P2 remanescente): `Invoice.proposalId` é soft-FK (sem
-  // @relation) — sem escopar tenantId/space, uma Invoice de OUTRO
-  // workspace com o MESMO proposalId (soft-FK inconsistente) contava como
-  // prova de que a linha já existia, e a Invoice certa nunca era criada no
-  // espaço da Proposal. Mesmo escopo já usado pelo readiness classifier do
-  // reconciliador (comercial/reconciliacao.ts).
-  const existingLines = await prisma.invoice.findMany({
+  // falha isolada na criação de uma das linhas não pode bloquear pra sempre a
+  // que falta. `Invoice.proposalId` é soft-FK (sem @relation) — escopo
+  // tenant/space obrigatório.
+  const existingLines = await tx.invoice.findMany({
     where: {
       tenantId: proposal.tenantId,
-      space: space ?? proposal.space,
+      space,
       proposalId: proposal.id,
       deletedAt: null,
     },
-    select: { lineType: true },
+    select: { lineType: true, isInitialCharge: true },
   });
   const hasRecurringFee = existingLines.some(
     (i) => i.lineType === "RECURRING_FEE",
   );
-  const hasSetup = existingLines.some((i) => i.lineType === "SETUP");
 
-  let created = 0;
+  // Cobrança inicial (setup/entrada): nunca recorrente, vence em 3 dias.
+  const initial = await createInitialChargeInvoicesTx(tx, {
+    proposal,
+    space,
+    moment,
+    timeZone,
+    contractId,
+    userId,
+  });
+  let created = initial.created;
 
   if (needsRecurringFee && !hasRecurringFee) {
-    await createInvoice(
+    // A mensalidade segue no motor recorrente (D2). Só é "obrigação inicial"
+    // (a que libera o Deal) quando NÃO há setup/entrada como cobrança inicial.
+    const setupResolution = resolveInitialCharge(
+      snapshot,
+      proposal.paymentMethod,
+      { now: new Date(), timeZone, title: proposal.title },
+    );
+    const setupIsInitial =
+      setupResolution.kind === "INITIAL_CHARGE" &&
+      existingLines
+        .filter((i) => i.lineType === "SETUP")
+        .every((i) => i.isInitialCharge);
+    const cadence = toInvoiceCadence(proposal.billingCadence);
+    // Desconto Pix só na ocorrência em que o Pix foi escolhido (a 1ª, aceite).
+    // A série é criada com o valor CHEIO — cada ocorrência futura copia a
+    // anterior — e só então a 1ª é rebaixada. Cadência anual: a semente é a
+    // própria cauda da série (a próxima copiaria o valor com desconto), então
+    // não há como descontar sem vazar para o ano seguinte: fica no valor cheio
+    // até existir regra comercial explícita de desconto para toda a série.
+    const discountSeed =
+      recurringPixCents < recurringCents && monthsForCadence(cadence) < 12;
+    const seed = await createInvoice(
       {
         type: "RECEIVABLE",
         description: proposal.title,
-        amount: recurringAmount,
+        amount: recurringCents / 100,
         dueDate: todayStr(),
         clientId: proposal.clientId ?? undefined,
         recurring: true,
-        recurrenceCadence: toInvoiceCadence(proposal.billingCadence),
+        recurrenceCadence: cadence,
         proposalId: proposal.id,
         contractId,
         lineType: "RECURRING_FEE",
-        // Sempre vence agora quando criada (dueDate acima) — sempre parte da
-        // obrigação inicial da venda (ver advanceDealAfterInitialChargeSettled).
-        isInitialCharge: true,
+        isInitialCharge: !setupIsInitial,
       },
       userId,
       space,
     );
+    if (discountSeed) {
+      await prisma.invoice.update({
+        where: { id: seed.id },
+        data: { amount: new Prisma.Decimal(recurringPixCents).div(100) },
+      });
+    }
     created++;
   }
 
-  if (needsSetup && !hasSetup) {
-    await createInvoice(
-      {
-        type: "RECEIVABLE",
-        description: recurring
-          ? `${proposal.title} — Implantação`
-          : proposal.title,
-        amount: setupAmount,
-        // Avulso (sem recorrência): cobrança com validade de 24h — pago no
-        // prazo libera o serviço (ver settle de cobrança). Recorrente: a
-        // implantação vence no mês seguinte, como já era.
-        dueDate: recurring ? nextMonthStr() : chargeExpiryIso(),
-        clientId: proposal.clientId ?? undefined,
-        recurring: false,
-        proposalId: proposal.id,
-        contractId,
-        lineType: "SETUP",
-        // Avulso puro: única linha, vence agora (chargeExpiryIso acima) — faz
-        // parte da obrigação inicial. Híbrido recorrente: vence só no mês
-        // seguinte (nextMonthStr acima) — não bloqueia o Deal WON, que espera
-        // só o que vence na entrada (ver advanceDealAfterInitialChargeSettled).
-        isInitialCharge: !recurring,
-      },
-      userId,
-      space,
-    );
-    created++;
-  }
-
-  return created;
+  return { created, createdInitialInvoiceId: initial.createdInitialInvoiceId };
 }
 
 /**
@@ -1260,12 +1293,104 @@ export async function listProposals(
     orderBy: { createdAt: "desc" },
     include: includeRelations,
   });
-  return rows.map(toProposalPanelDTO);
+  return attachBillingStatus(rows.map(toProposalPanelDTO), space);
+}
+
+/**
+ * Situação da cobrança inicial (da Invoice existente) e do contrato, em lote
+ * (sem N+1), só para propostas aceitas/concluídas. A Proposal não ganha status
+ * financeiro novo: o estado é lido da Invoice via `estadoCobranca`.
+ */
+async function attachBillingStatus(
+  rows: ProposalPanelDTO[],
+  space: SpaceId,
+): Promise<ProposalPanelDTO[]> {
+  const ids = rows
+    .filter((p) => p.status === "ACCEPTED" || p.status === "COMPLETED")
+    .map((p) => p.id);
+  if (ids.length === 0) return rows;
+  const [invoices, contracts] = await Promise.all([
+    prisma.invoice.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        proposalId: { in: ids },
+        isInitialCharge: true,
+        type: "RECEIVABLE",
+        deletedAt: null,
+      },
+      select: {
+        proposalId: true,
+        status: true,
+        amount: true,
+        dueDate: true,
+        chargeSentAt: true,
+        chargeError: true,
+      },
+    }),
+    prisma.contract.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        proposalId: { in: ids },
+        deletedAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+      select: { proposalId: true, status: true },
+    }),
+  ]);
+  const today = startOfOperationDayUtc(
+    new Date(),
+    await operationTimeZoneSafe(),
+  );
+  return rows.map((p) => {
+    if (!ids.includes(p.id)) return p;
+    const own = invoices.filter((i) => i.proposalId === p.id);
+    const states = own.map((i) =>
+      initialChargeStateOf(
+        estadoCobranca(i),
+        i.status === "PENDING" && i.dueDate < today,
+      ),
+    );
+    const pending = own
+      .filter((i) => i.status === "PENDING")
+      .map((i) => i.dueDate.getTime());
+    const contract = contracts.find((c) => c.proposalId === p.id);
+    const billingStatus: ProposalBillingStatus = {
+      initialCharge: {
+        state: worstInitialChargeState(states),
+        amount: own.length
+          ? own.reduce((sum, i) => sum + Number(i.amount), 0)
+          : null,
+        dueDate: pending.length
+          ? new Date(Math.min(...pending)).toISOString()
+          : null,
+      },
+      contractStatus: contract
+        ? contract.status === "CANCELLED_BY_EXPIRATION"
+          ? "CANCELLED"
+          : contract.status
+        : null,
+    };
+    return { ...p, billingStatus };
+  });
 }
 
 /** Alimenta a página do painel (`/dashboard/propostas/[id]`) e as demais
  *  rotas autenticadas — pode usar a projeção panel-only pelo mesmo motivo
  *  de `listProposals`. */
+/** Proposta + situação da cobrança inicial/assinatura — só para o painel. */
+export async function getProposalWithBillingStatus(
+  id: string,
+  spaceOverride?: SpaceId,
+): Promise<ProposalPanelDTO | null> {
+  const space = spaceOverride ?? (await getActiveSpaceId());
+  const proposal = await getProposal(id, space);
+  if (!proposal) return null;
+  const [withStatus] = await attachBillingStatus([proposal], space);
+  return withStatus;
+}
+
 export async function getProposal(
   id: string,
   spaceOverride?: SpaceId,
@@ -1470,7 +1595,40 @@ async function handleProposalAccepted(
     userId,
   });
 
-  const outcome = await ensureAcceptedProposalArtifacts(dto, space, userId);
+  // O aceite é fato comercial e NUNCA depende da cobrança (nem do gateway):
+  // se criar a cobrança/contrato falhar, a proposta segue ACCEPTED, o erro vira
+  // pendência operacional registrada e o reconciliador (cron horário) ou o
+  // próximo acesso à página repara. O cliente não é mandado aceitar de novo.
+  let outcome: ArtifactOutcome;
+  try {
+    outcome = await ensureAcceptedProposalArtifacts(dto, space, userId);
+  } catch (err) {
+    await logCommercialEvent({
+      tenantId: dto.tenantId,
+      space,
+      dealId: dto.dealId,
+      type: "billing.emission_failed",
+      message:
+        "Proposta aceita, mas a cobrança inicial não pôde ser gerada agora: " +
+        ((err as Error).message ?? "erro desconhecido") +
+        " O sistema tenta de novo automaticamente.",
+      proposalId: dto.id,
+      userId,
+    });
+    try {
+      await logError({
+        scope: "financeiro",
+        action: "initial-charge",
+        error: err,
+        message: `Proposta ${dto.id} aceita, mas a cobrança inicial não foi gerada.`,
+        space,
+        metadata: { proposalId: dto.id },
+      });
+    } catch {
+      // logError não pode propagar por cima do aceite já efetivado.
+    }
+    return "A cobrança inicial ainda não foi gerada e será refeita automaticamente.";
+  }
   if (outcome.kind === "created") return outcome.warning;
   if (outcome.kind === "unresolved") return outcome.reason;
   return undefined;
@@ -1518,7 +1676,7 @@ export async function ensureAcceptedProposalArtifacts(
   userId?: string,
 ): Promise<ArtifactOutcome> {
   // Proposta SEM NENHUM item recorrente é AVULSA (decisão 2026-07-23): não
-  // gera contrato — só a cobrança de 24h. O serviço é liberado (e as tarefas
+  // gera contrato — só a cobrança inicial. O serviço é liberado (e as tarefas
   // de atividade criadas) quando essa cobrança é paga online no prazo, no
   // settle do webhook de pagamento. Se QUALQUER item for recorrente/híbrido,
   // a proposta inteira segue com contrato (Fase 9: mistura recorrente +
@@ -1571,6 +1729,40 @@ function stillValidWhere(
   };
 }
 
+/**
+ * true quando `input` tenta MUDAR algum campo financeiro de uma proposta já
+ * aceita. Compara com o valor gravado; campo ausente ou igual não conta.
+ */
+function changesFrozenFinancialTerms(
+  existing: ProposalDTO,
+  input: ProposalUpdateInput,
+): boolean {
+  if (input.items !== undefined) return true; // re-seleção de itens/preços
+  const differs = (a: unknown, b: unknown) =>
+    JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+  return (
+    (input.discount !== undefined &&
+      differs(input.discount, existing.discount)) ||
+    (input.billingCadence !== undefined &&
+      differs(input.billingCadence, existing.billingCadence)) ||
+    (input.billingPlanVersion !== undefined &&
+      differs(input.billingPlanVersion, existing.billingPlanVersion)) ||
+    (input.contractTermMonths !== undefined &&
+      differs(input.contractTermMonths, existing.contractTermMonths)) ||
+    (input.recurringCadenceMonths !== undefined &&
+      differs(input.recurringCadenceMonths, existing.recurringCadenceMonths)) ||
+    (input.setupInstallmentCount !== undefined &&
+      differs(input.setupInstallmentCount, existing.setupInstallmentCount)) ||
+    (input.setupInstallmentCadenceMonths !== undefined &&
+      differs(
+        input.setupInstallmentCadenceMonths,
+        existing.setupInstallmentCadenceMonths,
+      )) ||
+    (input.commercialTermsSnapshot !== undefined &&
+      differs(input.commercialTermsSnapshot, existing.commercialTermsSnapshot))
+  );
+}
+
 export async function updateProposal(
   id: string,
   input: ProposalUpdateInput,
@@ -1607,6 +1799,20 @@ export async function updateProposal(
   ) {
     throw new BadRequestError(
       "Esta proposta não pode ser marcada como aceita a partir do status atual.",
+    );
+  }
+
+  // Proposta aceita não muda de condição financeira (FIX.12): itens, preço,
+  // desconto, setup, entrada, recorrência e condições comerciais ficam
+  // congelados no que o cliente aceitou. Mudar exige nova proposta/versão —
+  // nunca alteração silenciosa por admin. Só se bloqueia o que MUDA de fato
+  // (reenviar o mesmo valor é inofensivo); título/notas/vínculos seguem livres.
+  if (
+    (existing.status === "ACCEPTED" || existing.status === "COMPLETED") &&
+    changesFrozenFinancialTerms(existing, input)
+  ) {
+    throw new BadRequestError(
+      "Proposta aceita não pode ter itens, valores ou condições financeiras alterados. Crie uma nova proposta.",
     );
   }
 
@@ -3392,9 +3598,26 @@ export const PROPOSAL_UPDATED_MESSAGE =
  * Aceite/recusa público auditado (§13) — valida a transição de estado antes
  * de aplicar, captura IP/user-agent/versão vigente no momento e, no aceite,
  * a forma de pagamento escolhida (afeta o valor efetivamente cobrado via
- * computeFinalTotal em syncProposalInvoice). Lança BadRequestError quando a
+ * resolveInitialCharge). Lança BadRequestError quando a
  * proposta não pode mais ser respondida (expirada ou já decidida).
  */
+/**
+ * Anexa o próximo passo do cliente (pagar / assinar / nada) ao DTO devolvido
+ * no aceite. Derivado do estado real; falha na leitura nunca desfaz o aceite.
+ */
+async function withNextStep(dto: ProposalDTO): Promise<ProposalDTO> {
+  try {
+    const nextStep: NextStep = await resolveProposalNextStep(dto);
+    return { ...dto, nextStep };
+  } catch (err) {
+    console.error(
+      "[propostas] não foi possível resolver o próximo passo:",
+      err,
+    );
+    return { ...dto, nextStep: { kind: "NONE", url: null } };
+  }
+}
+
 export async function acceptOrDeclineProposal(
   shareToken: string,
   action: "ACCEPT" | "DECLINE",
@@ -3423,38 +3646,50 @@ export async function acceptOrDeclineProposal(
   const targetStatus: ProposalStatus =
     action === "ACCEPT" ? "ACCEPTED" : "REJECTED";
   if (!canTransition(proposal.status, targetStatus)) {
-    // Retry seguro (Fase 4.3B, item avulso; PR9C item 5 só trocou a chamada
-    // interna por `ensureAcceptedProposalArtifacts`, mesmo comportamento):
-    // a proposta já está ACCEPTED, mas se a criação da Invoice avulsa falhou
-    // na tentativa anterior, o estado não pode ficar irrecuperável — um
-    // novo clique no link completa só o que faltou, sem reprocessar
-    // aprovação/CRM/eventos (já rodaram, ou são idempotentes). Escopo
-    // continua só ONE_TIME de propósito (PR9A, teste 8): o recorrente
-    // concorrente precisa que a 2ª chamada REJEITE (defesa em profundidade
-    // com o `contract-create` lock) — reparar um Contract recorrente
-    // faltante é papel do reconciliador em lote
+    // Aceite repetido (duplo clique, refresh, duas abas, replay): a proposta já
+    // está aceita — devolve 200 com o MESMO próximo passo, sem regravar a trilha
+    // do 1º aceite nem repetir automação/evento (FIX.12). Se a criação da
+    // Invoice avulsa falhou na tentativa anterior, este clique completa só o
+    // que faltou (idempotente: lock + índice único). Reparar um Contract
+    // recorrente faltante continua sendo papel do reconciliador em lote
     // (`comercial/reconciliacao.ts`), nunca do 2º clique no link público.
     if (
       action === "ACCEPT" &&
-      proposal.status === "ACCEPTED" &&
-      !hasAnyRecurringItem(proposal.items)
+      (proposal.status === "ACCEPTED" || proposal.status === "COMPLETED")
     ) {
       const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
-      const result = await ensureAcceptedProposalArtifacts(proposal, space);
-      if (result.kind === "created") return proposal;
-      // "unresolved" preserva o comportamento original (a chamada REJEITA
-      // — mesmo teste 3 de repository.accept.integration.test.ts, que
-      // espera um retry FALHAR antes de o mock de falha ser removido).
-      // "existing"/"not_applicable" caem no throw genérico abaixo (nada
-      // faltava de verdade, ou a corrida terminou de outro jeito).
-      if (result.kind === "unresolved") {
-        throw new BadRequestError(result.reason);
+      if (
+        proposal.status === "ACCEPTED" &&
+        !hasAnyRecurringItem(proposal.items)
+      ) {
+        try {
+          await ensureAcceptedProposalArtifacts(proposal, space);
+        } catch (err) {
+          // O aceite já vale; a pendência segue para o reconciliador.
+          console.error("[propostas] reparo no aceite repetido falhou:", err);
+        }
       }
+      return withNextStep(proposal);
     }
     throw new BadRequestError(
       proposal.status === "EXPIRED"
         ? PROPOSAL_EXPIRED_MESSAGE
         : "Esta proposta já foi respondida e não pode ser alterada.",
+    );
+  }
+
+  // Forma de pagamento: só o que o snapshot comercial habilita (400 senão). O
+  // desconto Pix vale SOMENTE para Pix (calculado no servidor).
+  if (
+    action === "ACCEPT" &&
+    audit.paymentMethod != null &&
+    !isPaymentMethodAllowed(
+      proposal.commercialTermsSnapshot,
+      audit.paymentMethod,
+    )
+  ) {
+    throw new BadRequestError(
+      "Forma de pagamento não disponível para esta proposta.",
     );
   }
 
@@ -3470,7 +3705,7 @@ export async function acceptOrDeclineProposal(
 
   const space = isSpaceId(proposal.space) ? proposal.space : "marketing";
   try {
-    return await updateProposal(
+    const updated = await updateProposal(
       proposal.id,
       { status: targetStatus },
       undefined,
@@ -3486,7 +3721,32 @@ export async function acceptOrDeclineProposal(
         : undefined,
       timezone,
     );
+    return action === "ACCEPT" ? withNextStep(updated) : updated;
   } catch (err) {
+    // Perdeu a corrida do claim para OUTRO aceite: a proposta está aceita —
+    // 200 com o mesmo próximo passo (a vencedora cuida dos efeitos). Qualquer
+    // outra causa (recusa concorrente, edição, prazo) segue como erro.
+    if (action === "ACCEPT") {
+      const fresh = await getProposalByShareToken(shareToken);
+      if (
+        fresh &&
+        (fresh.status === "ACCEPTED" || fresh.status === "COMPLETED") &&
+        fresh.acceptedVersion === proposal.version
+      ) {
+        if (!hasAnyRecurringItem(fresh.items)) {
+          try {
+            // Serializa no lock da vencedora: devolve só depois de a fatura existir.
+            await ensureAcceptedProposalArtifacts(fresh, space);
+          } catch (repairErr) {
+            console.error(
+              "[propostas] reparo no aceite concorrente falhou:",
+              repairErr,
+            );
+          }
+        }
+        return withNextStep(fresh);
+      }
+    }
     // O prazo pode terminar entre a checagem acima e o claim condicional
     // (que também exige validade). Se a proposta segue sem resposta, ou a
     // rotina de expiração venceu a corrida, a causa real é o prazo.

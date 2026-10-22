@@ -24,6 +24,8 @@ vi.mock("@/lib/cobranca/gate", () => ({
     reason: null,
     invoice: null,
   }),
+  // null = fatura sem restrição de método (sem proposta).
+  resolveInvoiceAllowedMethods: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("@/lib/sitePackages/checkout", () => ({
   checkSitePackageCheckoutGate: vi.fn().mockResolvedValue({
@@ -38,7 +40,10 @@ vi.mock("@/lib/sitePackages/checkout", () => ({
 }));
 
 import { gateway, paymentsConfigured, recordPayment } from "@/lib/pagamentos";
-import { resolveInvoiceCheckout } from "@/lib/cobranca/gate";
+import {
+  resolveInvoiceAllowedMethods,
+  resolveInvoiceCheckout,
+} from "@/lib/cobranca/gate";
 import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
 import { logCritical } from "@/lib/observability/logger";
 import { POST } from "./route";
@@ -53,6 +58,8 @@ const recordPaymentMock = recordPayment as unknown as ReturnType<typeof vi.fn>;
 const logCriticalMock = logCritical as unknown as ReturnType<typeof vi.fn>;
 const resolveInvoiceCheckoutMock =
   resolveInvoiceCheckout as unknown as ReturnType<typeof vi.fn>;
+const allowedMethodsMock =
+  resolveInvoiceAllowedMethods as unknown as ReturnType<typeof vi.fn>;
 const sitePackageGateMock =
   checkSitePackageCheckoutGate as unknown as ReturnType<typeof vi.fn>;
 
@@ -82,6 +89,8 @@ beforeEach(() => {
   logCriticalMock.mockReset();
   resolveInvoiceCheckoutMock.mockReset();
   sitePackageGateMock.mockReset();
+  allowedMethodsMock.mockReset();
+  allowedMethodsMock.mockResolvedValue(null);
 
   paymentsConfiguredMock.mockReturnValue(true);
   logCriticalMock.mockResolvedValue(undefined);
@@ -258,6 +267,49 @@ describe("POST /api/pagamentos/criar — autoridade financeira do servidor", () 
     );
     const sent = createPaymentMock.mock.calls[0][0];
     expect(sent).not.toHaveProperty("chargeToken");
+  });
+
+  it("método fora do permitido pela proposta → 400 e não chega ao gateway (Pix com desconto só quita no Pix)", async () => {
+    invoiceCheckout();
+    allowedMethodsMock.mockResolvedValue(["pix"]);
+
+    const res = await POST(
+      req(
+        validBody({
+          paymentMethodId: "visa",
+          paymentType: "credit_card",
+          token: "card-token",
+          reference: "invoice:inv-100",
+          chargeToken: "token-publico-valido",
+          attemptId,
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(400);
+    expect(createPaymentMock).not.toHaveBeenCalled();
+  });
+
+  it("método permitido pela proposta segue; valor continua o da Invoice", async () => {
+    invoiceCheckout();
+    allowedMethodsMock.mockResolvedValue(["pix"]);
+
+    const res = await POST(
+      req(
+        validBody({
+          amount: 1,
+          paymentType: "bank_transfer",
+          reference: "invoice:inv-100",
+          chargeToken: "token-publico-valido",
+          attemptId,
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(createPaymentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 100 }),
+    );
   });
 
   it("retry da mesma tentativa de Invoice reutiliza a mesma chave MP", async () => {

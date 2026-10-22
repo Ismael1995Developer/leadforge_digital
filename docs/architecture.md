@@ -449,11 +449,61 @@ templates; `docs/central-de-emails.md`).
 
 Os domínios comerciais se encadeiam num fluxo único, registrado em trilha
 (`logCommercialEvent`): **proposta → contrato → cobrança**, com o CRM à margem
-recebendo o resultado. Nenhuma cobrança nasce antes do contrato assinado, e
-proposta sem recorrência é avulsa (cobrança de 24h, sem contrato). Exceções
+recebendo o resultado. Nenhuma cobrança de contrato nasce antes de ele estar
+assinado; proposta sem recorrência é avulsa (sem contrato) e gera a cobrança
+inicial já no aceite. Exceções
 do produto self-service, sem proposta nem contrato: o checkout dos pacotes
 do site (pagamento direto) e a 1ª mensalidade ao fim do teste grátis
 (`src/lib/ciclo-vida`).
+
+### Aceite → cobrança inicial → próximo passo (FIX.12)
+
+Regras decididas pelo proprietário (2026-10-22):
+
+- **Avulso** (sem item recorrente): o aceite cria UMA Invoice inicial
+  (`isInitialCharge`, `recurring=false`, `lineType SETUP`, token no INSERT,
+  vence em 3 dias) e responde `next: { kind: "PAYMENT", url: "/cobranca/<token>" }`.
+- **Recorrente/híbrido**: aceite → contrato → assinatura → cobrança. O aceite
+  responde `SIGN_CONTRACT` (`/contrato/<token>`); a assinatura cria o setup/
+  entrada (cobrança inicial, não recorrente) e responde `PAYMENT`. A mensalidade
+  segue independente no motor recorrente.
+- **Valores** vêm da `ProposalVersion` aceita (`acceptedVersion`), nunca da
+  proposta editável; `resolveInitialCharge` (`lib/propostas/initial-charge.ts`)
+  é a regra pura. Proposta aceita não muda de condição financeira.
+- **Entrada** (`commercialTermsSnapshot.downPayment`, evolução compatível do
+  v2): `FIXED` (centavos) ou `PERCENTAGE` (bps) sobre o setup/avulso; o saldo é
+  uma 2ª fatura não inicial no prazo `balanceDueDays` declarado na proposta.
+- **Setup parcelado (plano v2)**: a cobrança inicial é a 1ª parcela e as demais
+  nascem na mesma transação, na cadência do plano (`setupInstallmentCount/
+  CadenceMonths` da versão aceita); a soma das parcelas é o setup. Com entrada,
+  o saldo é parcelado do mesmo jeito (1ª parcela no prazo `balanceDueDays`).
+  Unicidade das parcelas: `Invoice_setup_followup_active_key` (proposta + vencimento).
+- **Desconto Pix só com configuração explícita ativa** (`isPixDiscountActive`,
+  `lib/propostas/commercial-terms.ts`): Pix habilitado, `discountEnabled !== false`
+  e `discountBps > 0`. Snapshot v2 antigo sem a chave segue `discountBps > 0`
+  (semântica do formulário); proposta v1 (sem snapshot) NÃO tem desconto. Preview,
+  proposta pública, PDF/contrato, cálculo, Invoice e checkout usam a mesma regra.
+- **Desconto Pix** vale só para Pix; fatura emitida com desconto só quita no Pix
+  (`allowedMethodsForCharge`, validado em `/api/pagamentos/criar`). Na
+  recorrência só a 1ª ocorrência é descontada; a série nasce com o valor cheio e
+  cada ocorrência futura copia a anterior. Cadência anual fica no valor cheio
+  (a semente é a própria cauda). Desconto para toda a série exige regra comercial
+  explícita (não existe hoje).
+- **Consolidação de faturas**: só aceita fatura de fechamento por horas; uma
+  Invoice com `isInitialCharge` ou `proposalId` nunca entra (ver
+  `consolidation-rules.ts` na frente de consolidação). Quem mexer nessa regra
+  deve manter a exclusão, ou preservar a marca e o vínculo.
+- **Página pública é só leitura**: aceite sem cobrança é reparado por POST
+  idempotente (o aceite repetido), disparado pelo cliente-side.
+- **Idempotência**: lock por proposta + índices únicos parciais
+  (`Invoice_initial_charge_active_key`, `Invoice_setup_balance_active_key`,
+  `ContractedService_*_active_key`); P2002 relê a existente.
+- **Fatura vencida não muda a proposta**: ela segue ACCEPTED; o vencimento é
+  inadimplência da Invoice. Pagamento atrasado também libera o serviço.
+- **ContractedService** que depende de cobrança inicial só nasce após o
+  pagamento (`initialSetupChargeSatisfied`).
+- O aceite nunca depende de e-mail nem do gateway: falha vira
+  `billing.emission_failed` e o reconciliador/refresh repara.
 
 ### Exclusão definitiva na Prospecção (decisão do proprietário, 2026-10-06)
 

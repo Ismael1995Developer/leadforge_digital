@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getClientIp, handleApiError } from "@/lib/api";
 import { signContractByShareToken } from "@/lib/contratos/repository";
+import { resolveNextStepForContract } from "@/lib/propostas/initial-charge-invoice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +38,14 @@ export async function POST(
       signedByDocument: signedByDocument || null,
     });
 
-    return NextResponse.json({ status: contract.status });
+    // Assinado: se há cobrança inicial pendente, `next` leva ao pagamento
+    // (`/cobranca/<token>`); sem cobrança, NONE. Falha ao resolver não desfaz
+    // a assinatura.
+    const next = await resolveNextStepForContract(contract).catch(() => ({
+      kind: "NONE" as const,
+      url: null,
+    }));
+    return NextResponse.json({ status: contract.status, next });
   } catch (error) {
     return handleApiError(error);
   }

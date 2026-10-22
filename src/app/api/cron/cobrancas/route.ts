@@ -32,16 +32,14 @@ export async function POST(req: NextRequest) {
     const results = [];
     let charged = 0;
     let blocked = 0;
-    let expired = 0;
     for (const space of BILLING_SPACES) {
       const r = await runBillingCycle(space);
       results.push(r);
       charged += r.charged;
       blocked += r.blocked;
-      expired += r.expired;
     }
 
-    return NextResponse.json({ ok: true, charged, blocked, expired, results });
+    return NextResponse.json({ ok: true, charged, blocked, results });
   } catch (error) {
     return handleApiError(error);
   }

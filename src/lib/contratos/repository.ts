@@ -31,6 +31,7 @@ import {
   syncInvoicesForSignedContract,
 } from "@/lib/propostas/repository";
 import { ProposalNotInExpectedStatusError } from "@/lib/propostas/status";
+import { initialSetupChargeSatisfied } from "@/lib/propostas/initial-charge-invoice";
 import type { ProposalItem, ProposalPanelDTO } from "@/lib/propostas/types";
 import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { getClient } from "@/lib/clientes/repository";
@@ -1387,46 +1388,70 @@ export async function activateClientFromContract(
   contract: ContractDTO,
   spaceOverride?: SpaceId,
 ): Promise<void> {
-  const alreadyActivated = await prisma.task.findFirst({
-    where: {
-      contractId: contract.id,
-      tenantId: contract.tenantId,
-      type: { not: "MEETING" },
-      deletedAt: null,
-    },
-    select: { id: true },
-  });
-  if (alreadyActivated) return;
-
-  if (!contract.proposalId) return;
-  const proposal = await getProposal(contract.proposalId, spaceOverride);
-  if (!proposal) return;
-
   const space: SpaceId =
     spaceOverride ?? (isSpaceId(contract.space) ? contract.space : "marketing");
-  const serviceIds = await resolveServiceIds(proposal.items);
 
-  const ref: ServiceActivationRef = {
-    clientId: contract.clientId,
-    space,
-    startDate: new Date(contract.startDate),
-    contractId: contract.id,
-  };
-  for (const serviceId of serviceIds) {
-    try {
-      await activateOneService(ref, serviceId);
-    } catch (err) {
-      console.error(
-        `[contratos] Falha ao ativar o serviço ${serviceId} do contrato ${contract.id}:`,
-        err,
-      );
-    }
+  // D4 (FIX.12): serviço que depende de cobrança inicial (setup/entrada) só
+  // nasce/ativa depois do pagamento. Antes de pago, retorna sem criar nada; o
+  // pagamento (afterInvoiceSettled) chama esta função de novo.
+  if (
+    contract.proposalId &&
+    !(await initialSetupChargeSatisfied({
+      id: contract.proposalId,
+      tenantId: contract.tenantId,
+      space,
+    }))
+  ) {
+    return;
   }
+
+  // Lock por contrato (mesmo idioma de `activateServicesForPaidProposal`):
+  // webhook × polling × assinatura não duplicam tarefas nem serviços. O
+  // ContractedService também tem índice único no banco.
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`contract-service-activation:${contract.tenantId}:${space}:${contract.id}`})::bigint)`;
+
+      const alreadyActivated = await tx.task.findFirst({
+        where: {
+          contractId: contract.id,
+          tenantId: contract.tenantId,
+          type: { not: "MEETING" },
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (alreadyActivated) return;
+
+      if (!contract.proposalId) return;
+      const proposal = await getProposal(contract.proposalId, spaceOverride);
+      if (!proposal) return;
+
+      const serviceIds = await resolveServiceIds(proposal.items);
+      const ref: ServiceActivationRef = {
+        clientId: contract.clientId,
+        space,
+        startDate: new Date(contract.startDate),
+        contractId: contract.id,
+      };
+      for (const serviceId of serviceIds) {
+        try {
+          await activateOneService(ref, serviceId);
+        } catch (err) {
+          console.error(
+            `[contratos] Falha ao ativar o serviço ${serviceId} do contrato ${contract.id}:`,
+            err,
+          );
+        }
+      }
+    },
+    { timeout: 30_000 },
+  );
 }
 
 /**
  * Origem de uma ativação — o mesmo motor de tarefas serve para os dois
- * caminhos: contrato assinado (recorrente/híbrido) e cobrança avulsa de 24h
+ * caminhos: contrato assinado (recorrente/híbrido) e cobrança avulsa
  * paga (proposta sem recorrência). Só um dos ids de origem vem preenchido; é
  * ele que carrega a idempotência (ContractedService + Task nascem com ele).
  */
@@ -1531,7 +1556,7 @@ async function acquireProposalServiceActivationLock(
 
 /**
  * Libera os serviços de uma proposta AVULSA (sem recorrência) quando a
- * cobrança de 24h é paga online no prazo — mesmo motor de tarefas do
+ * cobrança inicial é paga (mesmo vencida) — mesmo motor de tarefas do
  * contrato, mas chaveado por proposta (não há contrato neste caminho).
  * Idempotente: se já existe QUALQUER Task desta proposta, não reprocessa.
  * `startDate` = data do pagamento (o relógio das atividades começa quando o
@@ -1684,4 +1709,34 @@ export async function renewContract(
   );
 
   return toContractDTO(c);
+}
+
+/**
+ * Depois de paga a cobrança inicial (setup/entrada) de uma proposta
+ * recorrente/híbrida: ativa o contrato JÁ ASSINADO (ContractedService, tarefas,
+ * onboarding). Sem contrato assinado não faz nada (a assinatura ativa quando
+ * chegar, se a cobrança já estiver paga). Idempotente — a ativação guarda por
+ * lock, por tarefa existente e por índice único; webhook × polling × baixa
+ * manual resultam em UMA ativação.
+ */
+export async function activateSignedContractAfterInitialCharge(
+  proposalId: string,
+  tenantId: string,
+  space: SpaceId,
+): Promise<void> {
+  const row = await prisma.contract.findFirst({
+    where: {
+      tenantId,
+      space,
+      proposalId,
+      status: "SIGNED",
+      deletedAt: null,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  if (!row) return;
+  const contract = await getContract(row.id, space);
+  if (!contract) return;
+  await activateClientFromContract(contract, space);
 }

@@ -1,4 +1,7 @@
-import type { CommercialTermsV2 } from "./commercial-terms";
+import {
+  activePixDiscountBps,
+  type CommercialTermsV2,
+} from "./commercial-terms";
 
 export const RECURRING_CADENCE_MONTHS = [1, 3, 6, 12] as const;
 
@@ -18,8 +21,8 @@ export function enabledPaymentMethodLabels(terms: CommercialTermsV2): string[] {
   const labels: string[] = [];
   if (pix.enabled) {
     labels.push(
-      pix.discountBps > 0
-        ? `Pix (${formatBps(pix.discountBps)} de desconto)`
+      activePixDiscountBps(terms) > 0
+        ? `Pix (${formatBps(activePixDiscountBps(terms))} de desconto)`
         : "Pix",
     );
   }

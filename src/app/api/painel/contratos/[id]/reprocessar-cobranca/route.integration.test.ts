@@ -257,8 +257,8 @@ function postReq(id: string) {
 }
 
 describe("POST /api/painel/contratos/[id]/reprocessar-cobranca — integração Postgres real", () => {
-  it("1. Contract SIGNED com SETUP faltante → cria somente a SETUP", async () => {
-    failLineType = "SETUP";
+  it("1. Contract SIGNED com cobrança incompleta (falha tudo-ou-nada) → reprocesso cria SETUP + mensalidade", async () => {
+    failLineType = "RECURRING_FEE"; // FIX.12: a SETUP nasce na mesma transação e é desfeita junto
     const client = await createTestClient();
     const proposal = await createTestProposal({
       clientId: client.id,
@@ -271,32 +271,23 @@ describe("POST /api/painel/contratos/[id]/reprocessar-cobranca — integração 
     let invoices = await prisma.invoice.findMany({
       where: { proposalId: proposal.id },
     });
-    // RECURRING_FEE materializa o ano inteiro (mesma recurringGroupId) — o
-    // invariante é 1 série, toda ela RECURRING_FEE.
-    expect(invoices.length).toBeGreaterThan(0);
-    expect(invoices.every((i) => i.lineType === "RECURRING_FEE")).toBe(true);
-    expect(new Set(invoices.map((i) => i.recurringGroupId)).size).toBe(1);
-    const recurringFeeIdsBefore = invoices.map((i) => i.id).sort();
+    // Tudo-ou-nada: a falha da mensalidade desfez a SETUP da transação.
+    expect(invoices).toHaveLength(0);
 
     failLineType = null;
     const { req, ctx } = postReq(signed.id);
     const res = await POST(req, ctx);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.created).toBe(1);
+    expect(body.created).toBe(2);
 
     invoices = await prisma.invoice.findMany({
       where: { proposalId: proposal.id },
     });
-    expect(invoices.some((i) => i.lineType === "SETUP")).toBe(true);
-    // RECURRING_FEE permanece exatamente o MESMO conjunto de antes — não
-    // recriada nem duplicada pelo reprocessamento.
-    const recurringFeeInvoices = invoices
-      .filter((i) => i.lineType === "RECURRING_FEE")
-      .map((i) => i.id)
-      .sort();
-    expect(recurringFeeInvoices).toEqual(recurringFeeIdsBefore);
-    expect(invoices).toHaveLength(recurringFeeIdsBefore.length + 1);
+    expect(invoices.filter((i) => i.lineType === "SETUP")).toHaveLength(1);
+    expect(
+      invoices.filter((i) => i.lineType === "RECURRING_FEE").length,
+    ).toBeGreaterThan(0);
   });
 
   it("2. Contract SIGNED completamente faturado → created: 0", async () => {
@@ -328,7 +319,7 @@ describe("POST /api/painel/contratos/[id]/reprocessar-cobranca — integração 
   });
 
   it("3. duas chamadas consecutivas → segunda created: 0, sem duplicar nada", async () => {
-    failLineType = "SETUP";
+    failLineType = "RECURRING_FEE";
     const client = await createTestClient();
     const proposal = await createTestProposal({
       clientId: client.id,
@@ -341,7 +332,7 @@ describe("POST /api/painel/contratos/[id]/reprocessar-cobranca — integração 
 
     const first = postReq(signed.id);
     const resFirst = await POST(first.req, first.ctx);
-    expect((await resFirst.json()).created).toBe(1);
+    expect((await resFirst.json()).created).toBe(2);
 
     const second = postReq(signed.id);
     const resSecond = await POST(second.req, second.ctx);

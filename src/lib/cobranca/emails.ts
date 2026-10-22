@@ -31,6 +31,11 @@ export type ChargeEmailContent = {
   amount: number;
   dueDate: string; // dd/mm/aaaa
   link: string;
+  /**
+   * Cobrança inicial de uma proposta aceita (FIX.12): o e-mail confirma o
+   * aceite e explica o motivo da cobrança. Mesmo link e mesma fatura.
+   */
+  initialCharge?: boolean;
 };
 
 export type ChargeEmailParams = ChargeEmailBranding & ChargeEmailContent;
@@ -67,12 +72,16 @@ export function chargeEmailBodyFragment(
     clientName: string | null;
   },
 ): string {
-  const { clientName, description, amount, dueDate, link } = params;
+  const { clientName, description, amount, dueDate, link, initialCharge } =
+    params;
   const greeting = clientName ? `Olá, <strong>${clientName}</strong>!` : "Olá!";
+  const intro = initialCharge
+    ? `Recebemos o aceite da sua proposta, obrigado! O primeiro passo é a cobrança inicial referente a <strong>${description}</strong>. Você pode pagar`
+    : `Segue a cobrança referente a <strong>${description}</strong>. Você pode pagar`;
   return `
     <p style="font-size:15px;">${greeting}</p>
     <p style="font-size:14px;line-height:1.6;">
-      Segue a cobrança referente a <strong>${description}</strong>. Você pode pagar
+      ${intro}
       com <strong>Pix, boleto ou cartão</strong> de forma rápida e segura pelo botão abaixo.
     </p>
     <table style="width:100%;border-collapse:collapse;font-size:14px;background:#fafafa;border-radius:8px;margin:16px 0;">
@@ -122,6 +131,7 @@ export function chargeEmail(params: ChargeEmailParams): {
     amount: params.amount,
     dueDate: params.dueDate,
     link: params.link,
+    initialCharge: params.initialCharge,
   });
   return {
     subject: chargeEmailSubject(params),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CheckCircle2,
@@ -14,14 +14,20 @@ import {
   ProposalPreview,
   type StrategicClient,
 } from "@/components/panel/propostas/ProposalPreview";
+import { splitProposalAmounts } from "@/lib/propostas/status";
+import { activePixDiscountBps } from "@/lib/propostas/commercial-terms";
 import {
-  computeFinalTotal,
-  splitProposalAmounts,
-} from "@/lib/propostas/status";
+  applyDiscountBps,
+  pixDiscountBpsFor,
+} from "@/lib/propostas/payment-methods";
 import type { ProposalDTO } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
 import { validateProposalBillingPlanState } from "@/lib/propostas/billing-plan";
 import { formatBps } from "@/lib/propostas/commercial-display";
+import {
+  NextStepAction,
+  type NextStepView,
+} from "@/components/public/NextStepAction";
 
 type Action = "ACCEPT" | "DECLINE";
 
@@ -31,7 +37,7 @@ const brl = new Intl.NumberFormat("pt-BR", {
 });
 
 const V1_PAYMENT_METHODS: { id: string; label: string; hint?: string }[] = [
-  { id: "pix", label: "Pix", hint: "5% de desconto" },
+  { id: "pix", label: "Pix" },
   { id: "credit_card", label: "Cartão de crédito" },
   { id: "boleto", label: "Boleto" },
 ];
@@ -42,12 +48,18 @@ export function ProposalResponse({
   token,
   strategicClients,
   clientLogoUrl,
+  initialNext,
+  needsRepair,
 }: {
   proposal: ProposalDTO;
   company: CompanyInfoDTO;
   token: string;
   strategicClients?: StrategicClient[];
   clientLogoUrl?: string | null;
+  /** Próximo passo já resolvido no servidor (página aberta depois do aceite). */
+  initialNext?: NextStepView | null;
+  /** Aceite sem cobrança: pede o reparo (POST idempotente) ao carregar. */
+  needsRepair?: boolean;
 }) {
   const v2Plan =
     proposal.billingPlanVersion === 2
@@ -70,8 +82,8 @@ export function ProposalResponse({
               id: "pix",
               label: "Pix",
               hint:
-                v2Methods.pix.discountBps > 0
-                  ? `${formatBps(v2Methods.pix.discountBps)} de desconto`
+                activePixDiscountBps(proposal.commercialTermsSnapshot) > 0
+                  ? `${formatBps(activePixDiscountBps(proposal.commercialTermsSnapshot))} de desconto`
                   : undefined,
             }
           : null,
@@ -91,6 +103,29 @@ export function ProposalResponse({
   const [status, setStatus] = useState(proposal.status);
   const [pending, setPending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [next, setNext] = useState<NextStepView | null>(initialNext ?? null);
+  // Reparo do aceite que ficou sem cobrança: o aceite repetido é idempotente e
+  // devolve o próximo passo. Sem redirecionamento automático (só o botão).
+  useEffect(() => {
+    if (!needsRepair || status !== "ACCEPTED" || next) return;
+    let cancelled = false;
+    fetch(`/api/public/propostas/${token}/responder`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ACCEPT", version: proposal.version }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { next?: NextStepView } | null) => {
+        if (!cancelled && data?.next) setNext(data.next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsRepair]);
+  // Redireciona sozinho só quando o aceite acabou de acontecer nesta tela.
+  const [justAccepted, setJustAccepted] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState(
     paymentMethods[0]?.id ?? "pix",
   );
@@ -116,10 +151,15 @@ export function ProposalResponse({
       });
       const data = (await res.json()) as {
         status?: ProposalDTO["status"];
+        next?: NextStepView;
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || "request failed");
       if (data.status) setStatus(data.status);
+      if (action === "ACCEPT") {
+        setNext(data.next ?? null);
+        setJustAccepted(true);
+      }
     } catch (e) {
       setError(
         e instanceof Error && e.message !== "request failed"
@@ -140,8 +180,15 @@ export function ProposalResponse({
             <CheckCircle2 className="relative h-20 w-20 text-emerald-500" />
           </div>
         }
-        title="Proposta aceita!"
-        message={`Obrigado${proposal.clientName ? `, ${proposal.clientName}` : ""}! Recebemos sua aprovação e nossa equipe já vai entrar em contato para os próximos passos.`}
+        title="Proposta aceita com sucesso."
+        message={
+          next?.kind === "PAYMENT"
+            ? `Obrigado${proposal.clientName ? `, ${proposal.clientName}` : ""}! Para começar, falta apenas o pagamento. A mesma cobrança também foi enviada para o seu e-mail.`
+            : next?.kind === "SIGN_CONTRACT"
+              ? `Obrigado${proposal.clientName ? `, ${proposal.clientName}` : ""}! O próximo passo é assinar o contrato. Enviamos o link também para o seu e-mail.`
+              : `Obrigado${proposal.clientName ? `, ${proposal.clientName}` : ""}! Recebemos sua aprovação e nossa equipe já vai entrar em contato para os próximos passos.`
+        }
+        action={<NextStepAction next={next} autoRedirect={justAccepted} />}
         accent="emerald"
         company={company}
       />
@@ -185,11 +232,14 @@ export function ProposalResponse({
   const basePaymentTotal = v2Plan
     ? (v2Plan.cycles[0]?.totalCents ?? 0) / 100
     : proposal.total;
-  const pixDiscountBps =
-    v2Methods && paymentMethod === "pix" ? v2Methods.pix.discountBps : 0;
-  const finalTotal = v2Plan
-    ? basePaymentTotal * (1 - pixDiscountBps / 10_000)
-    : computeFinalTotal(basePaymentTotal, paymentMethod);
+  // Desconto Pix só com a configuração explícita ativa e o Pix escolhido; a
+  // proposta v1 (sem snapshot) não tem desconto. Mesma regra da cobrança.
+  const pixDiscountBps = pixDiscountBpsFor(
+    proposal.commercialTermsSnapshot,
+    paymentMethod,
+  );
+  const finalTotal =
+    applyDiscountBps(Math.round(basePaymentTotal * 100), pixDiscountBps) / 100;
   const hasDiscount = finalTotal !== basePaymentTotal;
   // Proposta com item avulso ADEMAIS do recorrente (Fase 9: mistura na mesma
   // proposta) — o cliente precisa ver essa cobrança extra ANTES de aceitar,
@@ -300,12 +350,14 @@ function ResponseScreen({
   message,
   accent,
   company,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   message: string;
   accent: "emerald" | "slate";
   company: CompanyInfoDTO;
+  action?: ReactNode;
 }) {
   const gradientClass =
     accent === "emerald"
@@ -323,6 +375,7 @@ function ResponseScreen({
       <p className="mt-4 max-w-sm text-base leading-7 text-slate-600">
         {message}
       </p>
+      {action}
       <div className="mt-10 w-full max-w-xs space-y-3 border-t border-slate-200 pt-6 text-sm text-slate-500">
         <p className="flex items-center justify-center gap-2.5">
           <MessageCircle className="h-4.5 w-4.5 text-blue-600" />

@@ -29,6 +29,18 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
   };
 });
 
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  // O aceite avulso agora envia a cobrança inicial na hora (FIX.12): nenhum
+  // teste alcança SMTP real.
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
+  };
+});
+
 import { prisma } from "@/lib/prisma";
 import type { Prisma, ProposalStatus } from "@prisma/client";
 import type { ProposalItem } from "./types";

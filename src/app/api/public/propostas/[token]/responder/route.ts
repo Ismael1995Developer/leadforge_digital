@@ -43,10 +43,13 @@ export async function POST(
 
     // `contractWarning` presente = aceite registrado, mas o contrato não pôde
     // ser gerado/enviado (cliente sem e-mail válido, falha no envio). O aceite
-    // NÃO é desfeito por isso — e, sem contrato assinado, nada é cobrado.
+    // NÃO é desfeito por isso. `next` diz o que o cliente faz em seguida:
+    // pagar (`/cobranca/<token>`), assinar (`/contrato/<token>`) ou nada. É
+    // derivado do estado real no servidor — repetir o aceite devolve o mesmo.
     return NextResponse.json({
       status: proposal.status,
       contractWarning: proposal.contractWarning,
+      next: proposal.nextStep ?? { kind: "NONE", url: null },
     });
   } catch (error) {
     return handleApiError(error);

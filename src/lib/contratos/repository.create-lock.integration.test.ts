@@ -313,12 +313,15 @@ describe("Aceite de Proposal recorrente — accept × accept concorrentes (PR9A,
       acceptOrDeclineProposal(shareToken, "ACCEPT", audit),
     ]);
 
-    // O claim de status (updateProposal) já garante que só uma das duas
-    // chamadas vence a transição — a outra rejeita com BadRequestError
-    // (transição inválida a partir do status já ACCEPTED). Isso continua
-    // sendo a PRIMEIRA garantia; contract-create é defesa adicional.
+    // O claim de status (updateProposal) garante que só UMA chamada vence a
+    // transição e roda os efeitos (contrato, e-mail, evento). FIX.12: a que
+    // perde a corrida NÃO é mais erro — aceite repetido devolve 200 com o mesmo
+    // próximo passo, sem regravar nem repetir nada.
     const fulfilled = results.filter((r) => r.status === "fulfilled");
-    expect(fulfilled).toHaveLength(1);
+    expect(fulfilled).toHaveLength(2);
+    for (const r of fulfilled) {
+      if (r.status === "fulfilled") expect(r.value.status).toBe("ACCEPTED");
+    }
 
     const final = await prisma.proposal.findUniqueOrThrow({
       where: { id: proposal.id },

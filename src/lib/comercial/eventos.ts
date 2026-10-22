@@ -147,6 +147,8 @@ export type CommercialEventType =
   | "client.functional_email_cleared"
   // Cobrança
   | "billing.released"
+  // FIX.12: cobrança inicial (setup/entrada) criada pelo aceite/assinatura.
+  | "billing.initial_charge_created"
   | "billing.blocked"
   | "billing.emitted"
   | "billing.emission_failed"

@@ -71,7 +71,6 @@ vi.mock("@/lib/email/sender", async (importOriginal) => {
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { computeFinalTotal } from "./status";
 import type { ProposalItem } from "./types";
 import { markPaid } from "@/lib/financeiro/repository";
 import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
@@ -185,7 +184,7 @@ afterEach(async () => {
 });
 
 describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
-  it("1. aceite normal: Proposal vira ACCEPTED, exatamente 1 Invoice inicial com valor via computeFinalTotal; Deal só vai pra WON depois do pagamento confirmado", async () => {
+  it("1. aceite normal: Proposal vira ACCEPTED, exatamente 1 Invoice inicial com valor sem desconto Pix (proposta v1); Deal só vai pra WON depois do pagamento confirmado", async () => {
     const { acceptOrDeclineProposal } = await import("./repository");
 
     const client = await createTestClient();
@@ -209,7 +208,7 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
       where: { proposalId: proposal.id },
     });
     expect(invoices).toHaveLength(1);
-    expect(Number(invoices[0].amount)).toBe(computeFinalTotal(1000, "pix"));
+    expect(Number(invoices[0].amount)).toBe(1000);
     expect(invoices[0].isInitialCharge).toBe(true);
 
     // ACCEPTED != WON (Client Activation/Conversion, Fase 9-PR2) — o aceite
@@ -354,16 +353,23 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
   });
 
   it("3. falha na criação da Invoice: Proposal fica ACCEPTED sem Invoice, mas retry posterior completa a cobrança", async () => {
-    vi.doMock("@/lib/financeiro/repository", async (importOriginal) => {
-      const actual =
-        await importOriginal<typeof import("@/lib/financeiro/repository")>();
-      return {
-        ...actual,
-        createInvoice: vi
-          .fn()
-          .mockRejectedValue(new Error("falha simulada na criação da fatura")),
-      };
-    });
+    vi.doMock(
+      "@/lib/propostas/initial-charge-invoice",
+      async (importOriginal) => {
+        const actual =
+          await importOriginal<
+            typeof import("@/lib/propostas/initial-charge-invoice")
+          >();
+        return {
+          ...actual,
+          createInitialChargeInvoicesTx: vi
+            .fn()
+            .mockRejectedValue(
+              new Error("falha simulada na criação da fatura"),
+            ),
+        };
+      },
+    );
     const { acceptOrDeclineProposal } = await import("./repository");
 
     const client = await createTestClient();
@@ -373,13 +379,20 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
       price: 750,
     });
 
-    await expect(
-      acceptOrDeclineProposal(proposal.shareToken as string, "ACCEPT", {
-        ip: "127.0.0.1",
-        userAgent: "vitest",
-        paymentMethod: "boleto",
-      }),
-    ).rejects.toThrow();
+    // FIX.12: o aceite NÃO falha por causa da cobrança — o cliente não é
+    // mandado aceitar de novo. A pendência fica registrada para o reparo.
+    const first = await acceptOrDeclineProposal(
+      proposal.shareToken as string,
+      "ACCEPT",
+      { ip: "127.0.0.1", userAgent: "vitest", paymentMethod: "boleto" },
+    );
+    expect(first.status).toBe("ACCEPTED");
+    expect(first.contractWarning).toMatch(/cobrança inicial/);
+    expect(first.nextStep?.kind).toBe("NONE");
+    const failureEvent = await prisma.commercialFlowEvent.findFirst({
+      where: { proposalId: proposal.id, type: "billing.emission_failed" },
+    });
+    expect(failureEvent).not.toBeNull();
 
     const proposalAfterFailure = await prisma.proposal.findUniqueOrThrow({
       where: { id: proposal.id },
@@ -395,7 +408,7 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
     // agora recupera: acceptOrDeclineProposal detecta ACCEPTED + avulso +
     // sem Invoice e completa só a fatura que faltou, sem lançar.
     vi.resetModules();
-    vi.doUnmock("@/lib/financeiro/repository");
+    vi.doUnmock("@/lib/propostas/initial-charge-invoice");
     const { acceptOrDeclineProposal: acceptRetry } = await import(
       "./repository"
     );
@@ -406,14 +419,15 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
       { ip: "127.0.0.1", userAgent: "vitest-retry", paymentMethod: "boleto" },
     );
     expect(retryResult.status).toBe("ACCEPTED");
+    // O repetido devolve o MESMO próximo passo: pagar a cobrança recém-criada.
+    expect(retryResult.nextStep?.kind).toBe("PAYMENT");
+    expect(retryResult.nextStep?.url).toMatch(/^\/cobranca\/[0-9a-f-]{36}$/);
 
     const invoicesAfterRetry = await prisma.invoice.findMany({
       where: { proposalId: proposal.id },
     });
     expect(invoicesAfterRetry).toHaveLength(1);
-    expect(Number(invoicesAfterRetry[0].amount)).toBe(
-      computeFinalTotal(750, "boleto"),
-    );
+    expect(Number(invoicesAfterRetry[0].amount)).toBe(750);
   });
 });
 

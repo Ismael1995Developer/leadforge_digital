@@ -6,6 +6,7 @@ import {
   markSentByShareToken,
 } from "@/lib/contratos/repository";
 import { getCompanyInfo } from "@/lib/empresa/repository";
+import { resolveNextStepForContract } from "@/lib/propostas/initial-charge-invoice";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,11 @@ export default async function PublicContractPage({ params }: Params) {
   }
 
   const company = await getCompanyInfo();
+  // Já assinado: no refresh/retorno pelo e-mail, mostra o CTA de pagamento.
+  const initialNext =
+    contract.status === "SIGNED"
+      ? await resolveNextStepForContract(contract).catch(() => null)
+      : null;
 
   return (
     <main className="min-h-screen bg-slate-100 px-3 py-5 sm:px-6 sm:py-8 print:bg-white print:p-0">
@@ -45,7 +51,12 @@ export default async function PublicContractPage({ params }: Params) {
           Contrato de prestação de serviços
         </p>
       </div>
-      <ContractSignature contract={contract} company={company} token={token} />
+      <ContractSignature
+        contract={contract}
+        company={company}
+        token={token}
+        initialNext={initialNext}
+      />
     </main>
   );
 }

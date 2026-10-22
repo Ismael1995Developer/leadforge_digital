@@ -2,6 +2,11 @@ import { z } from "zod";
 import { splitProposalAmounts } from "./status";
 import type { ProposalItem } from "./types";
 import {
+  assertDownPaymentFeasible,
+  distributeCents,
+  InitialChargeError,
+} from "./initial-charge";
+import {
   commercialTermsV2Schema,
   type CommercialTermsV2,
 } from "./commercial-terms";
@@ -92,19 +97,6 @@ function addSafe(a: number, b: number): number {
     );
   }
   return total;
-}
-
-/**
- * Divide centavos sem float. O resto é distribuído, um centavo por vez, das
- * primeiras para as últimas parcelas (R$100 / 3 = 33,34 + 33,33 + 33,33).
- */
-function distributeCents(totalCents: number, installments: number): number[] {
-  const base = Math.floor(totalCents / installments);
-  const remainder = totalCents % installments;
-  return Array.from(
-    { length: installments },
-    (_, index) => base + (index < remainder ? 1 : 0),
-  );
 }
 
 /** Planner puro: não usa Prisma, relógio nem conceitos do Mercado Pago. */
@@ -243,6 +235,21 @@ export function validateProposalBillingPlanState(
     throw new BillingPlanValidationError(
       parsed.error.issues[0]?.message ?? "Condições comerciais v2 inválidas",
     );
+  }
+
+  // Entrada (FIX.12): nunca negativa, nunca maior que o elegível, com prazo
+  // do saldo quando sobra saldo. Mesma regra do cálculo da cobrança.
+  try {
+    assertDownPaymentFeasible(
+      input.items,
+      input.discountPercent,
+      parsed.data.commercialTermsSnapshot,
+    );
+  } catch (error) {
+    if (error instanceof InitialChargeError) {
+      throw new BillingPlanValidationError(error.message);
+    }
+    throw error;
   }
 
   return planProposalBilling({

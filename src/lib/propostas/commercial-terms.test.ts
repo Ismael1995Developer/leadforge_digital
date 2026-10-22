@@ -15,7 +15,15 @@ const validTerms = () => ({
 
 describe("CommercialTerms v2", () => {
   it("faz parse do snapshot versionado completo", () => {
-    expect(parseCommercialTermsV2(validTerms())).toEqual(validTerms());
+    // A leitura normaliza o Pix: desconto ligado vira `discountEnabled: true`.
+    const expected = validTerms();
+    expect(parseCommercialTermsV2(validTerms())).toEqual({
+      ...expected,
+      paymentMethods: {
+        ...expected.paymentMethods,
+        pix: { enabled: true, discountEnabled: true, discountBps: 500 },
+      },
+    });
   });
 
   it.each([0, 13])(

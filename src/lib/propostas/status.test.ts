@@ -5,7 +5,6 @@ import {
   isAwaitingAcceptance,
   isExpired,
   minValidUntilAt,
-  computeFinalTotal,
   splitProposalAmounts,
   PROPOSAL_VALIDITY_DAYS,
 } from "./status";
@@ -170,26 +169,6 @@ describe("minValidUntilAt — condição SQL equivalente a isExpired", () => {
         "America/Sao_Paulo",
       ).toISOString(),
     ).toBe("2026-10-01T00:00:00.000Z");
-  });
-});
-
-describe("computeFinalTotal — desconto real de Pix (§14)", () => {
-  it("aplica 5% de desconto para pix", () => {
-    expect(computeFinalTotal(1000, "pix")).toBe(950);
-  });
-
-  it("não aplica desconto para outras formas de pagamento", () => {
-    expect(computeFinalTotal(1000, "credit_card")).toBe(1000);
-    expect(computeFinalTotal(1000, "boleto")).toBe(1000);
-  });
-
-  it("sem forma de pagamento informada, mantém o total cheio", () => {
-    expect(computeFinalTotal(1000, null)).toBe(1000);
-    expect(computeFinalTotal(1000, undefined)).toBe(1000);
-  });
-
-  it("arredonda para centavos", () => {
-    expect(computeFinalTotal(333.33, "pix")).toBeCloseTo(316.66, 2);
   });
 });
 

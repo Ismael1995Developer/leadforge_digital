@@ -26,7 +26,9 @@ export function CobrancaCheckout({
   payerName,
   payerPhone,
   payerAddress,
+  allowedMethods,
 }: {
+  allowedMethods?: string[];
   invoiceId: string;
   chargeToken: string;
   amount: number;
@@ -176,6 +178,7 @@ export function CobrancaCheckout({
           payerName={payerName ?? undefined}
           payerPhone={payerPhone ?? undefined}
           payerAddress={payerAddress ?? undefined}
+          allowedMethods={allowedMethods}
           onResult={setResult}
         />
       )}

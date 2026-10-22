@@ -8,12 +8,14 @@ import { PropostaForm } from "./PropostaForm";
 import {
   PROPOSAL_STATUS_LABELS,
   type ProposalDTO,
+  type ProposalPanelDTO,
 } from "@/lib/propostas/types";
 import { deriveCanonicalProposal } from "@/lib/propostas/proposal-selection";
 import type { SpaceConfig } from "@/lib/spaces/config";
 import type { ComercialTabStat } from "@/lib/comercial/types";
 import { fmtDate } from "@/lib/financeiro/format";
 import { PanelPage } from "@/components/panel/PanelPage";
+import { BillingStatusBadges } from "./BillingStatusBadges";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -75,7 +77,7 @@ export function PropostasList({
   onStatsChange?: (stats: ComercialTabStat[]) => void;
 }) {
   const router = useRouter();
-  const [proposals, setProposals] = useState<ProposalDTO[]>([]);
+  const [proposals, setProposals] = useState<ProposalPanelDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [showForm, setShowForm] = useState(false);
@@ -177,6 +179,7 @@ export function PropostasList({
                       >
                         {PROPOSAL_STATUS_LABELS[p.status]}
                       </span>
+                      <BillingStatusBadges billingStatus={p.billingStatus} />
                       {p.status === "EXPIRED" && p.validUntil && (
                         <span className="mt-1 block text-[11px] text-navy-100/40">
                           Válida até {fmtDate(p.validUntil)}

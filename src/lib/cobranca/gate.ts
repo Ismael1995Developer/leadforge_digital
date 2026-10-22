@@ -10,7 +10,7 @@
  *
  * Fora do escopo do portão: faturas sem `contractId`. É o caso da proposta
  * AVULSA (serviço sem recorrência), que por decisão de 2026-07-23 não gera
- * contrato e é cobrada em 24h a partir do aceite — esse fluxo segue como está.
+ * contrato e é cobrada já no aceite (cobrança inicial, vence em 3 dias; FIX.12).
  */
 
 import { prisma } from "@/lib/prisma";
@@ -19,6 +19,14 @@ import {
   canBillContract,
   contractBillingBlockReason,
 } from "@/lib/contratos/status";
+import { commercialTermsV2Schema } from "@/lib/propostas/commercial-terms";
+import { resolveRecurringAmountCents } from "@/lib/propostas/initial-charge";
+import { loadAcceptedBillingSnapshot } from "@/lib/propostas/initial-charge-invoice";
+import type { ProposalItem } from "@/lib/propostas/types";
+import {
+  allowedMethodsForCharge,
+  type ProposalPaymentMethod,
+} from "@/lib/propostas/payment-methods";
 
 export { canBillContract, contractBillingBlockReason };
 
@@ -278,4 +286,77 @@ export function estadoCobranca(
   if (invoice.status === "CANCELLED") return "CANCELADA";
   if (invoice.chargeError) return "ERRO";
   return invoice.chargeSentAt ? "EMITIDA" : "PENDENTE";
+}
+
+/**
+ * Métodos de pagamento que UMA fatura aceita. `null` = sem restrição (fatura
+ * sem proposta). Para fatura de proposta: os métodos habilitados no snapshot
+ * comercial; e, quando é a cobrança inicial/saldo emitida COM desconto Pix
+ * (cliente escolheu Pix no aceite), só o Pix — o desconto vale somente para
+ * Pix (D6). O servidor é a autoridade: o checkout só esconde o que ele recusa.
+ */
+export async function resolveInvoiceAllowedMethods(
+  invoiceId: string,
+): Promise<ProposalPaymentMethod[] | null> {
+  const inv = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: {
+      tenantId: true,
+      space: true,
+      proposalId: true,
+      isInitialCharge: true,
+      lineType: true,
+      recurring: true,
+      amount: true,
+    },
+  });
+  if (!inv?.proposalId) return null;
+  const proposal = await prisma.proposal.findFirst({
+    where: { id: inv.proposalId, tenantId: inv.tenantId, space: inv.space },
+    select: {
+      id: true,
+      tenantId: true,
+      acceptedVersion: true,
+      items: true,
+      discount: true,
+      paymentMethod: true,
+      commercialTermsSnapshot: true,
+      setupInstallmentCount: true,
+      setupInstallmentCadenceMonths: true,
+    },
+  });
+  if (!proposal) return null;
+  const terms =
+    proposal.commercialTermsSnapshot == null
+      ? null
+      : (commercialTermsV2Schema.safeParse(proposal.commercialTermsSnapshot)
+          .data ?? null);
+
+  // O desconto Pix está EMBUTIDO no valor desta fatura? Setup/entrada/parcelas
+  // (não recorrentes) nascem com o desconto quando o Pix foi o escolhido no
+  // aceite. Na mensalidade só a 1ª ocorrência (semente) é descontada, e só
+  // quando o valor dela ficou abaixo do cheio; as demais ocorrências, nunca.
+  let discountEmbedded = false;
+  if (inv.lineType === "SETUP" && !inv.recurring) {
+    discountEmbedded = proposal.paymentMethod === "pix";
+  } else if (inv.lineType === "RECURRING_FEE" && inv.isInitialCharge) {
+    const snapshot = await loadAcceptedBillingSnapshot({
+      id: proposal.id,
+      tenantId: proposal.tenantId,
+      acceptedVersion: proposal.acceptedVersion,
+      items: Array.isArray(proposal.items)
+        ? (proposal.items as unknown as ProposalItem[])
+        : [],
+      discount: proposal.discount == null ? null : Number(proposal.discount),
+      commercialTermsSnapshot: terms,
+      setupInstallmentCount: proposal.setupInstallmentCount,
+      setupInstallmentCadenceMonths: proposal.setupInstallmentCadenceMonths,
+    });
+    const fullCents = resolveRecurringAmountCents(snapshot, null);
+    discountEmbedded = Math.round(Number(inv.amount) * 100) < fullCents;
+  }
+  return allowedMethodsForCharge(
+    terms,
+    discountEmbedded ? proposal.paymentMethod : null,
+  );
 }

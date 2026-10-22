@@ -43,6 +43,7 @@ export default async function CobrancaPage({ params }: Params) {
     clientAddress,
     company,
     brandName,
+    allowedMethods,
   } = view;
   const paid = invoice.status === "PAID";
   const cancelled = invoice.status === "CANCELLED";
@@ -114,6 +115,7 @@ export default async function CobrancaPage({ params }: Params) {
                 payerName={clientName}
                 payerPhone={clientPhone}
                 payerAddress={clientAddress}
+                allowedMethods={allowedMethods}
               />
             )}
           </div>

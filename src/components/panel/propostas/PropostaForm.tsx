@@ -11,6 +11,14 @@ import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
 import { splitProposalAmounts } from "@/lib/propostas/status";
 import { planProposalBilling } from "@/lib/propostas/billing-plan";
 import {
+  activePixDiscountBps,
+  isPixDiscountActive,
+} from "@/lib/propostas/commercial-terms";
+import {
+  buildDownPaymentFromForm,
+  downPaymentToForm,
+} from "@/lib/propostas/down-payment-input";
+import {
   RECURRING_CADENCE_LABELS,
   RECURRING_CADENCE_MONTHS,
 } from "@/lib/propostas/commercial-display";
@@ -58,6 +66,10 @@ interface FormValues {
   creditCardEnabled: boolean;
   creditCardMaxInstallments: string;
   boletoEnabled: boolean;
+  /** Entrada sobre o setup/avulso (FIX.12): valor em reais ou percentual. */
+  downPaymentMode: "NONE" | "FIXED" | "PERCENTAGE";
+  downPaymentValue: string;
+  downPaymentBalanceDueDays: string;
 }
 
 const EMPTY: FormValues = {
@@ -80,6 +92,9 @@ const EMPTY: FormValues = {
   creditCardEnabled: true,
   creditCardMaxInstallments: "12",
   boletoEnabled: true,
+  downPaymentMode: "NONE",
+  downPaymentValue: "",
+  downPaymentBalanceDueDays: "",
 };
 
 function dtoToForm(p: ProposalDTO): FormValues {
@@ -98,10 +113,11 @@ function dtoToForm(p: ProposalDTO): FormValues {
     setupInstallmentCount: String(p.setupInstallmentCount ?? 3),
     setupInstallmentCadenceMonths: String(p.setupInstallmentCadenceMonths ?? 1),
     pixEnabled: p.commercialTermsSnapshot?.paymentMethods.pix.enabled ?? true,
-    pixDiscountEnabled:
-      (p.commercialTermsSnapshot?.paymentMethods.pix.discountBps ?? 0) > 0,
+    // Reabrir a edição respeita a configuração salva: caixa desligada continua
+    // desligada (a regra é `isPixDiscountActive`, não um bps residual).
+    pixDiscountEnabled: isPixDiscountActive(p.commercialTermsSnapshot),
     pixDiscountPercent: String(
-      (p.commercialTermsSnapshot?.paymentMethods.pix.discountBps ?? 500) / 100,
+      (activePixDiscountBps(p.commercialTermsSnapshot) || 500) / 100,
     ),
     creditCardEnabled:
       p.commercialTermsSnapshot?.paymentMethods.creditCard.enabled ?? true,
@@ -111,6 +127,27 @@ function dtoToForm(p: ProposalDTO): FormValues {
     ),
     boletoEnabled:
       p.commercialTermsSnapshot?.paymentMethods.boleto.enabled ?? true,
+    downPaymentMode: downPaymentToForm(p.commercialTermsSnapshot?.downPayment)
+      .mode,
+    downPaymentValue: downPaymentToForm(p.commercialTermsSnapshot?.downPayment)
+      .value,
+    downPaymentBalanceDueDays: downPaymentToForm(
+      p.commercialTermsSnapshot?.downPayment,
+    ).balanceDueDays,
+  };
+}
+
+/**
+ * Pix do snapshot: desconto ligado só com a caixa marcada e percentual válido
+ * (> 0); desligado grava `discountEnabled: false` e `discountBps: 0`.
+ */
+function pixTerms(enabled: boolean, discountOn: boolean, percent: number) {
+  const bps = Math.round(percent * 100);
+  const active = enabled && discountOn && Number.isFinite(bps) && bps > 0;
+  return {
+    enabled,
+    discountEnabled: active,
+    discountBps: active ? bps : 0,
   };
 }
 
@@ -411,28 +448,31 @@ export function PropostaForm({
   const creditCardEnabled = watch("creditCardEnabled");
   const creditCardMaxInstallments = Number(watch("creditCardMaxInstallments"));
   const boletoEnabled = watch("boletoEnabled");
+  const downPaymentMode = watch("downPaymentMode");
+  const downPaymentValue = watch("downPaymentValue");
+  const downPaymentBalanceDueDays = watch("downPaymentBalanceDueDays");
 
   const commercialTerms = useMemo(
     () => ({
       version: 2 as const,
       paymentMethods: {
-        pix: {
-          enabled: pixEnabled,
-          discountBps:
-            pixEnabled &&
-            pixDiscountEnabled &&
-            Number.isFinite(pixDiscountPercent)
-              ? Math.round(pixDiscountPercent * 100)
-              : 0,
-        },
+        pix: pixTerms(pixEnabled, pixDiscountEnabled, pixDiscountPercent),
         creditCard: {
           enabled: creditCardEnabled,
           maxInstallments: creditCardMaxInstallments,
         },
         boleto: { enabled: boletoEnabled },
       },
+      downPayment: buildDownPaymentFromForm(
+        downPaymentMode,
+        downPaymentValue,
+        downPaymentBalanceDueDays,
+      ),
     }),
     [
+      downPaymentBalanceDueDays,
+      downPaymentMode,
+      downPaymentValue,
       boletoEnabled,
       creditCardEnabled,
       creditCardMaxInstallments,
@@ -503,6 +543,9 @@ export function PropostaForm({
       creditCardEnabled: allowCreditCard,
       creditCardMaxInstallments: cardInstallments,
       boletoEnabled: allowBoleto,
+      downPaymentMode: dpMode,
+      downPaymentValue: dpValue,
+      downPaymentBalanceDueDays: dpDays,
       ...baseValues
     } = values;
     const setupUpfront =
@@ -531,19 +574,14 @@ export function PropostaForm({
             commercialTermsSnapshot: {
               version: 2 as const,
               paymentMethods: {
-                pix: {
-                  enabled: allowPix,
-                  discountBps:
-                    allowPix && allowPixDiscount
-                      ? Math.round(Number(pixDiscount) * 100)
-                      : 0,
-                },
+                pix: pixTerms(allowPix, allowPixDiscount, Number(pixDiscount)),
                 creditCard: {
                   enabled: allowCreditCard,
                   maxInstallments: Number(cardInstallments),
                 },
                 boleto: { enabled: allowBoleto },
               },
+              downPayment: buildDownPaymentFromForm(dpMode, dpValue, dpDays),
             },
           }
         : {}),
@@ -1154,6 +1192,67 @@ export function PropostaForm({
               <label className="flex items-center gap-2 rounded-xl border border-white/10 p-3 text-sm font-semibold text-white">
                 <input type="checkbox" {...register("boletoEnabled")} /> Boleto
               </label>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/10 p-3">
+            <p className="text-sm font-semibold text-white">Entrada</p>
+            <p className="mt-1 text-[11px] text-navy-100/40">
+              Cobrada primeiro sobre o setup/avulso; o saldo vira uma segunda
+              cobrança. O valor final é calculado no servidor.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className={labelCls} htmlFor="downPaymentMode">
+                  Tipo de entrada
+                </label>
+                <select
+                  id="downPaymentMode"
+                  className={inputCls}
+                  {...register("downPaymentMode")}
+                >
+                  <option value="NONE" className="bg-navy-950">
+                    Sem entrada
+                  </option>
+                  <option value="FIXED" className="bg-navy-950">
+                    Valor fixo (R$)
+                  </option>
+                  <option value="PERCENTAGE" className="bg-navy-950">
+                    Percentual (%)
+                  </option>
+                </select>
+              </div>
+              {downPaymentMode !== "NONE" ? (
+                <>
+                  <div>
+                    <label className={labelCls} htmlFor="downPaymentValue">
+                      {downPaymentMode === "FIXED"
+                        ? "Valor da entrada (R$)"
+                        : "Percentual da entrada (%)"}
+                    </label>
+                    <input
+                      id="downPaymentValue"
+                      inputMode="decimal"
+                      className={inputCls}
+                      {...register("downPaymentValue")}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={labelCls}
+                      htmlFor="downPaymentBalanceDueDays"
+                    >
+                      Saldo vence em (dias)
+                    </label>
+                    <input
+                      id="downPaymentBalanceDueDays"
+                      inputMode="numeric"
+                      className={inputCls}
+                      {...register("downPaymentBalanceDueDays")}
+                    />
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
 

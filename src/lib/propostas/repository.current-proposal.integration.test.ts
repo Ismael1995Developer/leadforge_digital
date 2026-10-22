@@ -13,7 +13,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/spaces/server", async (importOriginal) => {
@@ -22,6 +22,18 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
     ...actual,
     getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
     getActiveSpace: vi.fn().mockResolvedValue({ id: "marketing" }),
+  };
+});
+
+vi.mock("@/lib/email/sender", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+  // O aceite avulso agora envia a cobrança inicial na hora (FIX.12): nenhum
+  // teste alcança SMTP real.
+  return {
+    ...actual,
+    sendEmail: vi
+      .fn()
+      .mockResolvedValue({ success: false, error: "sem SMTP em teste" }),
   };
 });
 
@@ -97,6 +109,17 @@ async function createCatalogService(tenantId: string, space: string) {
   serviceIds.push(service.id);
   return service;
 }
+
+// `vi.restoreAllMocks()` (abaixo) zera as implementações de vi.fn(): sem
+// reaplicar, `getActiveSpaceId` devolvia undefined a partir do 2º teste e o
+// evento `deal.proposal_generated` era gravado sem `space` (ruído de log).
+beforeEach(async () => {
+  const spaces = await import("@/lib/spaces/server");
+  vi.mocked(spaces.getActiveSpaceId).mockResolvedValue("marketing");
+  vi.mocked(spaces.getActiveSpace).mockResolvedValue({
+    id: "marketing",
+  } as never);
+});
 
 afterEach(async () => {
   // Rede de segurança: garante que nenhum mock de outro teste (ex.: os

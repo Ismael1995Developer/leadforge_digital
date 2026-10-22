@@ -12,7 +12,11 @@ import { z } from "zod";
 import { getClientIp, handleApiError } from "@/lib/api";
 import { logCritical } from "@/lib/observability/logger";
 import { rateLimit } from "@/lib/rate-limit";
-import { resolveInvoiceCheckout } from "@/lib/cobranca/gate";
+import {
+  resolveInvoiceAllowedMethods,
+  resolveInvoiceCheckout,
+} from "@/lib/cobranca/gate";
+import { paymentTypeToMethod } from "@/lib/propostas/payment-methods";
 import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
 import {
   gateway,
@@ -120,6 +124,18 @@ export async function POST(req: NextRequest) {
         );
       }
       const invoice = invoiceCheckout.invoice;
+      // Método de pagamento: só o que a proposta aceita habilita; Pix com
+      // desconto só quita no Pix (D6). O valor cobrado é sempre o da Invoice.
+      const allowedMethods = await resolveInvoiceAllowedMethods(invoice.id);
+      if (allowedMethods) {
+        const method = paymentTypeToMethod(parsed.data.paymentType);
+        if (!method || !allowedMethods.includes(method)) {
+          return NextResponse.json(
+            { error: "Forma de pagamento não disponível para esta cobrança." },
+            { status: 400 },
+          );
+        }
+      }
       input.amount = invoice.amount;
       input.description = invoice.description;
       input.tenantId = invoice.tenantId;

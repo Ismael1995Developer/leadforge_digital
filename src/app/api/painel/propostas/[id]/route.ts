@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import {
-  getProposal,
+  getProposalWithBillingStatus,
   updateProposal,
   softDeleteProposal,
 } from "@/lib/propostas/repository";
@@ -17,7 +17,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   try {
     await requireAuth();
     const { id } = await params;
-    const proposal = await getProposal(id);
+    const proposal = await getProposalWithBillingStatus(id);
     if (!proposal) throw new NotFoundError("Proposta não encontrada");
     return NextResponse.json({ proposal });
   } catch (error) {

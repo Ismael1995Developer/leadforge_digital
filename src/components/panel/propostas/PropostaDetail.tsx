@@ -1,5 +1,6 @@
 "use client";
 
+import { BillingStatusBadges } from "./BillingStatusBadges";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -298,6 +299,7 @@ export function PropostaDetail({
               </option>
             ))}
           </select>
+          <BillingStatusBadges billingStatus={proposal.billingStatus} />
           {(proposal.status === "DRAFT" ||
             proposal.status === "SENT" ||
             proposal.status === "VIEWED") && (

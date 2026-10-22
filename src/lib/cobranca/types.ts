@@ -36,14 +36,17 @@ export interface CobrancaView {
   company: CompanyInfoDTO;
   /** Nome do negócio (espaço) que está cobrando — cabeçalho da página/e-mail. */
   brandName: string;
+  /**
+   * Métodos que esta cobrança aceita, derivados do snapshot da proposta aceita
+   * (Pix com desconto só quita no Pix). Ausente = sem restrição de proposta.
+   */
+  allowedMethods?: ("pix" | "credit_card" | "debit_card" | "boleto")[];
 }
 
 export interface BillingCycleResult {
   space: string;
   charged: number;
   blocked: number;
-  /** Cobranças avulsas de 24h que venceram sem pagamento (proposta → Expirada). */
-  expired: number;
   /** Faturas puladas porque o contrato ainda não está assinado (não é erro). */
   blockedByContract: number;
 }

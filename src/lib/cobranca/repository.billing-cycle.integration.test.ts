@@ -36,11 +36,6 @@ vi.mock("@/lib/email/sender", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/sender")>();
   return { ...actual, sendEmail: vi.fn() };
 });
-vi.mock("@/lib/propostas/repository", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/lib/propostas/repository")>();
-  return { ...actual, getProposal: vi.fn(actual.getProposal) };
-});
 vi.mock("@/lib/observability/logger", () => ({
   logWarn: vi.fn(),
   logCritical: vi.fn(),
@@ -49,7 +44,6 @@ vi.mock("@/lib/observability/logger", () => ({
 import { prisma } from "@/lib/prisma";
 import type { SpaceId } from "@/lib/spaces/config";
 import { sendEmail } from "@/lib/email/sender";
-import { getProposal } from "@/lib/propostas/repository";
 import { logWarn } from "@/lib/observability/logger";
 import { runBillingCycle, CHARGE_LEAD_DAYS } from "./repository";
 
@@ -57,7 +51,6 @@ const TENANT_ID = "leadforge";
 const SPACE: SpaceId = "marketing";
 
 const sendEmailMock = sendEmail as unknown as ReturnType<typeof vi.fn>;
-const getProposalMock = getProposal as unknown as ReturnType<typeof vi.fn>;
 const logWarnMock = logWarn as unknown as ReturnType<typeof vi.fn>;
 
 const createdInvoiceIds: string[] = [];
@@ -99,28 +92,58 @@ async function createChargeableInvoice(clientId: string) {
   return inv;
 }
 
-async function createStaleAvulsoCharge(proposalId: string) {
+const createdProposalIds: string[] = [];
+
+/** Proposta avulsa ACEITA + cobrança inicial já VENCIDA (D3: vencer não muda a proposta). */
+async function createOverdueInitialCharge(clientId: string) {
+  const proposal = await prisma.proposal.create({
+    data: {
+      tenantId: TENANT_ID,
+      space: SPACE,
+      clientId,
+      title: `Proposta vencida de teste ${randomUUID()}`,
+      status: "ACCEPTED",
+      items: [
+        {
+          kind: "service",
+          refId: randomUUID(),
+          name: "Serviço de teste",
+          price: 150,
+          billingType: "ONE_TIME",
+        },
+      ],
+      total: 150,
+    },
+  });
+  createdProposalIds.push(proposal.id);
   const inv = await prisma.invoice.create({
     data: {
       tenantId: TENANT_ID,
       space: SPACE,
+      clientId,
       type: "RECEIVABLE",
-      description: `Cobrança avulsa vencida de teste ${randomUUID()}`,
+      description: `Cobrança inicial vencida de teste ${randomUUID()}`,
       amount: 150,
       dueDate: daysFromNow(-1),
       status: "PENDING",
-      proposalId,
+      proposalId: proposal.id,
+      lineType: "SETUP",
+      isInitialCharge: true,
     },
   });
   createdInvoiceIds.push(inv.id);
-  return inv;
+  return { proposal, inv };
 }
 
 afterEach(async () => {
   const invoiceIds = createdInvoiceIds.splice(0);
   const clientIds = createdClientIds.splice(0);
+  const proposalIds = createdProposalIds.splice(0);
   if (invoiceIds.length) {
     await prisma.invoice.deleteMany({ where: { id: { in: invoiceIds } } });
+  }
+  if (proposalIds.length) {
+    await prisma.proposal.deleteMany({ where: { id: { in: proposalIds } } });
   }
   for (const clientId of clientIds) {
     await prisma.client.delete({ where: { id: clientId } }).catch(() => {});
@@ -191,41 +214,22 @@ describe("runBillingCycle — envio de cobrança (Fase 7.9E)", () => {
   });
 });
 
-describe("runBillingCycle — expiração de cobrança avulsa (Fase 7.9E)", () => {
-  it("4. getProposal lança → 1 WARN (não havia nenhum log neste caminho antes), fatura não é cancelada", async () => {
-    const proposalId = randomUUID();
-    const inv = await createStaleAvulsoCharge(proposalId);
-    // `mockImplementation` (não `...Once`) filtrando pelo proposalId desta
-    // fatura: outras cobranças avulsas vencidas de testes concorrentes
-    // (mesmo Postgres de dev) também passam por `getProposal` neste mesmo
-    // `runBillingCycle` — um `...Once` cru pode "roubar" a falha simulada
-    // pra uma delas em vez desta, dependendo da ordem de iteração.
-    const realGetProposal = await vi.importActual<
-      typeof import("@/lib/propostas/repository")
-    >("@/lib/propostas/repository");
-    getProposalMock.mockImplementation(async (id: string, space?: SpaceId) => {
-      if (id === proposalId) {
-        throw new Error("falha simulada no banco");
-      }
-      return realGetProposal.getProposal(id, space);
-    });
+describe("runBillingCycle — fatura vencida NÃO desfaz o aceite (FIX.12, D3)", () => {
+  it("4. cobrança inicial vencida: a fatura segue PENDING (inadimplência) e a proposta segue ACCEPTED", async () => {
+    const client = await createTestClient();
+    const { proposal, inv } = await createOverdueInitialCharge(client.id);
+    sendEmailMock.mockResolvedValue({ success: true });
 
     await runBillingCycle(SPACE);
 
-    const after = await prisma.invoice.findUniqueOrThrow({
+    const invoiceAfter = await prisma.invoice.findUniqueOrThrow({
       where: { id: inv.id },
     });
-    expect(after.status).toBe("PENDING");
-
-    const calls = warnCallsFor(inv.id);
-    expect(calls).toHaveLength(1);
-    const input = calls[0][0];
-    expect(input.scope).toBe("financeiro");
-    expect(input.action).toBe("billing-cycle");
-    expect(input.metadata).toMatchObject({
-      invoiceId: inv.id,
-      proposalId,
+    expect(invoiceAfter.status).toBe("PENDING");
+    const proposalAfter = await prisma.proposal.findUniqueOrThrow({
+      where: { id: proposal.id },
     });
+    expect(proposalAfter.status).toBe("ACCEPTED");
   });
 
   it("5. nunca envia e-mail/nome de cliente/token ao logger — só IDs", async () => {

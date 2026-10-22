@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PropostaDetail } from "@/components/panel/propostas/PropostaDetail";
 import {
-  getProposal,
+  getProposalWithBillingStatus,
   buildProposalText,
   ensureProposalShareToken,
 } from "@/lib/propostas/repository";
@@ -18,7 +18,7 @@ export default async function PropostaDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const proposal = await getProposal(id);
+  const proposal = await getProposalWithBillingStatus(id);
 
   if (!proposal) {
     return (
@@ -35,7 +35,11 @@ export default async function PropostaDetailPage({
     );
   }
 
-  const shareableProposal = await ensureProposalShareToken(proposal.id);
+  const shareableProposal = {
+    ...(await ensureProposalShareToken(proposal.id)),
+    // ensureProposalShareToken relê a linha e perderia a situação da cobrança.
+    billingStatus: proposal.billingStatus,
+  };
   const [company, strategicClients] = await Promise.all([
     getCompanyInfo(),
     getStrategicClients(),

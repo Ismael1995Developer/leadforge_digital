@@ -9,6 +9,10 @@ import {
   markExpiredIfPastDue,
 } from "@/lib/propostas/repository";
 import { getCompanyInfo } from "@/lib/empresa/repository";
+import {
+  initialChargeRepairNeeded,
+  resolveProposalNextStep,
+} from "@/lib/propostas/initial-charge-invoice";
 import { getStrategicClients } from "@/lib/clientes/repository";
 import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
 
@@ -72,6 +76,13 @@ export default async function PublicProposalPage({ params }: Params) {
       ? getClientLogoForEmbedding(proposal.clientId)
       : Promise.resolve(null),
   ]);
+  // Já aceita: no refresh/retorno, o CTA correto (pagar ou assinar).
+  // GET é só leitura: se o aceite ficou sem cobrança, o cliente-side pede o
+  // reparo por POST idempotente (o mesmo aceite repetido).
+  const needsRepair = await initialChargeRepairNeeded(proposal).catch(
+    () => false,
+  );
+  const initialNext = await resolveProposalNextStep(proposal).catch(() => null);
   const clientLogoUrl =
     proposal.clientId && clientLogo
       ? `/api/public/clientes/${proposal.clientId}/logo`
@@ -94,6 +105,8 @@ export default async function PublicProposalPage({ params }: Params) {
         token={token}
         strategicClients={strategicClients}
         clientLogoUrl={clientLogoUrl}
+        initialNext={initialNext}
+        needsRepair={needsRepair}
       />
     </main>
   );

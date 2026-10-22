@@ -65,6 +65,12 @@ interface CheckoutBrickProps {
     city?: string;
     state?: string;
   };
+  /**
+   * Métodos que esta cobrança aceita (pix, credit_card, debit_card, boleto).
+   * Ausente = todos. A restrição de verdade é do servidor; aqui só se esconde
+   * o que ele recusaria (ex.: fatura com desconto Pix só quita no Pix).
+   */
+  allowedMethods?: string[];
   onResult?: (result: CheckoutResult) => void;
 }
 
@@ -203,8 +209,15 @@ export function CheckoutBrick({
   payerName,
   payerPhone,
   payerAddress: payerAddressProp,
+  allowedMethods,
   onResult,
 }: CheckoutBrickProps) {
+  const allows = (m: string) => !allowedMethods || allowedMethods.includes(m);
+  const showPix = allows("pix");
+  const showCard = allows("credit_card");
+  const showDebit = allows("debit_card");
+  const showTicket = allows("boleto");
+  const showBrick = showCard || showDebit || showTicket;
   const [ready, setReady] = useState(false);
   const [pixEmail, setPixEmail] = useState("");
   const [pixLoading, setPixLoading] = useState(false);
@@ -326,50 +339,54 @@ export function CheckoutBrick({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
-            <Zap className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-sm font-semibold text-navy-950">Pix</p>
-            <p className="text-xs text-slate-600">
-              Aprovação em instantes — gera o QR code na hora
-            </p>
+      {showPix && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+              <Zap className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-navy-950">Pix</p>
+              <p className="text-xs text-slate-600">
+                Aprovação em instantes — gera o QR code na hora
+              </p>
+            </div>
           </div>
-        </div>
 
-        {!payerEmail && (
-          <input
-            type="email"
-            value={pixEmail}
-            onChange={(e) => setPixEmail(e.target.value)}
-            placeholder="seu@email.com"
-            className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none"
-          />
-        )}
-        {pixError && <p className="mt-2 text-xs text-red-600">{pixError}</p>}
-
-        <button
-          type="button"
-          onClick={handlePixClick}
-          disabled={pixLoading}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-600 disabled:opacity-60"
-        >
-          {pixLoading ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Zap className="h-4 w-4" />
+          {!payerEmail && (
+            <input
+              type="email"
+              value={pixEmail}
+              onChange={(e) => setPixEmail(e.target.value)}
+              placeholder="seu@email.com"
+              className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-400 focus:outline-none"
+            />
           )}
-          {pixLoading ? "Gerando Pix..." : "Pagar com Pix"}
-        </button>
-      </div>
+          {pixError && <p className="mt-2 text-xs text-red-600">{pixError}</p>}
 
-      <p className="text-center text-xs uppercase tracking-wide text-slate-400">
-        ou pague com cartão / boleto
-      </p>
+          <button
+            type="button"
+            onClick={handlePixClick}
+            disabled={pixLoading}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-600 disabled:opacity-60"
+          >
+            {pixLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Zap className="h-4 w-4" />
+            )}
+            {pixLoading ? "Gerando Pix..." : "Pagar com Pix"}
+          </button>
+        </div>
+      )}
 
-      {!PUBLIC_KEY ? (
+      {showPix && showBrick && (
+        <p className="text-center text-xs uppercase tracking-wide text-slate-400">
+          ou pague com cartão / boleto
+        </p>
+      )}
+
+      {!showBrick ? null : !PUBLIC_KEY ? (
         <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
           Cartão/boleto indisponível: chave pública do Mercado Pago não
           configurada (NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY). O Pix acima continua
@@ -397,9 +414,11 @@ export function CheckoutBrick({
           }}
           customization={{
             paymentMethods: {
-              creditCard: "all",
-              debitCard: "all",
-              ticket: "all", // Boleto (via API Orders → payment_method type "ticket")
+              // Lista vazia = método escondido (cobrança que não o aceita).
+              creditCard: showCard ? "all" : [],
+              debitCard: showDebit ? "all" : [],
+              // Boleto (via API Orders → payment_method type "ticket")
+              ticket: showTicket ? "all" : [],
               maxInstallments: 12,
             },
           }}

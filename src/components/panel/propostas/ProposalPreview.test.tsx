@@ -201,6 +201,8 @@ describe("ProposalPreview — múltiplos itens (Fase 9)", () => {
     expect(screen.getByText("Pix (5% de desconto)")).toBeInTheDocument();
     expect(screen.getByText("Cartão de crédito (até 6x)")).toBeInTheDocument();
     expect(screen.queryByText("Boleto")).not.toBeInTheDocument();
-    expect(screen.queryByText(/5% off/)).not.toBeInTheDocument();
+    // Desconto Pix ativo no snapshot: a linha promocional aparece (valor do snapshot).
+    expect(screen.getByText(/Pix: R\$\s?\d/)).toBeInTheDocument();
+    expect(screen.getByText(/5% off/)).toBeInTheDocument();
   });
 });

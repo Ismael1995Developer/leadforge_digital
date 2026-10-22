@@ -7,6 +7,7 @@ import type { CommercialTermsV2 } from "./commercial-terms";
 import type { BillingPlanV2 } from "./billing-plan";
 
 export type { ProposalStatus };
+import type { ProposalBillingStatus } from "./billing-status";
 
 export const PROPOSAL_STATUSES: ProposalStatus[] = [
   "DRAFT",
@@ -155,6 +156,15 @@ export interface ProposalDTO
    * histórico completo fica na trilha (CommercialFlowEvent).
    */
   contractWarning?: string;
+  /**
+   * Próximo passo do cliente após o aceite (pagar, assinar o contrato ou
+   * nada). Só na resposta do aceite — derivado do estado real, não persistido.
+   * `url` é caminho relativo com token público, nunca id interno.
+   */
+  nextStep?: {
+    kind: "PAYMENT" | "SIGN_CONTRACT" | "NONE";
+    url: string | null;
+  };
 }
 
 /**
@@ -170,6 +180,11 @@ export interface ProposalDTO
  */
 export interface ProposalPanelDTO extends ProposalDTO {
   clientEmail: string | null;
+  /**
+   * Cobrança inicial (da Invoice existente) e assinatura do contrato — só em
+   * propostas ACEITAS/CONCLUÍDAS (FIX.12). Nunca no DTO público.
+   */
+  billingStatus?: ProposalBillingStatus;
 }
 
 /**

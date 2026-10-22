@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import { ProposalResponse } from "./ProposalResponse";
 import type { ProposalDTO, ProposalItem } from "@/lib/propostas/types";
 import type { CompanyInfoDTO } from "@/lib/empresa/types";
@@ -137,5 +137,133 @@ describe("ProposalResponse — resumo antes do aceite (Fase 9)", () => {
     expect(
       screen.queryByText(/de implanta[cç][aã]o\/avulso/),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ProposalResponse — aceite sem cobrança (reparo por POST, GET só leitura)", () => {
+  const items: ProposalItem[] = [
+    {
+      kind: "service",
+      refId: "site",
+      name: "Site",
+      price: 900,
+      billingType: "ONE_TIME",
+    },
+  ];
+  const TOKEN = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+  it("needsRepair: repete o aceite (POST idempotente) e mostra o botão de pagamento, sem redirecionar sozinho", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "ACCEPTED",
+        next: { kind: "PAYMENT", url: `/cobranca/${TOKEN}` },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <ProposalResponse
+        proposal={{ ...baseProposal(items, 900), status: "ACCEPTED" }}
+        company={COMPANY}
+        token="token-1"
+        needsRepair
+      />,
+    );
+    const link = await screen.findByRole("link", {
+      name: "Ir para o pagamento",
+    });
+    expect(link).toHaveAttribute("href", `/cobranca/${TOKEN}`);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "/api/public/propostas/token-1/responder",
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      action: "ACCEPT",
+      version: 1,
+    });
+  });
+
+  it("sem needsRepair: nenhuma requisição é feita ao abrir a página (leitura pura)", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <ProposalResponse
+        proposal={{ ...baseProposal(items, 900), status: "ACCEPTED" }}
+        company={COMPANY}
+        token="token-1"
+        initialNext={{ kind: "PAYMENT", url: `/cobranca/${TOKEN}` }}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Ir para o pagamento" }),
+      ).toBeInTheDocument(),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalResponse — desconto Pix só com a configuração explícita ativa", () => {
+  const items: ProposalItem[] = [
+    {
+      kind: "service",
+      refId: "svc",
+      name: "Serviço de R$ 50",
+      price: 50,
+      billingType: "ONE_TIME",
+    },
+  ];
+  const v2 = (pix: { discountBps: number; discountEnabled?: boolean }) => ({
+    ...baseProposal(items, 50),
+    billingPlanVersion: 2,
+    contractTermMonths: 3,
+    recurringCadenceMonths: 1,
+    setupInstallmentCount: 1,
+    setupInstallmentCadenceMonths: 1,
+    commercialTermsSnapshot: {
+      version: 2 as const,
+      paymentMethods: {
+        pix: { enabled: true, ...pix },
+        creditCard: { enabled: true, maxInstallments: 12 },
+        boleto: { enabled: true },
+      },
+    },
+  });
+
+  it("flag desligada (bps residual): sem 'de desconto' no método e sem valor promocional", () => {
+    render(
+      <ProposalResponse
+        proposal={v2({ discountEnabled: false, discountBps: 500 })}
+        company={COMPANY}
+        token="token-1"
+      />,
+    );
+    expect(screen.queryByText(/de desconto/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/% off/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/47,50/)).not.toBeInTheDocument();
+  });
+
+  it("proposta v1: nenhum desconto Pix anunciado", () => {
+    render(
+      <ProposalResponse
+        proposal={baseProposal(items, 50)}
+        company={COMPANY}
+        token="token-1"
+      />,
+    );
+    expect(screen.queryByText(/5% de desconto/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/% off/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/47,50/)).not.toBeInTheDocument();
+  });
+
+  it("flag ligada + 500 bps: o método Pix anuncia 5% de desconto", () => {
+    render(
+      <ProposalResponse
+        proposal={v2({ discountEnabled: true, discountBps: 500 })}
+        company={COMPANY}
+        token="token-1"
+      />,
+    );
+    expect(screen.getAllByText(/5% de desconto/).length).toBeGreaterThan(0);
   });
 });

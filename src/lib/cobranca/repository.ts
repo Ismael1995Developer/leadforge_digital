@@ -21,7 +21,10 @@ import { sendAutomaticEmail } from "@/lib/email/automatic-delivery";
 import { resolveClientPrimaryEmail } from "@/lib/email/functional-recipients";
 import { renderBillingChargeIssuedForDispatch } from "@/lib/email/templates/render-dispatch";
 import { reevaluateClientBillingBlock } from "@/lib/clientes/blocking";
-import { activateServicesForPaidProposal } from "@/lib/contratos/repository";
+import {
+  activateServicesForPaidProposal,
+  activateSignedContractAfterInitialCharge,
+} from "@/lib/contratos/repository";
 import { logCommercialEvent } from "@/lib/comercial/eventos";
 import { logCritical, logWarn } from "@/lib/observability/logger";
 import { getProposal } from "@/lib/propostas/repository";
@@ -33,6 +36,7 @@ import {
   assertContractBillable,
   assertInvoiceBillable,
   checkContractBillingGate,
+  resolveInvoiceAllowedMethods,
 } from "./gate";
 import type { CobrancaView, BillingCycleResult } from "./types";
 import { startOfDay as startOfToday } from "@/lib/shared/dates";
@@ -92,12 +96,19 @@ export async function ensureInvoiceShareToken(
   });
   if (!inv) throw new NotFoundError("Fatura não encontrada");
   if (inv.shareToken) return inv.shareToken;
-  const token = randomUUID();
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: { shareToken: token },
+  // Condicional (shareToken ainda nulo): duas chamadas simultâneas não gravam
+  // tokens diferentes — a perdedora relê o token da vencedora, e o link já
+  // enviado por uma nunca fica inválido.
+  await prisma.invoice.updateMany({
+    where: { id: invoiceId, shareToken: null },
+    data: { shareToken: randomUUID() },
   });
-  return token;
+  const fresh = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: { shareToken: true },
+  });
+  if (!fresh?.shareToken) throw new NotFoundError("Fatura não encontrada");
+  return fresh.shareToken;
 }
 
 /** Leitura pública da fatura pelo token (o token é a única credencial). */
@@ -130,7 +141,9 @@ export async function getInvoiceByShareToken(
     ? getSpace(inv.space).name
     : "LeadForge";
   const cpfCnpjDigits = inv.client?.cpfCnpj?.replace(/\D/g, "") || null;
+  const allowedMethods = await resolveInvoiceAllowedMethods(inv.id);
   return {
+    ...(allowedMethods ? { allowedMethods } : {}),
     invoice: {
       id: inv.id,
       description: inv.description,
@@ -182,6 +195,7 @@ export async function getInvoiceByShareToken(
  */
 export async function sendChargeEmail(
   invoiceId: string,
+  options: { initialCharge?: boolean } = {},
 ): Promise<{ link: string; sentTo: string }> {
   const inv = await prisma.invoice.findUnique({
     where: { id: invoiceId },
@@ -252,6 +266,9 @@ export async function sendChargeEmail(
     amount: Number(inv.amount),
     dueDate: brDate(inv.dueDate),
     link,
+    // Cobrança inicial de proposta aceita: o e-mail confirma o aceite e diz o
+    // motivo da cobrança. A fatura (e o link) são os mesmos de sempre.
+    initialCharge: options.initialCharge === true || inv.isInitialCharge,
   };
 
   const rendered = await renderBillingChargeIssuedForDispatch({
@@ -558,14 +575,14 @@ export async function afterInvoiceSettled(
     }
   }
 
-  // Liberação do serviço avulso: a fatura veio de uma proposta SEM
-  // recorrência (não tem contrato) e foi paga dentro da validade de 24h →
-  // libera o serviço e cria as tarefas de atividade dos responsáveis. Fora
-  // do prazo (paidAt > dueDate) NÃO libera — a cobrança expirou (a equipe
-  // reenvia uma nova). Recorrente/híbrido não passam por aqui: são
-  // liberados na assinatura do contrato. Silencioso: erro na liberação não
-  // pode reverter a baixa da fatura.
-  if (inv.proposalId && isSpaceId(inv.space) && paidAt <= inv.dueDate) {
+  // Liberação do serviço depois do pagamento (D4). Proposta SEM recorrência
+  // (avulsa, sem contrato): libera serviço e tarefas. Proposta recorrente/
+  // híbrida: a cobrança inicial (setup/entrada) é o que faltava para ativar o
+  // contrato já assinado. Pagamento ATRASADO também libera — o vencimento é
+  // inadimplência da Invoice, não perda do direito (salvo regra comercial
+  // explícita, que não existe). Idempotente (lock + índices únicos) e
+  // silencioso: erro aqui nunca reverte a baixa.
+  if (inv.proposalId && isSpaceId(inv.space)) {
     try {
       const proposal = await getProposal(inv.proposalId, inv.space);
       if (proposal && !hasAnyRecurringItem(proposal.items)) {
@@ -574,17 +591,20 @@ export async function afterInvoiceSettled(
           inv.space,
           paidAt,
         );
+      } else if (proposal) {
+        await activateSignedContractAfterInitialCharge(
+          proposal.id,
+          inv.tenantId,
+          inv.space,
+        );
       }
     } catch (err) {
       console.error(
-        `[cobranca] Falha ao liberar serviço avulso da proposta ${inv.proposalId}:`,
+        `[cobranca] Falha ao liberar serviço da proposta ${inv.proposalId}:`,
         err,
       );
       // CRITICAL: a fatura JÁ foi liquidada — o cliente pagou e o sistema já
       // reconhece o pagamento, mas o serviço/tarefas dele não saíram.
-      // Inconsistência financeira silenciosa se não ficar visível aqui
-      // (este catch, de propósito, nunca propaga — reverter a baixa da
-      // fatura por causa disso seria pior que a inconsistência).
       try {
         await logCritical({
           scope: "pagamentos",
@@ -946,73 +966,9 @@ export async function runBillingCycle(
     blocked++;
   }
 
-  // (c) Expirar cobranças avulsas de 24h não pagas: fatura a receber de uma
-  // proposta SEM recorrência, ainda pendente, com o prazo (dueDate = aceite +
-  // 24h) já vencido → cancela a fatura e marca a proposta como Expirada; o
-  // serviço NÃO é liberado (decisão 2026-07-23). O gate de paidAt<=dueDate no
-  // settle já impede a liberação por pagamento tardio; este passo só fecha o
-  // ciclo (status). Faturas de setup de contratos recorrentes têm proposalId
-  // mas a proposta é recorrente → não entram aqui.
-  const now = new Date();
-  const staleCharges = await prisma.invoice.findMany({
-    where: {
-      tenantId: TENANT_ID,
-      space,
-      type: "RECEIVABLE",
-      status: "PENDING",
-      deletedAt: null,
-      proposalId: { not: null },
-      dueDate: { lt: now },
-    },
-    select: { id: true, proposalId: true },
-  });
-  let expired = 0;
-  for (const charge of staleCharges) {
-    if (!charge.proposalId) continue;
-    try {
-      const proposal = await getProposal(
-        charge.proposalId,
-        isSpaceId(space) ? space : undefined,
-      );
-      if (!proposal || hasAnyRecurringItem(proposal.items)) continue;
-      if (proposal.status !== "ACCEPTED") continue;
-      await prisma.$transaction([
-        prisma.invoice.update({
-          where: { id: charge.id },
-          data: { status: "CANCELLED" },
-        }),
-        prisma.proposal.update({
-          where: { id: charge.proposalId },
-          data: { status: "EXPIRED" },
-        }),
-      ]);
-      expired++;
-    } catch (err) {
-      console.error(
-        "[cobranca] falha ao expirar cobrança avulsa",
-        charge.id,
-        err,
-      );
-      // Sem CommercialFlowEvent equivalente hoje (este passo nunca gravou um
-      // evento comercial, sucesso ou falha) — WARN é o único registro.
-      try {
-        await logWarn({
-          scope: "financeiro",
-          action: "billing-cycle",
-          error: err,
-          message: `Falha ao expirar a cobrança avulsa ${charge.id}.`,
-          space,
-          metadata: {
-            invoiceId: charge.id,
-            proposalId: charge.proposalId ?? undefined,
-          },
-        });
-      } catch {
-        // logWarn não deveria lançar — se lançar, não pode interromper o
-        // lote (o cron continua pras próximas cobranças avulsas).
-      }
-    }
-  }
+  // Fatura vencida NÃO muda a proposta (FIX.12): ela segue ACCEPTED. O
+  // vencimento é inadimplência da Invoice (bloqueio acima, estado "Vencida" no
+  // painel) — nunca cancelamento do aceite comercial.
 
-  return { space, charged, blocked, expired, blockedByContract };
+  return { space, charged, blocked, blockedByContract };
 }

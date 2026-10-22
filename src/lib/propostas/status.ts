@@ -105,26 +105,6 @@ export function isExpired(
   return d.getTime() < minValidUntilAt(now, timeZone).getTime();
 }
 
-const PIX_DISCOUNT = 0.05;
-
-/**
- * Total efetivamente cobrado conforme a forma de pagamento escolhida no
- * aceite (§14) — Pix aplica 5% de desconto real. Antes desta fase, o "Pix:
- * total×0.95" mostrado na proposta era só um texto decorativo no JSX, sem
- * afetar o total gravado nem a fatura gerada (ProposalPreview.tsx); esta
- * função passa a ser a fonte única usada tanto no preview público quanto em
- * syncProposalInvoice.
- */
-export function computeFinalTotal(
-  total: number,
-  paymentMethod: string | null | undefined,
-): number {
-  if (paymentMethod === "pix") {
-    return Math.round(total * (1 - PIX_DISCOUNT) * 100) / 100;
-  }
-  return total;
-}
-
 function round2(n: number): number {
   return Math.max(0, Math.round(n * 100) / 100);
 }

@@ -25,6 +25,7 @@ import type { Prisma } from "@prisma/client";
 import type { LogLevel, LogInput } from "./types";
 import { sanitizeMessage, sanitizeContext, sanitizeStack } from "./sanitize";
 import { writeToJsonlFile } from "./fileSink";
+import { alertOnCritical } from "./critical-alert";
 
 const PERSISTED_LEVELS: ReadonlySet<LogLevel> = new Set([
   "WARN",
@@ -156,6 +157,17 @@ export async function log(level: LogLevel, input: LogInput): Promise<void> {
 
     writeToConsole(entry);
     await Promise.all([writeToFile(entry), persist(entry)]);
+    // CRITICAL também chega a um humano (sino dos donos); o log acima segue
+    // sendo o histórico. Nunca lança.
+    if (level === "CRITICAL") {
+      await alertOnCritical({
+        scope: entry.scope,
+        action: entry.action,
+        requestId: entry.requestId,
+        tenantId: entry.tenantId,
+        space: entry.space,
+      });
+    }
   } catch (e) {
     console.error("[observability] falha inesperada no logger:", e);
   }

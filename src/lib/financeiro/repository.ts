@@ -704,7 +704,11 @@ export async function postponeInvoice(
     data: {
       dueDate: addOneMonth(new Date(existing.dueDate)),
       status: "PENDING",
-      recurringSpawned: false,
+      // `recurringSpawned` NÃO é tocado: zerá-lo fazia o cron recriar todas as
+      // competências seguintes de uma série que já as tinha (duplicando
+      // despesas até dezembro). Quem já gerou o sucessor continua "gerado";
+      // a cauda sem sucessor continua elegível e gera o seu a partir do novo
+      // vencimento.
       // Adiar desfaz uma baixa ("não foi paga"), mas não apaga o que já foi
       // pago de um parcial: o saldo é que vai para o mês seguinte.
       ...(existing.partial
@@ -837,6 +841,29 @@ async function spawnNextOccurrence(
         where: { id: inv.id },
       });
 
+      // Uma competência da série nunca é criada duas vezes: se já existe
+      // lançamento (até cancelado) do mesmo grupo no vencimento esperado, ele é
+      // o sucessor. Cobre séries que o "Adiar" antigo deixou com
+      // `recurringSpawned=false` e duas execuções concorrentes do cron.
+      const nextDueDate = addMonths(
+        fresh.dueDate,
+        monthsForCadence(fresh.recurrenceCadence),
+      );
+      if (fresh.recurringGroupId) {
+        const already = await tx.invoice.findFirst({
+          where: {
+            tenantId: fresh.tenantId,
+            space: fresh.space,
+            recurringGroupId: fresh.recurringGroupId,
+            dueDate: nextDueDate,
+            deletedAt: null,
+            id: { not: fresh.id },
+          },
+          orderBy: { createdAt: "asc" },
+        });
+        if (already) return { kind: "existing", invoice: already };
+      }
+
       const invoice = await tx.invoice.create({
         data: {
           tenantId: fresh.tenantId,
@@ -845,10 +872,7 @@ async function spawnNextOccurrence(
           type: fresh.type,
           description: fresh.description,
           amount: fresh.amount,
-          dueDate: addMonths(
-            fresh.dueDate,
-            monthsForCadence(fresh.recurrenceCadence),
-          ),
+          dueDate: nextDueDate,
           status: "PENDING",
           recurring: true,
           recurringSpawned: false,

@@ -27,6 +27,17 @@ import type { SpaceId } from "@/lib/spaces/config";
 
 export type GatewayCancelOutcome = "none" | "cancelled" | "failed";
 
+/** Teto defensivo: uma fatura não tem dezenas de tentativas pendentes. */
+const MAX_PENDING_ATTEMPTS = 25;
+
+/**
+ * Cancela TODAS as tentativas pendentes da fatura (cada abertura do checkout
+ * gera uma tentativa própria — Pix/boleto —, então pode haver várias). Só
+ * `pending` é cancelável: `approved`, `in_process`, `cancelled`, `rejected` e
+ * `refunded` não entram. Resultado: `none` (nada a cancelar), `cancelled`
+ * (todas as canceláveis foram) ou `failed` (alguma falhou — fica registrada,
+ * uma por tentativa, e a tentativa segue `pending` para o próximo reparo).
+ */
 export async function cancelPendingGatewayPaymentForInvoice(input: {
   invoiceId: string;
   space: SpaceId;
@@ -35,24 +46,43 @@ export async function cancelPendingGatewayPaymentForInvoice(input: {
   contractId?: string | null;
   userId?: string | null;
 }): Promise<GatewayCancelOutcome> {
-  const { invoiceId, space } = input;
-  const payment = await prisma.payment.findFirst({
+  const { invoiceId } = input;
+  const payments = await prisma.payment.findMany({
     where: {
       reference: `invoice:${invoiceId}`,
       status: "pending",
+      externalId: { not: null },
       ...(input.tenantId ? { tenantId: input.tenantId } : {}),
     },
     select: { id: true, externalId: true },
     orderBy: { createdAt: "desc" },
+    take: MAX_PENDING_ATTEMPTS,
   });
-  if (!payment?.externalId) return "none";
+  if (payments.length === 0) return "none";
 
+  let failed = false;
+  for (const payment of payments) {
+    const ok = await cancelOne({ ...input, externalId: payment.externalId! });
+    if (!ok) failed = true;
+  }
+  return failed ? "failed" : "cancelled";
+}
+
+async function cancelOne(input: {
+  invoiceId: string;
+  space: SpaceId;
+  tenantId?: string;
+  contractId?: string | null;
+  userId?: string | null;
+  externalId: string;
+}): Promise<boolean> {
+  const { invoiceId, space, externalId } = input;
   try {
-    const result = await gateway.cancelPayment(payment.externalId);
+    const result = await gateway.cancelPayment(externalId);
     try {
       // Reflete o cancelamento no Payment local; se isto falhar o provedor já
       // cancelou — o webhook de cancelamento do próprio MP corrige depois.
-      await updatePaymentByExternalId(payment.externalId, result);
+      await updatePaymentByExternalId(externalId, result);
     } catch {
       // nunca desfaz um cancelamento que o provedor já aceitou
     }
@@ -60,12 +90,12 @@ export async function cancelPendingGatewayPaymentForInvoice(input: {
       tenantId: input.tenantId,
       space,
       type: "billing.cancelled",
-      message: `Pagamento pendente ${payment.externalId} cancelado no gateway.`,
+      message: `Pagamento pendente ${externalId} cancelado no gateway.`,
       contractId: input.contractId ?? undefined,
       invoiceId,
       userId: input.userId ?? undefined,
     });
-    return "cancelled";
+    return true;
   } catch (err) {
     const reason = String((err as Error)?.message ?? "erro")
       .replace(/\s+/g, " ")
@@ -74,7 +104,7 @@ export async function cancelPendingGatewayPaymentForInvoice(input: {
       tenantId: input.tenantId,
       space,
       type: "billing.cancel_failed",
-      message: `Fatura cancelada no sistema, mas o pagamento ${payment.externalId} não pôde ser cancelado no gateway: ${reason} Verifique no painel do provedor.`,
+      message: `Fatura cancelada no sistema, mas o pagamento ${externalId} não pôde ser cancelado no gateway: ${reason} Verifique no painel do provedor.`,
       contractId: input.contractId ?? undefined,
       invoiceId,
       userId: input.userId ?? undefined,
@@ -87,18 +117,19 @@ export async function cancelPendingGatewayPaymentForInvoice(input: {
         scope: "pagamentos",
         action: "gateway-payment",
         error: err,
-        message: `Fatura ${invoiceId} cancelada localmente, mas o pagamento ${payment.externalId} não pôde ser cancelado no gateway.`,
+        message: `Fatura ${invoiceId} cancelada localmente, mas o pagamento ${externalId} não pôde ser cancelado no gateway.`,
+        tenantId: input.tenantId,
         space,
         metadata: {
           invoiceId,
           contractId: input.contractId ?? undefined,
-          externalPaymentId: payment.externalId,
+          externalPaymentId: externalId,
         },
       });
     } catch {
       // logCritical não deveria lançar — se lançar, não pode propagar (esta
       // função nunca lança, mesma regra do catch acima).
     }
-    return "failed";
+    return false;
   }
 }

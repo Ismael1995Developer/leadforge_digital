@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSpaceLogo } from "@/lib/marca/repository";
+import { logoServingHeaders } from "@/lib/uploads/logo-image";
 import { isSpaceId } from "@/lib/spaces/config";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   return new NextResponse(buffer, {
     status: 200,
     headers: {
-      "Content-Type": mime,
+      ...logoServingHeaders(mime),
       "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
     },
   });

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getActiveSpaceId } from "@/lib/spaces/server";
+import { detectLogoFormat, LOGO_FORMATS_LABEL } from "@/lib/uploads/logo-image";
 
 const TENANT = "leadforge";
 const MAX_LOGO_BYTES = 256 * 1024; // 256 KB
@@ -25,8 +26,15 @@ export async function upsertLogo(logoData: string): Promise<void> {
       `Logo excede o limite de ${MAX_LOGO_BYTES / 1024} KB (recebido: ${Math.round(bytes / 1024)} KB).`,
     );
   }
-  if (!/^data:image\/(png|jpeg|jpg|svg\+xml|webp);base64,/.test(logoData)) {
-    throw new Error("Formato inválido. Envie PNG, JPG, SVG ou WebP.");
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/.exec(logoData);
+  if (!match) {
+    throw new Error(`Formato inválido. Envie ${LOGO_FORMATS_LABEL}.`);
+  }
+  // O prefixo do data URI é declaração de quem envia: os bytes é que valem.
+  if (!detectLogoFormat(Buffer.from(match[2], "base64"))) {
+    throw new Error(
+      "A imagem enviada não é um arquivo real do tipo declarado. Reenvie o arquivo original.",
+    );
   }
 
   const space = await getActiveSpaceId();

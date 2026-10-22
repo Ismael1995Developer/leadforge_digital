@@ -8,6 +8,7 @@
 import { prisma } from "@/lib/prisma";
 import { BadRequestError, NotFoundError } from "@/lib/api";
 import { saveUpload, deleteUpload } from "@/lib/uploads/storage";
+import { detectLogoFormat, LOGO_FORMATS_LABEL } from "@/lib/uploads/logo-image";
 import type { ClientLogo } from "@prisma/client";
 import type { ClientLogoDTO, PublicClientLogoDTO } from "./types";
 
@@ -15,12 +16,6 @@ const TENANT_ID = "leadforge";
 const SPACE = "marketing";
 
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
-const LOGO_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/svg+xml",
-]);
 
 function toDTO(row: ClientLogo): ClientLogoDTO {
   return {
@@ -61,14 +56,23 @@ export async function createClientLogo(
   nome: string,
   file: File,
 ): Promise<ClientLogoDTO> {
-  if (!LOGO_MIME_TYPES.has(file.type)) {
-    throw new BadRequestError("Envie uma imagem JPG, PNG, WEBP ou SVG.");
-  }
   if (file.size > LOGO_MAX_BYTES) {
     throw new BadRequestError("Imagem muito grande (máx. 2MB).");
   }
+  // O formato vem dos BYTES, nunca do MIME nem do nome informados (SVG,
+  // inclusive, é recusado: conteúdo ativo na origem do painel).
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const format = detectLogoFormat(bytes);
+  if (!format) {
+    throw new BadRequestError(`Envie uma imagem ${LOGO_FORMATS_LABEL}.`);
+  }
 
-  const saved = await saveUpload(file, "site/logos-clientes");
+  // A extensão gravada é a do formato real: é por ela que a rota pública
+  // escolhe o Content-Type.
+  const safeFile = new File([bytes], `logo${format.ext}`, {
+    type: format.mime,
+  });
+  const saved = await saveUpload(safeFile, "site/logos-clientes");
   const count = await prisma.clientLogo.count({
     where: { tenantId: TENANT_ID, space: SPACE },
   });

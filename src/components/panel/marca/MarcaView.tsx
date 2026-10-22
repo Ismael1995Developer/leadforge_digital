@@ -36,7 +36,7 @@ export function MarcaView({ space }: { space: SpaceConfig }) {
   const processFile = (file: File) => {
     setError(null);
     if (!file.type.startsWith("image/")) {
-      setError("Selecione uma imagem (PNG, JPG, SVG ou WebP).");
+      setError("Selecione uma imagem (PNG, JPG ou WebP).");
       return;
     }
     if (file.size > MAX_KB * 1024) {
@@ -170,7 +170,7 @@ export function MarcaView({ space }: { space: SpaceConfig }) {
           <input
             ref={inputRef}
             type="file"
-            accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp"
+            accept="image/png,image/jpeg,image/jpg,image/webp"
             onChange={onFileChange}
             className="hidden"
           />
@@ -190,7 +190,7 @@ export function MarcaView({ space }: { space: SpaceConfig }) {
                   : "Arraste uma imagem ou clique para selecionar"}
             </p>
             <p className="mt-1 text-xs text-navy-100/30">
-              PNG, JPG, SVG ou WebP · máx. {MAX_KB} KB
+              PNG, JPG ou WebP · máx. {MAX_KB} KB
             </p>
           </div>
         </div>

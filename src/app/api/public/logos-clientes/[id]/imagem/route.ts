@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, NotFoundError } from "@/lib/api";
 import { getClientLogoPath } from "@/lib/clientLogos/repository";
 import { readUpload } from "@/lib/uploads/storage";
+import { logoServingHeaders } from "@/lib/uploads/logo-image";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
-        "Content-Type": MIME_BY_EXT[ext] || "application/octet-stream",
+        ...logoServingHeaders(MIME_BY_EXT[ext] || "application/octet-stream"),
         "Content-Length": String(buf.length),
         "Cache-Control": "public, max-age=3600",
       },

@@ -6,6 +6,10 @@
  * Cuidados: timeout curto, bloqueio de alvos internos (SSRF), leitura limitada.
  */
 
+import {
+  isPublicHttpUrl,
+  safeFetchPublicText,
+} from "@/lib/security/safe-public-fetch";
 import type { CheckStatus, DiagnosticCheck, DiagnosticResult } from "./types";
 
 const TIMEOUT_MS = 8000;
@@ -25,48 +29,18 @@ export function normalizeSiteUrl(raw: string): URL | null {
   }
 }
 
-/** Bloqueia alvos não-públicos (localhost, IPs privados) — proteção SSRF. */
-export function isPublicHttpUrl(u: URL): boolean {
-  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-  const host = u.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal")
-  )
-    return false;
-  if (
-    host === "::1" ||
-    host.startsWith("fe80") ||
-    host.startsWith("fc") ||
-    host.startsWith("fd")
-  )
-    return false;
-  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (a === 0 || a === 10 || a === 127) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 168) return false;
-    return true; // IP público literal
-  }
-  return host.includes("."); // exige um domínio real (não host de 1 rótulo)
-}
+// A política anti-SSRF (texto da URL, DNS validado, IP fixado na conexão,
+// redirecionamento revalidado) mora em `security/safe-public-fetch`.
+export { isPublicHttpUrl };
 
-async function fetchWithTimeout(url: string): Promise<Response> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    return await fetch(url, {
-      signal: ctrl.signal,
-      redirect: "follow",
-      headers: { "user-agent": UA, accept: "text/html,*/*" },
-    });
-  } finally {
-    clearTimeout(t);
-  }
+type Page = Awaited<ReturnType<typeof safeFetchPublicText>>;
+
+function fetchPage(url: string): Promise<Page> {
+  return safeFetchPublicText(url, {
+    timeoutMs: TIMEOUT_MS,
+    maxBytes: MAX_HTML,
+    userAgent: UA,
+  });
 }
 
 /** Pesos relativos de cada item (a nota é normalizada para 0–100). */
@@ -128,14 +102,14 @@ function mk(
 /** Executa o diagnóstico de um site já normalizado e validado como público. */
 export async function auditSite(input: URL): Promise<DiagnosticResult> {
   const path = `${input.pathname}${input.search}`;
-  let res: Response | null = null;
+  let res: Page | null = null;
   let httpsOk = false;
   let start = Date.now();
 
   // 1) tenta HTTPS
   try {
     start = Date.now();
-    res = await fetchWithTimeout(`https://${input.host}${path}`);
+    res = await fetchPage(`https://${input.host}${path}`);
     httpsOk = true;
   } catch {
     res = null;
@@ -144,7 +118,7 @@ export async function auditSite(input: URL): Promise<DiagnosticResult> {
   if (!res) {
     try {
       start = Date.now();
-      res = await fetchWithTimeout(`http://${input.host}${path}`);
+      res = await fetchPage(`http://${input.host}${path}`);
     } catch {
       res = null;
     }
@@ -169,7 +143,7 @@ export async function auditSite(input: URL): Promise<DiagnosticResult> {
   }
 
   const responseMs = Date.now() - start;
-  const html = (await res.text().catch(() => "")).slice(0, MAX_HTML);
+  const html = res.body.slice(0, MAX_HTML);
 
   const checks: DiagnosticCheck[] = [];
 
@@ -308,7 +282,7 @@ export async function auditSite(input: URL): Promise<DiagnosticResult> {
 
   const s = score(checks);
   return {
-    url: res.url || input.href,
+    url: res.finalUrl || input.href,
     reachable: true,
     score: s,
     responseMs,

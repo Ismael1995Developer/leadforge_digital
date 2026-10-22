@@ -38,9 +38,12 @@ export async function consumeResetToken(token: string): Promise<string | null> {
   if (record.usedAt) return null;
   if (record.expiresAt < new Date()) return null;
 
-  await prisma.passwordResetToken.update({
-    where: { id: record.id },
+  // Compare-and-swap: duas requisições com o mesmo link não consomem o token
+  // as duas — só quem marcar `usedAt` primeiro segue.
+  const claimed = await prisma.passwordResetToken.updateMany({
+    where: { id: record.id, usedAt: null },
     data: { usedAt: new Date() },
   });
+  if (claimed.count !== 1) return null;
   return record.userId;
 }

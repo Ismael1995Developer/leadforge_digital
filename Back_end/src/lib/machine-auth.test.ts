@@ -41,4 +41,18 @@ describe("requireMachineAuth", () => {
       requireMachineAuth(reqWithSecret("segredo-correto")),
     ).not.toThrow();
   });
+
+  // O backend NestJS entrega um `Request` padrão da web, não um NextRequest:
+  // o guard decide igual nos dois.
+  it("aceita um Request padrão (fora do Next) com a mesma decisão", () => {
+    vi.stubEnv("N8N_MACHINE_SECRET", "segredo-correto");
+    const padrao = (s: string) =>
+      new Request("http://localhost/api/machine/test", {
+        headers: { "x-n8n-machine-secret": s },
+      });
+    expect(() => requireMachineAuth(padrao("segredo-correto"))).not.toThrow();
+    expect(() => requireMachineAuth(padrao("segredo-errado"))).toThrow(
+      UnauthorizedError,
+    );
+  });
 });

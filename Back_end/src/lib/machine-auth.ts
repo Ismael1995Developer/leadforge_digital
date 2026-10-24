@@ -8,10 +8,9 @@
  * (desligado, não quebrado).
  */
 
-import type { NextRequest } from "next/server";
 import { UnauthorizedError, ServiceUnavailableError } from "@backend/lib/api";
 
-export function requireMachineAuth(req: NextRequest): void {
+export function requireMachineAuth(req: Request): void {
   const secret = process.env.N8N_MACHINE_SECRET;
   if (!secret) {
     throw new ServiceUnavailableError(

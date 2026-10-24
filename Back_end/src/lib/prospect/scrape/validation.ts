@@ -8,7 +8,7 @@
  */
 
 import { z } from "zod";
-import { isValidCnpj } from "@/utils/documento";
+import { isValidCnpj } from "@backend/lib/shared/documento";
 import { BR_UF_CODES } from "./br-locations";
 
 // null é aceito e tratado como ausente: o worker Python serializa campo

@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/utils/utils";
-import { maskCpfCnpj, maskPhone } from "@/utils/masks";
+import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
 import {
   ONBOARDING_SECTIONS,
   type OnboardingQuestion,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 import { trackFbqEvent } from "@backend/lib/tracking";
 
 type PersonType = "PF" | "CNPJ";

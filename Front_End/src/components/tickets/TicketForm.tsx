@@ -42,7 +42,7 @@ const WORK_IMPACTS: { value: WorkImpact; label: string; hint: string }[] = [
 ];
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
 import { PortalProjectSelect, projectRefToSend } from "./PortalProjectSelect";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 
 /** Classes Tailwind LITERAIS por accent (JIT-safe). */
 const ACCENT: Record<

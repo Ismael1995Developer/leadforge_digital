@@ -24,7 +24,7 @@ vi.mock("@backend/lib/tenant/context", () => ({
 }));
 
 import { prisma } from "@backend/lib/prisma";
-import { maskCpfCnpj, maskPhone } from "@/utils/masks";
+import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
 import { getSpace } from "@backend/lib/spaces/config";
 import * as spacesServer from "@backend/lib/spaces/server";
 import {

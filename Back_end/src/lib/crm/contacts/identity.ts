@@ -65,7 +65,7 @@
 import { prisma } from "@backend/lib/prisma";
 import type { CrmContact, Prisma } from "@prisma/client";
 import { logWarn } from "@backend/lib/observability/logger";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 import { sha256Hex } from "@backend/lib/shared/crypto";
 import { toCrmContactDTO } from "./repository";
 import type { CrmContactDTO } from "./types";

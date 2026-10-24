@@ -11,7 +11,7 @@
  */
 
 import type { ClientPersonType } from "@prisma/client";
-import { isValidCpfCnpj } from "@/utils/documento";
+import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 import { isValidBrPhone } from "./validation";
 
 export type QualificationField =

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isHttpUrl } from "@/utils/url";
+import { isHttpUrl } from "@backend/lib/shared/url";
 
 /** URL de vídeo opcional (embed YouTube/Vimeo ou MP4 direto) — vazio é
  *  sempre válido (cai no fallback local de cada seção). */

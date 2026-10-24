@@ -19,7 +19,7 @@ import {
 import { ThreeDsChallenge } from "@website/components/pagamentos/ThreeDsChallenge";
 import { PendingPayment } from "@website/components/pagamentos/PendingPayment";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 import type { BioGoal, BioStyle } from "@backend/lib/bio-ai/types";
 import type { BioNiche } from "@backend/lib/bio-instagram/types";
 

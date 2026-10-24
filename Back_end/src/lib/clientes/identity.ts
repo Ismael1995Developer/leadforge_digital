@@ -36,8 +36,8 @@ import { prisma } from "@backend/lib/prisma";
 import type { Client, Prisma } from "@prisma/client";
 import { BadRequestError, ConflictError } from "@backend/lib/api";
 import { logWarn } from "@backend/lib/observability/logger";
-import { maskCpfCnpj, maskPhone } from "@/utils/masks";
-import { isValidCpfCnpj } from "@/utils/documento";
+import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
+import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 import { sha256Hex } from "@backend/lib/shared/crypto";
 import { toClientDTO, type ClientDTO } from "./types";
 

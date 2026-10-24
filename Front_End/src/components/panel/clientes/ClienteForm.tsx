@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { createClientSchema } from "@backend/lib/clientes/validation";
-import { maskPhone, maskCpfCnpj } from "@/utils/masks";
+import { maskPhone, maskCpfCnpj } from "@backend/lib/shared/masks";
 import { formatCep } from "@backend/lib/cep";
 import {
   AddressFieldset,

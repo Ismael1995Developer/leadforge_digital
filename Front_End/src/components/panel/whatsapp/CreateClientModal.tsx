@@ -1,7 +1,7 @@
 "use client";
 
 import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 import { jidToNumber } from "@backend/lib/whatsapp/ui";
 import type { WaChat } from "@backend/lib/whatsapp/types";
 import { Modal } from "@frontend/components/panel/Modal";

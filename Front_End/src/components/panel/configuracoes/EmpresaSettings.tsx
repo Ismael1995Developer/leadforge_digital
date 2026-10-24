@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
-import { maskPhone, maskCpfCnpj } from "@/utils/masks";
+import { maskPhone, maskCpfCnpj } from "@backend/lib/shared/masks";
 import type { CompanyInfoDTO } from "@backend/lib/empresa/types";
 
 const inputCls =

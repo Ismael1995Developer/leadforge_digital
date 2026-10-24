@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { isHttpUrl } from "@/utils/url";
+import { isHttpUrl } from "@backend/lib/shared/url";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;

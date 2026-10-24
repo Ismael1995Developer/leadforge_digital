@@ -34,6 +34,17 @@ raiz (o Next não troca de pasta): código que lê arquivo por `process.cwd()` u
   (o Next procura `middleware` e `instrumentation` na raiz de `src/`).
 - `Front_End/src/utils`, `Front_End/src/types`, `Front_End/src/data`, `Front_End/src/styles`, `Front_End/src/assets`.
 
+## Backend NestJS e migração por domínio
+
+O backend NestJS (`Back_end/src/main.ts`, `app.module.ts`, `platform/`) roda
+com `npm run dev:api` e ainda não recebe tráfego de produção (detalhes em
+`Back_end/README.md`). A migração é por prefixo de API: `API_NEST_PREFIXOS`
+(com `API_NEST_URL`) faz o Next desviar aquele prefixo para o NestJS por
+`rewrites`, enquanto a rota do Next fica no repositório como reserva. O desvio é
+lido no **build** do Front_End; rollback = imagem anterior. `/api/auth` nunca é
+desviado. Config inválida falha o build (`desviosParaNest` em
+`Front_End/next.config.ts`).
+
 ## Aliases
 
 Cada área é importada pelo seu alias; `@/` aponta para `Front_End/src/`.

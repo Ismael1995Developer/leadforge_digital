@@ -8,8 +8,8 @@
  * cai no padrão por omissão (ver `resolveAgentSpace`).
  */
 
-import { cookies } from "next/headers";
 import { BadRequestError, ForbiddenError } from "@backend/lib/api-errors";
+import { readRequestCookie } from "@backend/lib/auth/request-context";
 import {
   API_SPACE_HEADER,
   getRequestPrincipal,
@@ -73,7 +73,7 @@ export async function getActiveSpaceId(): Promise<SpaceId> {
   const user = await getRequestPrincipal();
   if (user?.via === "api-key") return resolveAgentSpace(user);
   const allowed = allowedSpacesFor(user);
-  const value = (await cookies()).get(SPACE_COOKIE)?.value;
+  const value = (await readRequestCookie(SPACE_COOKIE)) ?? undefined;
   if (isSpaceId(value) && allowed.includes(value)) return value;
   return allowed[0] ?? DEFAULT_SPACE;
 }

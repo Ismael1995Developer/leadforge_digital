@@ -64,7 +64,7 @@ dela, mas listagem, CRM e relatórios sim.
 
 **Nota de auditoria (2026-08-27):** além das 2 acima, os crons `comercial-expiracao`,
 `crm-inatividade` e `notificacoes-email` também existem em código
-(`src/app/api/cron/`) e não estão nesta lista nem têm workflow — gap pré-existente,
+(`Front_End/src/app/api/cron/`) e não estão nesta lista nem têm workflow — gap pré-existente,
 fora do escopo desta rodada (que só endereçou `tarefas-atividade`, cuja ausência de
 agendamento era a causa raiz do cronômetro não auto-pausar). Vale uma auditoria à
 parte pra fechar os outros 3.

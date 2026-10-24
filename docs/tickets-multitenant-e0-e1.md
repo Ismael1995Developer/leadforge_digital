@@ -74,7 +74,7 @@ Arquivos de produção (2):
   `TenantMembership` na mesma `$transaction`. `tenantId` é obrigatório e sem
   padrão. Só INSERE: e-mail já cadastrado é 409, sem tocar no usuário existente
   nem nos vínculos dele.
-- `src/app/api/painel/usuarios/route.ts` — o tenant sai de `requireTenantAdmin()`
+- `Front_End/src/app/api/painel/usuarios/route.ts` — o tenant sai de `requireTenantAdmin()`
   (dono ou Master; o alvo do Master já é validado no banco) e passa por
   `assertTenantMembership()`, a regra compartilhada que também confere que o
   tenant está ativo — inclusive o tenant "de casa" do Master, que o guard não
@@ -86,7 +86,7 @@ Arquivos de produção (2):
 | Decisão | Motivo |
 | --- | --- |
 | Papel do vínculo é sempre `member`, mesmo para `role: "admin"` | `owner` dá acesso a Configurações; quem cria contas não pode fabricar donos. O default do schema é `"admin"`, fora do vocabulário `owner`/`member`: por isso é explícito. |
-| Vínculo nasce **ativo** mesmo com a conta desligada | O login é barrado por `User.active` (`src/auth.ts:174`). Vínculo inativo quer dizer "revogado"; se uma conta só desligada nascesse com vínculo inativo, reativá-la a deixaria sem tenant e os dois significados se misturariam. |
+| Vínculo nasce **ativo** mesmo com a conta desligada | O login é barrado por `User.active` (`Front_End/src/auth.ts:174`). Vínculo inativo quer dizer "revogado"; se uma conta só desligada nascesse com vínculo inativo, reativá-la a deixaria sem tenant e os dois significados se misturariam. |
 | A existência do tenant fica por conta da FK | Permite provar o rollback com uma falha **real** do banco, sem mock: a FK recusa o vínculo depois de o usuário já ter sido aceito na mesma transação. |
 | Não há upsert | Nada aqui pode restaurar um vínculo revogado. |
 
@@ -101,7 +101,7 @@ contexto dele, provado como ativo.
 | Arquivo | O que prova |
 | --- | --- |
 | `Back_end/src/lib/usuarios/repository.tenant.integration.test.ts` (10) | Vínculo no tenant certo e em nenhum outro; papel sempre `member`; conta desligada com vínculo ativo; **rollback real** (tenant inexistente e tenant vazio: o usuário não sobra); e-mail repetido é 409 e vínculo **revogado continua revogado**; legado intocado. |
-| `src/app/api/painel/usuarios/tenant.integration.test.ts` (18) | Dono de A cria em A e dono de B em B; `tenantId`, `membership` e `tenantRole` no corpo são ignorados; cookie de tenant é ignorado para quem não é Master; token que afirma tenant sem vínculo → 403; sem sessão 401, colaborador e admin não-dono 403; vínculo revogado → 403 e nada é reativado; **Master alternando A → B → A**, com cookie de tenant inativo, sem vínculo (legado) e com tenant do contexto inativo. |
+| `Front_End/src/app/api/painel/usuarios/tenant.integration.test.ts` (18) | Dono de A cria em A e dono de B em B; `tenantId`, `membership` e `tenantRole` no corpo são ignorados; cookie de tenant é ignorado para quem não é Master; token que afirma tenant sem vínculo → 403; sem sessão 401, colaborador e admin não-dono 403; vínculo revogado → 403 e nada é reativado; **Master alternando A → B → A**, com cookie de tenant inativo, sem vínculo (legado) e com tenant do contexto inativo. |
 | `Back_end/database/sql/*.test.ts` e `*.integration.test.ts` | O SQL do E0 e a proposta do M1, como descrito acima. |
 
 **Os testes sabem falhar** (mutação, com o código restaurado em seguida): sem a
@@ -126,7 +126,7 @@ defeito original.
 - `PATCH` e `DELETE` de `/api/painel/usuarios/[id]` exigem só
   `requireTenantAdmin()`. O `PATCH` **descarta o resultado**; o `DELETE` só o usa
   para não apagar a própria conta — nenhum dos dois olha o tenant do alvo
-  (`src/app/api/painel/usuarios/[id]/route.ts:22,67`).
+  (`Front_End/src/app/api/painel/usuarios/[id]/route.ts:22,67`).
 - `getUser`, `updateUser` e `deleteUser` buscam por `id` puro, sem tenant
   (`Back_end/src/lib/usuarios/repository.ts:57,122,167`). `updateUser` grava
   `data.password` (`:161`).
@@ -234,7 +234,7 @@ O que foi feito, no mínimo para esse escopo — o que é garantido e onde está
 | Portal e trilha sem depender da sessão do visitante; link de aprovação só do dono | `Back_end/src/lib/tickets/repository.ts` (4 pontos), `project-link-repository.ts` |
 | Gestão de usuários (F11) | `Back_end/src/lib/usuarios/tenant-scope.ts`, `repository.ts`, rotas `api/painel/usuarios/**` |
 | Admin inicial com vínculo na mesma transação | `Back_end/database/seed-admin.ts`, `Back_end/database/seed.ts` |
-| `DEFAULT_TENANT_ID` vazio falha; único leitor | `Back_end/src/lib/tenant/default.ts`, `src/auth.ts` |
+| `DEFAULT_TENANT_ID` vazio falha; único leitor | `Back_end/src/lib/tenant/default.ts`, `Front_End/src/auth.ts` |
 
 **Legado.** Conta sem nenhuma linha de vínculo é preservada: opera os Tickets, aparece
 na lista do tenant padrão e tem a jornada operável. Operação sensível sobre ela

@@ -4,7 +4,7 @@
  *
  * 1. Guarda de sessão do painel (`/dashboard/*`) — via
  *    `NextAuth(authConfig).auth`. A decisão de exigir login continua 100% em
- *    `authConfig.callbacks.authorized` (src/auth.config.ts) — este arquivo
+ *    `authConfig.callbacks.authorized` (Front_End/src/auth.config.ts) — este arquivo
  *    não duplica essa lógica.
  *
  * 2. Caminho comercial de Tickets (ex.:
@@ -16,7 +16,7 @@
  *
  * `ticketsVanityPathResponse` é exportada separada do middleware composto de
  * propósito: é pura (path → resposta, zero dependência de sessão), então os
- * testes (src/middleware.test.ts) chamam ela direto, sem simular JWT/sessão.
+ * testes (Front_End/src/middleware.test.ts) chamam ela direto, sem simular JWT/sessão.
  *
  * NÃO existe mais roteamento por HOST aqui. O formulário de chamado mora
  * exclusivamente no domínio do LeadForge; nenhuma decisão deste arquivo olha

@@ -85,7 +85,7 @@ describe("rótulo da área de Projetos por espaço", () => {
     expect(schema).not.toMatch(/model\s+(Ultratech|Development)\w*/);
     expect(schema).toMatch(/model\s+ProjectPlan\b/);
 
-    const rotas = readdirSync("src/app/(panel)/dashboard");
+    const rotas = readdirSync("Front_End/src/app/(panel)/dashboard");
     expect(rotas.filter((d) => /desenvolvimento|development/i.test(d))).toEqual(
       [],
     );

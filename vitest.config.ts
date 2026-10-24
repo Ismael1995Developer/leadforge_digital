@@ -7,14 +7,14 @@ import { configDefaults, defineConfig } from "vitest/config";
 // raiz também recolhia (e rodava de novo) os testes do gateway.
 export default defineConfig({
   resolve: {
-    // Espelha o path alias "@/*" -> "./src/*" do tsconfig.json — o Next.js
+    // Espelha o path alias "@/*" -> "./Front_End/src/*" do tsconfig.json — o Next.js
     // resolve isso sozinho (webpack/turbopack), mas o vitest não lê tsconfig
     // paths por padrão. Sem isto, qualquer arquivo testado que importe via
     // "@/..." falha com "Cannot find package" só no test runner.
     // @backend, @frontend e @website espelham os aliases de área do tsconfig
     // (docs/arquitetura-pastas.md); só o alvo muda quando os arquivos migrarem.
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@": fileURLToPath(new URL("./Front_End/src", import.meta.url)),
       "@backend": fileURLToPath(new URL("./Back_end/src", import.meta.url)),
       "@frontend": fileURLToPath(new URL("./Front_End/src", import.meta.url)),
       "@website": fileURLToPath(new URL("./WebSite/src", import.meta.url)),

@@ -5,10 +5,10 @@
  * O modelo é JWT: o cookie assinado É a sessão, não existe linha no banco
  * para apagar. Então revogar é mover um marco no usuário
  * (`User.sessionsValidFrom`) e recusar, na validação, todo token emitido
- * antes dele. Quem chama é `src/auth.ts`.
+ * antes dele. Quem chama é `Front_End/src/auth.ts`.
  *
  * O prazo da sessão curta ("Permanecer conectado" desmarcado) também mora
- * aqui; quem chama é `src/auth.config.ts`, que roda inclusive no middleware.
+ * aqui; quem chama é `Front_End/src/auth.config.ts`, que roda inclusive no middleware.
  */
 
 export interface TokenFacts {

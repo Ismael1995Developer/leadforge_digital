@@ -8,10 +8,10 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const RAIZ = process.cwd();
-// Tudo que renderiza o site público: rotas em src/app e o código das duas
+// Tudo que renderiza o site público: rotas em Front_End/src/app e o código das duas
 // áreas de interface (o painel sai pelo filtro FORA, abaixo).
 const PASTAS = [
-  "src/app",
+  "Front_End/src/app",
   "Front_End/src/components",
   "WebSite/src/components",
   "WebSite/src/content",

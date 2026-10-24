@@ -1,17 +1,21 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-    "./Front_End/src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./WebSite/src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    // lib inclui a config de espaços (Back_end/src/lib/spaces/config.ts), onde ficam as
-    // classes de cor (accent) de cada espaço — precisam ser escaneadas aqui.
-    "./Back_end/src/lib/**/*.{js,ts,jsx,tsx,mdx}",
-    // features (ex.: WebSite/src/features/cookies) ficava fora do content — classes só
-    // usadas ali (ex.: variantes lg: do CookieBanner) nunca eram geradas.
-    "./WebSite/src/features/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+  // `relative: true`: os caminhos valem a partir DESTE arquivo (Front_End/),
+  // não do diretório de trabalho — o Next roda a partir da raiz do monorepo.
+  content: {
+    relative: true,
+    files: [
+      "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+      "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
+      "../WebSite/src/components/**/*.{js,ts,jsx,tsx,mdx}",
+      // lib inclui a config de espaços (Back_end/src/lib/spaces/config.ts), onde ficam as
+      // classes de cor (accent) de cada espaço — precisam ser escaneadas aqui.
+      "../Back_end/src/lib/**/*.{js,ts,jsx,tsx,mdx}",
+      // features (ex.: WebSite/src/features/cookies) ficava fora do content — classes só
+      // usadas ali (ex.: variantes lg: do CookieBanner) nunca eram geradas.
+      "../WebSite/src/features/**/*.{js,ts,jsx,tsx,mdx}",
+    ],
+  },
   // dark: apenas via classe manual — site marketing sempre light; painel admin pode ativar
   darkMode: "class",
   theme: {

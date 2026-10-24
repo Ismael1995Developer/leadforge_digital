@@ -107,7 +107,7 @@ Particular sem duplicar código:
 | Feature | O que faz | Módulo | Reutilização |
 |---|---|---|---|
 | **Automações (N8N)** | Lista workflows do N8N, status da última execução, dispara webhooks | `lib/automacoes` + `lib/n8n` | Config via tela em Configurações (API key criptografada) ou env legado — nenhum negócio específico |
-| **Crons agendados (agendador interno)** | As 19 rotas de `api/cron/*` disparadas pelo próprio servidor nos horários de `Back_end/src/lib/agendador/jobs.ts` (`INTERNAL_SCHEDULER=on`), no lugar do n8n | `src/app/api/cron/*`, `Back_end/src/lib/agendador` | Protegidos por `CRON_SECRET` compartilhado; cada um já itera todos os espaços elegíveis; trava por ocorrência em `ScheduledJobRun` |
+| **Crons agendados (agendador interno)** | As 19 rotas de `api/cron/*` disparadas pelo próprio servidor nos horários de `Back_end/src/lib/agendador/jobs.ts` (`INTERNAL_SCHEDULER=on`), no lugar do n8n | `Front_End/src/app/api/cron/*`, `Back_end/src/lib/agendador` | Protegidos por `CRON_SECRET` compartilhado; cada um já itera todos os espaços elegíveis; trava por ocorrência em `ScheduledJobRun` |
 | **Intake público** | 3 formulários externos do site Ultratech (projeto solar, assinatura de plano, leads de serviço elétrico) — cada um cria Client/Project sem sessão | `lib/intake` | Mesmo guard `x-intake-secret` nos 3; padrão pronto pra um 4º formulário de outro site |
 
 ## Infraestrutura / Configuração (sem conceito de espaço)

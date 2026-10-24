@@ -2,7 +2,7 @@
  * Sink de log em arquivo JSONL (Fase 7.4) — uma linha JSON por evento, para
  * consulta local (humano ou IA) sem depender do banco. Node/server-only
  * (`fs`) — nunca importar este módulo de um caminho que possa ser bundlado
- * pro Edge (ver guarda em `src/instrumentation.ts`).
+ * pro Edge (ver guarda em `Front_End/src/instrumentation.ts`).
  *
  * Caminho configurável via `LOG_DIR` (default `.leadforge-logs/` — seguro
  * para dev, já no `.gitignore`). Nome do arquivo é diário

@@ -15,17 +15,24 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      "Front_End/.next/**",
       "out/**",
       "build/**",
       "next-env.d.ts",
-      // Sandbox de testes — não vai para produção (ver src/app/_dev/README.md)
-      "src/app/_dev/**",
+      "Front_End/next-env.d.ts",
+      // Sandbox de testes — não vai para produção (ver Front_End/src/app/_dev/README.md)
+      "Front_End/src/app/_dev/**",
       // Serviço wpp-gateway: projeto Node separado, com tsconfig/lint próprios.
       "Back_end/gateway/**",
       // Worker de prospecção: projeto Python separado — o .venv local carrega
       // JS vendorizado (driver Node do Playwright) que não é nosso código.
       "Back_end/workers/**",
     ],
+  },
+  {
+    // O app Next mora em Front_End/ (as regras do plugin procuram `app/` e
+    // `pages/` a partir daqui).
+    settings: { next: { rootDir: "Front_End/" } },
   },
   {
     files: ["scripts/**/*.js"],

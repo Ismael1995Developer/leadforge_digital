@@ -1,6 +1,7 @@
 .git
 .github
 .next
+Front_End/.next
 node_modules
 **/.venv
 **/__pycache__

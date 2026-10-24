@@ -447,7 +447,7 @@ altera `triageState`, cobrança, exposição, tokens ou escalonamento.
 | `docs/n8n/workflows/tickets-fila-sla.json`                      | novo, **etapa 8** | `"active": false`, `*/30`, `America/Sao_Paulo`, placeholder do segredo                                                                 |
 | `TicketsView.tsx`, `TicketDetailModal.tsx`, `SlaBadge.tsx`, `QueueBlock.tsx`, `TicketsSlaSettings.tsx` | UI, **etapa 9** | aba Fila, bloco, selo e card de metas/capacidade em Configurações (Tickets) — inclusive a tela que consome `tickets/sla`, já pronta   |
 | `EmpresaHorarioSettings.tsx` (novo) + `ConfiguracoesGrid.tsx` (alterado) | UI, ETAPA 3 FEITA (adiantada da etapa 9 — ponto 3 do pedido da etapa 3 pediu a tela junto do backend) | card novo "Empresa — Horário de funcionamento", posicionado logo após "Dados da empresa"; `EmpresaSettings.tsx` **não foi tocado** (continua só telefone/e-mail/cidade/razão social/CNPJ). |
-| `src/app/api/painel/tickets/[id]/triagem/route.ts`              | alterada, ETAPA 3 FEITA (F2, resíduo 1) | `GET` (prévia) passa `TICKETS_TENANT_ID` explícito a `getPricingSettings` — antes usava a resolução da sessão, que um Master com cookie noutro tenant confundia (só exibição; a decisão real do `POST` já era `leadforge` fixo). |
+| `Front_End/src/app/api/painel/tickets/[id]/triagem/route.ts`              | alterada, ETAPA 3 FEITA (F2, resíduo 1) | `GET` (prévia) passa `TICKETS_TENANT_ID` explícito a `getPricingSettings` — antes usava a resolução da sessão, que um Master com cookie noutro tenant confundia (só exibição; a decisão real do `POST` já era `leadforge` fixo). |
 
 ### 4.2 Fluxo
 
@@ -794,7 +794,7 @@ ação dedicada com motivo obrigatório; o salvar geral não envia `priority`.
 > está documentada nas duas pontas — `queue-entry.ts` explica as duas
 > políticas lado a lado.
 >
-> **Testes:** `src/app/api/painel/tickets/[id]/route.integration.test.ts` —
+> **Testes:** `Front_End/src/app/api/painel/tickets/[id]/route.integration.test.ts` —
 > rejeição com 409 e mensagem sobre calendário; atomicidade (status e notas do
 > mesmo PATCH também revertidos); recuperação (o mesmo PATCH passa depois de o
 > calendário voltar); e concorrência (para URGENT rejeita com 409 enquanto
@@ -831,7 +831,7 @@ auditoria):
   6/9) o expõe ainda — hoje é só um registro, não um aviso visível.
 
 Cenário reproduzível registrado em
-`src/app/api/painel/tickets/[id]/route.integration.test.ts`, teste
+`Front_End/src/app/api/painel/tickets/[id]/route.integration.test.ts`, teste
 "AUDITORIA (política pendente): reclassificar p/ URGENT sob calendário
 quebrado produz classe nova + prazo STANDARD antigo" — prova a combinação
 com uma asserção adicional (`slaStartTargetMinutes` gravado é maior que um

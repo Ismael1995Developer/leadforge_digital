@@ -15,7 +15,7 @@
  * mas NÃO `proposalId` — perdiam o vínculo com a Proposta de origem a partir
  * da 2ª ocorrência em diante (descoberto em
  * Back_end/src/lib/contratos/repository.sign.integration.test.ts e
- * src/app/api/painel/contratos/[id]/reprocessar-cobranca/route.integration.test.ts,
+ * Front_End/src/app/api/painel/contratos/[id]/reprocessar-cobranca/route.integration.test.ts,
  * cujas limpezas precisaram filtrar por `contractId` além de `proposalId`
  * por causa disso).
  *

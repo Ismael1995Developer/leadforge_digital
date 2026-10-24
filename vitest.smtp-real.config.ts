@@ -19,7 +19,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@": fileURLToPath(new URL("./Front_End/src", import.meta.url)),
       "@backend": fileURLToPath(new URL("./Back_end/src", import.meta.url)),
       "@frontend": fileURLToPath(new URL("./Front_End/src", import.meta.url)),
       "@website": fileURLToPath(new URL("./WebSite/src", import.meta.url)),

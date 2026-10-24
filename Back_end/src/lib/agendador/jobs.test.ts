@@ -5,7 +5,14 @@ import { SCHEDULED_JOBS } from "./jobs";
 
 describe("SCHEDULED_JOBS", () => {
   it("toda rota de api/cron tem rotina agendada, e nenhuma rotina aponta para rota inexistente", () => {
-    const cronDir = join(process.cwd(), "src", "app", "api", "cron");
+    const cronDir = join(
+      process.cwd(),
+      "Front_End",
+      "src",
+      "app",
+      "api",
+      "cron",
+    );
     const routes = readdirSync(cronDir, { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => d.name)

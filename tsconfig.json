@@ -19,16 +19,22 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"],
+      "@/*": ["./Front_End/src/*"],
       "@backend/*": ["./Back_end/src/*"],
       "@frontend/*": ["./Front_End/src/*"],
       "@website/*": ["./WebSite/src/*"]
     }
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "include": [
+    "Front_End/next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    "Front_End/.next/types/**/*.ts"
+  ],
   "exclude": [
     "node_modules",
-    "src/app/_dev",
+    "Front_End/src/app/_dev",
+    "Front_End/.next",
     "Back_end/gateway",
     "Back_end/workers"
   ]

@@ -10,39 +10,46 @@ para decidir **onde** colocar algo novo.
 | --- | --- |
 | `Back_end/src/lib/` | Regra de negócio: um módulo por domínio (`repository.ts`, `types.ts`, `validation.ts`, `status.ts`) |
 | `Back_end/gateway/`, `Back_end/workers/` | Serviços independentes: gateway de WhatsApp e scraper do Google Maps |
-| `Front_End/src/` | Sistema: componentes do painel (`components/panel`, `ui`, `tickets`, `forms`, `propostas`) e `hooks/` |
+| `Front_End/` | **O projeto Next.js** (`next.config.ts`, `tailwind`, `postcss`, `public/`, `tsconfig.json`). Em `src/`: `app/`, componentes do painel (`components/panel`, `ui`, `tickets`, `forms`, `propostas`), `hooks/`, `auth`, `middleware`, `instrumentation` e utilitários |
 | `WebSite/src/` | Site público: `components/` (sections, public, plataforma, layout, shared, templates, pagamentos, portfolio-demos, diagnostico, ferramentas), `content/` e `features/` |
 | `Back_end/database/` | Schema Prisma, migrations, seeds e SQL operacional (`sql/`) |
 | `Back_end/infra/` | Docker: `docker/Dockerfile`, `entrypoint*.sh`, `docker-compose.yml` (VPS) e `docker-compose.local.yml` (prospecção local) |
 | `cybersecurity/` | Mapa dos controles de segurança e checklist de revisão (sem código: os controles ficam junto da camada que protegem) |
 
-## O que continua em `src/`
+## O app Next em `Front_End/`
 
-O backend, o painel e o site público são **um único app Next.js**, e o Next exige
-`app/` dentro de `src/`. Por isso `src/` mantém só o que o framework ou todas as
-áreas compartilham:
+O painel, o site público e (até a migração para o NestJS) as rotas de API ainda
+são **um único app Next.js**, e ele mora em `Front_End/`. Os scripts rodam
+`next dev|build|start Front_End` a partir da raiz: o `package.json` e o
+`node_modules` são os da raiz, e o Next compila o código de `Back_end/src` e
+`WebSite/src` por `experimental.externalDir`. O diretório de trabalho continua a
+raiz (o Next não troca de pasta): código que lê arquivo por `process.cwd()` usa
+`Front_End/public/...`.
 
-- `src/app/**` — páginas e rotas HTTP (`api/**`, cada rota atrás de um guard:
+- `Front_End/src/app/**` — páginas e rotas HTTP (`api/**`, cada rota atrás de um guard:
   `requireAuth`, `requireAdmin`, `requireMachineAuth`). Páginas do painel em
   `(panel)/dashboard`; páginas públicas e por token (`proposta`, `contrato`,
   `cobranca`, `pagamento`, `aprovar-planejamento`, `abrir-chamado`, `chamados`) fora dele.
-- `src/auth.ts`, `src/auth.config.ts`, `src/middleware.ts`, `src/instrumentation.ts`
+- `Front_End/src/auth.ts`, `Front_End/src/auth.config.ts`, `Front_End/src/middleware.ts`, `Front_End/src/instrumentation.ts`
   (o Next procura `middleware` e `instrumentation` na raiz de `src/`).
-- `src/utils`, `src/types`, `src/data`, `src/styles`, `src/assets`.
+- `Front_End/src/utils`, `Front_End/src/types`, `Front_End/src/data`, `Front_End/src/styles`, `Front_End/src/assets`.
 
 ## Aliases
 
-Cada área é importada pelo seu alias; `@/` continua apontando para `src/`.
+Cada área é importada pelo seu alias; `@/` aponta para `Front_End/src/`.
 
 | Alias | Pasta |
 | --- | --- |
 | `@backend/*` | `Back_end/src/*` (ex.: `@backend/lib/propostas/repository`) |
 | `@frontend/*` | `Front_End/src/*` (ex.: `@frontend/components/ui/Button`) |
 | `@website/*` | `WebSite/src/*` (ex.: `@website/components/sections/FAQ`, `@website/content/home`) |
-| `@/*` | `src/*` (ex.: `@/utils/utils`, `@/auth`) |
+| `@/*` | `Front_End/src/*` (ex.: `@/utils/utils`, `@/auth`) |
 
-Os aliases estão no `tsconfig.json` e nos dois `vitest*.config.ts`;
-`src/aliases.test.ts` falha se divergirem. Mesma área importa por caminho
+Os aliases estão no `tsconfig.json` da raiz (typecheck e editor), no
+`Front_End/tsconfig.json` (o Next resolve os caminhos a partir da pasta do
+próprio projeto, então ali eles são relativos a `Front_End/`) e nos dois
+`vitest*.config.ts`;
+`Front_End/src/aliases.test.ts` falha se divergirem. Mesma área importa por caminho
 relativo; área diferente, pelo alias.
 
 Testes que varrem o projeto inteiro (travas estruturais) usam
@@ -52,9 +59,9 @@ a trava passa sem olhar para ela.
 ## Onde colocar algo novo
 
 - Regra de negócio, repository, validação Zod, cálculo → `Back_end/src/lib/<dominio>/`
-- Rota HTTP → `src/app/api/**`, com guard explícito
-- Tela do painel → `src/app/(panel)/dashboard/**` + componente em `Front_End/src/components/panel/`
-- Página pública ou do cliente por token → `src/app/**` + componente em `WebSite/src/components/`
+- Rota HTTP → `Front_End/src/app/api/**`, com guard explícito
+- Tela do painel → `Front_End/src/app/(panel)/dashboard/**` + componente em `Front_End/src/components/panel/`
+- Página pública ou do cliente por token → `Front_End/src/app/**` + componente em `WebSite/src/components/`
 - Texto e dados do site → `WebSite/src/content/`
 - Tabela, migration, seed → `Back_end/database/`
 - Dockerfile, entrypoint, compose de produção → `Back_end/infra/`
@@ -81,7 +88,8 @@ recriar o contêiner; ele é gerenciado com `docker start`/`docker stop`. O
    reescritos por resolução de caminho (não por busca e troca de texto) (PR #442).
    Backend sem dependência de interface e testes de fronteira em
    `test/architecture.test.ts` (PR #443). `database/` e `infra/` para dentro de
-   `Back_end/` (PR 1.4).
+   `Back_end/` (PR #444). App Next inteiro (`src/`, `public/` e configs) para
+   `Front_End/`, com `next build Front_End` (PR 2.1).
 4. **Opcional, futuro:** monorepo com workspaces, se a separação física total
    (cada área com seu próprio `package.json` e build) for desejada.
 5. **Agentes:** regras por área em `.claude/` e `.agents/` (um `CLAUDE.md` curto por

@@ -3,7 +3,7 @@
  * Alimentado pelo webhook de sync (ver route.ts) — upsert idempotente, nunca
  * reimplementa regra de negócio (nomes, contagem de não-lidas etc. já vêm
  * calculados do gateway). Também expõe as leituras usadas pelas rotas
- * chats/messages/contacts do painel (ver src/app/api/painel/whatsapp).
+ * chats/messages/contacts do painel (ver Front_End/src/app/api/painel/whatsapp).
  */
 
 import { prisma } from "@backend/lib/prisma";

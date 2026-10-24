@@ -4,10 +4,10 @@
  * agrega números do próprio banco; nenhuma credencial de fornecedor sai daqui.
  */
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { listCapacityAddonMetrics } from "@/lib/external-addons/capacity-metrics";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { listCapacityAddonMetrics } from "@backend/lib/external-addons/capacity-metrics";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

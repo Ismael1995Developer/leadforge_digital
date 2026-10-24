@@ -1,11 +1,11 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { Settings } from "lucide-react";
-import { getActiveSpace } from "@/lib/spaces/server";
-import { isMasterAdmin } from "@/lib/auth-guard";
-import { getAdminAccess } from "@/lib/tenant/ownership";
-import { ConfiguracoesGrid } from "@/components/panel/configuracoes/ConfiguracoesGrid";
-import { PanelPage } from "@/components/panel/PanelPage";
+import { getActiveSpace } from "@backend/lib/spaces/server";
+import { isMasterAdmin } from "@backend/lib/auth-guard";
+import { getAdminAccess } from "@backend/lib/tenant/ownership";
+import { ConfiguracoesGrid } from "@frontend/components/panel/configuracoes/ConfiguracoesGrid";
+import { PanelPage } from "@frontend/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 

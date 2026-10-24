@@ -21,7 +21,7 @@ import {
   BoltenError,
   type BoltenEntitySchema,
   type BoltenLogger,
-} from "@/lib/integracoes/bolten";
+} from "@backend/lib/integracoes/bolten";
 
 const USAGE =
   "Uso: scripts/bolten-smoke.ts projetos | modulos <project_id> | schema-contatos <component_id> | schema-oportunidades <component_id>";

@@ -7,9 +7,9 @@
  * autenticada só pela assinatura na querystring.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { readUpload } from "@/lib/uploads/storage";
-import { verifyMediaAccess } from "@/lib/social-publications/media-token";
+import { prisma } from "@backend/lib/prisma";
+import { readUpload } from "@backend/lib/uploads/storage";
+import { verifyMediaAccess } from "@backend/lib/social-publications/media-token";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

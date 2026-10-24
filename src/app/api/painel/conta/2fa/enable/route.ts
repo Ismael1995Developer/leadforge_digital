@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSessionAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
+import { requireSessionAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { prisma } from "@backend/lib/prisma";
 import {
   verifyTotp,
   decryptTotpSecret,
   generateBackupCodes,
   hashBackupCodes,
-} from "@/lib/2fa/service";
+} from "@backend/lib/2fa/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

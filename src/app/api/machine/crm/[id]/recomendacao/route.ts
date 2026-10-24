@@ -6,10 +6,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireMachineAuth } from "@/lib/machine-auth";
-import { handleApiError, BadRequestError } from "@/lib/api";
-import { getDealRecommendation } from "@/lib/crm/repository";
-import { isSpaceId } from "@/lib/spaces/config";
+import { requireMachineAuth } from "@backend/lib/machine-auth";
+import { handleApiError, BadRequestError } from "@backend/lib/api";
+import { getDealRecommendation } from "@backend/lib/crm/repository";
+import { isSpaceId } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

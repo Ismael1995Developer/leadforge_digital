@@ -11,7 +11,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
+import { getClientLogoForEmbedding } from "@backend/lib/marca/client-brand";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

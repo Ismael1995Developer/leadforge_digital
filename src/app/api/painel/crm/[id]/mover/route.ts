@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { moveDeal } from "@/lib/crm/repository";
-import { moveDealSchema } from "@/lib/crm/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { moveDeal } from "@backend/lib/crm/repository";
+import { moveDealSchema } from "@backend/lib/crm/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

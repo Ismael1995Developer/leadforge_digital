@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { ForbiddenError } from "@/lib/api-errors";
-import { createManualTimeEntry } from "@/lib/tarefas/repository";
-import { manualTimeEntrySchema } from "@/lib/tarefas/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { ForbiddenError } from "@backend/lib/api-errors";
+import { createManualTimeEntry } from "@backend/lib/tarefas/repository";
+import { manualTimeEntrySchema } from "@backend/lib/tarefas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

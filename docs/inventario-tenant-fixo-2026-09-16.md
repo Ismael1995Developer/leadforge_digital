@@ -13,7 +13,7 @@ tenant. **69 módulos de produção, 478 usos.**
 
 ### B. `getCurrentTenantId()` cai no padrão em silêncio
 
-`src/lib/tenant/context.ts` termina em `return getDefaultTenantId()` quando não
+`Back_end/src/lib/tenant/context.ts` termina em `return getDefaultTenantId()` quando não
 acha tenant na sessão nem em `TenantMembership`. Quem chama não distingue
 "resolvi o tenant" de "não achei e assumi `leadforge`".
 

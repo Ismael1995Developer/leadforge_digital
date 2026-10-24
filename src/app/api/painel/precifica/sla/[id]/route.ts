@@ -4,13 +4,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   updateSlaProfile,
   deleteSlaProfile,
   slaProfileSchema,
-} from "@/lib/precifica/catalogo";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/precifica/catalogo";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

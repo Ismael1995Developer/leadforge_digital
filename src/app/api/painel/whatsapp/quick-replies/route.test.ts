@@ -12,28 +12,28 @@ import { NextRequest } from "next/server";
 // Escrita de configuração passou a exigir o dono da conta (ver
 // tenant/ownership, com suíte própria). Aqui o guard é simulado: este arquivo
 // testa a ROTA, não a autorização.
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
-vi.mock("@/lib/whatsapp/quick-replies/repository", () => ({
+vi.mock("@backend/lib/whatsapp/quick-replies/repository", () => ({
   listQuickReplies: vi.fn().mockResolvedValue([]),
   createQuickReply: vi.fn().mockResolvedValue({ id: "qr-1" }),
 }));
 
-import { requireAuth, type AuthUser } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireAuth, type AuthUser } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   listQuickReplies,
   createQuickReply,
-} from "@/lib/whatsapp/quick-replies/repository";
+} from "@backend/lib/whatsapp/quick-replies/repository";
 import { GET, POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;

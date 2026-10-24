@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getInvoice,
   updateInvoice,
   softDeleteInvoice,
-} from "@/lib/financeiro/repository";
-import { updateInvoiceSchema } from "@/lib/financeiro/validation";
+} from "@backend/lib/financeiro/repository";
+import { updateInvoiceSchema } from "@backend/lib/financeiro/validation";
 import {
   requireFinance,
   financeScope,
   assertCanDeleteInvoice,
-} from "@/lib/financeiro/authz";
+} from "@backend/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

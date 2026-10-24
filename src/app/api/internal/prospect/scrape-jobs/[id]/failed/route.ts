@@ -5,10 +5,10 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireProspectWorkerAuth } from "@/lib/security/prospect-worker-auth";
-import { failScrapeJob } from "@/lib/prospect/scrape/repository";
-import { failScrapeJobSchema } from "@/lib/prospect/scrape/validation";
+import { handleApiError } from "@backend/lib/api";
+import { requireProspectWorkerAuth } from "@backend/lib/security/prospect-worker-auth";
+import { failScrapeJob } from "@backend/lib/prospect/scrape/repository";
+import { failScrapeJobSchema } from "@backend/lib/prospect/scrape/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

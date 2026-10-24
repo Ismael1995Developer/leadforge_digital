@@ -7,11 +7,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getClient } from "@/lib/clientes/repository";
-import { aiConfigured, generatePostText } from "@/lib/calendario-editorial/ai";
-import { getTenantAiPolicy } from "@/lib/ai/policy";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getClient } from "@backend/lib/clientes/repository";
+import {
+  aiConfigured,
+  generatePostText,
+} from "@backend/lib/calendario-editorial/ai";
+import { getTenantAiPolicy } from "@backend/lib/ai/policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

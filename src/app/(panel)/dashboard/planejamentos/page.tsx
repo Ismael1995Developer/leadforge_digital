@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { ProjetosWorkspaceView } from "@/components/panel/planejamentos/ProjetosWorkspaceView";
-import { projectsLabel } from "@/lib/spaces/config";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { ProjetosWorkspaceView } from "@frontend/components/panel/planejamentos/ProjetosWorkspaceView";
+import { projectsLabel } from "@backend/lib/spaces/config";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

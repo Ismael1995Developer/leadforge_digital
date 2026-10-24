@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, ForbiddenError } from "@/lib/api";
-import { updateUser, deleteUser } from "@/lib/usuarios/repository";
-import { updateUserSchema } from "@/lib/usuarios/validation";
-import { replaceUserSpaceRoles } from "@/lib/vinculos/repository";
-import { userSpaceRolesSchema } from "@/lib/vinculos/validation";
-import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
+import { handleApiError, ForbiddenError } from "@backend/lib/api";
+import { updateUser, deleteUser } from "@backend/lib/usuarios/repository";
+import { updateUserSchema } from "@backend/lib/usuarios/validation";
+import { replaceUserSpaceRoles } from "@backend/lib/vinculos/repository";
+import { userSpaceRolesSchema } from "@backend/lib/vinculos/validation";
+import { requireOwnerScope } from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

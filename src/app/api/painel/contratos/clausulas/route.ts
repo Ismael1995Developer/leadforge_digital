@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listClauses, createClause } from "@/lib/contratos/clause-repository";
-import { createClauseSchema } from "@/lib/contratos/clause-validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  listClauses,
+  createClause,
+} from "@backend/lib/contratos/clause-repository";
+import { createClauseSchema } from "@backend/lib/contratos/clause-validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

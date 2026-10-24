@@ -1,24 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
-import { ForbiddenError } from "@/lib/api-errors";
+import { ForbiddenError } from "@backend/lib/api-errors";
 
-vi.mock("@/lib/tickets/scope", () => ({ requireTicketsOwner: vi.fn() }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/tickets/scope", () => ({ requireTicketsOwner: vi.fn() }));
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("myfamily"),
 }));
-vi.mock("@/lib/tickets/form-config", () => ({
+vi.mock("@backend/lib/tickets/form-config", () => ({
   getTicketForm: vi.fn().mockReturnValue({ id: "form" }),
 }));
-vi.mock("@/lib/tickets/closure-auto-config", () => ({
+vi.mock("@backend/lib/tickets/closure-auto-config", () => ({
   getClosureAutoConfig: vi.fn(),
   saveClosureAutoConfig: vi.fn(),
 }));
 
-import { requireTicketsOwner } from "@/lib/tickets/scope";
+import { requireTicketsOwner } from "@backend/lib/tickets/scope";
 import {
   getClosureAutoConfig,
   saveClosureAutoConfig,
-} from "@/lib/tickets/closure-auto-config";
+} from "@backend/lib/tickets/closure-auto-config";
 import { GET, PUT } from "./route";
 
 const ownerMock = requireTicketsOwner as unknown as ReturnType<typeof vi.fn>;

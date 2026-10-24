@@ -18,28 +18,29 @@ import {
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({ getCurrentTenantId: vi.fn() }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/tenant/context", () => ({ getCurrentTenantId: vi.fn() }));
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/financeiro/authz", () => ({
+vi.mock("@backend/lib/financeiro/authz", () => ({
   canReadFinance: vi.fn(),
   canSeeFinanceSensitive: vi.fn(),
   requireFinance: vi.fn(),
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { ForbiddenError } from "@/lib/api";
-import { getSpace } from "@/lib/spaces/config";
-import * as spacesServer from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { prisma } from "@backend/lib/prisma";
+import { ForbiddenError } from "@backend/lib/api";
+import { getSpace } from "@backend/lib/spaces/config";
+import * as spacesServer from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import {
   canReadFinance,
   canSeeFinanceSensitive,
   requireFinance,
-} from "@/lib/financeiro/authz";
+} from "@backend/lib/financeiro/authz";
 import { GET as GET_REPORT } from "./route";
 import { GET as GET_EXPORT } from "./exportar/route";
 

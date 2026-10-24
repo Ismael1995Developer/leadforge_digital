@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { updateExternalAddon } from "@/lib/external-addons/repository";
-import { updateExternalAddonSchema } from "@/lib/external-addons/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { updateExternalAddon } from "@backend/lib/external-addons/repository";
+import { updateExternalAddonSchema } from "@backend/lib/external-addons/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

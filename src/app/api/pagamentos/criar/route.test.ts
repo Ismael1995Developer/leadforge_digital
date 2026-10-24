@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/pagamentos", () => ({
+vi.mock("@backend/lib/pagamentos", () => ({
   gateway: {
     createPayment: vi.fn(),
     getPayment: vi.fn(),
@@ -10,14 +10,14 @@ vi.mock("@/lib/pagamentos", () => ({
   paymentsConfigured: vi.fn(),
   recordPayment: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logCritical: vi.fn(),
 }));
 // Ambos os portões são irrelevantes pra este teste (nenhum payload usa
-// `reference`) — mockados só pra não puxar @/lib/spaces/server -> @/auth ->
+// `reference`) — mockados só pra não puxar @backend/lib/spaces/server -> @/auth ->
 // next-auth, que quebra fora do runtime de requisição do Next.js (mesma
 // causa raiz documentada nos testes de integração de contratos/propostas).
-vi.mock("@/lib/cobranca/gate", () => ({
+vi.mock("@backend/lib/cobranca/gate", () => ({
   resolveInvoiceCheckout: vi.fn().mockResolvedValue({
     recognized: false,
     allowed: true,
@@ -27,7 +27,7 @@ vi.mock("@/lib/cobranca/gate", () => ({
   // null = fatura sem restrição de método (sem proposta).
   resolveInvoiceAllowedMethods: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("@/lib/sitePackages/checkout", () => ({
+vi.mock("@backend/lib/sitePackages/checkout", () => ({
   checkSitePackageCheckoutGate: vi.fn().mockResolvedValue({
     allowed: true,
     reason: null,
@@ -39,13 +39,17 @@ vi.mock("@/lib/sitePackages/checkout", () => ({
   }),
 }));
 
-import { gateway, paymentsConfigured, recordPayment } from "@/lib/pagamentos";
+import {
+  gateway,
+  paymentsConfigured,
+  recordPayment,
+} from "@backend/lib/pagamentos";
 import {
   resolveInvoiceAllowedMethods,
   resolveInvoiceCheckout,
-} from "@/lib/cobranca/gate";
-import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
-import { logCritical } from "@/lib/observability/logger";
+} from "@backend/lib/cobranca/gate";
+import { checkSitePackageCheckoutGate } from "@backend/lib/sitePackages/checkout";
+import { logCritical } from "@backend/lib/observability/logger";
 import { POST } from "./route";
 
 const createPaymentMock = gateway.createPayment as unknown as ReturnType<

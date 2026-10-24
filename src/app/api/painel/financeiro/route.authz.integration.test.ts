@@ -30,7 +30,7 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { GET as listar, POST as criar } from "./route";
 import { GET as lucro } from "./distribuicao-lucro/route";
 import { POST as recorrentes } from "./recorrentes/route";
@@ -251,7 +251,7 @@ describe("escopo e IDOR", () => {
   // fixture e passaria por vacuidade, provando nada.
   //
   // O gate NÃO foi removido de `authz.ts`: ele segue recusando, e a prova
-  // migrou para `src/lib/financeiro/authz.showFinance.test.ts`, que exercita a
+  // migrou para `Back_end/src/lib/financeiro/authz.showFinance.test.ts`, que exercita a
   // regra com um SpaceConfig stubado — independente de quais Spaces estejam
   // configurados com o módulo ligado, que é o que muda com o tempo.
 });

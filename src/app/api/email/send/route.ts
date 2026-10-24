@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { sendEmail, emailTemplates, validateEmailConfig } from "@/lib/email";
-import { panelEmailSchema } from "@/lib/email/validation";
-import { getEnvFileName } from "@/lib/env";
-import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
-import { findOrCreatePublicClient } from "@/lib/clientes/repository";
-import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
-import { getNotifyEmailOnContact } from "@/lib/provaSocial/repository";
-import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth-guard";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
+import {
+  sendEmail,
+  emailTemplates,
+  validateEmailConfig,
+} from "@backend/lib/email";
+import { panelEmailSchema } from "@backend/lib/email/validation";
+import { getEnvFileName } from "@backend/lib/env";
+import { sendMetaCapiLeadEvent } from "@backend/lib/tracking/metaCapi";
+import { findOrCreatePublicClient } from "@backend/lib/clientes/repository";
+import { getDefaultPipeline } from "@backend/lib/crm/pipelines/repository";
+import { getNotifyEmailOnContact } from "@backend/lib/provaSocial/repository";
+import { prisma } from "@backend/lib/prisma";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
 import { contactFormSchema } from "@/utils/validations";
 
 /**
@@ -31,7 +35,7 @@ import { contactFormSchema } from "@/utils/validations";
  * - data: dados do e-mail (varia conforme o tipo)
  * - html: HTML customizado (opcional, para tipo 'custom')
  * - eventId/pageUrl: (só tipo 'contact') id de dedup e URL de origem para o
- *   evento de conversão Meta CAPI — ver src/lib/tracking/metaCapi.ts
+ *   evento de conversão Meta CAPI — ver Back_end/src/lib/tracking/metaCapi.ts
  *
  * Segurança (Etapa 3.0A + 3.0A hardening #2): "contact" continua público (é
  * o formulário do site) — ganhou rate limit por IP e validação de formato
@@ -152,7 +156,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Conversão de negócio real (pedido de orçamento). Nunca lança —
-      // ver src/lib/tracking/metaCapi.ts.
+      // ver Back_end/src/lib/tracking/metaCapi.ts.
       const finalEventId =
         typeof eventId === "string" && eventId ? eventId : randomUUID();
       await sendMetaCapiLeadEvent(request, {

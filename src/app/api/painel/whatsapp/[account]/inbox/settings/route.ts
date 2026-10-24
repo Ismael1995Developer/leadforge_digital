@@ -1,12 +1,12 @@
 /** GET/PUT /api/painel/whatsapp/[account]/inbox/settings */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
 import {
   getInboxSettings,
   updateInboxSettings,
-} from "@/lib/whatsapp/inbox/repository";
-import type { WaInboxSettings } from "@/lib/whatsapp/types";
+} from "@backend/lib/whatsapp/inbox/repository";
+import type { WaInboxSettings } from "@backend/lib/whatsapp/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

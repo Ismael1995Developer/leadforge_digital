@@ -1,24 +1,24 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "../styles/globals.css";
-import { LeadDialogProvider } from "@/components/shared/LeadDialogProvider";
-import { SitePackageLeadDialogProvider } from "@/components/shared/SitePackageLeadDialogProvider";
-import { AppProviders } from "@/components/shared/AppProviders";
-import { PendingSectionScroll } from "@/components/shared/SectionLink";
+import { LeadDialogProvider } from "@website/components/shared/LeadDialogProvider";
+import { SitePackageLeadDialogProvider } from "@website/components/shared/SitePackageLeadDialogProvider";
+import { AppProviders } from "@website/components/shared/AppProviders";
+import { PendingSectionScroll } from "@website/components/shared/SectionLink";
 import {
   GoogleAnalytics,
   MetaPixel,
   UmamiAnalytics,
   META_VERIFICATIONS,
-} from "@/lib/tracking";
-import { CookieBanner } from "@/features/cookies/components";
+} from "@backend/lib/tracking";
+import { CookieBanner } from "@website/features/cookies/components";
 import {
   EMPRESA,
   SITE_URL,
   SUFIXO_MARCA_TITULO,
   organizacaoSchema,
   websiteSchema,
-} from "@/lib/site";
+} from "@backend/lib/site";
 
 // Montserrat self-hosted (OFL). `next/font/google` baixa o CSS no `next build`
 // e o loader quebra com TypeError (null[1]) quando o Google devolve URL de
@@ -114,7 +114,7 @@ export const metadata: Metadata = {
   // Meta tags de verificação de propriedade (Search Console, Bing, Yandex,
   // Facebook/Meta Business). Bing tem fallback público em
   // META_VERIFICATIONS.bing; as demais só aparecem se a env var estiver
-  // setada (ver src/lib/tracking/config.ts).
+  // setada (ver Back_end/src/lib/tracking/config.ts).
   verification: {
     google: META_VERIFICATIONS.google || undefined,
     other: {

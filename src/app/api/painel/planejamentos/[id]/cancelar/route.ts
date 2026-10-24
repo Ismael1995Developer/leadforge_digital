@@ -7,11 +7,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { cancelProjectPlan } from "@/lib/planejamentos/repository";
-import { cancelProjectSchema } from "@/lib/planejamentos/validation";
-import { requireProjectWorkspaceSpace } from "@/lib/planejamentos/workspace-repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { cancelProjectPlan } from "@backend/lib/planejamentos/repository";
+import { cancelProjectSchema } from "@backend/lib/planejamentos/validation";
+import { requireProjectWorkspaceSpace } from "@backend/lib/planejamentos/workspace-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

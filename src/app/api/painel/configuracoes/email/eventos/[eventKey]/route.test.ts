@@ -6,15 +6,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
-vi.mock("@/lib/email/space-event-config", async (importOriginal) => {
+vi.mock("@backend/lib/email/space-event-config", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/email/space-event-config")>();
+    await importOriginal<
+      typeof import("@backend/lib/email/space-event-config")
+    >();
   return {
     ...actual,
     getSpaceEmailEventConfig: vi.fn(),
@@ -23,14 +25,14 @@ vi.mock("@/lib/email/space-event-config", async (importOriginal) => {
   };
 });
 
-import { ForbiddenError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   clearSpaceEmailEventConfig,
   getSpaceEmailEventConfig,
   saveSpaceEmailEventConfig,
-} from "@/lib/email/space-event-config";
+} from "@backend/lib/email/space-event-config";
 import { GET, PUT } from "./route";
 
 const admin = {

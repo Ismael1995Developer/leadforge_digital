@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Container } from "../../../../components/ui/Container";
-import { Section } from "../../../../components/ui/Section";
-import { Card, CardContent, CardHeader } from "../../../../components/ui/Card";
-import { Button } from "../../../../components/ui/Button";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Card, CardContent, CardHeader } from "@frontend/components/ui/Card";
+import { Button } from "@frontend/components/ui/Button";
 import { Sparkles, Loader2, ShoppingCart, ArrowLeft } from "lucide-react";
 
 interface CartItem {

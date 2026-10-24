@@ -34,13 +34,14 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
-vi.mock("@/lib/observability/logger", async (importOriginal) => {
+vi.mock("@backend/lib/observability/logger", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/observability/logger")>();
+    await importOriginal<typeof import("@backend/lib/observability/logger")>();
   return {
     ...actual,
     logWarn: vi.fn().mockResolvedValue(undefined),
@@ -49,10 +50,10 @@ vi.mock("@/lib/observability/logger", async (importOriginal) => {
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email/sender";
-import { createTicket } from "@/lib/tickets/repository";
-import type { PublicTicketInput } from "@/lib/tickets/validation";
+import { prisma } from "@backend/lib/prisma";
+import { sendEmail } from "@backend/lib/email/sender";
+import { createTicket } from "@backend/lib/tickets/repository";
+import type { PublicTicketInput } from "@backend/lib/tickets/validation";
 import { GET as listar } from "./route";
 import {
   GET as detalhe,

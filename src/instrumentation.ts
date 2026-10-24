@@ -5,7 +5,7 @@
  * central das Fases 7.1/7.2 (`TechnicalLogEvent`, via `logError`).
  *
  * NÃO substitui `handleApiError` — as ~244 rotas de API continuam capturando
- * e logando seus próprios erros do jeito que já faziam (ver `src/lib/api.ts`).
+ * e logando seus próprios erros do jeito que já faziam (ver `Back_end/src/lib/api.ts`).
  * Este hook cobre só o que ESCAPA desse tratamento explícito:
  *   `handleApiError` → erro capturado dentro de um route handler.
  *   `onRequestError`  → erro que o próprio Next intercepta (render, action,
@@ -23,7 +23,7 @@
  * hook inclui `"middleware"`, o Next compila (e portanto tenta resolver os
  * imports de) `instrumentation.ts` também para o bundle Edge.
  *
- * `src/lib/observability/logger.ts` usa Prisma + `crypto` (Node-only). Import
+ * `Back_end/src/lib/observability/logger.ts` usa Prisma + `crypto` (Node-only). Import
  * dinâmico direto DENTRO de `onRequestError` NÃO basta — confirmado batendo
  * de frente com `npm run build`: mesmo atrás de `if (process.env.NEXT_RUNTIME
  * !== "nodejs") return`, o webpack ainda tenta resolver o alvo do `import()`
@@ -39,16 +39,20 @@
 
 import type { Instrumentation } from "next";
 
-let logError: typeof import("@/lib/observability/logger").logError | undefined;
+let logError:
+  | typeof import("@backend/lib/observability/logger").logError
+  | undefined;
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    ({ logError } = await import("@/lib/observability/logger"));
+    ({ logError } = await import("@backend/lib/observability/logger"));
     // Agendador interno das rotas de api/cron/* (no lugar do n8n). Mesmo
     // motivo do logger para o import ficar aqui dentro: Prisma/`os` não
     // existem no bundle Edge. Ele mesmo decide se liga (só com
     // INTERNAL_SCHEDULER=on e CRON_SECRET, nunca no build).
-    const { startInternalScheduler } = await import("@/lib/agendador/runner");
+    const { startInternalScheduler } = await import(
+      "@backend/lib/agendador/runner"
+    );
     startInternalScheduler();
   }
 }

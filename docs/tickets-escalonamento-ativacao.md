@@ -2,8 +2,8 @@
 
 Este documento cobre **como o escalonamento é agendado**, **como testá-lo sem
 efeito** e **como ativá-lo**. A regra em si (quem recebe, quando vence, o que
-nunca acontece) está em `src/lib/tickets/escalation.ts` e em
-`src/lib/tickets/approval-snapshot.ts`.
+nunca acontece) está em `Back_end/src/lib/tickets/escalation.ts` e em
+`Back_end/src/lib/tickets/approval-snapshot.ts`.
 
 > **Estado atual: o agendamento NÃO está ativado.** O workflow do n8n está
 > versionado com `"active": false`, e nada no código dispara a varredura sozinho.

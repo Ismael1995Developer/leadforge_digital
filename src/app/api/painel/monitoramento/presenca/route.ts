@@ -13,12 +13,15 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { ensureDeviceId } from "@/lib/monitoramento/device";
-import { endSession, recordHeartbeat } from "@/lib/monitoramento/repository";
-import { SPACE_IDS } from "@/lib/spaces/config";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { ensureDeviceId } from "@backend/lib/monitoramento/device";
+import {
+  endSession,
+  recordHeartbeat,
+} from "@backend/lib/monitoramento/repository";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

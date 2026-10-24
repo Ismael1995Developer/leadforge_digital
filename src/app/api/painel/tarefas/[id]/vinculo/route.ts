@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { linkTaskToWorkItem } from "@/lib/tarefas/link";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { linkTaskToWorkItem } from "@backend/lib/tarefas/link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

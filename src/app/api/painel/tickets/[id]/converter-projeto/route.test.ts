@@ -1,17 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
-import { ForbiddenError } from "@/lib/api-errors";
+import { ForbiddenError } from "@backend/lib/api-errors";
 
-vi.mock("@/lib/tickets/scope", () => ({ requireTicketsAdmin: vi.fn() }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/tickets/scope", () => ({ requireTicketsAdmin: vi.fn() }));
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("myfamily"),
 }));
-vi.mock("@/lib/tickets/closure-repository", () => ({
+vi.mock("@backend/lib/tickets/closure-repository", () => ({
   convertTicketToProject: vi.fn(),
 }));
 
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { convertTicketToProject } from "@/lib/tickets/closure-repository";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { convertTicketToProject } from "@backend/lib/tickets/closure-repository";
 import { POST } from "./route";
 
 const adminMock = requireTicketsAdmin as unknown as ReturnType<typeof vi.fn>;

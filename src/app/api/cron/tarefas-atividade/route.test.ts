@@ -1,23 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/tarefas/activity-monitor", () => ({
+vi.mock("@backend/lib/tarefas/activity-monitor", () => ({
   runActivityMonitorSweep: vi.fn(),
 }));
-vi.mock("@/lib/jornada/weeklyTargetMonitor", () => ({
+vi.mock("@backend/lib/jornada/weeklyTargetMonitor", () => ({
   runWeeklyTargetMonitorSweep: vi.fn(),
 }));
-vi.mock("@/lib/tarefas/repository", () => ({
+vi.mock("@backend/lib/tarefas/repository", () => ({
   runTimerAutoPauseSweep: vi.fn(),
 }));
-vi.mock("@/lib/tarefas/overdue-reminder", () => ({
+vi.mock("@backend/lib/tarefas/overdue-reminder", () => ({
   runOverdueTaskReminderSweep: vi.fn(),
 }));
 
-import { runActivityMonitorSweep } from "@/lib/tarefas/activity-monitor";
-import { runWeeklyTargetMonitorSweep } from "@/lib/jornada/weeklyTargetMonitor";
-import { runTimerAutoPauseSweep } from "@/lib/tarefas/repository";
-import { runOverdueTaskReminderSweep } from "@/lib/tarefas/overdue-reminder";
+import { runActivityMonitorSweep } from "@backend/lib/tarefas/activity-monitor";
+import { runWeeklyTargetMonitorSweep } from "@backend/lib/jornada/weeklyTargetMonitor";
+import { runTimerAutoPauseSweep } from "@backend/lib/tarefas/repository";
+import { runOverdueTaskReminderSweep } from "@backend/lib/tarefas/overdue-reminder";
 import { POST } from "./route";
 
 const CRON_SECRET = "segredo-de-teste-nao-real";

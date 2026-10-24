@@ -9,13 +9,13 @@
  * cliente, com a rede certa e conectada (ver selectPostizChannelForClient).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAdmin } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { selectPostizChannelForClient } from "@/lib/social-publications/postiz-repository";
-import { PostizProviderError } from "@/lib/social-publications/postiz-provider";
-import { postizChannelSelectionSchema } from "@/lib/social-publications/postiz-validation";
+import { handleApiError } from "@backend/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { selectPostizChannelForClient } from "@backend/lib/social-publications/postiz-repository";
+import { PostizProviderError } from "@backend/lib/social-publications/postiz-provider";
+import { postizChannelSelectionSchema } from "@backend/lib/social-publications/postiz-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

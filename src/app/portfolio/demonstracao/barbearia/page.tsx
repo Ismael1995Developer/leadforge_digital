@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { BarbeariaDemo } from "@/components/portfolio-demos/BarbeariaDemo";
-import { getDemoLandingPage } from "@/content/demoLandingPages";
+import { BarbeariaDemo } from "@website/components/portfolio-demos/BarbeariaDemo";
+import { getDemoLandingPage } from "@website/content/demoLandingPages";
 
 const demo = getDemoLandingPage("barbearia");
 

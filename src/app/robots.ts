@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/lib/site";
+import { SITE_URL } from "@backend/lib/site";
 
 /**
  * Só entram aqui rotas que não devem ser NEM rastreadas: área logada, APIs e

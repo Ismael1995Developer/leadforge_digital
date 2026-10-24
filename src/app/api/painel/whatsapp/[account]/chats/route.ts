@@ -7,13 +7,13 @@
  */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
 import {
   enrichChatsWithInbox,
   findChatJidsByInboxFilters,
-} from "@/lib/whatsapp/inbox/repository";
-import { listChats } from "@/lib/whatsapp/sync/repository";
-import type { WaInboxStatus } from "@/lib/whatsapp/types";
+} from "@backend/lib/whatsapp/inbox/repository";
+import { listChats } from "@backend/lib/whatsapp/sync/repository";
+import type { WaInboxStatus } from "@backend/lib/whatsapp/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

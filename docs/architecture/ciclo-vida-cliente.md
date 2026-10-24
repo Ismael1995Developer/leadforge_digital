@@ -9,7 +9,7 @@ estado.
 recorrente automática do cliente ativo **não** está aqui — veio no PR 4C
 (ver [Recorrência automática (PR 4C.1)](#recorrência-automática-pr-4c1)).
 
-Código: `src/lib/ciclo-vida/` — `types.ts` (estados, etapas, prazos),
+Código: `Back_end/src/lib/ciclo-vida/` — `types.ts` (estados, etapas, prazos),
 `status.ts` (cálculo puro), `repository.ts` (aplicação), `emails.ts`
 (templates), `crm-guard.ts` (trava do CRM). Rotina: `api/cron/ciclo-vida`.
 
@@ -100,7 +100,7 @@ Ciclo e desbloqueio contam o dia **da operação** (`CompanyInfo.timezone`,
 lido por `getBusinessHours()`), nunca o do servidor (o container roda em UTC:
 às 22h de São Paulo já é o dia seguinte lá).
 
-- Helpers únicos em `src/lib/shared/dates.ts`: `dateKeyInTimeZone` e
+- Helpers únicos em `Back_end/src/lib/shared/dates.ts`: `dateKeyInTimeZone` e
   `startOfOperationDayUtc`. Fatura vencida é `dueDate <
   startOfOperationDayUtc(now, fuso)` — o Financeiro grava `dueDate` como
   meia-noite UTC do dia do vencimento.
@@ -134,7 +134,7 @@ manual).
 
 ## E-mails
 
-Registro: `lifecycle.*` em `src/lib/email/events.ts` — ao cliente
+Registro: `lifecycle.*` em `Back_end/src/lib/email/events.ts` — ao cliente
 (financeiro ou `Client.email`), sempre pela fila do horário comercial,
 `SAFE_CC`, template só do sistema.
 
@@ -282,7 +282,7 @@ ATIVO, nada seguinte nascia sozinho. Agora, com a trava
 de vida mantém uma série de faturas — pelo Financeiro, sem assinatura nova no
 Mercado Pago.
 
-**Desenho** (`src/lib/ciclo-vida/recorrencia*.ts`):
+**Desenho** (`Back_end/src/lib/ciclo-vida/recorrencia*.ts`):
 
 - **A série não é entidade nova.** É o `recurringGroupId` da 1ª cobrança do
   ciclo (achada pelo evento `lifecycle.charge_created`, nunca por texto, e

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { markPaid } from "@/lib/financeiro/repository";
-import { requireFinance, financeScope } from "@/lib/financeiro/authz";
-import { payInvoiceSchema } from "@/lib/financeiro/validation";
+import { handleApiError } from "@backend/lib/api";
+import { markPaid } from "@backend/lib/financeiro/repository";
+import { requireFinance, financeScope } from "@backend/lib/financeiro/authz";
+import { payInvoiceSchema } from "@backend/lib/financeiro/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

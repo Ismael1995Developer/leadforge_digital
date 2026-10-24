@@ -1,21 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
-vi.mock("@/lib/spaces/server", () => ({ getAllowedSpaceIds: vi.fn() }));
-vi.mock("@/lib/notificacoes/tenant", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
+vi.mock("@backend/lib/spaces/server", () => ({ getAllowedSpaceIds: vi.fn() }));
+vi.mock("@backend/lib/notificacoes/tenant", () => ({
   resolveNotificationTenantId: vi.fn(),
 }));
-vi.mock("@/lib/notificacoes/repository", () => ({
+vi.mock("@backend/lib/notificacoes/repository", () => ({
   markNotificationRead: vi.fn(),
 }));
 
-import { requireAuth } from "@/lib/auth-guard";
-import { getAllowedSpaceIds } from "@/lib/spaces/server";
-import { resolveNotificationTenantId } from "@/lib/notificacoes/tenant";
-import { markNotificationRead } from "@/lib/notificacoes/repository";
-import { ForbiddenError } from "@/lib/api";
-import { NotFoundError } from "@/lib/api-errors";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getAllowedSpaceIds } from "@backend/lib/spaces/server";
+import { resolveNotificationTenantId } from "@backend/lib/notificacoes/tenant";
+import { markNotificationRead } from "@backend/lib/notificacoes/repository";
+import { ForbiddenError } from "@backend/lib/api";
+import { NotFoundError } from "@backend/lib/api-errors";
 import { POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;

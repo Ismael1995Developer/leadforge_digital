@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { revokeAgentApiKey } from "@/lib/usuarios/api-keys";
-import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
+import { handleApiError } from "@backend/lib/api";
+import { revokeAgentApiKey } from "@backend/lib/usuarios/api-keys";
+import { requireOwnerScope } from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

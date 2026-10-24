@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Inter, Playfair_Display } from "next/font/google";
 import "../../../styles/globals.css";
-import { baseMetadata } from "../../../lib/seo";
-import { StructuredData } from "../../../components/shared/StructuredData";
-import { CookieBanner } from "../../../features/cookies/components";
-import { WelcomePopup } from "../../../components/shared/WelcomePopup";
-import { WhatsAppFloat } from "../../../components/shared/WhatsAppFloat";
-import { GoogleAnalytics } from "../../../lib/tracking";
+import { baseMetadata } from "@backend/lib/seo";
+import { StructuredData } from "@website/components/shared/StructuredData";
+import { CookieBanner } from "@website/features/cookies/components";
+import { WelcomePopup } from "@website/components/shared/WelcomePopup";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { GoogleAnalytics } from "@backend/lib/tracking";
 
 const inter = Inter({
   subsets: ["latin"],

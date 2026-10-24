@@ -2,7 +2,7 @@
 
 > **Desde 2026-10-02 o n8n não é mais o relógio das rotinas de
 > `/api/cron/*`.** O próprio servidor as dispara (agendador interno,
-> `src/lib/agendador`, ligado com `INTERNAL_SCHEDULER=on` — ver
+> `Back_end/src/lib/agendador`, ligado com `INTERNAL_SCHEDULER=on` — ver
 > `docs/architecture.md`, "Cron e jobs"), nos mesmos horários da tabela
 > abaixo. **Desative no n8n os workflows de cron que estiverem ativos**: rodar
 > dos dois lados não quebra nada (as rotinas são idempotentes), mas faz o
@@ -14,7 +14,7 @@
 
 > **Desde 2026-10-02 (decisão do proprietário) o n8n é complementar, não requisito do núcleo.**
 > O motor de automações é código da LeadForge, o relógio das rotinas é o agendador interno, e o
-> Telegram é integração nativa (`src/lib/telegram`, ver `docs/telegram-ativacao.md`) — nenhum
+> Telegram é integração nativa (`Back_end/src/lib/telegram`, ver `docs/telegram-ativacao.md`) — nenhum
 > deles passa pelo n8n. Não crie dependência nova de n8n; o texto abaixo descreve o que ainda
 > existe por lá.
 
@@ -248,7 +248,7 @@ Pipeline de jobs por canal (um post pode publicar em Facebook **e** Instagram
 independentemente) para os conteúdos aprovados/agendados no Calendário
 Editorial. Mesmo princípio do resto deste documento: **o OS decide o que
 publicar e registra o resultado; o n8n só executa.** Código em
-`src/lib/social-publications/`.
+`Back_end/src/lib/social-publications/`.
 
 ### Os 2 triggers do workflow n8n
 

@@ -8,13 +8,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { canReadFinance } from "@/lib/financeiro/authz";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { canReadFinance } from "@backend/lib/financeiro/authz";
 import {
   getRequesterTicketTimeline,
   getTicketTimeline,
-} from "@/lib/tickets/timeline-repository";
+} from "@backend/lib/tickets/timeline-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

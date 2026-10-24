@@ -10,22 +10,22 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   EMAIL_EVENTS,
   isConfigurableEmailEvent,
   isCcDispatchSupported,
-} from "@/lib/email/events";
-import { EMAIL_SENDER_PROFILE_LABELS } from "@/lib/email/sender-profile";
+} from "@backend/lib/email/events";
+import { EMAIL_SENDER_PROFILE_LABELS } from "@backend/lib/email/sender-profile";
 import {
   clearSpaceEmailEventConfig,
   getSpaceEmailEventConfig,
   requireEmailEventKey,
   saveSpaceEmailEventConfig,
-} from "@/lib/email/space-event-config";
-import { getSpace } from "@/lib/spaces/config";
+} from "@backend/lib/email/space-event-config";
+import { getSpace } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

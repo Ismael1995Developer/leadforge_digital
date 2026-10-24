@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getAnalyticsDashboard } from "@/lib/analytics/repository";
-import { analyticsPeriodQuerySchema } from "@/lib/analytics/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getAnalyticsDashboard } from "@backend/lib/analytics/repository";
+import { analyticsPeriodQuerySchema } from "@backend/lib/analytics/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

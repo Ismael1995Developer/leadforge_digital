@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getSpaceFileForDownload } from "@/lib/arquivos/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getSpaceFileForDownload } from "@backend/lib/arquivos/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

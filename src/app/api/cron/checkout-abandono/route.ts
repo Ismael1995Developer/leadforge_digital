@@ -7,9 +7,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { BILLING_SPACES } from "@/lib/cobranca";
-import { sweepAbandonedCheckouts } from "@/lib/checkout/abandonment";
+import { handleApiError } from "@backend/lib/api";
+import { BILLING_SPACES } from "@backend/lib/cobranca";
+import { sweepAbandonedCheckouts } from "@backend/lib/checkout/abandonment";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

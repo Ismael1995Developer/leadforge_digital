@@ -1,9 +1,9 @@
-import { Container } from "../../../components/ui/Container";
-import { Section } from "../../../components/ui/Section";
-import { Card, CardContent, CardHeader } from "../../../components/ui/Card";
-import { Badge } from "../../../components/ui/Badge";
-import { Button } from "../../../components/ui/Button";
-import { projects } from "../../../content/projects";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Card, CardContent, CardHeader } from "@frontend/components/ui/Card";
+import { Badge } from "@frontend/components/ui/Badge";
+import { Button } from "@frontend/components/ui/Button";
+import { projects } from "@website/content/projects";
 import { ExternalLink, Github, Zap } from "lucide-react";
 import Image from "next/image";
 

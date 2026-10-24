@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   getTeamRole,
   updateTeamRole,
   softDeleteTeamRole,
   updateTeamRoleSchema,
-} from "@/lib/tarefas/papeis";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/tarefas/papeis";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

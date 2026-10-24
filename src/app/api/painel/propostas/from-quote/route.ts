@@ -5,10 +5,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { createProposalFromQuote } from "@/lib/propostas/repository";
-import { createProposalFromQuoteSchema } from "@/lib/propostas/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { createProposalFromQuote } from "@backend/lib/propostas/repository";
+import { createProposalFromQuoteSchema } from "@backend/lib/propostas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -8,13 +8,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   linkBoltenProject,
   unlinkBoltenProject,
-} from "@/lib/integracoes/bolten-link";
-import { boltenLinkSchema } from "@/lib/integracoes/validation";
+} from "@backend/lib/integracoes/bolten-link";
+import { boltenLinkSchema } from "@backend/lib/integracoes/validation";
 import { boltenScope } from "../scope";
 
 export const runtime = "nodejs";

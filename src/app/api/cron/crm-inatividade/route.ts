@@ -1,7 +1,7 @@
 /**
  * POST /api/cron/crm-inatividade — varredura diária de negócios parados
  * (CRM Fase 6): dispara a automação "deal-idle" (n8n) pra cada negócio que o
- * Radar já sinalizaria no painel. Ver src/lib/crm/idle-sweep.ts.
+ * Radar já sinalizaria no painel. Ver Back_end/src/lib/crm/idle-sweep.ts.
  *
  * Mesmo padrão de proteção dos demais crons (`x-cron-secret` = CRON_SECRET;
  * 503 sem o segredo). Acionar pelo N8N 1x/dia — os limiares são em dias, uma
@@ -9,8 +9,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runDealIdleSweep } from "@/lib/crm/idle-sweep";
+import { handleApiError } from "@backend/lib/api";
+import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

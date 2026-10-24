@@ -17,16 +17,16 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { sendEmail } from "@/lib/email";
-import { validateEmailConfig } from "@/lib/email/config";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { sendEmail } from "@backend/lib/email";
+import { validateEmailConfig } from "@backend/lib/email/config";
 import {
   TEST_EMAIL_SUBJECT,
   describeEmailFailure,
   renderTestEmail,
-} from "@/lib/email/test-message";
-import { logError, logInfo } from "@/lib/observability/logger";
+} from "@backend/lib/email/test-message";
+import { logError, logInfo } from "@backend/lib/observability/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

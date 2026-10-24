@@ -1,7 +1,7 @@
 /**
  * Converte o .docx OFICIAL do Anexo E (GED 15303) num TEMPLATE com tags
  * docxtemplater (convenção: tag = nome do campo do config). Roda 1x para
- * gerar src/lib/projetos/templates/anexo_e.docx (versionado no repo).
+ * gerar Back_end/src/lib/projetos/templates/anexo_e.docx (versionado no repo).
  *
  * Placeholders do oficial (todos verificados como runs <w:t> limpos):
  *   "0000000000" → {codigoUC}   "0000" → {potenciaKw}

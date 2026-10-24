@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../test/guard-database";
 import { readSqlStatements } from "./statements";
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getComercialKpis } from "@/lib/comercial/kpis";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getComercialKpis } from "@backend/lib/comercial/kpis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

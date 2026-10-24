@@ -9,10 +9,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { convertTicketToProject } from "@/lib/tickets/closure-repository";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { convertTicketToProject } from "@backend/lib/tickets/closure-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

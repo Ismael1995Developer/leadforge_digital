@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getAutomation,
   updateAutomation,
   softDeleteAutomation,
-} from "@/lib/automacoes/repository";
-import { updateAutomationSchema } from "@/lib/automacoes/validation";
-import { maskAutomationForRole } from "@/lib/automacoes/types";
+} from "@backend/lib/automacoes/repository";
+import { updateAutomationSchema } from "@backend/lib/automacoes/validation";
+import { maskAutomationForRole } from "@backend/lib/automacoes/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

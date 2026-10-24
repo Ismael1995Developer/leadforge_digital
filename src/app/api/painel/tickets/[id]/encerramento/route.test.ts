@@ -1,23 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/tickets/scope", () => ({
+vi.mock("@backend/lib/tickets/scope", () => ({
   requireTicketsAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("myfamily"),
 }));
-vi.mock("@/lib/tickets/closure-repository", () => ({
+vi.mock("@backend/lib/tickets/closure-repository", () => ({
   decideClosureAsManager: vi.fn(),
 }));
-vi.mock("@/lib/tickets/closure-notify", () => ({
+vi.mock("@backend/lib/tickets/closure-notify", () => ({
   sendClosureCompletedEmail: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { decideClosureAsManager } from "@/lib/tickets/closure-repository";
-import { sendClosureCompletedEmail } from "@/lib/tickets/closure-notify";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { decideClosureAsManager } from "@backend/lib/tickets/closure-repository";
+import { sendClosureCompletedEmail } from "@backend/lib/tickets/closure-notify";
 import { POST } from "./route";
 
 const guard = vi.mocked(requireTicketsAdmin);

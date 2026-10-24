@@ -11,22 +11,22 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { prisma } from "@backend/lib/prisma";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 import {
   activitiesByDay,
   activitiesByModule,
   activitiesByUser,
-} from "@/lib/auditoria/repository";
-import { accessCountsByDay } from "@/lib/monitoramento/access";
+} from "@backend/lib/auditoria/repository";
+import { accessCountsByDay } from "@backend/lib/monitoramento/access";
 import {
   activeTimeByDay,
   listSessions,
   presenceByUser,
-} from "@/lib/monitoramento/repository";
-import { activeDayKey } from "@/lib/monitoramento/presence";
-import { parseRange } from "@/lib/monitoramento/validation";
+} from "@backend/lib/monitoramento/repository";
+import { activeDayKey } from "@backend/lib/monitoramento/presence";
+import { parseRange } from "@backend/lib/monitoramento/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

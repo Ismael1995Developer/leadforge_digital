@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { TicketsView } from "@/components/panel/tickets/TicketsView";
-import { getActiveSpace } from "@/lib/spaces/server";
-import { ticketsPublicPath } from "@/lib/spaces/config";
-import { TICKET_FORMS } from "@/lib/tickets/form-config";
+import { TicketsView } from "@frontend/components/panel/tickets/TicketsView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
+import { ticketsPublicPath } from "@backend/lib/spaces/config";
+import { TICKET_FORMS } from "@backend/lib/tickets/form-config";
 
 export const dynamic = "force-dynamic";
 

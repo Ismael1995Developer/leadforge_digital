@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listCoupons, createCoupon } from "@/lib/cupons/repository";
-import { createCouponSchema } from "@/lib/cupons/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listCoupons, createCoupon } from "@backend/lib/cupons/repository";
+import { createCouponSchema } from "@backend/lib/cupons/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

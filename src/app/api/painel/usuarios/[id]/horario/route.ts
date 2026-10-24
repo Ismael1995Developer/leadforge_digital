@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, ForbiddenError } from "@/lib/api";
-import { getSchedule, upsertSchedule } from "@/lib/usuarios/repository";
-import { scheduleSchema } from "@/lib/usuarios/validation";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, ForbiddenError } from "@backend/lib/api";
+import { getSchedule, upsertSchedule } from "@backend/lib/usuarios/repository";
+import { scheduleSchema } from "@backend/lib/usuarios/validation";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   assertCanManage as assertMayManageUser,
   loadTenantMember,
   requireAdminScope,
-} from "@/lib/usuarios/tenant-scope";
+} from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

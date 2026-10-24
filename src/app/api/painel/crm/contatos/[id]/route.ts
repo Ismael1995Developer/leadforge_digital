@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getCrmContact,
   updateCrmContact,
   softDeleteCrmContact,
   findCrmContactDuplicates,
-} from "@/lib/crm/contacts/repository";
-import { updateCrmContactSchema } from "@/lib/crm/contacts/validation";
+} from "@backend/lib/crm/contacts/repository";
+import { updateCrmContactSchema } from "@backend/lib/crm/contacts/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

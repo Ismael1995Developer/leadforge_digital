@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { resetUserTwoFactor } from "@/lib/usuarios/repository";
-import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
+import { handleApiError } from "@backend/lib/api";
+import { resetUserTwoFactor } from "@backend/lib/usuarios/repository";
+import { requireOwnerScope } from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

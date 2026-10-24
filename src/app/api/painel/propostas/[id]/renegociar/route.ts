@@ -7,9 +7,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { renegotiateRejectedProposal } from "@/lib/propostas/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { renegotiateRejectedProposal } from "@backend/lib/propostas/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

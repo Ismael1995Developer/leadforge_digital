@@ -1,5 +1,5 @@
-import { Button } from "../../../components/ui/Button";
-import { Container } from "../../../components/ui/Container";
+import { Button } from "@frontend/components/ui/Button";
+import { Container } from "@frontend/components/ui/Container";
 import { ArrowRight, GraduationCap, Code, BookOpen } from "lucide-react";
 import Image from "next/image";
 

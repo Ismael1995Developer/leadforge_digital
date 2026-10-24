@@ -5,9 +5,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getBoltenStatus } from "@/lib/integracoes/bolten-link";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getBoltenStatus } from "@backend/lib/integracoes/bolten-link";
 import { boltenScope } from "./scope";
 
 export const runtime = "nodejs";

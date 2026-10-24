@@ -1,7 +1,7 @@
 /**
  * POST /api/public/track/contact — contraparte server-side (CAPI) do clique
  * intencional num CTA de WhatsApp (`MetaContactLink`/`trackMetaContact`, ver
- * src/lib/tracking/fbq.ts). Recebe o mesmo `event_id` já usado no Pixel do
+ * Back_end/src/lib/tracking/fbq.ts). Recebe o mesmo `event_id` já usado no Pixel do
  * navegador para a Meta deduplicar as duas cópias do evento `Contact`.
  *
  * Endpoint público (sem auth), chamado via `fetch(..., {keepalive: true})` —
@@ -10,9 +10,9 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { sendMetaCapiEvent } from "@/lib/tracking/metaCapi";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { sendMetaCapiEvent } from "@backend/lib/tracking/metaCapi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

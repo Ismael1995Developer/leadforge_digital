@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { addTrackedSeconds } from "@/lib/tarefas/repository";
-import { addTimeSchema } from "@/lib/tarefas/validation";
-import { resolveTimerExecutor } from "@/lib/tarefas/executor";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { addTrackedSeconds } from "@backend/lib/tarefas/repository";
+import { addTimeSchema } from "@backend/lib/tarefas/validation";
+import { resolveTimerExecutor } from "@backend/lib/tarefas/executor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

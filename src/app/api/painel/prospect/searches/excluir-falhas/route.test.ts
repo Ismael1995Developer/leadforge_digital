@@ -4,16 +4,16 @@ import { NextRequest } from "next/server";
 // O critério "última execução em FALHA" é testado com Postgres real em
 // `prospect/scrape/repository.searches.integration.test.ts`; aqui só a
 // FIAÇÃO: guard de admin e validação do corpo antes de excluir.
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAdmin: vi.fn(),
 }));
-vi.mock("@/lib/prospect/scrape/repository", () => ({
+vi.mock("@backend/lib/prospect/scrape/repository", () => ({
   deleteFailedProspectSearches: vi.fn(),
 }));
 
-import { requireAdmin } from "@/lib/auth-guard";
-import { deleteFailedProspectSearches } from "@/lib/prospect/scrape/repository";
-import { ForbiddenError } from "@/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { deleteFailedProspectSearches } from "@backend/lib/prospect/scrape/repository";
+import { ForbiddenError } from "@backend/lib/api";
 import { POST } from "./route";
 
 const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;

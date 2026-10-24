@@ -22,9 +22,9 @@
 import { writeFileSync } from "fs";
 import { isAbsolute, relative, resolve } from "path";
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
-import { buildDryRun } from "@/lib/faturamento-horas/dry-run";
-import { resolveBillingPeriod } from "@/lib/faturamento-horas/period";
+import { prisma } from "@backend/lib/prisma";
+import { buildDryRun } from "@backend/lib/faturamento-horas/dry-run";
+import { resolveBillingPeriod } from "@backend/lib/faturamento-horas/period";
 
 function arg(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));

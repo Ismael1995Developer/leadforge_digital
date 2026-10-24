@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getMeeting,
   updateMeeting,
   softDeleteMeeting,
-} from "@/lib/reunioes/repository";
-import { updateMeetingSchema } from "@/lib/reunioes/validation";
+} from "@backend/lib/reunioes/repository";
+import { updateMeetingSchema } from "@backend/lib/reunioes/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import HeaderHome from "../../components/layout/HeaderHome";
-import { Footer } from "../../components/layout/Footer";
-import { CrmWhatsappIaBody } from "../../components/plataforma/CrmWhatsappIaBody";
-import { Container } from "../../components/ui/Container";
-import { Section } from "../../components/ui/Section";
-import { ServicoLocalLinks } from "@/components/shared/ServicoLocalLinks";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { CrmWhatsappIaBody } from "@website/components/plataforma/CrmWhatsappIaBody";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { ServicoLocalLinks } from "@website/components/shared/ServicoLocalLinks";
 
 const BASE_URL = "https://leadforgedigital.com.br";
 const PAGE_PATH = "/crm-whatsapp-ia";

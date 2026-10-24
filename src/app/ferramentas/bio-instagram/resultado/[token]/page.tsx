@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { Sparkles } from "lucide-react";
-import { SectionLink } from "@/components/shared/SectionLink";
-import HeaderHome from "@/components/layout/HeaderHome";
-import { Footer } from "@/components/layout/Footer";
-import { getGenerationView } from "@/lib/bio-instagram/repository";
-import { BioVariantCard } from "@/components/ferramentas/BioVariantCard";
+import { SectionLink } from "@website/components/shared/SectionLink";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { getGenerationView } from "@backend/lib/bio-instagram/repository";
+import { BioVariantCard } from "@website/components/ferramentas/BioVariantCard";
 
 export const metadata: Metadata = {
   title: "Sua bio para Instagram — LeadForge Digital",

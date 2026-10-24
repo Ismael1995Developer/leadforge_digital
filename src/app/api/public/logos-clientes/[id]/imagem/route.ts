@@ -6,10 +6,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getClientLogoPath } from "@/lib/clientLogos/repository";
-import { readUpload } from "@/lib/uploads/storage";
-import { logoServingHeaders } from "@/lib/uploads/logo-image";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getClientLogoPath } from "@backend/lib/clientLogos/repository";
+import { readUpload } from "@backend/lib/uploads/storage";
+import { logoServingHeaders } from "@backend/lib/uploads/logo-image";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

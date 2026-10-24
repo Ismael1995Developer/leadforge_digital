@@ -35,7 +35,7 @@ jobs:
     # teste já aprovados — falha de relógio, não de código. 30 devolve a folga.
     timeout-minutes: 30
 
-    # Postgres real pros testes de integração de src/lib/social-publications/
+    # Postgres real pros testes de integração de Back_end/src/lib/social-publications/
     # (claim atômico — precisam de concorrência de banco de verdade, não dá
     # pra simular com mock; ver docs do módulo). O resto da suíte é função
     # pura e não toca este serviço.

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getBoard, createDeal } from "@/lib/crm/repository";
-import { createDealSchema } from "@/lib/crm/validation";
-import { DEAL_TEMPERATURES, type DealTemperature } from "@/lib/crm/types";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getBoard, createDeal } from "@backend/lib/crm/repository";
+import { createDealSchema } from "@backend/lib/crm/validation";
+import {
+  DEAL_TEMPERATURES,
+  type DealTemperature,
+} from "@backend/lib/crm/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

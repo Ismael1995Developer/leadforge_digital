@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
 import { NextRequest } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { createResetToken } from "@/lib/auth/reset";
-import { revalidateSessionToken } from "@/lib/auth/session-claims";
+import { prisma } from "@backend/lib/prisma";
+import { createResetToken } from "@backend/lib/auth/reset";
+import { revalidateSessionToken } from "@backend/lib/auth/session-claims";
 import { POST } from "./route";
 
 const ids: string[] = [];

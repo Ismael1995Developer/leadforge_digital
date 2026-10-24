@@ -17,20 +17,20 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError, ForbiddenError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
-import { rateLimit } from "@/lib/rate-limit";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { recordActivity } from "@/lib/auditoria/repository";
-import { logWarn } from "@/lib/observability/logger";
-import { decryptSecret } from "@/lib/acessos/crypto";
+import { handleApiError, ForbiddenError } from "@backend/lib/api";
+import { prisma } from "@backend/lib/prisma";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { recordActivity } from "@backend/lib/auditoria/repository";
+import { logWarn } from "@backend/lib/observability/logger";
+import { decryptSecret } from "@backend/lib/acessos/crypto";
 import {
   buildSheet,
   exportFileName,
   generateFilePassword,
-} from "@/lib/acessos/export";
-import { buildWorkbook, encryptToZip } from "@/lib/acessos/export-file";
-import { SPACE_IDS } from "@/lib/spaces/config";
+} from "@backend/lib/acessos/export";
+import { buildWorkbook, encryptToZip } from "@backend/lib/acessos/export-file";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

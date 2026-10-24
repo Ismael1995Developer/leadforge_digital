@@ -5,19 +5,19 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
+import { requireAuth } from "@backend/lib/auth-guard";
 import {
   handleApiError,
   NotFoundError,
   ServiceUnavailableError,
-} from "@/lib/api";
-import { getClient } from "@/lib/clientes/repository";
+} from "@backend/lib/api";
+import { getClient } from "@backend/lib/clientes/repository";
 import {
   aiConfigured,
   generateEditorialPlanDraft,
-} from "@/lib/planejamento-editorial/ai";
-import { wizardAnswersSchema } from "@/lib/planejamento-editorial/validation";
-import { getTenantAiPolicy } from "@/lib/ai/policy";
+} from "@backend/lib/planejamento-editorial/ai";
+import { wizardAnswersSchema } from "@backend/lib/planejamento-editorial/validation";
+import { getTenantAiPolicy } from "@backend/lib/ai/policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

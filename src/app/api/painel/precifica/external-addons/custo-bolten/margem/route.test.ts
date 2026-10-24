@@ -2,17 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/ownership", () => ({ requireTenantAdmin: vi.fn() }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
+  requireTenantAdmin: vi.fn(),
+}));
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
-vi.mock("@/lib/external-addons/bolten-margin-repository", () => ({
+vi.mock("@backend/lib/external-addons/bolten-margin-repository", () => ({
   getBoltenMarginReport: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api-errors";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getBoltenMarginReport } from "@/lib/external-addons/bolten-margin-repository";
+import { ForbiddenError } from "@backend/lib/api-errors";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getBoltenMarginReport } from "@backend/lib/external-addons/bolten-margin-repository";
 import { GET } from "./route";
 
 const URL =

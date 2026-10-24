@@ -8,12 +8,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { closureManagerDecisionSchema } from "@/lib/tickets/validation";
-import { decideClosureAsManager } from "@/lib/tickets/closure-repository";
-import { sendClosureCompletedEmail } from "@/lib/tickets/closure-notify";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { closureManagerDecisionSchema } from "@backend/lib/tickets/validation";
+import { decideClosureAsManager } from "@backend/lib/tickets/closure-repository";
+import { sendClosureCompletedEmail } from "@backend/lib/tickets/closure-notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

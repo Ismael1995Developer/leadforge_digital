@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/tracking/metaCapi", () => ({
+vi.mock("@backend/lib/tracking/metaCapi", () => ({
   sendMetaCapiEvent: vi.fn(),
 }));
 
-import { sendMetaCapiEvent } from "@/lib/tracking/metaCapi";
+import { sendMetaCapiEvent } from "@backend/lib/tracking/metaCapi";
 import { POST } from "./route";
 
 const capiEvent = sendMetaCapiEvent as unknown as ReturnType<typeof vi.fn>;

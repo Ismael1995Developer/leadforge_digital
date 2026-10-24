@@ -29,8 +29,8 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getDefaultTenantId } from "@/lib/tenant/default";
+import { prisma } from "@backend/lib/prisma";
+import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { GET as listar } from "./route";
 import { GET as contar } from "./nao-lidas/route";
 import { POST as lerTodas } from "./ler-todas/route";

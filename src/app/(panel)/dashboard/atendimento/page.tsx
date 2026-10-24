@@ -1,4 +1,4 @@
-import { AtendimentoView } from "@/components/panel/whatsapp/AtendimentoView";
+import { AtendimentoView } from "@frontend/components/panel/whatsapp/AtendimentoView";
 
 export const dynamic = "force-dynamic";
 

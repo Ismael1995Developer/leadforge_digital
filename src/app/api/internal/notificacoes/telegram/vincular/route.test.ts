@@ -1,19 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/security/n8n-auth", () => ({
+vi.mock("@backend/lib/security/n8n-auth", () => ({
   requireN8nApiKey: vi.fn(),
   N8N_API_KEY_HEADER: "x-n8n-key",
 }));
-vi.mock("@/lib/telegram/link", () => ({
+vi.mock("@backend/lib/telegram/link", () => ({
   consumeTelegramLinkCode: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({ logError: vi.fn() }));
+vi.mock("@backend/lib/observability/logger", () => ({ logError: vi.fn() }));
 
-import { requireN8nApiKey } from "@/lib/security/n8n-auth";
-import { consumeTelegramLinkCode } from "@/lib/telegram/link";
-import { logError } from "@/lib/observability/logger";
-import { UnauthorizedError } from "@/lib/api-errors";
+import { requireN8nApiKey } from "@backend/lib/security/n8n-auth";
+import { consumeTelegramLinkCode } from "@backend/lib/telegram/link";
+import { logError } from "@backend/lib/observability/logger";
+import { UnauthorizedError } from "@backend/lib/api-errors";
 import { POST } from "./route";
 
 const requireKeyMock = requireN8nApiKey as unknown as ReturnType<typeof vi.fn>;

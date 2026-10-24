@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logError: vi.fn(),
 }));
-vi.mock("@/lib/agendador/runner", () => ({
+vi.mock("@backend/lib/agendador/runner", () => ({
   startInternalScheduler: vi.fn(() => false),
 }));
 
-import { logError } from "@/lib/observability/logger";
-import { startInternalScheduler } from "@/lib/agendador/runner";
+import { logError } from "@backend/lib/observability/logger";
+import { startInternalScheduler } from "@backend/lib/agendador/runner";
 import { register, onRequestError } from "./instrumentation";
 
 const logErrorMock = logError as unknown as ReturnType<typeof vi.fn>;

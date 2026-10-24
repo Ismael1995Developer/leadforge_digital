@@ -7,17 +7,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({ requireMasterAdmin: vi.fn() }));
-vi.mock("@/lib/jornada/finance/repository", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({ requireMasterAdmin: vi.fn() }));
+vi.mock("@backend/lib/jornada/finance/repository", () => ({
   setLaborCostRate: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
 
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { setLaborCostRate } from "@/lib/jornada/finance/repository";
-import { ForbiddenError } from "@/lib/api";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { setLaborCostRate } from "@backend/lib/jornada/finance/repository";
+import { ForbiddenError } from "@backend/lib/api";
 import { POST } from "./route";
 
 const requireMasterAdminMock = requireMasterAdmin as unknown as ReturnType<

@@ -20,7 +20,7 @@ aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
     ┌─────────────────────────── aplicação Next.js ───────────────────────────┐
     │  src/app        páginas (RSC) + rotas HTTP (route handlers)             │
     │  src/components interface                                              │
-    │  src/lib/<dom>  regras de negócio, repositories, validações            │
+    │  Back_end/src/lib/<dom>  regras de negócio, repositories, validações            │
     └──────────────────────────────┬─────────────────────────────────────────┘
                                    │ Prisma Client
                           ┌────────▼────────┐
@@ -67,17 +67,17 @@ Duas responsabilidades no mesmo lugar, separadas por convenção:
 ### `src/components` — interface
 
 Componentes React organizados por área: `panel/<domínio>/` (interface do painel,
-espelhando os domínios de `src/lib`), `public/`, `sections/`, `shared/`, `ui/`
+espelhando os domínios de `Back_end/src/lib`), `public/`, `sections/`, `shared/`, `ui/`
 (primitivos), `forms/`, `plataforma/`. Componentes de documento são reaproveitados
 entre painel e página pública — `ProposalPreview` é o mesmo em `PropostaDetail`
 (visão interna) e em `ProposalResponse` (visão do cliente).
 
-### `src/lib/<domínio>` — regras, repositories e validações
+### `Back_end/src/lib/<domínio>` — regras, repositories e validações
 
 O centro do sistema: na observação, cerca de 60 módulos, cada um responsável por
 um domínio e seguindo o mesmo formato interno.
 
-    src/lib/propostas/
+    Back_end/src/lib/propostas/
       repository.ts    acesso ao banco + orquestração das regras
       types.ts         DTOs e tipos do domínio
       validation.ts    schemas Zod de entrada
@@ -127,7 +127,7 @@ Todo dado é escopado por **dois eixos simultâneos**, não um:
   por último, para `DEFAULT_TENANT_ID`. Webhooks não têm sessão: nesse caminho o
   tenant vem da conta de canal (`resolveTenantIdForChannelAccount`).
 - **`space`** — o espaço de trabalho dentro do tenant. São quatro:
-  `marketing`, `solar`, `myfamily`, `particular` (`src/lib/spaces/config.ts` é a
+  `marketing`, `solar`, `myfamily`, `particular` (`Back_end/src/lib/spaces/config.ts` é a
   fonte única). Cada espaço tem identidade visual, colunas de Kanban, segmentos
   e **flags de módulo** (`showClients`, `showCommercial`, `showCrm`,
   `showFinance`…) — é assim que o painel muda de cara sem `if` espalhado. O
@@ -142,7 +142,7 @@ gravaria o registro no espaço errado em silêncio.
 **Todo Space operacional (`marketing`, `solar`, `myfamily`) disponibiliza os
 módulos existentes. `particular` (Space Pessoal) é a exceção deliberada** e
 mantém o recorte de finanças pessoais — ao criar um módulo, não o ligue lá por
-simetria. A trava da regra é `src/lib/spaces/module-availability.test.ts`: um
+simetria. A trava da regra é `Back_end/src/lib/spaces/module-availability.test.ts`: um
 módulo novo que nasça ligado em um só espaço quebra o teste.
 
 Três distinções que a regra pressupõe:
@@ -190,16 +190,16 @@ garantido no backend, assim:
 
 | Peça | Onde | O que garante |
 | --- | --- | --- |
-| Dono dos chamados | `TICKETS_TENANT_ID` em `src/lib/tickets/scope.ts`; o repositório o usa | Constante do servidor. Nunca a sessão do visitante, um cookie, o corpo ou uma variável de ambiente. |
+| Dono dos chamados | `TICKETS_TENANT_ID` em `Back_end/src/lib/tickets/scope.ts`; o repositório o usa | Constante do servidor. Nunca a sessão do visitante, um cookie, o corpo ou uma variável de ambiente. |
 | Quem opera | `requireTicketsUser` / `requireTicketsAdmin` / `requireTicketsOwner` (mesmo arquivo), em toda rota de `api/painel/tickets/**` e `relatorios/tickets` | Só passa quem prova acesso ao `leadforge`: vínculo ativo, Master, ou conta legada (abaixo). Os demais recebem 403. O nível de papel de cada rota não muda. |
 | Portal público | `POST /api/chamados`, `GET /api/chamados/projetos` | Não usa sessão para decidir tenant: o SLA da triagem e a trilha do evento usam o dono, mesmo com o visitante logado em outro tenant. |
 | Link de aprovação | `applyClientDecision` | O token só decide chamado do `leadforge`. |
-| `DEFAULT_TENANT_ID` | `src/lib/tenant/default.ts` (único ponto que lê a variável) | Ausente: `leadforge` (a VPS não precisa de variável nova). Definida e em branco: erro registrado, nenhum tenant é escolhido. Os Tickets não dependem dela. |
-| Gestão de usuários (F11) | `src/lib/usuarios/tenant-scope.ts` | O alvo tem que ser membro ativo do tenant de quem age; conta compartilhada entre tenants ou Master só o Master altera. |
+| `DEFAULT_TENANT_ID` | `Back_end/src/lib/tenant/default.ts` (único ponto que lê a variável) | Ausente: `leadforge` (a VPS não precisa de variável nova). Definida e em branco: erro registrado, nenhum tenant é escolhido. Os Tickets não dependem dela. |
+| Gestão de usuários (F11) | `Back_end/src/lib/usuarios/tenant-scope.ts` | O alvo tem que ser membro ativo do tenant de quem age; conta compartilhada entre tenants ou Master só o Master altera. |
 | Admin inicial | `database/seed-admin.ts` | Conta e vínculo na mesma transação; `owner` só se o tenant ainda não tem dono. |
 | Crons de Tickets | `tickets-aprovacao-escalonamento` e `tickets-fila-sla` | Os dois filtram `tenantId = TICKETS_TENANT_ID` no banco (decisão D18 da 2C). Sem isso, o dia em que outro tenant tiver chamados, o escalonamento emitiria token e e-mail para pedidos que não são dele. |
 | Configuração da fila | `TicketQueueSettings`, `CompanyInfo` (horário) e `CompanyCalendarException` | Gravadas só por rota de Tickets com `requireTicketsOwner`, que confere o tenant-ALVO. Fora do schema da Precifica. A tabela de exceções não tem `@default` de tenant. |
-| Destinatários do sino | `resolveTicketTeam` (`src/lib/tickets/notifications.ts`) | Reutiliza `assertTicketsAccess`: conta ativa, permissão pertinente (admin ou atribuição ao espaço) e autorização comprovada. Vínculo revogado falha fechado. Não cria vínculo nem concede permissão. |
+| Destinatários do sino | `resolveTicketTeam` (`Back_end/src/lib/tickets/notifications.ts`) | Reutiliza `assertTicketsAccess`: conta ativa, permissão pertinente (admin ou atribuição ao espaço) e autorização comprovada. Vínculo revogado falha fechado. Não cria vínculo nem concede permissão. |
 
 **Conta legada** (nenhuma linha de `TenantMembership`, nunca): é preservada. Opera
 os Tickets e aparece na lista do tenant padrão, como sempre foi. As operações
@@ -214,7 +214,7 @@ Tickets, inventário de produção (E0), backfill de vínculos (M1) e exigir
 ## Autenticação e guards
 
 NextAuth v5 (`src/auth.ts`, `src/auth.config.ts`), com `src/middleware.ts`
-protegendo `/dashboard/:path*`. Há 2FA (`src/lib/2fa`) e dispositivos confiáveis
+protegendo `/dashboard/:path*`. Há 2FA (`Back_end/src/lib/2fa`) e dispositivos confiáveis
 (`api/trust-device`).
 
 Cada fronteira tem seu guard, e são estes:
@@ -230,7 +230,7 @@ Cada fronteira tem seu guard, e são estes:
 
 **Chaves de API dos agentes de IA (decisão do proprietário, 2026-10-06).**
 Agente de IA (`User.kind = AI`) nunca entra pela tela de login; cada um tem
-a(s) sua(s) chave(s) (`UserApiKey`, `src/lib/usuarios/api-keys.ts`), gerada(s)
+a(s) sua(s) chave(s) (`UserApiKey`, `Back_end/src/lib/usuarios/api-keys.ts`), gerada(s)
 e revogada(s) pelo dono da conta no cadastro do agente (`requireOwnerScope`).
 Só o SHA-256 da chave é gravado; o segredo aparece uma vez, na geração, com
 validade de 30/90/365 dias ou sem validade, por escolha explícita. Teto de 5
@@ -240,7 +240,7 @@ lembrete), e um humano só recebe lembrete por e-mail se o admin habilitar em
 Usuários — ver `docs/central-de-emails.md` ("Notificação por e-mail é
 permissão do usuário").
 
-"Quem chama" é resolvido por requisição em `src/lib/auth/request-principal.ts`
+"Quem chama" é resolvido por requisição em `Back_end/src/lib/auth/request-principal.ts`
 — sessão primeiro; sem sessão, `Authorization: Bearer lfk_…` — e é a fonte
 ÚNICA de `requireAuth`, `getCurrentTenantId` e `getAllowedSpaceIds`/
 `getActiveSpaceId`. Assim a chamada por chave nunca cai no tenant/espaço
@@ -260,8 +260,8 @@ padrão:
 **Acesso delegado ao Financeiro (decisão do proprietário, 2026-10-08).** O
 dono da conta concede, por usuário (pessoa ou agente) e por espaço, ver /
 lançar / salários-pró-labore-distribuição (`FinanceAccessGrant`,
-`src/lib/financeiro/access-grants.ts`; tela em Configurações → Usuários →
-Acesso ao Financeiro). `requireFinance` (`src/lib/financeiro/authz.ts`) soma a
+`Back_end/src/lib/financeiro/access-grants.ts`; tela em Configurações → Usuários →
+Acesso ao Financeiro). `requireFinance` (`Back_end/src/lib/financeiro/authz.ts`) soma a
 concessão ao papel de quem entra com login; pela chave, vale SÓ a concessão e
 só nas rotas marcadas `{ apiKey: true }` — lançamentos (`GET`/`POST`/`PATCH`)
 e pagamento. Cobrança, recorrentes, adiar, fechamento por horas e
@@ -272,7 +272,7 @@ Como o agente chama a API: `docs/agentes-ia-api.md`.
 
 ## Tratamento de erro
 
-`src/lib/api.ts` define as classes de erro do sistema — `NotFoundError` (404),
+`Back_end/src/lib/api.ts` define as classes de erro do sistema — `NotFoundError` (404),
 `UnauthorizedError` (401), `ForbiddenError` (403), `ConflictError` (409),
 `BadRequestError` (400), `ServiceUnavailableError` (503) — e `handleApiError`,
 que mapeia exceção conhecida (incluindo `ZodError` → 400 com as issues) para
@@ -285,7 +285,7 @@ As rotinas de `api/cron/*` são todas POST protegidas por `x-cron-secret`
 (`CRON_SECRET`; sem a variável, respondem 503 — desligado, não quebrado), e
 todas iterando espaços explicitamente por não terem sessão.
 
-**Quem dispara: o agendador interno** (`src/lib/agendador`, desde
+**Quem dispara: o agendador interno** (`Back_end/src/lib/agendador`, desde
 2026-10-02), no lugar do n8n. Liga com `INTERNAL_SCHEDULER=on` (só em
 produção) pelo `register()` de `src/instrumentation.ts`; a cada minuto chama
 por HTTP local as rotas cuja ocorrência venceu (`jobs.ts` tem o horário de
@@ -328,7 +328,7 @@ fases de e-mail, e cedem a vez em metade do orçamento. O motivo é concreto: o
 transporte SMTP tolera ~23 s por mensagem, então duas mensagens presas
 consumiam o ciclo inteiro e os alertas — a proteção contra chamado esquecido —
 não saíam justo quando o sistema já estava degradado. Detalhe no cabeçalho de
-`src/lib/tickets/queue-sweep.ts`.
+`Back_end/src/lib/tickets/queue-sweep.ts`.
 
 ### Dois calendários de Tickets, independentes por decisão (achado B9)
 
@@ -341,7 +341,7 @@ mexer no prazo de 48h que a 2B já promete a aprovadores externos.
 | **Horário de funcionamento da empresa** | `CompanyInfo` + `CompanyCalendarException` | tenant, **sem espaço** | SLA de início da fila (2C) | dias úteis (D+1 urgente, D+3 padrão) |
 | **Janela do aprovador** | `TicketApproverConfig` | tenant **e espaço** | escalonamento de 48h (2B) | horas úteis (minutos dentro da janela) |
 
-Os caminhos de código são separados de ponta a ponta (`src/lib/empresa/*` +
+Os caminhos de código são separados de ponta a ponta (`Back_end/src/lib/empresa/*` +
 `tickets/business-calendar.ts` versus `tickets/approval-deadline.ts`): nenhum
 import cruzado, nenhum jeito de um alterar o outro por engano.
 
@@ -378,7 +378,7 @@ O gestor confirma a reabertura ou encerra com justificativa. Sem resposta em
 - E-mails `ticket.closure_confirmation_requested` e `ticket.completed` são
  `NO_CC` e `BUSINESS_HOURS_ONLY` (fila `EmailDeliveryQueue`). O aviso interno
  `ticket.contested` é `SAFE_CC`, sem token.
-- Código: `src/lib/tickets/closure*.ts`, rotas públicas `api/chamados/
+- Código: `Back_end/src/lib/tickets/closure*.ts`, rotas públicas `api/chamados/
  encerramento|avaliacao`, decisão do gestor em
  `api/painel/tickets/[id]/encerramento`.
 
@@ -390,18 +390,18 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 
 | Integração | Uso | Onde |
 | --- | --- | --- |
-| Mercado Pago | cobrança, checkout, webhook | `src/lib/pagamentos` |
-| WhatsApp (gateway próprio) | sessão Baileys | `Back_end/gateway/` + `src/lib/whatsapp` |
-| WhatsApp Cloud API | canal oficial | `src/lib/whatsapp/channel` |
-| Telegram (bot nativo) | vínculo da conta e aviso operacional (ausência de atividade) | `src/lib/telegram`, `api/webhooks/telegram`, `src/lib/notificacoes/telegramDispatch.ts` |
-| n8n | **complementar**: integrações opcionais com outros sistemas e rotas de máquina legadas — não é requisito do núcleo | `src/lib/n8n`, `api/machine`, `api/internal` |
-| Meta Pixel + CAPI | tracking de conversão | `src/lib/tracking` |
-| Google Analytics | analytics | `src/lib/tracking` |
-| Postiz Cloud | provider opcional de publicação social | `src/lib/social-publications/postiz-*` |
-| Bolten (CRM white label) | **somente leitura** por enquanto: projetos, módulos e schema de Contacts/Opportunities; ferramentas no catálogo de recursos externos (custo de Repasse) e entitlements pelo contrato; a LeadForge segue fonte da verdade de cobrança e licença | `src/lib/integracoes/bolten`, `src/lib/external-addons/bolten-catalog.ts` — ver `docs/architecture/bolten.md` |
-| Anthropic (Claude) | geração de conteúdo e sugestões | `src/lib/ai` |
-| SMTP / Nodemailer | e-mail transacional + Central de E-mails por Space | `src/lib/email` — ver `docs/central-de-emails.md` |
-| Cloudflare Turnstile | anti-bot em formulários públicos | `src/lib/turnstile.ts` |
+| Mercado Pago | cobrança, checkout, webhook | `Back_end/src/lib/pagamentos` |
+| WhatsApp (gateway próprio) | sessão Baileys | `Back_end/gateway/` + `Back_end/src/lib/whatsapp` |
+| WhatsApp Cloud API | canal oficial | `Back_end/src/lib/whatsapp/channel` |
+| Telegram (bot nativo) | vínculo da conta e aviso operacional (ausência de atividade) | `Back_end/src/lib/telegram`, `api/webhooks/telegram`, `Back_end/src/lib/notificacoes/telegramDispatch.ts` |
+| n8n | **complementar**: integrações opcionais com outros sistemas e rotas de máquina legadas — não é requisito do núcleo | `Back_end/src/lib/n8n`, `api/machine`, `api/internal` |
+| Meta Pixel + CAPI | tracking de conversão | `Back_end/src/lib/tracking` |
+| Google Analytics | analytics | `Back_end/src/lib/tracking` |
+| Postiz Cloud | provider opcional de publicação social | `Back_end/src/lib/social-publications/postiz-*` |
+| Bolten (CRM white label) | **somente leitura** por enquanto: projetos, módulos e schema de Contacts/Opportunities; ferramentas no catálogo de recursos externos (custo de Repasse) e entitlements pelo contrato; a LeadForge segue fonte da verdade de cobrança e licença | `Back_end/src/lib/integracoes/bolten`, `Back_end/src/lib/external-addons/bolten-catalog.ts` — ver `docs/architecture/bolten.md` |
+| Anthropic (Claude) | geração de conteúdo e sugestões | `Back_end/src/lib/ai` |
+| SMTP / Nodemailer | e-mail transacional + Central de E-mails por Space | `Back_end/src/lib/email` — ver `docs/central-de-emails.md` |
+| Cloudflare Turnstile | anti-bot em formulários públicos | `Back_end/src/lib/turnstile.ts` |
 | Google Places | enriquecimento de dados | prospect/diagnóstico |
 
 Toda integração é acionada de forma que a falha dela não derrube a ação
@@ -410,9 +410,9 @@ e registrados na trilha.
 
 **Núcleo × n8n (decisão do proprietário, 2026-10-02).** O motor de
 automações e os canais do núcleo são código da LeadForge: o relógio das
-rotinas é o agendador interno (`src/lib/agendador`), e o Telegram é uma
+rotinas é o agendador interno (`Back_end/src/lib/agendador`), e o Telegram é uma
 integração nativa — webhook, vínculo e entrega no próprio app, falando direto
-com a Bot API (`src/lib/telegram/bot-api.ts`, `fetch`, sem biblioteca de bot).
+com a Bot API (`Back_end/src/lib/telegram/bot-api.ts`, `fetch`, sem biblioteca de bot).
 O n8n é **complementar**: serve a integrações opcionais com outros sistemas,
 e nenhuma função do núcleo depende dele estar no ar. Não se cria dependência
 nova de n8n. A rota legada `api/internal/notificacoes/telegram/vincular` fica
@@ -422,22 +422,22 @@ até ser removida.
 
 | Domínio | Módulo | Papel |
 | --- | --- | --- |
-| **CRM** | `src/lib/crm` | funil de negócios (`Deal`) com pipelines e etapas configuráveis, Kanban com DnD, contatos, metas, catálogo |
-| **Propostas** | `src/lib/propostas` | gerador de proposta com itens congelados, versionamento, link público, aceite auditado (IP/UA/versão), aprovação de margem |
-| **Contratos** | `src/lib/contratos` | gerado a partir da proposta aceita: template + cláusulas por serviço, assinatura auditada, prazo, renovação, ativação de serviços e tarefas |
-| **Financeiro** | `src/lib/financeiro` | contas a receber/pagar, recorrência, cobranças, distribuição de lucro, dashboard financeiro |
-| **Fechamento por horas** | `src/lib/faturamento-horas` | apuração de horas REALIZADAS (projeto × chamado, faturável × não faturável) em `BillingRun`/`BillingLine` com snapshot de taxa, idempotência no banco, relatórios e exportação; a fatura só nasce por ação explícita — ver `docs/financeiro-horas.md` |
-| **Tarefas/Jornada** | `src/lib/tarefas`, `src/lib/jornada` | Kanban de tarefas com SLA, dependências, checklists e apontamento de tempo; jornada de trabalho e relatórios |
-| **WhatsApp** | `src/lib/whatsapp` | inbox multiatendimento, departamentos, respostas rápidas, fluxos, sincronização com o gateway |
-| **Campanhas** | `src/lib/campanhas` | tráfego pago: orçamento, metas, diário, monitoramento e relatório |
-| **Analytics** | `src/lib/analytics` | tráfego do site do cliente via Umami self-hosted isolado (provider desacoplado); aba Analytics dentro de Campanhas — ver `docs/architecture/umami-analytics.md` |
-| **Calendário Editorial** | `src/lib/calendario-editorial`, `src/lib/planejamento-editorial`, `src/lib/social-publications` | planejamento de conteúdo, geração assistida, mídias e publicação agendada |
-| **Ciclo de vida SaaS** | `src/lib/ciclo-vida` | estado do cliente do produto (teste, aguardando pagamento, ativo, carência, somente leitura, suspenso, cancelado) DERIVADO de teste e faturas; espelhado no pipeline "Aquisição Digital", com cobrança do fim do teste, bloqueio ao suspender e um e-mail por transição — ver `docs/architecture/ciclo-vida-cliente.md` |
-| **Provider Framework** | `src/lib/provedores` | revenda white-label de software de terceiros: registry de providers (capabilities API/manual), fila `ProviderOperation` (criar/suspender/reativar/encerrar) dirigida pelo ciclo de vida, executor com lease e operação manual do admin; o provider é efeito colateral e nunca autoridade — ver `docs/architecture/provedores.md` |
-| **Pagamentos** | `src/lib/pagamentos` | gateway provider-agnóstico (hoje Mercado Pago): criação, webhook, cancelamento |
-| **Tracking** | `src/lib/tracking` | Meta Pixel + Conversions API com hash, atribuição, eventos de compra do CRM |
-| **Usuários** | `src/lib/usuarios`, `src/lib/auth`, `src/lib/2fa`, `src/lib/vinculos` | contas, papéis, permissões por espaço, 2FA, vínculos societários |
-| **Projetos** | `src/lib/projetos` | Kanban de projetos com modelos, documentos e exportação (board do espaço solar, via `showProjects` — não confundir com a área de Projetos/`ProjectPlan` de `showProjectWorkspace`) |
+| **CRM** | `Back_end/src/lib/crm` | funil de negócios (`Deal`) com pipelines e etapas configuráveis, Kanban com DnD, contatos, metas, catálogo |
+| **Propostas** | `Back_end/src/lib/propostas` | gerador de proposta com itens congelados, versionamento, link público, aceite auditado (IP/UA/versão), aprovação de margem |
+| **Contratos** | `Back_end/src/lib/contratos` | gerado a partir da proposta aceita: template + cláusulas por serviço, assinatura auditada, prazo, renovação, ativação de serviços e tarefas |
+| **Financeiro** | `Back_end/src/lib/financeiro` | contas a receber/pagar, recorrência, cobranças, distribuição de lucro, dashboard financeiro |
+| **Fechamento por horas** | `Back_end/src/lib/faturamento-horas` | apuração de horas REALIZADAS (projeto × chamado, faturável × não faturável) em `BillingRun`/`BillingLine` com snapshot de taxa, idempotência no banco, relatórios e exportação; a fatura só nasce por ação explícita — ver `docs/financeiro-horas.md` |
+| **Tarefas/Jornada** | `Back_end/src/lib/tarefas`, `Back_end/src/lib/jornada` | Kanban de tarefas com SLA, dependências, checklists e apontamento de tempo; jornada de trabalho e relatórios |
+| **WhatsApp** | `Back_end/src/lib/whatsapp` | inbox multiatendimento, departamentos, respostas rápidas, fluxos, sincronização com o gateway |
+| **Campanhas** | `Back_end/src/lib/campanhas` | tráfego pago: orçamento, metas, diário, monitoramento e relatório |
+| **Analytics** | `Back_end/src/lib/analytics` | tráfego do site do cliente via Umami self-hosted isolado (provider desacoplado); aba Analytics dentro de Campanhas — ver `docs/architecture/umami-analytics.md` |
+| **Calendário Editorial** | `Back_end/src/lib/calendario-editorial`, `Back_end/src/lib/planejamento-editorial`, `Back_end/src/lib/social-publications` | planejamento de conteúdo, geração assistida, mídias e publicação agendada |
+| **Ciclo de vida SaaS** | `Back_end/src/lib/ciclo-vida` | estado do cliente do produto (teste, aguardando pagamento, ativo, carência, somente leitura, suspenso, cancelado) DERIVADO de teste e faturas; espelhado no pipeline "Aquisição Digital", com cobrança do fim do teste, bloqueio ao suspender e um e-mail por transição — ver `docs/architecture/ciclo-vida-cliente.md` |
+| **Provider Framework** | `Back_end/src/lib/provedores` | revenda white-label de software de terceiros: registry de providers (capabilities API/manual), fila `ProviderOperation` (criar/suspender/reativar/encerrar) dirigida pelo ciclo de vida, executor com lease e operação manual do admin; o provider é efeito colateral e nunca autoridade — ver `docs/architecture/provedores.md` |
+| **Pagamentos** | `Back_end/src/lib/pagamentos` | gateway provider-agnóstico (hoje Mercado Pago): criação, webhook, cancelamento |
+| **Tracking** | `Back_end/src/lib/tracking` | Meta Pixel + Conversions API com hash, atribuição, eventos de compra do CRM |
+| **Usuários** | `Back_end/src/lib/usuarios`, `Back_end/src/lib/auth`, `Back_end/src/lib/2fa`, `Back_end/src/lib/vinculos` | contas, papéis, permissões por espaço, 2FA, vínculos societários |
+| **Projetos** | `Back_end/src/lib/projetos` | Kanban de projetos com modelos, documentos e exportação (board do espaço solar, via `showProjects` — não confundir com a área de Projetos/`ProjectPlan` de `showProjectWorkspace`) |
 
 Domínios de apoio: `precifica` (motor de preço, custo/hora, margens, SLA),
 `comercial` (serviços, combos, trilha de eventos, follow-up, expiração),
@@ -454,7 +454,7 @@ assinado; proposta sem recorrência é avulsa (sem contrato) e gera a cobrança
 inicial já no aceite. Exceções
 do produto self-service, sem proposta nem contrato: o checkout dos pacotes
 do site (pagamento direto) e a 1ª mensalidade ao fim do teste grátis
-(`src/lib/ciclo-vida`).
+(`Back_end/src/lib/ciclo-vida`).
 
 ### Aceite → cobrança inicial → próximo passo (FIX.12)
 
@@ -529,16 +529,16 @@ Usados em todo o sistema. Antes de escrever equivalente, use estes:
 
 | Helper | Módulo | Para quê |
 | --- | --- | --- |
-| `getCurrentTenantId()` | `src/lib/tenant/context.ts` | resolve o tenant da requisição (sessão → membership → padrão) |
-| `getActiveSpaceId()` | `src/lib/spaces/server.ts` | resolve o espaço ativo pelo cookie `lf_space` |
-| `requireAuth()` | `src/lib/auth-guard.ts` | exige sessão; devolve o usuário |
-| `requireAdmin()` | `src/lib/auth-guard.ts` | exige papel admin |
-| `requireMachineAuth(req)` | `src/lib/machine-auth.ts` | valida o segredo das rotas de máquina |
-| `handleApiError(error)` | `src/lib/api.ts` | converte exceção em resposta HTTP |
+| `getCurrentTenantId()` | `Back_end/src/lib/tenant/context.ts` | resolve o tenant da requisição (sessão → membership → padrão) |
+| `getActiveSpaceId()` | `Back_end/src/lib/spaces/server.ts` | resolve o espaço ativo pelo cookie `lf_space` |
+| `requireAuth()` | `Back_end/src/lib/auth-guard.ts` | exige sessão; devolve o usuário |
+| `requireAdmin()` | `Back_end/src/lib/auth-guard.ts` | exige papel admin |
+| `requireMachineAuth(req)` | `Back_end/src/lib/machine-auth.ts` | valida o segredo das rotas de máquina |
+| `handleApiError(error)` | `Back_end/src/lib/api.ts` | converte exceção em resposta HTTP |
 
-Complementares no mesmo nível: `prisma` (`src/lib/prisma.ts`, singleton do
-client), `logCommercialEvent` (`src/lib/comercial/eventos.ts`, trilha do fluxo
-comercial) e `src/lib/shared/` (utilitários de recorrência e datas).
+Complementares no mesmo nível: `prisma` (`Back_end/src/lib/prisma.ts`, singleton do
+client), `logCommercialEvent` (`Back_end/src/lib/comercial/eventos.ts`, trilha do fluxo
+comercial) e `Back_end/src/lib/shared/` (utilitários de recorrência e datas).
 
 ## Testes
 

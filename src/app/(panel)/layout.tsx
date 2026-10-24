@@ -1,12 +1,12 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { PanelShell } from "@/components/panel/PanelShell";
-import { getActiveSpace, getAllowedSpaceIds } from "@/lib/spaces/server";
-import { SPACE_OPTIONS } from "@/lib/spaces/config";
-import { TaskTimerProvider } from "@/lib/tarefas/timer-context";
-import { ActiveTimersDock } from "@/components/panel/tarefas/ActiveTimersDock";
-import { WhatsAppProvider } from "@/components/panel/whatsapp/WhatsAppProvider";
-import { getSchedule } from "@/lib/usuarios/repository";
+import { PanelShell } from "@frontend/components/panel/PanelShell";
+import { getActiveSpace, getAllowedSpaceIds } from "@backend/lib/spaces/server";
+import { SPACE_OPTIONS } from "@backend/lib/spaces/config";
+import { TaskTimerProvider } from "@backend/lib/tarefas/timer-context";
+import { ActiveTimersDock } from "@frontend/components/panel/tarefas/ActiveTimersDock";
+import { WhatsAppProvider } from "@frontend/components/panel/whatsapp/WhatsAppProvider";
+import { getSchedule } from "@backend/lib/usuarios/repository";
 
 export default async function PanelLayout({
   children,

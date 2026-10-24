@@ -9,13 +9,13 @@ import * as trafegoLocal from "./gestor-trafego/[cidade]/page";
 import * as sitesLocal from "./desenvolvimento-moderno/[cidade]/page";
 import * as crmLocal from "../crm-whatsapp-ia/[cidade]/page";
 import sitemap from "../sitemap";
-import { absoluteUrl } from "@/lib/site";
+import { absoluteUrl } from "@backend/lib/site";
 import {
   PAGINAS_SERVICO_LOCAL,
   paginasDoServico,
   pathServicoLocal,
   type ServicoLocalId,
-} from "@/content/litoral-norte";
+} from "@website/content/litoral-norte";
 
 function params<T>(value: T) {
   return { params: Promise.resolve(value) };

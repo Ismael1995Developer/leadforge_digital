@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
-import { absoluteUrl } from "@/lib/site";
-import { PRODUTOS, produtoPath } from "@/content/produtos";
+import { absoluteUrl } from "@backend/lib/site";
+import { PRODUTOS, produtoPath } from "@website/content/produtos";
 import {
   ATENDIMENTO_PATH,
   ESTADOS_ATENDIDOS,
@@ -8,12 +8,12 @@ import {
   pathEstado,
   pathsRegionais,
   type Regiao,
-} from "@/content/atendimento";
+} from "@website/content/atendimento";
 import {
   PAGINAS_SERVICO_LOCAL,
   pathServicoLocal,
   pathsServicoLocal,
-} from "@/content/litoral-norte";
+} from "@website/content/litoral-norte";
 
 /**
  * Sitemap com as rotas indexáveis do site.
@@ -115,14 +115,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.85,
     })),
     // "Onde atendemos": as MESMAS URLs que as rotas geram (fonte única em
-    // src/content/atendimento.ts) — localidade nova entra aqui sozinha.
+    // WebSite/src/content/atendimento.ts) — localidade nova entra aqui sozinha.
     ...pathsRegionais().map((path) => ({
       path,
       changeFrequency: "monthly" as const,
       priority: path === ATENDIMENTO_PATH ? 0.7 : 0.6,
     })),
     // Serviço × localidade do Litoral Norte: as MESMAS URLs que as rotas
-    // geram (fonte única em src/content/litoral-norte).
+    // geram (fonte única em WebSite/src/content/litoral-norte).
     ...pathsServicoLocal().map((path) => ({
       path,
       changeFrequency: "monthly" as const,

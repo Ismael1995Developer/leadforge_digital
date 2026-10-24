@@ -7,9 +7,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { convertDealToAcquisition } from "@/lib/crm/acquisition-conversion";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { convertDealToAcquisition } from "@backend/lib/crm/acquisition-conversion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

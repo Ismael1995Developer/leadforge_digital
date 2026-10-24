@@ -5,10 +5,10 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import type { SocialPublicationJob } from "@prisma/client";
-import { handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getJobsForPost } from "@/lib/social-publications/repository";
+import { handleApiError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getJobsForPost } from "@backend/lib/social-publications/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

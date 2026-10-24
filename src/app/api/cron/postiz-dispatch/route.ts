@@ -12,8 +12,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { dispatchDuePostizJobs } from "@/lib/social-publications/postiz-scheduler";
+import { handleApiError } from "@backend/lib/api";
+import { dispatchDuePostizJobs } from "@backend/lib/social-publications/postiz-scheduler";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

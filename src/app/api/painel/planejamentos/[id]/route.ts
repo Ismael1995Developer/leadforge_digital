@@ -8,13 +8,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin, requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { deleteCancelledProjectPlan } from "@/lib/planejamentos/repository";
+import { requireAdmin, requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { deleteCancelledProjectPlan } from "@backend/lib/planejamentos/repository";
 import {
   getProjectWorkspaceDetail,
   requireProjectWorkspaceSpace,
-} from "@/lib/planejamentos/workspace-repository";
+} from "@backend/lib/planejamentos/workspace-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

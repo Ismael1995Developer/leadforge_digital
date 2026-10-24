@@ -16,41 +16,43 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/email", () => ({
+vi.mock("@backend/lib/email", () => ({
   getEmailConfig: vi.fn(() => ({ from: { address: "noreply@example.com" } })),
   // O `sendEmail` REAL devolve `{ success }` e nunca lança — o mock segue o
   // mesmo contrato. (Um mock que só resolve `undefined` esconde exatamente o
   // bug de tratar "não lançou" como "enviou".)
   sendEmail: vi.fn().mockResolvedValue({ success: true }),
 }));
-// A rota importa `sendEmail` de `@/lib/email` (acima), mas o aviso
+// A rota importa `sendEmail` de `@backend/lib/email` (acima), mas o aviso
 // QUEUE_ENTERED (2C, etapa 7, `deliverQueueEnteredEmail`) importa de
-// `@/lib/email/sender` DIRETO — o mesmo padrão de `opening-email.ts`. Sem
+// `@backend/lib/email/sender` DIRETO — o mesmo padrão de `opening-email.ts`. Sem
 // este segundo mock, a trava de SMTP barraria o teste de propósito (nunca
 // se mocka SÓ o índice — ver `docs/politica-de-validacao.md`).
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { sendEmail } from "@/lib/email";
+import { prisma } from "@backend/lib/prisma";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { sendEmail } from "@backend/lib/email";
 import {
   clearSpaceEmailEventConfig,
   saveSpaceEmailEventConfig,
-} from "@/lib/email/space-event-config";
-import { getSpace } from "@/lib/spaces/config";
-import { setBillableRate } from "@/lib/jornada/finance/repository";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
+} from "@backend/lib/email/space-event-config";
+import { getSpace } from "@backend/lib/spaces/config";
+import { setBillableRate } from "@backend/lib/jornada/finance/repository";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
 import { GET, POST } from "./route";
 
 const TENANT_ID = "leadforge";

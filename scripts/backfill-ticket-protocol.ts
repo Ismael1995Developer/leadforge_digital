@@ -28,8 +28,8 @@
  */
 
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
-import { formatProtocol } from "@/lib/tickets/protocol";
+import { prisma } from "@backend/lib/prisma";
+import { formatProtocol } from "@backend/lib/tickets/protocol";
 
 export interface BackfillRelatorio {
   total: number;

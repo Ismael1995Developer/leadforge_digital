@@ -18,14 +18,14 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   reconcileAcceptedProposals,
   reconcilePaidInitialCharges,
   reconcileMissingKickoffTasks,
   listActiveTenantIds,
-} from "@/lib/comercial/reconciliacao";
-import { SPACE_IDS } from "@/lib/spaces/config";
+} from "@backend/lib/comercial/reconciliacao";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,7 +1,7 @@
 /**
  * POST /api/cron/notificacoes-telegram — entrega pelo Telegram (bot nativo)
  * dos avisos de ausência de atividade da Central de Notificações. Ver
- * src/lib/notificacoes/telegramDispatch.ts.
+ * Back_end/src/lib/notificacoes/telegramDispatch.ts.
  *
  * Rota SEPARADA de `/api/cron/notificacoes-email` de propósito: cada canal
  * tem o seu ciclo, a sua trava no agendador e o seu orçamento de tempo — uma
@@ -11,8 +11,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runTelegramDispatchSweep } from "@/lib/notificacoes/telegramDispatch";
+import { handleApiError } from "@backend/lib/api";
+import { runTelegramDispatchSweep } from "@backend/lib/notificacoes/telegramDispatch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

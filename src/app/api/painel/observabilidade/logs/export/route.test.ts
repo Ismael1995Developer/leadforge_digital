@@ -5,16 +5,16 @@ import os from "os";
 import path from "path";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@backend/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
     technicalLogEvent: { findMany: vi.fn() },
   },
 }));
-vi.mock("@/lib/observability/logger", () => ({ logError: vi.fn() }));
+vi.mock("@backend/lib/observability/logger", () => ({ logError: vi.fn() }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { GET } from "./route";
 
 const authMock = auth as unknown as ReturnType<typeof vi.fn>;

@@ -1,20 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, MessageCircle } from "lucide-react";
-import HeaderHome from "../../components/layout/HeaderHome";
-import { Footer } from "../../components/layout/Footer";
-import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { MetaContactLink } from "@/components/shared/MetaContactLink";
-import { Container } from "../../components/ui/Container";
-import { Section } from "../../components/ui/Section";
-import { Contact } from "../../components/sections/Contact";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
+import { MetaContactLink } from "@website/components/shared/MetaContactLink";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Contact } from "@website/components/sections/Contact";
 import {
   EMPRESA,
   SERVICOS_COM_PAGINA,
   absoluteUrl,
   tituloDaPagina,
-} from "@/lib/site";
+} from "@backend/lib/site";
 
 const PAGE_PATH = "/servicos";
 

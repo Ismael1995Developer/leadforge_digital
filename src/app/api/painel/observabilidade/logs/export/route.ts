@@ -17,11 +17,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { exportLogs } from "@/lib/observability/exportLogs";
-import { exportTechnicalLogsFromDb } from "@/lib/observability/repository";
-import type { LogLevel } from "@/lib/observability/types";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { exportLogs } from "@backend/lib/observability/exportLogs";
+import { exportTechnicalLogsFromDb } from "@backend/lib/observability/repository";
+import type { LogLevel } from "@backend/lib/observability/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

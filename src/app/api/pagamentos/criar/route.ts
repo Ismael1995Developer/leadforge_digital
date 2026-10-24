@@ -9,21 +9,21 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { logCritical } from "@/lib/observability/logger";
-import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { logCritical } from "@backend/lib/observability/logger";
+import { rateLimit } from "@backend/lib/rate-limit";
 import {
   resolveInvoiceAllowedMethods,
   resolveInvoiceCheckout,
-} from "@/lib/cobranca/gate";
-import { paymentTypeToMethod } from "@/lib/propostas/payment-methods";
-import { checkSitePackageCheckoutGate } from "@/lib/sitePackages/checkout";
+} from "@backend/lib/cobranca/gate";
+import { paymentTypeToMethod } from "@backend/lib/propostas/payment-methods";
+import { checkSitePackageCheckoutGate } from "@backend/lib/sitePackages/checkout";
 import {
   gateway,
   paymentsConfigured,
   recordPayment,
   type CreatePaymentInput,
-} from "@/lib/pagamentos";
+} from "@backend/lib/pagamentos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

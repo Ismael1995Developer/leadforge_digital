@@ -20,27 +20,28 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...actual, sendEmail: vi.fn() };
 });
-vi.mock("@/lib/email/business-hours", async (importOriginal) => {
+vi.mock("@backend/lib/email/business-hours", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/email/business-hours")>();
+    await importOriginal<typeof import("@backend/lib/email/business-hours")>();
   return { ...actual, evaluateBusinessHours: vi.fn() };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email/sender";
-import { evaluateBusinessHours } from "@/lib/email/business-hours";
-import { processEmailDeliveryById } from "@/lib/email/business-hours-sweep";
+import { prisma } from "@backend/lib/prisma";
+import { sendEmail } from "@backend/lib/email/sender";
+import { evaluateBusinessHours } from "@backend/lib/email/business-hours";
+import { processEmailDeliveryById } from "@backend/lib/email/business-hours-sweep";
 import {
   cancelBillingRun,
   createBillingRun,
   finalizeBillingRun,
-} from "@/lib/faturamento-horas/repository";
-import type { HourlyBillingScope } from "@/lib/faturamento-horas/types";
+} from "@backend/lib/faturamento-horas/repository";
+import type { HourlyBillingScope } from "@backend/lib/faturamento-horas/types";
 import { GET, POST } from "./route";
 
 const SPACE = "marketing";

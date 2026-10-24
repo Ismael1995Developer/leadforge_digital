@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { ReunioesView } from "@/components/panel/reunioes/ReunioesView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { ReunioesView } from "@frontend/components/panel/reunioes/ReunioesView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

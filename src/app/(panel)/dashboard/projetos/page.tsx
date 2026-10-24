@@ -1,4 +1,4 @@
-import { ProjetosBoard } from "@/components/panel/projetos/ProjetosBoard";
+import { ProjetosBoard } from "@frontend/components/panel/projetos/ProjetosBoard";
 
 export const dynamic = "force-dynamic";
 

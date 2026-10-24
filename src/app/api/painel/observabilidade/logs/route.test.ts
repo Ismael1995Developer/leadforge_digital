@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@backend/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
     technicalLogEvent: {
@@ -14,10 +14,10 @@ vi.mock("@/lib/prisma", () => ({
 }));
 // `handleApiError` chama `logError` no branch de erro 500 — mockado aqui pra
 // este teste de rota não tocar o logger real (Prisma/filesystem de verdade).
-vi.mock("@/lib/observability/logger", () => ({ logError: vi.fn() }));
+vi.mock("@backend/lib/observability/logger", () => ({ logError: vi.fn() }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { GET } from "./route";
 
 const authMock = auth as unknown as ReturnType<typeof vi.fn>;

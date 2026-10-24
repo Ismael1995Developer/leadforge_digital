@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
-import { ForbiddenError } from "@/lib/api-errors";
+import { ForbiddenError } from "@backend/lib/api-errors";
 
-vi.mock("@/lib/auth-guard", () => ({ requireAdmin: vi.fn() }));
-vi.mock("@/lib/tarefas/link", () => ({ linkTaskToWorkItem: vi.fn() }));
+vi.mock("@backend/lib/auth-guard", () => ({ requireAdmin: vi.fn() }));
+vi.mock("@backend/lib/tarefas/link", () => ({ linkTaskToWorkItem: vi.fn() }));
 
-import { requireAdmin } from "@/lib/auth-guard";
-import { linkTaskToWorkItem } from "@/lib/tarefas/link";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { linkTaskToWorkItem } from "@backend/lib/tarefas/link";
 import { POST } from "./route";
 
 const adminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { CRMBoard } from "@/components/panel/crm/CRMBoard";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { CRMBoard } from "@frontend/components/panel/crm/CRMBoard";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

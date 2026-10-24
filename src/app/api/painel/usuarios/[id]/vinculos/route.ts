@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { listUserSpaceRoles } from "@/lib/vinculos/repository";
+import { handleApiError } from "@backend/lib/api";
+import { listUserSpaceRoles } from "@backend/lib/vinculos/repository";
 import {
   assertCanManage,
   loadTenantMember,
   requireOwnerScope,
-} from "@/lib/usuarios/tenant-scope";
+} from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

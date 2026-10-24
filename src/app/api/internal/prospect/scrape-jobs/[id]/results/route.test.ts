@@ -4,19 +4,19 @@ import { NextRequest } from "next/server";
 // A deduplicação tem suíte com Postgres real (prospect/scrape/
 // repository.integration); aqui só a borda: o que é descartado, o que é
 // recusado e o que vai para o log técnico.
-vi.mock("@/lib/security/prospect-worker-auth", () => ({
+vi.mock("@backend/lib/security/prospect-worker-auth", () => ({
   requireProspectWorkerAuth: vi.fn(),
 }));
-vi.mock("@/lib/prospect/scrape/repository", () => ({
+vi.mock("@backend/lib/prospect/scrape/repository", () => ({
   appendScrapeResults: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logWarn: vi.fn(),
   logError: vi.fn(),
 }));
 
-import { appendScrapeResults } from "@/lib/prospect/scrape/repository";
-import { logWarn } from "@/lib/observability/logger";
+import { appendScrapeResults } from "@backend/lib/prospect/scrape/repository";
+import { logWarn } from "@backend/lib/observability/logger";
 import { POST } from "./route";
 
 const appendMock = appendScrapeResults as unknown as ReturnType<typeof vi.fn>;

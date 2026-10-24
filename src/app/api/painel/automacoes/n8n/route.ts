@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listWorkflows, n8nHealth } from "@/lib/n8n/client";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listWorkflows, n8nHealth } from "@backend/lib/n8n/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

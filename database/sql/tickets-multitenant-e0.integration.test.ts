@@ -21,7 +21,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { readSqlStatements } from "./statements";
 
 const ARQUIVO = join(process.cwd(), "database/sql/tickets-multitenant-e0.sql");

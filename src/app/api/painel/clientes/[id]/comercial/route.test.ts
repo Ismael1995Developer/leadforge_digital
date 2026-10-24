@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
 }));
-vi.mock("@/lib/clientes/comercial", () => ({
+vi.mock("@backend/lib/clientes/comercial", () => ({
   getClientOverview: vi.fn(),
   listClientDeals: vi.fn(),
   listClientProposals: vi.fn(),
@@ -14,8 +14,8 @@ vi.mock("@/lib/clientes/comercial", () => ({
   listClientMeetings: vi.fn(),
 }));
 
-import { requireAuth } from "@/lib/auth-guard";
-import * as comercial from "@/lib/clientes/comercial";
+import { requireAuth } from "@backend/lib/auth-guard";
+import * as comercial from "@backend/lib/clientes/comercial";
 import { GET } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
@@ -115,7 +115,7 @@ describe("GET /api/painel/clientes/[id]/comercial", () => {
   });
 
   it("Client não encontrado (NotFoundError do serviço) → 404", async () => {
-    const { NotFoundError } = await import("@/lib/api-errors");
+    const { NotFoundError } = await import("@backend/lib/api-errors");
     vi.mocked(comercial.getClientOverview).mockRejectedValue(
       new NotFoundError("Cliente não encontrado."),
     );

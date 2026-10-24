@@ -12,17 +12,17 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { projectLinkDecisionSchema } from "@/lib/tickets/validation";
-import { decideTicketProjectLink } from "@/lib/tickets/project-link-repository";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { projectLinkDecisionSchema } from "@backend/lib/tickets/validation";
+import { decideTicketProjectLink } from "@backend/lib/tickets/project-link-repository";
 import {
   isImmediateQueueEntry,
   queueEntryTrailEvent,
-} from "@/lib/tickets/queue-entry";
-import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
-import { logTicketEvent } from "@/lib/tickets/repository";
+} from "@backend/lib/tickets/queue-entry";
+import { deliverQueueEnteredEmail } from "@backend/lib/tickets/queue-email";
+import { logTicketEvent } from "@backend/lib/tickets/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

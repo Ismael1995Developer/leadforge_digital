@@ -14,18 +14,18 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { sendEmail } from "@/lib/email/sender";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { sendEmail } from "@backend/lib/email/sender";
 import {
   createSolarProjectIntake,
   type SolarIntakeFile,
   type SolarIntakeInput,
-} from "@/lib/intake/solar-project";
+} from "@backend/lib/intake/solar-project";
 import {
   clientConfirmationEmail,
   ultratechNotificationEmail,
-} from "@/lib/intake/solar-emails";
+} from "@backend/lib/intake/solar-emails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

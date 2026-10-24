@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { normalizeRange } from "@/lib/relatorios/period";
-import { helpdeskReportQuerySchema } from "@/lib/relatorios/validation";
-import { loadHelpdeskSection } from "@/lib/relatorios/helpdesk-report";
-import { resolveHelpdeskAccess } from "@/lib/relatorios/helpdesk-access";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { normalizeRange } from "@backend/lib/relatorios/period";
+import { helpdeskReportQuerySchema } from "@backend/lib/relatorios/validation";
+import { loadHelpdeskSection } from "@backend/lib/relatorios/helpdesk-report";
+import { resolveHelpdeskAccess } from "@backend/lib/relatorios/helpdesk-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

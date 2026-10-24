@@ -3,6 +3,78 @@ import withBundleAnalyzer from "@next/bundle-analyzer";
 import path from "path";
 import { fileURLToPath } from "url";
 
+/**
+ * Fica DENTRO do next.config: o Next 15 compila este arquivo sozinho e não
+ * resolve import de outro .ts local (o build cai com MODULE_NOT_FOUND).
+ *
+ * Desvio de prefixos da API do Next para o backend NestJS (PR 4.2).
+ *
+ * Migração por domínio: um prefixo (ex.: `/api/painel/notificacoes`) passa a
+ * ser atendido pelo NestJS enquanto a rota do Next continua no repositório
+ * como reserva. Sem as variáveis, NADA é desviado — o comportamento de hoje.
+ *
+ *   API_NEST_URL       origem do NestJS na rede interna (ex.: http://api:4000)
+ *   API_NEST_PREFIXOS  prefixos desviados, separados por vírgula
+ *
+ * Os `rewrites` do Next são avaliados no BUILD (vão para o manifesto de
+ * rotas): ligar ou desligar um prefixo exige novo build da imagem do
+ * Front_End. Rollback = voltar a imagem/tag anterior.
+ *
+ * Configuração inválida falha o build, alto — nunca desvia "mais ou menos".
+ */
+
+export interface DesvioApi {
+  source: string;
+  destination: string;
+}
+
+const PREFIXO_VALIDO = /^\/api\/[a-z0-9-]+(\/[a-z0-9-]+)*$/;
+// O login (NextAuth) continua no Next até a fase de autenticação no backend.
+const NUNCA_DESVIAR = ["/api/auth"];
+
+export function desviosParaNest(
+  env: Record<string, string | undefined> = process.env,
+): DesvioApi[] {
+  const url = env.API_NEST_URL?.trim();
+  const prefixos = (env.API_NEST_PREFIXOS ?? "")
+    .split(",")
+    .map((p) => p.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  if (prefixos.length === 0) return [];
+  if (!url) {
+    throw new Error("API_NEST_PREFIXOS definido sem API_NEST_URL.");
+  }
+
+  let origem: URL;
+  try {
+    origem = new URL(url);
+  } catch {
+    throw new Error(`API_NEST_URL inválida: ${url}`);
+  }
+  if (origem.protocol !== "http:" && origem.protocol !== "https:") {
+    throw new Error(`API_NEST_URL precisa ser http(s): ${url}`);
+  }
+  const base = url.replace(/\/+$/, "");
+
+  return prefixos.flatMap((prefixo) => {
+    if (!PREFIXO_VALIDO.test(prefixo)) {
+      throw new Error(`Prefixo inválido para desvio: ${prefixo}`);
+    }
+    if (
+      NUNCA_DESVIAR.some((p) => prefixo === p || prefixo.startsWith(`${p}/`))
+    ) {
+      throw new Error(`Prefixo não pode ser desviado (login): ${prefixo}`);
+    }
+    return [
+      { source: prefixo, destination: `${base}${prefixo}` },
+      {
+        source: `${prefixo}/:caminho*`,
+        destination: `${base}${prefixo}/:caminho*`,
+      },
+    ];
+  });
+}
+
 const bundleAnalyzer = withBundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
 });
@@ -83,6 +155,11 @@ const nextConfig: NextConfig = {
   },
   // Redireciona URLs antigas (portfólio/e-commerce/serviços-dev) para as
   // páginas reais da LeadForge — evita 404 de links já indexados no Google.
+  // Prefixos da API já migrados para o NestJS (vazio = nada desviado). Antes
+  // das rotas do app, para o prefixo desviado não cair na rota reserva do Next.
+  async rewrites() {
+    return { beforeFiles: desviosParaNest(), afterFiles: [], fallback: [] };
+  },
   async redirects() {
     return [
       // "/servicos" era redirecionado para a âncora /#solucoes por não existir

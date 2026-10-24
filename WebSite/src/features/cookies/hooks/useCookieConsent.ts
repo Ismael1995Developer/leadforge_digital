@@ -9,7 +9,7 @@ import {
   writeConsentToDocumentCookie,
   type CookieConsentCategories,
   type CookieConsentValue,
-} from "@website/features/cookies/lib/cookieConsent";
+} from "@backend/lib/tracking/cookieConsent";
 
 export type { CookieConsentValue as CookiePreferences };
 

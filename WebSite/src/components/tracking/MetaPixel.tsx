@@ -2,12 +2,12 @@
 
 import Script from "next/script";
 import { Suspense, useEffect, useState } from "react";
-import { META_PIXEL_ID } from "./config";
+import { META_PIXEL_ID } from "@backend/lib/tracking/config";
 import { MetaPageView } from "./MetaPageView";
 import {
   COOKIE_CONSENT_CHANGE_EVENT,
   hasLiveMarketingConsent,
-} from "@website/features/cookies/lib/cookieConsent";
+} from "@backend/lib/tracking/cookieConsent";
 
 /**
  * Meta Pixel (Facebook/Instagram Ads)

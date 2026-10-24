@@ -9,23 +9,25 @@
  * sempre como produto LeadForge.
  */
 
+import { CONTATO_VENDAS } from "@backend/lib/site";
+
 /** Identidade do produto. */
 export const PLATAFORMA = {
   /** Nome comercial do produto (família Operations/Growth/Presence). */
-  nome: "LeadForge Flow",
+  nome: CONTATO_VENDAS.nome,
   /** Frase curta de posicionamento. */
   tagline: "WhatsApp + IA + CRM em uma só plataforma",
   /** Dias de teste grátis (conforme campanha). */
   trialDias: 7,
   /**
    * WhatsApp de vendas (formato wa.me: 55 + DDD + 9 dígitos).
-   * Número oficial: (54) 99448-0488. É a fonte única — Back_end/src/lib/site.ts deriva
-   * daqui o telefone do JSON-LD e o formato de exibição.
+   * Número oficial: (54) 99448-0488. A fonte única é `CONTATO_VENDAS`, em
+   * Back_end/src/lib/site.ts (o backend também precisa dele); daqui o site
+   * apenas lê.
    */
-  whatsapp: "5554994480488",
+  whatsapp: CONTATO_VENDAS.whatsapp,
   /** Mensagem padrão ao abrir o WhatsApp a partir da página. */
-  whatsappMensagem:
-    "Olá! Quero saber mais sobre a plataforma de WhatsApp com IA e CRM da LeadForge.",
+  whatsappMensagem: CONTATO_VENDAS.whatsappMensagem,
   /**
    * Arte da plataforma (banner/imagem em /public). Enquanto vazio, o site
    * mostra um espaço reservado (placeholder). Para publicar a arte, coloque

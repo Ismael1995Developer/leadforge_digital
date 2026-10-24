@@ -3,11 +3,14 @@
  * lógica compara sempre por code (ver `lib/planejamentos/workspace.ts`).
  */
 
-import type { ProjectPlanStageStatus } from "@prisma/client";
 import type {
   ProjectOverallStatus,
   ProjectStageFilter,
 } from "@backend/lib/planejamentos/workspace";
+
+// O rótulo é dado puro e vive no backend (o documento do projeto também o
+// usa); reexportado para os componentes do painel não mudarem.
+export { STAGE_STATUS_LABELS } from "@backend/lib/planejamentos/stage-labels";
 
 export const FILTER_LABELS: Record<ProjectStageFilter, string> = {
   ALL: "Todos",
@@ -44,13 +47,6 @@ export const OVERALL_STATUS_VIEW: Record<
     label: "Cancelado",
     className: "border-red-400/30 bg-red-400/10 text-red-200",
   },
-};
-
-export const STAGE_STATUS_LABELS: Record<ProjectPlanStageStatus, string> = {
-  PENDING: "Pendente",
-  IN_PROGRESS: "Em andamento",
-  DONE: "Concluída",
-  SKIPPED: "Dispensada",
 };
 
 /** "2026-09-15" → "15/09/2026". */

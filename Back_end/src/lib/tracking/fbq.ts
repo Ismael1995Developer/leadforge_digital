@@ -15,7 +15,7 @@ type Fbq = {
 };
 
 import { isMetaBrowserTrackingAllowed } from "./metaEnvironment";
-import { hasLiveMarketingConsent } from "@website/features/cookies/lib/cookieConsent";
+import { hasLiveMarketingConsent } from "@backend/lib/tracking/cookieConsent";
 
 declare global {
   interface Window {

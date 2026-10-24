@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PROJECT_DURATION_PRESETS } from "@frontend/components/ui/DateShortcuts";
+import { PROJECT_DURATION_PRESETS } from "@backend/lib/shared/date-presets";
 import {
   DEFAULT_PROJECT_COMPLEXITY,
   PROJECT_COMPLEXITIES,

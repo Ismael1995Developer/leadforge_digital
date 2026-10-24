@@ -6,7 +6,7 @@ import { StructuredData } from "@website/components/shared/StructuredData";
 import { CookieBanner } from "@website/features/cookies/components";
 import { WelcomePopup } from "@website/components/shared/WelcomePopup";
 import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
-import { GoogleAnalytics } from "@backend/lib/tracking";
+import { GoogleAnalytics } from "@website/components/tracking/GoogleAnalytics";
 
 const inter = Inter({
   subsets: ["latin"],

@@ -5,12 +5,10 @@ import { LeadDialogProvider } from "@website/components/shared/LeadDialogProvide
 import { SitePackageLeadDialogProvider } from "@website/components/shared/SitePackageLeadDialogProvider";
 import { AppProviders } from "@website/components/shared/AppProviders";
 import { PendingSectionScroll } from "@website/components/shared/SectionLink";
-import {
-  GoogleAnalytics,
-  MetaPixel,
-  UmamiAnalytics,
-  META_VERIFICATIONS,
-} from "@backend/lib/tracking";
+import { META_VERIFICATIONS } from "@backend/lib/tracking";
+import { GoogleAnalytics } from "@website/components/tracking/GoogleAnalytics";
+import { MetaPixel } from "@website/components/tracking/MetaPixel";
+import { UmamiAnalytics } from "@website/components/tracking/UmamiAnalytics";
 import { CookieBanner } from "@website/features/cookies/components";
 import {
   EMPRESA,

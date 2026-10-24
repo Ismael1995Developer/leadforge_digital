@@ -1,5 +1,5 @@
 import Script from "next/script";
-import { UMAMI_WEBSITE_ID } from "./config";
+import { UMAMI_WEBSITE_ID } from "@backend/lib/tracking/config";
 
 const UMAMI_SCRIPT_URL = "https://cloud.umami.is/script.js";
 const UMAMI_TRACKED_DOMAINS =

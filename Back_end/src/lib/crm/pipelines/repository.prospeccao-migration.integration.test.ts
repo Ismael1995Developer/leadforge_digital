@@ -49,7 +49,7 @@ import { getDefaultPipeline } from "./repository";
 const MIGRATION_SQL = readFileSync(
   join(
     process.cwd(),
-    "database/migrations/20260831135730_crm_prospeccao_aquisicao_digital/migration.sql",
+    "Back_end/database/migrations/20260831135730_crm_prospeccao_aquisicao_digital/migration.sql",
   ),
   "utf8",
 );

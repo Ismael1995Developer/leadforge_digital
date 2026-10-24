@@ -60,14 +60,14 @@ COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/database ./database
+COPY --from=builder /app/Back_end/database ./Back_end/database
 
 # Entrypoint aplica as migrations (prisma migrate deploy) antes de subir o
 # Next. sed remove CR caso o arquivo venha com CRLF (editado no Windows).
-COPY infra/docker/entrypoint.sh ./entrypoint.sh
+COPY Back_end/infra/docker/entrypoint.sh ./entrypoint.sh
 RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
 
 EXPOSE 3000
 
-# Aplica migrations + sobe o Next (ver infra/docker/entrypoint.sh)
+# Aplica migrations + sobe o Next (ver Back_end/infra/docker/entrypoint.sh)
 CMD ["./entrypoint.sh"]

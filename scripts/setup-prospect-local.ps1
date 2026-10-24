@@ -10,7 +10,7 @@ $testEnvPath = Join-Path $repoRoot ".env.prospect.test.local"
 if ((Test-Path -LiteralPath $localEnvPath) -or (Test-Path -LiteralPath $testEnvPath)) {
   if ((Test-Path -LiteralPath $localEnvPath) -and (Test-Path -LiteralPath $testEnvPath)) {
     Write-Host "Ambiente local já configurado; nenhum arquivo foi sobrescrito."
-    Write-Host "Use: docker compose --env-file .env.prospect.local -f docker-compose.local.yml up --build -d"
+    Write-Host "Use: docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml up --build -d"
     exit 0
   }
 

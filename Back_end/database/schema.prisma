@@ -5587,7 +5587,7 @@ model BioCreditGrant {
 }
 
 // Exemplo genérico e curado por nicho (NÃO gerado por IA, cadastrado à mão —
-// ver database/seed-bio-nichos.ts) usado como prévia grátis antes do pagamento.
+// ver Back_end/database/seed-bio-nichos.ts) usado como prévia grátis antes do pagamento.
 model BioNicheExample {
   id        String   @id @default(cuid())
   tenantId  String   @default("leadforge")

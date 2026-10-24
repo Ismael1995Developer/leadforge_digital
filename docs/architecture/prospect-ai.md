@@ -310,7 +310,7 @@ site (o ritmo do Maps já é o `DELAY_BETWEEN_BUSINESS`). A concorrência
 continua 1 job por vez (`PROSPECT_WORKER_CONCURRENCY` e
 `PROSPECT_SCRAPE_MAX_CONCURRENT_PER_TENANT`); subir exige folga de RAM na VPS.
 
-O ambiente reproduzível está em `docker-compose.local.yml`, com bancos
+O ambiente reproduzível está em `Back_end/infra/docker-compose.local.yml`, com bancos
 separados `leadforge_local` e `leadforge_test`, credenciais locais geradas e
 worker sem acesso ao banco. Veja `docs/prospect-local.md`.
 

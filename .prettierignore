@@ -21,7 +21,7 @@ package-lock.json
 env.example
 
 # Dockerfiles (sem parser)
-infra/docker/Dockerfile
+Back_end/infra/docker/Dockerfile
 
 # Documentação autoral (plano de engenharia etc.) — não reformatar
 docs/

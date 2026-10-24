@@ -95,7 +95,7 @@ estático do site), `data/`, `features/`, `styles/`, `assets/`.
 `schema.prisma` é a fonte única do modelo de dados. `migrations/` guarda as
 migrations versionadas (26 na observação), aplicadas com `prisma migrate deploy`
 (o CI faz isso contra um Postgres de serviço). Há seeds por domínio em
-`database/seed*.ts`.
+`Back_end/database/seed*.ts`.
 
 Convenções presentes em quase todos os models: `tenantId`, `space`, `deletedAt`
 (soft delete), `createdAt`/`updatedAt`, e campos `Json` para snapshots
@@ -196,7 +196,7 @@ garantido no backend, assim:
 | Link de aprovação | `applyClientDecision` | O token só decide chamado do `leadforge`. |
 | `DEFAULT_TENANT_ID` | `Back_end/src/lib/tenant/default.ts` (único ponto que lê a variável) | Ausente: `leadforge` (a VPS não precisa de variável nova). Definida e em branco: erro registrado, nenhum tenant é escolhido. Os Tickets não dependem dela. |
 | Gestão de usuários (F11) | `Back_end/src/lib/usuarios/tenant-scope.ts` | O alvo tem que ser membro ativo do tenant de quem age; conta compartilhada entre tenants ou Master só o Master altera. |
-| Admin inicial | `database/seed-admin.ts` | Conta e vínculo na mesma transação; `owner` só se o tenant ainda não tem dono. |
+| Admin inicial | `Back_end/database/seed-admin.ts` | Conta e vínculo na mesma transação; `owner` só se o tenant ainda não tem dono. |
 | Crons de Tickets | `tickets-aprovacao-escalonamento` e `tickets-fila-sla` | Os dois filtram `tenantId = TICKETS_TENANT_ID` no banco (decisão D18 da 2C). Sem isso, o dia em que outro tenant tiver chamados, o escalonamento emitiria token e e-mail para pedidos que não são dele. |
 | Configuração da fila | `TicketQueueSettings`, `CompanyInfo` (horário) e `CompanyCalendarException` | Gravadas só por rota de Tickets com `requireTicketsOwner`, que confere o tenant-ALVO. Fora do schema da Precifica. A tabela de exceções não tem `@default` de tenant. |
 | Destinatários do sino | `resolveTicketTeam` (`Back_end/src/lib/tickets/notifications.ts`) | Reutiliza `assertTicketsAccess`: conta ativa, permissão pertinente (admin ou atribuição ao espaço) e autorização comprovada. Vínculo revogado falha fechado. Não cria vínculo nem concede permissão. |

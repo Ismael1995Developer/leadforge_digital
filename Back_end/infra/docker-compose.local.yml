@@ -37,10 +37,10 @@ services:
 
   website-local:
     build:
-      context: .
-      dockerfile: infra/docker/Dockerfile
+      context: ../..
+      dockerfile: Back_end/infra/docker/Dockerfile
     env_file:
-      - .env.prospect.local
+      - ../../.env.prospect.local
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-local:5432/leadforge_local
       NODE_ENV: production
@@ -49,7 +49,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./infra/docker/entrypoint.local.sh:/app/entrypoint.local.sh:ro
+      - ./docker/entrypoint.local.sh:/app/entrypoint.local.sh:ro
       - prospect_uploads:/app/uploads
     depends_on:
       postgres-local:
@@ -65,7 +65,7 @@ services:
 
   prospect-worker-local:
     build:
-      context: ./Back_end/workers/google-maps-scraper
+      context: ../workers/google-maps-scraper
     environment:
       PROSPECT_WORKER_KEY: ${PROSPECT_WORKER_KEY}
       LEADFORGE_API_BASE_URL: http://website-local:3000

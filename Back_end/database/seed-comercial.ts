@@ -3,7 +3,7 @@
  * para o espaço "marketing": serviços e combos. Idempotente (checa por nome).
  * Também cria os recursos externos Bolten (custo de Repasse, inativos) que
  * ainda não existirem — ver Back_end/src/lib/external-addons/bolten-catalog.ts.
- * Rodar: npx tsx database/seed-comercial.ts   (em prod, roda sozinho? não — é
+ * Rodar: npx tsx Back_end/database/seed-comercial.ts   (em prod, roda sozinho? não — é
  * dado de catálogo; rodar uma vez manualmente ou via npm run db:seed-comercial)
  */
 import { PrismaClient, ServiceType, ComboStatus } from "@prisma/client";

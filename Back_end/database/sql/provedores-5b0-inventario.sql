@@ -3,7 +3,7 @@
 -- Ver docs/architecture/provedores.md, seção "5B — convergência e custo".
 --
 -- Como rodar (quem opera o banco, no banco que quiser inventariar):
---   psql "<conexão>" -v ON_ERROR_STOP=1 -f database/sql/provedores-5b0-inventario.sql
+--   psql "<conexão>" -v ON_ERROR_STOP=1 -f Back_end/database/sql/provedores-5b0-inventario.sql
 --
 -- Pré-requisito: migrations até 20261019100000_provider_operation aplicadas
 -- (a Q01 lista o que existe). Sem elas a consulta que lê a tabela falha e,

@@ -5,7 +5,7 @@
 -- Ver docs/tickets-multitenant-e0-e1.md e docs/auditoria-tickets-multitenant-2026-09-21.md
 --
 -- Como rodar (quem opera o banco, no banco que quiser inventariar):
---   psql "<conexão>" -v ON_ERROR_STOP=1 -f database/sql/tickets-multitenant-e0.sql
+--   psql "<conexão>" -v ON_ERROR_STOP=1 -f Back_end/database/sql/tickets-multitenant-e0.sql
 --
 -- Garantias:
 --   * A transação abaixo é READ ONLY: o Postgres RECUSA qualquer escrita.

@@ -18,7 +18,7 @@
  *
  * Fronteira do dia calculada no fuso da operação (`DEFAULT_TIMEZONE`,
  * America/Sao_Paulo — lib/usuarios/schedule.ts), nunca no fuso do processo:
- * o container roda em UTC (infra/docker/Dockerfile não define TZ), então usar
+ * o container roda em UTC (Back_end/infra/docker/Dockerfile não define TZ), então usar
  * meia-noite do SERVIDOR marcaria tarefa como atrasada até 3h mais cedo do
  * que o esperado em SP, e a dedupKey por dia viraria no horário errado.
  * Mesma técnica já usada por classify-hours.ts (zonedTimeToUtc/dayKeyInZone)

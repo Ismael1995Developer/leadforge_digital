@@ -2,7 +2,7 @@
  * DELETE /api/painel/configuracoes/empresa/horario-funcionamento/excecoes/:id
  *
  * Remoção FÍSICA, de propósito (ver comentário do model
- * `CompanyCalendarException` em `database/schema.prisma`) — um prazo já
+ * `CompanyCalendarException` em `Back_end/database/schema.prisma`) — um prazo já
  * congelado (`Ticket.slaStartDueAt`, a partir da etapa 4) é snapshot e não
  * recalcula ao excluir uma exceção depois.
  */

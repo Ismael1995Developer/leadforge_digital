@@ -1,6 +1,6 @@
 /**
  * Repair de dados de produção causado pelo histórico de `prisma db push`
- * (produção nunca rodou o DML embutido em `database/migrations/*`, só o DDL —
+ * (produção nunca rodou o DML embutido em `Back_end/database/migrations/*`, só o DDL —
  * ver auditoria da transição pra `migrate deploy`). Cobre as 9 migrations com
  * INSERT/UPDATE identificadas na auditoria, até `20260820021251_notification_email_delivery`
  * (as migrations de Telegram são só locais nesta branch e ficam de fora).
@@ -77,7 +77,7 @@ function deterministicId(prefix: string, seed: string): string {
 
 // ---------------------------------------------------------------------------
 // Fase 1 — Tenant / TenantMembership
-// (database/migrations/20260729210000_phase1_channel_foundation)
+// (Back_end/database/migrations/20260729210000_phase1_channel_foundation)
 // ---------------------------------------------------------------------------
 
 async function gapTenantMemberships(
@@ -299,7 +299,7 @@ async function applySla(db: Prisma.TransactionClient): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
-// Fase 4 — WaDepartment (database/migrations/20260805052935_wa_department)
+// Fase 4 — WaDepartment (Back_end/database/migrations/20260805052935_wa_department)
 // ---------------------------------------------------------------------------
 
 async function gapWaDepartment(db: Prisma.TransactionClient): Promise<number> {

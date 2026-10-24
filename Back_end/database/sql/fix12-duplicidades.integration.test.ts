@@ -7,7 +7,7 @@
  * sem o índice, o que este teste não faz (não altera o banco de teste).
  *
  * Como rodar localmente:
- *   node scripts/run-with-test-env.mjs vitest run database/sql/fix12-duplicidades.integration
+ *   node scripts/run-with-test-env.mjs vitest run Back_end/database/sql/fix12-duplicidades.integration
  */
 
 import { join } from "node:path";
@@ -16,12 +16,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
 import { prisma } from "@backend/lib/prisma";
-import { requireTestDatabaseUrl } from "../../test/guard-database";
+import { requireTestDatabaseUrl } from "../../../test/guard-database";
 import { readSqlStatements } from "./statements";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-const ARQUIVO = join(process.cwd(), "database/sql/fix12-duplicidades.sql");
+const ARQUIVO = join(
+  process.cwd(),
+  "Back_end/database/sql/fix12-duplicidades.sql",
+);
 const consultas = readSqlStatements(ARQUIVO).filter((s) => s.label !== null);
 
 describe("fix12-duplicidades.sql", () => {

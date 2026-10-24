@@ -18,7 +18,7 @@ para responder "quem protege o quê" e servir de checklist de revisão.
 | Isolamento por tenant e espaço                  | `Back_end/src/lib/spaces/`, `getCurrentTenantId()`, `getActiveSpaceId()`            |
 | Travas de teste (banco, SMTP, Telegram)         | `test/guard-database.ts`, `test/guard-smtp.ts`, `test/guard-telegram.ts`            |
 | Segredos                                        | variáveis de ambiente; modelo em `env.example`; nunca em código, log ou commit      |
-| Hardening do container                          | `infra/docker/Dockerfile`, `infra/docker/entrypoint.sh`                             |
+| Hardening do container                          | `Back_end/infra/docker/Dockerfile`, `Back_end/infra/docker/entrypoint.sh`           |
 
 ## Regras que valem sempre
 

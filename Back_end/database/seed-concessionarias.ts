@@ -2,7 +2,7 @@
  * Popula as concessionárias (RS/SC/SP) usadas no módulo de Projetos de
  * Engenharia (espaço solar). Fonte única: Back_end/src/lib/projetos/config.ts.
  * Idempotente (upsert por tenantId+sigla).
- * Rodar: npx tsx database/seed-concessionarias.ts   (ou npm run db:seed-concessionarias)
+ * Rodar: npx tsx Back_end/database/seed-concessionarias.ts   (ou npm run db:seed-concessionarias)
  */
 import { PrismaClient } from "@prisma/client";
 import { CONCESSIONARIAS } from "@backend/lib/projetos/config";

@@ -8,7 +8,7 @@
  *
  * Como rodar localmente:
  *   set -a; . ./.env.prospect.test.local; set +a
- *   npm run test -- database/seed-admin.integration
+ *   npm run test -- Back_end/database/seed-admin.integration
  */
 
 import { randomUUID } from "crypto";
@@ -199,7 +199,10 @@ describe("falha: nada fica pela metade", () => {
 });
 
 describe("seed.ts: o tenant vem do ponto único, não de um texto fixo", () => {
-  const fonte = readFileSync(join(process.cwd(), "database/seed.ts"), "utf8");
+  const fonte = readFileSync(
+    join(process.cwd(), "Back_end/database/seed.ts"),
+    "utf8",
+  );
 
   it("resolve o tenant por getDefaultTenantId() — DEFAULT_TENANT_ID em branco derruba o seed", () => {
     expect(fonte).toContain("getDefaultTenantId()");

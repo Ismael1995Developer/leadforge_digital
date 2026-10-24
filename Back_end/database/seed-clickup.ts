@@ -1,6 +1,6 @@
 /**
  * Migração ClickUp → LeadForge OS
- * Roda uma vez: npx tsx database/seed-clickup.ts
+ * Roda uma vez: npx tsx Back_end/database/seed-clickup.ts
  * Idempotente — verifica existência antes de criar.
  */
 import {

@@ -19,7 +19,7 @@ receita, replays nem Core Web Vitals na UI — ver [Roadmap](#roadmap).
 | Aba "Tráfego" (rota, filtro cliente/mês/ano, tabs) | **ESTENDER** | `Front_End/src/components/panel/campanhas/CampanhasView.tsx` — 6ª tab adicionada |
 | Métricas de Ads (Investimento, ROAS, ROI, CTR, CPC, CPM, CPA, Margem…) | **NÃO TOCAR** | `Back_end/src/lib/campanhas/kpis.ts` — fórmulas intocadas, nunca misturadas com dado de site na mesma seção |
 | Ingestão de métricas de Ads (webhook N8N `ad.metrics`) | **NÃO TOCAR** | `Back_end/src/lib/integracoes/ingest.ts` — roteia por `type`, nunca por `IntegrationPlatform`; UMAMI não interfere |
-| Vínculo cliente↔conta externa (Meta/Google/Instagram/GMN) | **ESTENDER** | `ClientIntegration` + `IntegrationPlatform` (`database/schema.prisma:439`) — `UMAMI` adicionada ao enum em vez de um model novo |
+| Vínculo cliente↔conta externa (Meta/Google/Instagram/GMN) | **ESTENDER** | `ClientIntegration` + `IntegrationPlatform` (`Back_end/database/schema.prisma:439`) — `UMAMI` adicionada ao enum em vez de um model novo |
 | Ficha de configuração por plataforma (id externo, apelido, ligar/desligar) | **ESTENDER** | `Back_end/src/lib/integracoes/{repository,validation,types}.ts` + `IntegracoesTab.tsx` — `UMAMI` adicionada a `INTEGRATION_PLATFORMS`/`INTEGRATION_PLATFORM_META`; zero CRUD novo |
 | Saúde/monitoramento das integrações do cliente | **ESTENDER** | `Back_end/src/lib/campanhas/monitoramento.ts` — genérico sobre `ClientIntegration`; só precisou de `PLATFORM_LABELS.UMAMI` |
 | Guard de rota do painel | **REUTILIZAR** | `requireAuth()` + `handleApiError` (`Back_end/src/lib/api.ts`), mesmo padrão de `campanhas/dashboard/route.ts` |
@@ -125,7 +125,7 @@ oferece **Testar conexão**. Esse teste usa somente o website id já persistido 
 `ClientIntegration`; o navegador não envia nem escolhe um id para a consulta.
 
 Alterações em arquivos existentes (todas aditivas):
-  database/schema.prisma          — +1 valor no enum IntegrationPlatform (UMAMI)
+  Back_end/database/schema.prisma          — +1 valor no enum IntegrationPlatform (UMAMI)
   Back_end/src/lib/integracoes/{types,validation}.ts — UMAMI na lista de plataformas
   Front_End/src/components/panel/clientes/integracoes/IntegracoesTab.tsx — ícone UMAMI
   Back_end/src/lib/campanhas/monitoramento.ts — PLATFORM_LABELS.UMAMI
@@ -228,7 +228,7 @@ próprio painel).
 
 ## Docker (proposto, NÃO aplicado)
 
-Nenhum serviço foi adicionado a `infra/docker/docker-compose.yml` nem a
+Nenhum serviço foi adicionado a `Back_end/infra/docker/docker-compose.yml` nem a
 `docker-compose.dev.yml` nesta tarefa ("não instalar nada em produção").
 Proposta para quando o provisionamento for autorizado — mesmo padrão de
 isolamento já usado por `wpp-gateway`/`prospect-scraper-worker` (rede

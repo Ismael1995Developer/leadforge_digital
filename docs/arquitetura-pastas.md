@@ -12,8 +12,8 @@ para decidir **onde** colocar algo novo.
 | `Back_end/gateway/`, `Back_end/workers/` | Serviços independentes: gateway de WhatsApp e scraper do Google Maps |
 | `Front_End/src/` | Sistema: componentes do painel (`components/panel`, `ui`, `tickets`, `forms`, `propostas`) e `hooks/` |
 | `WebSite/src/` | Site público: `components/` (sections, public, plataforma, layout, shared, templates, pagamentos, portfolio-demos, diagnostico, ferramentas), `content/` e `features/` |
-| `database/` | Schema Prisma, migrations, seeds e SQL operacional (`sql/`) |
-| `infra/` | Docker de produção: `docker/Dockerfile`, `entrypoint*.sh`, `docker-compose.yml` |
+| `Back_end/database/` | Schema Prisma, migrations, seeds e SQL operacional (`sql/`) |
+| `Back_end/infra/` | Docker: `docker/Dockerfile`, `entrypoint*.sh`, `docker-compose.yml` (VPS) e `docker-compose.local.yml` (prospecção local) |
 | `cybersecurity/` | Mapa dos controles de segurança e checklist de revisão (sem código: os controles ficam junto da camada que protegem) |
 
 ## O que continua em `src/`
@@ -56,18 +56,21 @@ a trava passa sem olhar para ela.
 - Tela do painel → `src/app/(panel)/dashboard/**` + componente em `Front_End/src/components/panel/`
 - Página pública ou do cliente por token → `src/app/**` + componente em `WebSite/src/components/`
 - Texto e dados do site → `WebSite/src/content/`
-- Tabela, migration, seed → `database/`
-- Dockerfile, entrypoint, compose de produção → `infra/`
+- Tabela, migration, seed → `Back_end/database/`
+- Dockerfile, entrypoint, compose de produção → `Back_end/infra/`
 
 ## Fora das áreas
 
 `scripts/` (ferramentas de desenvolvimento: `ship.sh`, `local-agent`, backfills e
 reparos pontuais), `test/` (guards de teste), `e2e/`, `docs/`, `public/`.
 
-Os `docker-compose.dev.yml` e `docker-compose.local.yml` **ficam na raiz de
-propósito**: o Compose deriva o nome do projeto da pasta do arquivo, e mover o
-arquivo faria o volume do Postgres de desenvolvimento (que tem dados reais)
-aparecer vazio.
+O `docker-compose.dev.yml` **fica na raiz de propósito**: não tem `name:`, e o
+Postgres de desenvolvimento em uso (`leadforge_db_dev`, dados reais) foi criado
+por outro projeto Compose (`personal-portfolio`, volume
+`personal-portfolio_postgres_data`). Mover ou nomear o arquivo arriscaria
+recriar o contêiner; ele é gerenciado com `docker start`/`docker stop`. O
+`docker-compose.local.yml` foi para `Back_end/infra/` porque tem
+`name: leadforge-prospect-local` fixo — os volumes continuam os mesmos.
 
 ## Histórico
 
@@ -75,7 +78,10 @@ aparecer vazio.
 2. Aliases de área no `tsconfig` e no Vitest (PR #439).
 3. `src/lib`, `src/components`, `src/hooks`, `src/features` e `src/content` movidos
    para `Back_end/src`, `Front_End/src` e `WebSite/src`, com os ~7.000 imports
-   reescritos por resolução de caminho (não por busca e troca de texto).
+   reescritos por resolução de caminho (não por busca e troca de texto) (PR #442).
+   Backend sem dependência de interface e testes de fronteira em
+   `test/architecture.test.ts` (PR #443). `database/` e `infra/` para dentro de
+   `Back_end/` (PR 1.4).
 4. **Opcional, futuro:** monorepo com workspaces, se a separação física total
    (cada área com seu próprio `package.json` e build) for desejada.
 5. **Agentes:** regras por área em `.claude/` e `.agents/` (um `CLAUDE.md` curto por

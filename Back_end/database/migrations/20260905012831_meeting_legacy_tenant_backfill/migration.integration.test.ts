@@ -15,7 +15,7 @@
  * conteúdo de uma migration já aplicada (mudaria o checksum). O arquivo
  * aqui é BYTE-A-BYTE idêntico ao que já está em produção pendente/dev
  * aplicado — nenhum `BEGIN`/`COMMIT` dentro dele. A garantia de atomicidade
- * real passou pra `infra/docker/entrypoint.sh` (predeploy via `prisma db
+ * real passou pra `Back_end/infra/docker/entrypoint.sh` (predeploy via `prisma db
  * execute`, que constrói `BEGIN; <conteúdo original> COMMIT;` em tempo de
  * execução, fora do arquivo, sem tocar `_prisma_migrations`).
  *
@@ -50,7 +50,7 @@ import { prisma } from "@backend/lib/prisma";
 const MIGRATION_SQL = readFileSync(
   join(
     process.cwd(),
-    "database/migrations/20260905012831_meeting_legacy_tenant_backfill/migration.sql",
+    "Back_end/database/migrations/20260905012831_meeting_legacy_tenant_backfill/migration.sql",
   ),
   "utf8",
 );
@@ -64,7 +64,7 @@ function parseStatements(): string[] {
     .filter(Boolean);
 }
 
-/** Prova a semântica que `infra/docker/entrypoint.sh` depende dela ter: os
+/** Prova a semântica que `Back_end/infra/docker/entrypoint.sh` depende dela ter: os
  *  statements do arquivo original (nunca reimplementados) rodando dentro
  *  de uma transação real única — mesmo efeito que o predeploy consegue
  *  com `BEGIN; <arquivo> COMMIT;` via `prisma db execute`. */

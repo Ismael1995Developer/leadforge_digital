@@ -15,7 +15,7 @@
  *
  * Como rodar localmente:
  *   set -a; . ./.env.prospect.test.local; set +a
- *   npm run test -- database/sql/tickets-multitenant-e0.integration
+ *   npm run test -- Back_end/database/sql/tickets-multitenant-e0.integration
  */
 
 import { randomUUID } from "node:crypto";
@@ -24,7 +24,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@backend/lib/prisma";
 import { readSqlStatements } from "./statements";
 
-const ARQUIVO = join(process.cwd(), "database/sql/tickets-multitenant-e0.sql");
+const ARQUIVO = join(
+  process.cwd(),
+  "Back_end/database/sql/tickets-multitenant-e0.sql",
+);
 const consultas = readSqlStatements(ARQUIVO).filter((s) => s.label !== null);
 
 type Linha = Record<string, unknown>;
@@ -259,7 +262,7 @@ describe("M1 (proposta de backfill) — ensaio numa transação REVERTIDA", () =
   const M1 = readSqlStatements(
     join(
       process.cwd(),
-      "database/sql/tickets-multitenant-m1-backfill.proposta.sql",
+      "Back_end/database/sql/tickets-multitenant-m1-backfill.proposta.sql",
     ),
   ).find((x) => /^WITH\b/i.test(x.sql))!.sql;
 

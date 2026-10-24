@@ -225,7 +225,7 @@ export async function createCalendarException(
 
 /**
  * Remoção FÍSICA, de propósito — não soft delete (ver comentário do model
- * `CompanyCalendarException` em `database/schema.prisma`): um prazo já
+ * `CompanyCalendarException` em `Back_end/database/schema.prisma`): um prazo já
  * congelado (`Ticket.slaStartDueAt`, etapa 4) é snapshot e não recalcula ao
  * excluir uma exceção depois. `tenantId` no `WHERE` além do `id`: nunca
  * apaga uma linha de outro tenant só porque alguém adivinhou o `id`.

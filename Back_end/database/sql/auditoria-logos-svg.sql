@@ -2,7 +2,7 @@
 -- Auditoria técnica (2026-10-22) — logos em SVG — SOMENTE LEITURA
 --
 -- Como rodar (quem opera o banco, no banco que quiser inventariar):
---   psql "<conexão>" -v ON_ERROR_STOP=1 -f database/sql/auditoria-logos-svg.sql
+--   psql "<conexão>" -v ON_ERROR_STOP=1 -f Back_end/database/sql/auditoria-logos-svg.sql
 --
 -- Garantias:
 --   * A transação é READ ONLY: o Postgres RECUSA qualquer escrita.

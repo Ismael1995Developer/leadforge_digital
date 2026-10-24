@@ -10,7 +10,7 @@
  *
  * Como rodar localmente:
  *   set -a; . ./.env.prospect.test.local; set +a
- *   npx vitest run database/sql/provedores-5b0-inventario.integration
+ *   npx vitest run Back_end/database/sql/provedores-5b0-inventario.integration
  */
 
 import { join } from "node:path";
@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
 import { prisma } from "@backend/lib/prisma";
-import { requireTestDatabaseUrl } from "../../test/guard-database";
+import { requireTestDatabaseUrl } from "../../../test/guard-database";
 import {
   GOLDEN_OFF_FROM,
   GOLDEN_OFF_UNTIL,
@@ -33,7 +33,7 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const ARQUIVO = join(
   process.cwd(),
-  "database/sql/provedores-5b0-inventario.sql",
+  "Back_end/database/sql/provedores-5b0-inventario.sql",
 );
 const consultas = readSqlStatements(ARQUIVO).filter((s) => s.label !== null);
 

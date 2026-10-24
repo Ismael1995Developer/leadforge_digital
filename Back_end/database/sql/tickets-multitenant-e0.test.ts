@@ -14,7 +14,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readSqlStatements } from "./statements";
 
-const ARQUIVO = join(process.cwd(), "database/sql/tickets-multitenant-e0.sql");
+const ARQUIVO = join(
+  process.cwd(),
+  "Back_end/database/sql/tickets-multitenant-e0.sql",
+);
 const todos = readSqlStatements(ARQUIVO);
 const consultas = todos.filter((s) => s.label !== null);
 
@@ -78,7 +81,7 @@ describe("tickets-multitenant-e0.sql", () => {
 describe("tickets-multitenant-m1-backfill.proposta.sql — só INSERT, e ensaio por padrão", () => {
   const M1 = join(
     process.cwd(),
-    "database/sql/tickets-multitenant-m1-backfill.proposta.sql",
+    "Back_end/database/sql/tickets-multitenant-m1-backfill.proposta.sql",
   );
   const stmts = readSqlStatements(M1);
   const corpo = semTextos(stmts.map((x) => x.sql).join("\n"));

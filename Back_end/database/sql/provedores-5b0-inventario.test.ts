@@ -13,7 +13,7 @@ import { readSqlStatements } from "./statements";
 
 const ARQUIVO = join(
   process.cwd(),
-  "database/sql/provedores-5b0-inventario.sql",
+  "Back_end/database/sql/provedores-5b0-inventario.sql",
 );
 const todos = readSqlStatements(ARQUIVO);
 const consultas = todos.filter((s) => s.label !== null);

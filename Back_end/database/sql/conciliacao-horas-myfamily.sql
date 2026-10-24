@@ -3,7 +3,7 @@
 -- Fecha as pendências da auditoria das 8 falhas (F2, F3, F4, F5, F6 e F8).
 --
 -- Como rodar (quem opera o banco, no banco que quiser conferir):
---   psql "<conexão>" -v ON_ERROR_STOP=1 -f database/sql/conciliacao-horas-myfamily.sql
+--   psql "<conexão>" -v ON_ERROR_STOP=1 -f Back_end/database/sql/conciliacao-horas-myfamily.sql
 -- Na VPS, com o arquivo copiado para lá:
 --   docker exec -i leadforge_postgres psql -U leadforge -d leadforge -v ON_ERROR_STOP=1 < conciliacao-horas-myfamily.sql
 --

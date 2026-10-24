@@ -90,7 +90,7 @@ openssl rand -hex 32
 1. Cole o valor gerado na variável `CRON_SECRET` do `.env` da VPS (mesmo arquivo do
    `DATABASE_URL`/`AUTH_SECRET`).
 2. Reinicie o container do painel pra carregar a variável nova (`docker compose restart` ou
-   equivalente do seu deploy — ver `infra/docker/entrypoint.sh`).
+   equivalente do seu deploy — ver `Back_end/infra/docker/entrypoint.sh`).
 3. Guarde esse mesmo valor: você vai colar em cada workflow no passo 3.
 
 Sem essa variável setada, as 8 rotas continuam respondendo `503` mesmo depois de importar e

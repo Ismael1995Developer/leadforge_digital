@@ -11,7 +11,7 @@
  * as fixtures não se misturam com outros dados do banco de teste.
  *
  * Como rodar localmente:
- *   node scripts/run-with-test-env.mjs vitest run database/sql/conciliacao-horas-myfamily.integration
+ *   node scripts/run-with-test-env.mjs vitest run Back_end/database/sql/conciliacao-horas-myfamily.integration
  */
 
 import { randomUUID } from "node:crypto";
@@ -26,7 +26,7 @@ const SPACE = `conc-${sfx}`;
 const CODE = `CC-${sfx}`;
 
 const consultas = readSqlStatements(
-  join(process.cwd(), "database/sql/conciliacao-horas-myfamily.sql"),
+  join(process.cwd(), "Back_end/database/sql/conciliacao-horas-myfamily.sql"),
 )
   .filter((s) => s.label !== null)
   .map((s) => ({

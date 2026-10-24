@@ -131,7 +131,7 @@ segura (nada vaza), mas o canal deixa de funcionar para esse tenant.
 
 ### F8 — Baixa: permissão por espaço e papel de admin são globais ao usuário
 
-- `User.spaces` (`database/schema.prisma:19`) e `UserSpaceRole` (`:116`) não têm
+- `User.spaces` (`Back_end/database/schema.prisma:19`) e `UserSpaceRole` (`:116`) não têm
   `tenantId`. `User.role` também é global: `requireAdmin` (`auth-guard.ts:31`) e
   `resolveTicketTeam` (`notifications.ts:153`).
 - Colaborador sem nenhum espaço cai no espaço padrão (`spaces/server.ts:32`).

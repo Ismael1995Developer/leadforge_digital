@@ -49,16 +49,16 @@ local-init:
 	@powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-prospect-local.ps1
 
 local-up:
-	@docker compose --env-file .env.prospect.local -f docker-compose.local.yml up --build -d
+	@docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml up --build -d
 
 local-down:
-	@docker compose --env-file .env.prospect.local -f docker-compose.local.yml down
+	@docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml down
 
 local-status:
-	@docker compose --env-file .env.prospect.local -f docker-compose.local.yml ps
+	@docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml ps
 
 local-logs:
-	@docker compose --env-file .env.prospect.local -f docker-compose.local.yml logs --tail=100 website-local prospect-worker-local
+	@docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml logs --tail=100 website-local prospect-worker-local
 
 ## Migrations destrutivas/testes usam somente leadforge_test na porta 55433.
 local-migrate-test:

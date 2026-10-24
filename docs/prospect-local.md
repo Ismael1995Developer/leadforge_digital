@@ -9,8 +9,8 @@ No PowerShell, na raiz do repositório:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-prospect-local.ps1
-docker compose --env-file .env.prospect.local -f docker-compose.local.yml up --build -d
-docker compose --env-file .env.prospect.local -f docker-compose.local.yml ps
+docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml up --build -d
+docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml ps
 ```
 
 O script cria chaves aleatórias e os arquivos ignorados
@@ -75,5 +75,5 @@ O comando abaixo apaga apenas os volumes nomeados deste Compose local. Use-o
 quando quiser recriar `leadforge_local` do zero:
 
 ```powershell
-docker compose --env-file .env.prospect.local -f docker-compose.local.yml down -v
+docker compose --env-file .env.prospect.local -f Back_end/infra/docker-compose.local.yml down -v
 ```

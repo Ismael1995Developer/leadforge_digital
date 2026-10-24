@@ -37,7 +37,7 @@ set -u
 # Remover este bloco (e só ele) num PR separado depois que produção
 # confirmar `20260905012831_meeting_legacy_tenant_backfill` como
 # APPLIED_SUCCESS em `_prisma_migrations` pela primeira vez.
-LEGACY_BACKFILL_SQL="./database/migrations/20260905012831_meeting_legacy_tenant_backfill/migration.sql"
+LEGACY_BACKFILL_SQL="./Back_end/database/migrations/20260905012831_meeting_legacy_tenant_backfill/migration.sql"
 
 run_legacy_tenant_predeploy() {
   if [ ! -f "$LEGACY_BACKFILL_SQL" ]; then
@@ -48,7 +48,7 @@ run_legacy_tenant_predeploy() {
     echo "BEGIN;"
     cat "$LEGACY_BACKFILL_SQL"
     echo "COMMIT;"
-  } | npx prisma db execute --stdin --schema database/schema.prisma
+  } | npx prisma db execute --stdin --schema Back_end/database/schema.prisma
 }
 # --- fim do predeploy temporário -------------------------------------------
 

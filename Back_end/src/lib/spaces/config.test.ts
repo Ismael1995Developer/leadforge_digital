@@ -79,7 +79,7 @@ describe("rótulo da área de Projetos por espaço", () => {
   });
 
   it("rótulo é só texto: nenhuma rota ou model paralelo por espaço", () => {
-    const schema = readFileSync("database/schema.prisma", "utf8");
+    const schema = readFileSync("Back_end/database/schema.prisma", "utf8");
     // Um "UltratechProject"/"DevelopmentProject" seria o fork que o C2.3
     // proíbe — a área continua em ProjectPlan/ProjectTemplate.
     expect(schema).not.toMatch(/model\s+(Ultratech|Development)\w*/);

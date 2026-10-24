@@ -5,7 +5,7 @@
  * o logo em SVG sem tocar nos demais.
  *
  * Como rodar localmente:
- *   node scripts/run-with-test-env.mjs vitest run database/sql/auditoria-logos-svg.integration
+ *   node scripts/run-with-test-env.mjs vitest run Back_end/database/sql/auditoria-logos-svg.integration
  */
 
 import { randomUUID } from "node:crypto";
@@ -15,12 +15,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
 import { prisma } from "@backend/lib/prisma";
-import { requireTestDatabaseUrl } from "../../test/guard-database";
+import { requireTestDatabaseUrl } from "../../../test/guard-database";
 import { readSqlStatements } from "./statements";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-const ARQUIVO = join(process.cwd(), "database/sql/auditoria-logos-svg.sql");
+const ARQUIVO = join(
+  process.cwd(),
+  "Back_end/database/sql/auditoria-logos-svg.sql",
+);
 const consultas = readSqlStatements(ARQUIVO).filter((s) => s.label !== null);
 
 type Linha = Record<string, unknown>;

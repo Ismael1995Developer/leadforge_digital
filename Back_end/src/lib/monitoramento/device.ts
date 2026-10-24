@@ -14,7 +14,10 @@
  */
 
 import { randomUUID } from "crypto";
-import { cookies } from "next/headers";
+import {
+  readRequestCookie,
+  writeRequestCookie,
+} from "@backend/lib/auth/request-context";
 
 export const DEVICE_COOKIE = "lf_device";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 180; // 180 dias
@@ -29,12 +32,11 @@ const DEVICE_ID =
  * Só pode ser chamada de um route handler (onde escrever cookie é permitido).
  */
 export async function ensureDeviceId(): Promise<string> {
-  const jar = await cookies();
-  const atual = jar.get(DEVICE_COOKIE)?.value;
+  const atual = await readRequestCookie(DEVICE_COOKIE);
   if (atual && DEVICE_ID.test(atual)) return atual;
 
   const novo = randomUUID();
-  jar.set(DEVICE_COOKIE, novo, {
+  await writeRequestCookie(DEVICE_COOKIE, novo, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -46,6 +48,6 @@ export async function ensureDeviceId(): Promise<string> {
 
 /** Id já existente, sem criar — para leitura (marcar "esta sessão"). */
 export async function readDeviceId(): Promise<string | null> {
-  const atual = (await cookies()).get(DEVICE_COOKIE)?.value;
+  const atual = await readRequestCookie(DEVICE_COOKIE);
   return atual && DEVICE_ID.test(atual) ? atual : null;
 }

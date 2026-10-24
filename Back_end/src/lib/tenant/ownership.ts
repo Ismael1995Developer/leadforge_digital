@@ -21,8 +21,8 @@
  * usuário deslogar. E nada vem do navegador — ver `resolveAdminTenantId`.
  */
 
-import { cookies } from "next/headers";
 import { prisma } from "@backend/lib/prisma";
+import { readRequestCookie } from "@backend/lib/auth/request-context";
 import { ForbiddenError } from "@backend/lib/api";
 import {
   isMasterAdmin,
@@ -104,7 +104,7 @@ async function resolveAdminTenantId(
   homeTenant: string,
 ): Promise<string> {
   if (!master) return homeTenant;
-  const pedido = (await cookies()).get(ADMIN_TENANT_COOKIE)?.value?.trim();
+  const pedido = (await readRequestCookie(ADMIN_TENANT_COOKIE))?.trim();
   if (!pedido || pedido === homeTenant) return homeTenant;
   const tenant = await prisma.tenant.findFirst({
     where: { id: pedido, active: true },

@@ -156,6 +156,28 @@ const FRONT_E_SITE = [
 ];
 
 describe("Back_end não conhece interface", () => {
+  // `@/` é o alias do Front_End: o mesmo ponto cego de @frontend. Pendências:
+  // a sessão do NextAuth (sai quando o login for para o backend) e utilitários
+  // puros que ainda moram em Front_End/src/utils.
+  const PENDENTES_ALIAS_FRONT: string[] = [
+    "Back_end/src/lib/auth/request-principal.ts",
+    "Back_end/src/lib/clientes/blocking.ts",
+    "Back_end/src/lib/clientes/identity.ts",
+    "Back_end/src/lib/clientes/qualification.ts",
+    "Back_end/src/lib/clientes/validation.ts",
+    "Back_end/src/lib/crm/contacts/identity.ts",
+    "Back_end/src/lib/crm/repository.ts",
+    "Back_end/src/lib/prospect/scrape/validation.ts",
+    "Back_end/src/lib/provaSocial/validation.ts",
+    "Back_end/src/lib/sitePackages/validation.ts",
+  ];
+  it("não importa o Front_End pelo alias @/ (lista só encolhe)", () => {
+    expectSemNovos(
+      violadores(["Back_end/src"], (s) => s.startsWith("@/")),
+      PENDENTES_ALIAS_FRONT,
+    );
+  });
+
   it("não importa @frontend nem @website (testes incluídos)", () => {
     expect(
       violadores(
@@ -183,17 +205,15 @@ describe("Back_end não conhece interface", () => {
   // resposta HTTP neutra), quando o domínio passa a servir também o NestJS.
   const PENDENTES_NEXT_RUNTIME = [
     "Back_end/src/lib/api.ts",
-    "Back_end/src/lib/auth/request-principal.ts",
+    // ponto ÚNICO de sessão/header/cookie do runtime (ver request-context.ts)
+    "Back_end/src/lib/auth/request-context.ts",
     "Back_end/src/lib/machine-auth.ts",
-    "Back_end/src/lib/monitoramento/device.ts",
     "Back_end/src/lib/security/n8n-auth.ts",
     "Back_end/src/lib/security/prospect-worker-auth.ts",
     "Back_end/src/lib/seo.ts",
     "Back_end/src/lib/site.ts",
     "Back_end/src/lib/spaces/actions.ts",
-    "Back_end/src/lib/spaces/server.ts",
     "Back_end/src/lib/telegram/webhook.ts",
-    "Back_end/src/lib/tenant/ownership.ts",
     "Back_end/src/lib/tracking/cookieConsent.ts",
     "Back_end/src/lib/tracking/metaCapi.ts",
     "Back_end/src/lib/whatsapp/guard.ts",

@@ -22,8 +22,8 @@
 // ("Cannot find module next/server"). Quem precisa de carga tardia (sem
 // NextAuth em script/sync) importa ESTE módulo dinamicamente —
 // `tenant/context.ts`.
-import { headers } from "next/headers";
 import { auth } from "@/auth";
+import { activeRequestContext, readRequestHeader } from "./request-context";
 import { prisma } from "@backend/lib/prisma";
 import { TooManyRequestsError } from "@backend/lib/api-errors";
 import { rateLimit } from "@backend/lib/rate-limit";
@@ -53,14 +53,8 @@ const LAST_USED_THROTTLE_MS = 60_000;
 
 const BEARER = /^Bearer\s+(\S+)$/i;
 
-/** Um header da requisição; fora de uma requisição (script, teste), nenhum. */
-export async function readRequestHeader(name: string): Promise<string | null> {
-  try {
-    return (await headers()).get(name);
-  } catch {
-    return null;
-  }
-}
+// Reexportado: `spaces/server` e outros chamadores já importam daqui.
+export { readRequestHeader };
 
 /**
  * `countUsage`: só o `requireAuth` conta a requisição (limite por chave e
@@ -70,7 +64,10 @@ export async function readRequestHeader(name: string): Promise<string | null> {
 export async function getRequestPrincipal(
   opts: { countUsage?: boolean } = {},
 ): Promise<RequestPrincipal | null> {
-  const session = await auth();
+  // Contexto aberto pelo backend NestJS: a sessão vem dele, e o NextAuth nem
+  // é consultado (ver `request-context.ts`). Sem contexto, como sempre foi.
+  const ctx = activeRequestContext();
+  const session = ctx ? await ctx.session() : await auth();
   // Havendo sessão, ela vence — mesmo incompleta (sem `id`): é o que
   // `getCurrentTenantId`/`getAllowedSpaceIds` sempre leram. `requireAuth`
   // continua exigindo `id`, então sessão sem id segue sendo 401.

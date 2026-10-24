@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getMetaVerifications } from "./MetaVerification";
-import { META_VERIFICATIONS } from "./config";
+import { META_VERIFICATIONS } from "@backend/lib/tracking/config";
 
 const BING_WEBMASTER_CONTENT = "BF683DFFE6FBC46D904679C85BA255CA";
 

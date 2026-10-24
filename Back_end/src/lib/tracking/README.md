@@ -1,21 +1,27 @@
-# Componentes de Tracking e Analytics
+# Tracking e Analytics (lado servidor e contratos)
 
-Esta pasta contém todos os componentes relacionados a tracking, analytics e verificações de mecanismos de busca.
+Esta pasta guarda a lógica de tracking que serve ao backend e ao navegador: configuração, atribuição, eventos server-side (Conversions API) e o contrato do cookie de consentimento. Os **componentes React** (GoogleAnalytics, MetaPixel, UmamiAnalytics, MetaPageView, MetaVerification) ficam em `WebSite/src/components/tracking/` — o backend não importa interface.
 
 ## Estrutura
 
 ```
 Back_end/src/lib/tracking/
-├── GoogleAnalytics.tsx    # Componente para Google Analytics
-├── MetaPixel.tsx          # Componente para o Meta Pixel (Facebook/Instagram)
-├── UmamiAnalytics.tsx     # Pageviews cookieless do site institucional
-├── MetaPageView.tsx       # PageView nas mudanças de rota do App Router
+├── config.ts              # IDs e flags (GA, Meta, Umami)
+├── cookieConsent.ts       # Contrato do cookie de consentimento (cliente e servidor)
 ├── metaCapi.ts            # Eventos server-side da Conversions API
 ├── metaCapiHash.ts        # Normalização e SHA-256 de user_data
 ├── metaEnvironment.ts     # Gate de localhost/preview e URL canônica
-├── MetaVerification.tsx   # Componente para meta tags de verificação
-├── index.ts              # Exportações centralizadas
-└── README.md             # Este arquivo
+├── fbq.ts                 # Helper client-safe de eventos do Pixel
+├── attribution.ts         # Captura de atribuição (UTM, fbclid)
+├── index.ts               # Exportações centralizadas (sem componentes)
+└── README.md              # Este arquivo
+
+WebSite/src/components/tracking/
+├── GoogleAnalytics.tsx    # Google Analytics
+├── MetaPixel.tsx          # Meta Pixel (Facebook/Instagram)
+├── MetaPageView.tsx       # PageView nas mudanças de rota do App Router
+├── UmamiAnalytics.tsx     # Pageviews cookieless do site institucional
+└── MetaVerification.tsx   # Meta tags de verificação
 ```
 
 ## Configuração
@@ -51,7 +57,7 @@ NEXT_PUBLIC_FACEBOOK_VERIFICATION=seu-codigo-facebook
 ### No Layout Principal
 
 ```tsx
-import { GoogleAnalytics } from "@/components/tracking";
+import { GoogleAnalytics } from "@website/components/tracking/GoogleAnalytics";
 
 export default function RootLayout({ children }) {
   return (

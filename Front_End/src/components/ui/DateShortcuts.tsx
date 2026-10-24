@@ -8,15 +8,15 @@ import {
 } from "@backend/lib/shared/dates";
 import { zonedDate } from "@backend/lib/usuarios/classify-hours";
 import { DEFAULT_TIMEZONE } from "@backend/lib/usuarios/schedule";
+import type { DateShortcutPreset } from "@backend/lib/shared/date-presets";
 
-export interface DateShortcutPreset {
-  label: string;
-  /** Dias somados a `baseDate` (mutuamente exclusivo com `months`). */
-  days?: number;
-  /** Meses somados a `baseDate` — usa `addMonths` (clampa overflow de mês,
-   *  ex.: 31/jan + 1 mês = 28/fev). */
-  months?: number;
-}
+// Os presets são dados puros e vivem no backend (o domínio de planejamentos
+// os lê); reexportados aqui para os consumidores do componente não mudarem.
+export {
+  TASK_DATE_PRESETS,
+  PROJECT_DURATION_PRESETS,
+  type DateShortcutPreset,
+} from "@backend/lib/shared/date-presets";
 
 /**
  * "Hoje" no calendário de `DEFAULT_TIMEZONE` (America/Sao_Paulo — mesmo
@@ -90,22 +90,3 @@ export function DateShortcuts({
     </div>
   );
 }
-
-/** Presets padrão pra prazo de Tarefa — mesma lista em formulário manual,
- *  reuniões e projetos (fonte única, ver topo do arquivo). */
-export const TASK_DATE_PRESETS: DateShortcutPreset[] = [
-  { label: "Hoje", days: 0 },
-  { label: "Amanhã", days: 1 },
-  { label: "3 dias", days: 3 },
-  { label: "5 dias", days: 5 },
-  { label: "7 dias", days: 7 },
-  { label: "15 dias", days: 15 },
-];
-
-/** Presets padrão de duração pra plano de Projeto. */
-export const PROJECT_DURATION_PRESETS: DateShortcutPreset[] = [
-  { label: "7 dias", days: 7 },
-  { label: "15 dias", days: 15 },
-  { label: "1 mês", months: 1 },
-  { label: "2 meses", months: 2 },
-];

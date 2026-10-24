@@ -8,11 +8,9 @@ export * from "./config";
 // Funções de analytics
 export * from "../analytics";
 
-// Componentes
-export { GoogleAnalytics } from "./GoogleAnalytics";
-export { MetaPixel } from "./MetaPixel";
-export { UmamiAnalytics } from "./UmamiAnalytics";
-export { MetaVerification } from "./MetaVerification";
+// Os componentes React (GoogleAnalytics, MetaPixel, UmamiAnalytics,
+// MetaVerification) moraram aqui e agora vivem em
+// `WebSite/src/components/tracking/` — importados de lá, nunca por este barrel.
 
 // Tracking client-safe (o módulo server-only de envio à Meta CAPI fica em
 // ./metaCapi — importado direto pelas rotas, nunca por este barrel).

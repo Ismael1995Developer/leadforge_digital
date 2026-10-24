@@ -9,12 +9,28 @@
  * cruzam esses dados pra decidir se a entidade é confiável. Tudo que for
  * exibido publicamente ou emitido em JSON-LD deve sair daqui.
  *
- * Produto/planos continuam em WebSite/src/content/plataforma.ts — o telefone é
- * derivado de PLATAFORMA.whatsapp pra não abrir uma segunda fonte.
+ * Produto/planos continuam em WebSite/src/content/plataforma.ts, mas nome do
+ * produto e WhatsApp de vendas nascem AQUI (`CONTATO_VENDAS`) e o conteúdo do
+ * site os lê — o backend (e-mails do ciclo de vida) precisa deles e não pode
+ * importar conteúdo de marketing. Continua uma fonte só.
  */
 
 import type { Metadata } from "next";
-import { PLATAFORMA } from "@website/content/plataforma";
+
+/**
+ * Nome comercial do produto e WhatsApp de vendas (formato wa.me: 55 + DDD + 9
+ * dígitos). Número oficial: (54) 99448-0488. Fonte ÚNICA: o telefone do
+ * JSON-LD e o formato de exibição abaixo derivam daqui, e `PLATAFORMA`
+ * (conteúdo do site) lê estes valores.
+ */
+export const CONTATO_VENDAS = {
+  /** Nome comercial do produto (família Operations/Growth/Presence). */
+  nome: "LeadForge Flow",
+  whatsapp: "5554994480488",
+  /** Mensagem padrão ao abrir o WhatsApp a partir da página. */
+  whatsappMensagem:
+    "Olá! Quero saber mais sobre a plataforma de WhatsApp com IA e CRM da LeadForge.",
+} as const;
 
 /** Domínio canônico, sem barra final (usado para montar URLs absolutas). */
 export const SITE_URL = "https://leadforgedigital.com.br";
@@ -48,11 +64,11 @@ export const EMPRESA = {
   email: "contato@leadforgedigital.com.br",
 
   /** Telefone no formato E.164 exigido pelo schema.org. */
-  telefone: `+${PLATAFORMA.whatsapp.slice(0, 2)}-${PLATAFORMA.whatsapp.slice(2, 4)}-${PLATAFORMA.whatsapp.slice(4, 9)}-${PLATAFORMA.whatsapp.slice(9)}`,
+  telefone: `+${CONTATO_VENDAS.whatsapp.slice(0, 2)}-${CONTATO_VENDAS.whatsapp.slice(2, 4)}-${CONTATO_VENDAS.whatsapp.slice(4, 9)}-${CONTATO_VENDAS.whatsapp.slice(9)}`,
   /** Mesmo número em formato de leitura, para exibir na interface. */
-  telefoneExibicao: `(${PLATAFORMA.whatsapp.slice(2, 4)}) ${PLATAFORMA.whatsapp.slice(4, 9)}-${PLATAFORMA.whatsapp.slice(9)}`,
+  telefoneExibicao: `(${CONTATO_VENDAS.whatsapp.slice(2, 4)}) ${CONTATO_VENDAS.whatsapp.slice(4, 9)}-${CONTATO_VENDAS.whatsapp.slice(9)}`,
   /** Número no formato aceito pelo wa.me. */
-  whatsapp: PLATAFORMA.whatsapp,
+  whatsapp: CONTATO_VENDAS.whatsapp,
 
   /**
    * Endereço confirmado pelo responsável (logradouro em 01/08/2026; número

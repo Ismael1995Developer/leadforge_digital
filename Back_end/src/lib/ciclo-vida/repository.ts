@@ -28,7 +28,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
-import { PLATAFORMA } from "@website/content/plataforma";
+import { CONTATO_VENDAS } from "@backend/lib/site";
 import { acquireStageTransitionLock } from "@backend/lib/crm/stage-lock";
 import { findUniqueActiveStageBySlug } from "@backend/lib/crm/pipelines/repository";
 import {
@@ -573,7 +573,7 @@ export async function reconcileDealLifecycle(
           );
           dueKey = fromTrialEnd > fromToday ? fromTrialEnd : fromToday;
           const name =
-            deal.sitePackage?.name ?? deal.interest ?? PLATAFORMA.nome;
+            deal.sitePackage?.name ?? deal.interest ?? CONTATO_VENDAS.nome;
           // Pelo Financeiro (mesmo ponto de entrada de toda cobrança). Fora
           // da transação: se ela falhar depois, a fatura PENDING existente
           // impede uma segunda na próxima execução.
@@ -1002,13 +1002,16 @@ async function enqueueLifecycleEmailTx(
       ? `${baseUrl()}/api/marca/${input.space}/logo`
       : null,
     clientName: deal.client?.companyName ?? null,
-    productName: deal.sitePackage?.name ?? PLATAFORMA.nome,
+    productName: deal.sitePackage?.name ?? CONTATO_VENDAS.nome,
     trialDays,
     trialEndsOn: deal.trialEndsAt ? brDateUtc(deal.trialEndsAt) : null,
     amount: invoice ? Number(invoice.amount) : null,
     dueDate: invoice ? brDateUtc(invoice.dueDate) : null,
     paymentUrl,
-    whatsappUrl: whatsappLink(PLATAFORMA.whatsapp, PLATAFORMA.whatsappMensagem),
+    whatsappUrl: whatsappLink(
+      CONTATO_VENDAS.whatsapp,
+      CONTATO_VENDAS.whatsappMensagem,
+    ),
     platformUrl: safeHttpUrl(deal.sitePackage?.destinationUrl),
   });
 

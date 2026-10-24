@@ -21,13 +21,14 @@ import type { ProjectComplexity } from "@prisma/client";
 import {
   PROJECT_DURATION_PRESETS,
   type DateShortcutPreset,
-} from "@frontend/components/ui/DateShortcuts";
+} from "@backend/lib/shared/date-presets";
 
 // Níveis e rótulos vivem num módulo FOLHA (`complexity-labels.ts`), sem
-// nenhuma dependência. Este arquivo importa `PROJECT_DURATION_PRESETS` de um
-// componente React, e quem só precisa do rótulo "Média" — inclusive um
+// nenhuma dependência. Este arquivo já importou `PROJECT_DURATION_PRESETS` de
+// um componente React, e quem só precisa do rótulo "Média" — inclusive um
 // template de e-mail servido por rota pública — arrastava a árvore de UI
-// inteira junto. Reexportados aqui para nada que já importava daqui mudar.
+// inteira junto (hoje os presets vêm de `shared/date-presets`, dado puro).
+// Reexportados aqui para nada que já importava daqui mudar.
 export {
   PROJECT_COMPLEXITIES,
   PROJECT_COMPLEXITY_OPTIONS,

@@ -21,7 +21,7 @@ import type {
   TaskStageOutcome,
   TaskStatus,
 } from "@prisma/client";
-import { STAGE_STATUS_LABELS } from "@frontend/components/panel/planejamentos/labels";
+import { STAGE_STATUS_LABELS } from "@backend/lib/planejamentos/stage-labels";
 import { slugify } from "@backend/lib/planejamento-editorial/seasonal-relevance";
 import type {
   DocumentPdfSection,

@@ -20,7 +20,7 @@ import {
   hashEmailForCapi,
   hashNameForCapi,
 } from "./metaCapiHash";
-import { hasMarketingConsentFromRequest } from "@website/features/cookies/lib/cookieConsent";
+import { hasMarketingConsentFromRequest } from "@backend/lib/tracking/cookieConsent";
 
 export type MetaCapiEventName =
   | "Lead"

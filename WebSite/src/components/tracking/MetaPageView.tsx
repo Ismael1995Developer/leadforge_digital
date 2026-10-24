@@ -2,8 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { isMetaBrowserTrackingAllowed } from "./metaEnvironment";
-import { hasLiveMarketingConsent } from "@website/features/cookies/lib/cookieConsent";
+import { isMetaBrowserTrackingAllowed } from "@backend/lib/tracking/metaEnvironment";
+import { hasLiveMarketingConsent } from "@backend/lib/tracking/cookieConsent";
 
 /** Registra PageView nas navegações do App Router sem duplicar o carregamento inicial. */
 export function MetaPageView() {

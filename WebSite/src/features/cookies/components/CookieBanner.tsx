@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { Cookie, X, Settings, Check } from "lucide-react";
 import { Button } from "@frontend/components/ui/Button";
-import { useCookieConsent } from "@frontend/hooks/useCookieConsent";
+import { useCookieConsent } from "@website/features/cookies/hooks/useCookieConsent";
 
 /**
  * Banner de consentimento (LGPD). Estrutura técnica de referência: projeto

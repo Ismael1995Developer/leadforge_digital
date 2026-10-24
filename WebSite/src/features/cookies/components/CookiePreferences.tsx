@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Settings, Cookie } from "lucide-react";
 import { Button } from "@frontend/components/ui/Button";
-import { useCookieConsent } from "@frontend/hooks/useCookieConsent";
+import { useCookieConsent } from "@website/features/cookies/hooks/useCookieConsent";
 
 export function CookiePreferences() {
   const [isOpen, setIsOpen] = useState(false);

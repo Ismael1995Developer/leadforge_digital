@@ -1,14 +1,16 @@
 /**
  * Os níveis de complexidade e seus rótulos — puro, sem NENHUMA dependência.
  *
- * Está separado de `complexity.ts` de propósito. Aquele módulo importa
- * `PROJECT_DURATION_PRESETS` de `@frontend/components/ui/DateShortcuts` (um
- * componente React) para derivar as sugestões de prazo. Quem só precisa
- * escrever "Média" numa tela — ou, pior, num TEMPLATE DE E-MAIL servido por
- * rota pública — acabava arrastando a árvore de UI inteira junto, e o
- * `next build` quebrava ao coletar `/api/chamados` com
- * `PROJECT_DURATION_PRESETS.find is not a function`: o ciclo deixava a
- * constante indefinida no momento em que o módulo inicializava.
+ * Está separado de `complexity.ts` de propósito. Aquele módulo importava
+ * `PROJECT_DURATION_PRESETS` de um componente React para derivar as sugestões
+ * de prazo. Quem só precisa escrever "Média" numa tela — ou, pior, num
+ * TEMPLATE DE E-MAIL servido por rota pública — acabava arrastando a árvore
+ * de UI inteira junto, e o `next build` quebrava ao coletar `/api/chamados`
+ * com `PROJECT_DURATION_PRESETS.find is not a function`: o ciclo deixava a
+ * constante indefinida no momento em que o módulo inicializava. Os presets
+ * agora vêm de `@backend/lib/shared/date-presets` (dado puro), então esse
+ * ciclo não pode mais acontecer; a separação fica por ser a forma de não
+ * reintroduzi-lo.
  *
  * `complexity.ts` reexporta tudo daqui, então nada que já importava de lá
  * precisa mudar. Mesmo padrão de `lib/tenant/default.ts`.

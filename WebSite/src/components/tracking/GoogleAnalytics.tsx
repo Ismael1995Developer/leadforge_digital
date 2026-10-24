@@ -2,11 +2,11 @@
 
 import Script from "next/script";
 import { useEffect, useState } from "react";
-import { GA_TRACKING_ID } from "./config";
+import { GA_TRACKING_ID } from "@backend/lib/tracking/config";
 import {
   COOKIE_CONSENT_CHANGE_EVENT,
   hasLiveAnalyticsConsent,
-} from "@website/features/cookies/lib/cookieConsent";
+} from "@backend/lib/tracking/cookieConsent";
 
 declare global {
   interface Window {

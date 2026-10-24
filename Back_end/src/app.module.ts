@@ -1,0 +1,31 @@
+/**
+ * Módulo raiz do backend NestJS (docs/arquitetura-pastas.md).
+ *
+ * Os módulos de domínio entram aqui um por vez (PR 5.1 em diante), sempre
+ * como controllers finos sobre `Back_end/src/lib/<dominio>` — a regra de
+ * negócio não é reescrita.
+ */
+
+import {
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+} from "@nestjs/common";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { AuthGuard } from "./platform/auth.guard";
+import { HealthController } from "./platform/health.controller";
+import { HttpErrorFilter } from "./platform/http-error.filter";
+import { requestContextMiddleware } from "./platform/request-context.middleware";
+
+@Module({
+  controllers: [HealthController],
+  providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_FILTER, useClass: HttpErrorFilter },
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(requestContextMiddleware).forRoutes("*");
+  }
+}

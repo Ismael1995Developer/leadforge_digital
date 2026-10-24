@@ -52,6 +52,18 @@ próprio projeto, então ali eles são relativos a `Front_End/`) e nos dois
 `Front_End/src/aliases.test.ts` falha se divergirem. Mesma área importa por caminho
 relativo; área diferente, pelo alias.
 
+### Contrato entre interface e backend
+
+Não há pasta nem pacote de "contratos". Contrato é qualquer módulo **puro** de
+`@backend/lib`: nenhum import de valor, direto ou transitivo, alcança banco
+(`lib/prisma`), sessão (`@/auth`, `next-auth`, `next/headers`), e-mail
+(`nodemailer`) ou APIs de Node. Tipos, schemas Zod, máquinas de estado,
+formatação e `spaces/config` são contrato; `import type` de um repository também
+(some no build). `test/architecture.test.ts` verifica o fechamento de imports
+de cada componente de `Front_End` e `WebSite`; as exceções atuais (Server
+Action de espaço e três componentes do site que leem repository) estão listadas
+ali e só podem diminuir.
+
 Testes que varrem o projeto inteiro (travas estruturais) usam
 `SOURCE_ROOTS` de `test/source-roots.ts`. Uma raiz nova de código entra ali, senão
 a trava passa sem olhar para ela.

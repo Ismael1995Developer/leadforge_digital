@@ -59,6 +59,93 @@ function expectSemNovos(achados: string[], pendentes: readonly string[]) {
   ).toEqual([]);
 }
 
+/*
+ * "Contrato" do backend = módulo PURO: nenhum import de VALOR, direto ou
+ * transitivo, alcança banco, sessão, e-mail ou APIs de Node. A interface pode
+ * importar qualquer módulo puro de @backend/lib (tipos, Zod, status,
+ * formatação, spaces/config); não há pasta nem pacote de contratos — a regra é
+ * o comportamento, verificado aqui. `import type` não conta: some no build.
+ */
+const BACKEND = "Back_end/src";
+const IMPURO_DIRETO =
+  /^(next\/headers|next-auth(\/.*)?|nodemailer|server-only|@\/auth|(node:)?(fs|path|crypto|child_process|os|stream|zlib|net|tls|http|https|dns|worker_threads|async_hooks)(\/.*)?)$/;
+const ARQUIVO_PRISMA = `${BACKEND}/lib/prisma.ts`;
+
+// Imports de valor: ignora `import type`, `export type` e chaves só com `type`.
+const IMPORT_VALOR =
+  /\b(import|export)\s+(type\s+)?(?:([\w*{}\s,$]+?)\s+from\s+)?["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+function importsDeValor(arquivo: string): string[] {
+  const texto = readFileSync(join(RAIZ, arquivo), "utf8");
+  const specs: string[] = [];
+  for (const m of texto.matchAll(IMPORT_VALOR)) {
+    if (m[5]) {
+      specs.push(m[5]);
+      continue;
+    }
+    if (m[2]) continue; // import type / export type
+    const nomes = m[3]?.trim();
+    if (nomes?.startsWith("{")) {
+      const itens = nomes
+        .replace(/[{}]/g, "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (itens.length > 0 && itens.every((s) => s.startsWith("type "))) {
+        continue;
+      }
+    }
+    specs.push(m[4]);
+  }
+  return specs;
+}
+
+function resolverBackend(spec: string, de: string): string | null {
+  let base: string;
+  if (spec.startsWith("@backend/")) base = `${BACKEND}/${spec.slice(9)}`;
+  else if (spec.startsWith(".") && de.startsWith(`${BACKEND}/`)) {
+    base = join(de, "..", spec).split(sep).join("/");
+  } else return null;
+  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+    try {
+      if (readdirSync(join(RAIZ, c, "..")).includes(c.split("/").pop()!)) {
+        if (CODIGO.test(c)) return c;
+      }
+    } catch {
+      /* pasta inexistente: tenta o próximo */
+    }
+  }
+  return null;
+}
+
+/** Motivo da impureza ("arquivo -> dependência"), ou null se o módulo é puro. */
+const memoImpureza = new Map<string, string | null>();
+function impureza(
+  arquivo: string,
+  visitando = new Set<string>(),
+): string | null {
+  if (memoImpureza.has(arquivo)) return memoImpureza.get(arquivo)!;
+  if (arquivo === ARQUIVO_PRISMA) return "lib/prisma";
+  if (visitando.has(arquivo)) return null;
+  visitando.add(arquivo);
+  let motivo: string | null = null;
+  for (const spec of importsDeValor(arquivo)) {
+    if (IMPURO_DIRETO.test(spec)) {
+      motivo = `${arquivo} -> ${spec}`;
+      break;
+    }
+    const alvo = resolverBackend(spec, arquivo);
+    if (!alvo) continue;
+    const sub = impureza(alvo, visitando);
+    if (sub) {
+      motivo = sub;
+      break;
+    }
+  }
+  memoImpureza.set(arquivo, motivo);
+  return motivo;
+}
+
 // Componentes de interface. Front_End/src/app (páginas e rotas de API, que
 // ainda são backend até a migração para o NestJS) e auth/middleware têm
 // regra própria abaixo.
@@ -135,17 +222,40 @@ describe("Front_End e WebSite falam com o backend por contrato, não por banco",
       /\/(prisma|server|auth-guard|sender)$/.test(s) ||
       /\/(authz|ownership)$/.test(s));
 
-  const PENDENTES_SERVIDOR: string[] = [
-    "Front_End/src/components/panel/MeuDia.tsx",
-    "Front_End/src/components/panel/arquivos/ArquivosView.tsx",
-    "Front_End/src/components/panel/configuracoes/precifica/BoltenAccrualPanel.tsx",
-    "Front_End/src/components/panel/configuracoes/precifica/BoltenMarginPanel.tsx",
-    "Front_End/src/components/panel/tickets/ClosureBlock.tsx",
-    "WebSite/src/components/plataforma/CrmWhatsappIaBody.tsx",
-    "WebSite/src/components/plataforma/ProvaSocial.tsx",
+  // Segue o fechamento de imports de VALOR (não o nome do arquivo: `import
+  // type` de um repository é permitido, e um módulo de "formatação" que puxa
+  // lib/prisma por baixo conta). Cada entrada é "componente => módulo".
+  // `spaces/actions` é Server Action (`"use server"`): chamada remota legítima
+  // no Next hoje, vira endpoint HTTP na migração para o NestJS.
+  const PENDENTES_IMPUROS: string[] = [
+    "Front_End/src/components/panel/SpaceSwitcher.tsx => @backend/lib/spaces/actions",
+    "Front_End/src/components/panel/notificacoes/NotificationBell.tsx => @backend/lib/spaces/actions",
+    "WebSite/src/components/plataforma/CrmWhatsappIaBody.tsx => @backend/lib/provaSocial/repository",
+    "WebSite/src/components/plataforma/CrmWhatsappIaBody.tsx => @backend/lib/sitePackages/repository",
+    "WebSite/src/components/plataforma/ProvaSocial.tsx => @backend/lib/clientLogos/repository",
+    "WebSite/src/components/plataforma/ProvaSocial.tsx => @backend/lib/provaSocial/repository",
   ];
-  it("componentes não importam repository, prisma, sessão nem e-mail (lista só encolhe)", () => {
-    expectSemNovos(violadores(FRONT_E_SITE, servidor), PENDENTES_SERVIDOR);
+  it("componentes só importam do backend módulos puros — o contrato (lista só encolhe)", () => {
+    const achados = FRONT_E_SITE.flatMap(arquivos)
+      .filter((f) => !TESTE.test(f))
+      .flatMap((f) =>
+        importsDeValor(f)
+          .filter((s) => s.startsWith("@backend/"))
+          .filter((s) => {
+            const alvo = resolverBackend(s, f);
+            return alvo !== null && impureza(alvo) !== null;
+          })
+          .map((s) => `${f} => ${s}`),
+      )
+      .sort();
+    expectSemNovos(achados, PENDENTES_IMPUROS);
+  });
+
+  it("a análise de pureza enxerga banco e sessão (não é vacuamente verdadeira)", () => {
+    expect(impureza(ARQUIVO_PRISMA)).not.toBeNull();
+    expect(impureza(`${BACKEND}/lib/auth/request-principal.ts`)).not.toBeNull();
+    // e reconhece um contrato puro de verdade
+    expect(impureza(`${BACKEND}/lib/shared/date-presets.ts`)).toBeNull();
   });
 
   const PENDENTES_PAGINAS: string[] = [

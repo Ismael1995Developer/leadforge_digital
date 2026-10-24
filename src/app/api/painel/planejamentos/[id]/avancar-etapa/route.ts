@@ -15,12 +15,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { completeProjectPlanStage } from "@/lib/planejamentos/repository";
-import { StageGateBlockedError } from "@/lib/planejamentos/stage-flow";
-import { advanceStageSchema } from "@/lib/planejamentos/validation";
-import { requireProjectWorkspaceSpace } from "@/lib/planejamentos/workspace-repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { completeProjectPlanStage } from "@backend/lib/planejamentos/repository";
+import { StageGateBlockedError } from "@backend/lib/planejamentos/stage-flow";
+import { advanceStageSchema } from "@backend/lib/planejamentos/validation";
+import { requireProjectWorkspaceSpace } from "@backend/lib/planejamentos/workspace-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

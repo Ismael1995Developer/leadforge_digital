@@ -12,15 +12,17 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 // Tenant próprio: não interfere nas contagens por espaço de outras suítes.
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("c22-stage-routes"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return {
     ...actual,
     sendEmail: vi
@@ -30,10 +32,10 @@ vi.mock("@/lib/email/sender", async (importOriginal) => {
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace, type SpaceId } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { createProjectPlan } from "@/lib/planejamentos/repository";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
+import { createProjectPlan } from "@backend/lib/planejamentos/repository";
 import { POST as voltar } from "./route";
 import { POST as avancar } from "../avancar-etapa/route";
 import { POST as inicializar } from "../inicializar-etapas/route";

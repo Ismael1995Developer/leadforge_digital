@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   listAccesses,
   createAccess,
   getAccessStats,
-} from "@/lib/acessos/repository";
-import { createAccessSchema } from "@/lib/acessos/validation";
-import type { AccessStatus } from "@/lib/acessos/types";
+} from "@backend/lib/acessos/repository";
+import { createAccessSchema } from "@backend/lib/acessos/validation";
+import type { AccessStatus } from "@backend/lib/acessos/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

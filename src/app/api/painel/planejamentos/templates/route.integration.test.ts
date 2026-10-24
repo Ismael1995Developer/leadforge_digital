@@ -20,22 +20,23 @@ import {
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("c22-template-routes"),
 }));
 // `requireTenantAdmin` lê o cookie de tenant-alvo do Master.
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace, type SpaceId } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
 import { GET as list, POST as create } from "./route";
 import { DELETE as remove, PUT as update } from "./[id]/route";
 

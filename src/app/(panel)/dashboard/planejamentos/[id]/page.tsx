@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { ProjetoDetalheView } from "@/components/panel/planejamentos/ProjetoDetalheView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { ProjetoDetalheView } from "@frontend/components/panel/planejamentos/ProjetoDetalheView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

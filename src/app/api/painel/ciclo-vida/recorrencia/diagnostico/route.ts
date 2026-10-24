@@ -9,11 +9,11 @@
  */
 
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAdmin } from "@/lib/auth-guard";
-import { diagnoseLifecycleRecurrence } from "@/lib/ciclo-vida/recorrencia-diagnostico";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { handleApiError } from "@backend/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { diagnoseLifecycleRecurrence } from "@backend/lib/ciclo-vida/recorrencia-diagnostico";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

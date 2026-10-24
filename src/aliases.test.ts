@@ -1,24 +1,36 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// Os aliases de área (docs/arquitetura-pastas.md) apontam para os mesmos
-// arquivos que "@/..." — a mesma instância de módulo, não uma cópia. Se o alvo
-// de um alias mudar sem espelhar no tsconfig e no Vitest, este teste quebra.
+// Os aliases de área (docs/arquitetura-pastas.md) são a única forma de um
+// arquivo de uma área importar de outra. Se o tsconfig e o Vitest divergirem,
+// o Next compila e o teste quebra (ou o contrário) — este teste pega isso.
 describe("aliases de área", () => {
-  it("@backend/* resolve para src/lib/*", async () => {
-    const porArea = await import("@backend/spaces/config");
-    const porRaiz = await import("@/lib/spaces/config");
-    expect(porArea).toBe(porRaiz);
+  it("@backend/* resolve para Back_end/src/*", async () => {
+    const mod = await import("@backend/lib/spaces/config");
+    expect(Object.keys(mod).length).toBeGreaterThan(0);
   });
 
-  it("@frontend/* resolve para src/components/*", async () => {
-    const porArea = await import("@frontend/ui/Badge");
-    const porRaiz = await import("@/components/ui/Badge");
-    expect(porArea).toBe(porRaiz);
+  it("@frontend/* resolve para Front_End/src/*", async () => {
+    const mod = await import("@frontend/components/ui/Badge");
+    expect(Object.keys(mod).length).toBeGreaterThan(0);
   });
 
-  it("@website/* resolve para src/components/sections/*", async () => {
-    const porArea = await import("@website/FAQ");
-    const porRaiz = await import("@/components/sections/FAQ");
-    expect(porArea).toBe(porRaiz);
+  it("@website/* resolve para WebSite/src/*", async () => {
+    const mod = await import("@website/components/sections/FAQ");
+    expect(Object.keys(mod).length).toBeGreaterThan(0);
+  });
+
+  it("tsconfig e Vitest apontam para as mesmas pastas", () => {
+    const tsconfig = JSON.parse(readFileSync("tsconfig.json", "utf8")) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    };
+    const vitestConfig = readFileSync("vitest.config.ts", "utf8");
+    const paths = tsconfig.compilerOptions.paths;
+    expect(paths["@backend/*"]).toEqual(["./Back_end/src/*"]);
+    expect(paths["@frontend/*"]).toEqual(["./Front_End/src/*"]);
+    expect(paths["@website/*"]).toEqual(["./WebSite/src/*"]);
+    expect(vitestConfig).toContain('"./Back_end/src"');
+    expect(vitestConfig).toContain('"./Front_End/src"');
+    expect(vitestConfig).toContain('"./WebSite/src"');
   });
 });

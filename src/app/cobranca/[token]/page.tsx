@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CheckCircle2, Mail, MessageCircle } from "lucide-react";
-import { getInvoiceByShareToken } from "@/lib/cobranca";
-import { CobrancaCheckout } from "@/components/public/cobranca/CobrancaCheckout";
+import { getInvoiceByShareToken } from "@backend/lib/cobranca";
+import { CobrancaCheckout } from "@website/components/public/cobranca/CobrancaCheckout";
 
 export const dynamic = "force-dynamic";
 

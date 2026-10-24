@@ -5,9 +5,9 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireSessionAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { disconnectTelegram } from "@/lib/telegram/link";
+import { requireSessionAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { disconnectTelegram } from "@backend/lib/telegram/link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

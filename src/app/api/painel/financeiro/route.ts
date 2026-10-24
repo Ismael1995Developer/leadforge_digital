@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   listInvoices,
   createInvoice,
   getFinanceStats,
   recordInvoiceCreated,
-} from "@/lib/financeiro/repository";
-import { createInvoiceSchema } from "@/lib/financeiro/validation";
-import { assertClientNotBlocked } from "@/lib/clientes/blocking";
-import type { InvoiceType, InvoiceStatus } from "@/lib/financeiro/types";
+} from "@backend/lib/financeiro/repository";
+import { createInvoiceSchema } from "@backend/lib/financeiro/validation";
+import { assertClientNotBlocked } from "@backend/lib/clientes/blocking";
+import type { InvoiceType, InvoiceStatus } from "@backend/lib/financeiro/types";
 import {
   requireFinance,
   financeScope,
   canDeleteInvoice,
-} from "@/lib/financeiro/authz";
+} from "@backend/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

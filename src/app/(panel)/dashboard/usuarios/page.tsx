@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { MonitoramentoPanel } from "@/components/panel/usuarios/MonitoramentoPanel";
-import { getAdminAccess } from "@/lib/tenant/ownership";
+import { MonitoramentoPanel } from "@frontend/components/panel/usuarios/MonitoramentoPanel";
+import { getAdminAccess } from "@backend/lib/tenant/ownership";
 
 export const dynamic = "force-dynamic";
 

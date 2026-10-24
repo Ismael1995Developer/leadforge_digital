@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { deleteSalesGoal } from "@/lib/comercial/metas";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { deleteSalesGoal } from "@backend/lib/comercial/metas";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

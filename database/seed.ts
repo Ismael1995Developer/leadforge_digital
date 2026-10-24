@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import { getDefaultTenantId } from "../src/lib/tenant/default";
+import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { seedAdmin } from "./seed-admin";
 
 const prisma = new PrismaClient();

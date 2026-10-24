@@ -1,13 +1,13 @@
 /** PATCH/DELETE de um atalho de mensagem rápida (admin). */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   deleteQuickReply,
   updateQuickReply,
-} from "@/lib/whatsapp/quick-replies/repository";
-import { updateQuickReplySchema } from "@/lib/whatsapp/quick-replies/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/whatsapp/quick-replies/repository";
+import { updateQuickReplySchema } from "@backend/lib/whatsapp/quick-replies/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

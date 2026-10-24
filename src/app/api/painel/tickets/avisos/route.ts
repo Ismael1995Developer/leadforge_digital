@@ -14,14 +14,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { BadRequestError, handleApiError } from "@/lib/api";
-import { requireTicketsOwner } from "@/lib/tickets/scope";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getTicketForm } from "@/lib/tickets/form-config";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
+import { requireTicketsOwner } from "@backend/lib/tickets/scope";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
 import {
   getTicketNotificationConfig,
   saveTicketNotificationConfig,
-} from "@/lib/tickets/notification-config";
+} from "@backend/lib/tickets/notification-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

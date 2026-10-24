@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { GoogleMapsProspectingView } from "@/components/panel/prospect/GoogleMapsProspectingView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { GoogleMapsProspectingView } from "@frontend/components/panel/prospect/GoogleMapsProspectingView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

@@ -11,9 +11,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { validateCouponForCheckout } from "@/lib/cupons/repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { validateCouponForCheckout } from "@backend/lib/cupons/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

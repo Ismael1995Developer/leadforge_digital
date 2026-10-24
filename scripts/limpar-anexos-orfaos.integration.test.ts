@@ -15,8 +15,8 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { prisma } from "@/lib/prisma";
-import { saveUpload, uploadRoot } from "@/lib/uploads/storage";
+import { prisma } from "@backend/lib/prisma";
+import { saveUpload, uploadRoot } from "@backend/lib/uploads/storage";
 import {
   DEFAULT_GRACE_HOURS,
   MIN_GRACE_HOURS,

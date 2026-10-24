@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getBudget, upsertBudget } from "@/lib/campanhas/repository";
-import { budgetSchema } from "@/lib/campanhas/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getBudget, upsertBudget } from "@backend/lib/campanhas/repository";
+import { budgetSchema } from "@backend/lib/campanhas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

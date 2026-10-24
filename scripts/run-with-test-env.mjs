@@ -2,7 +2,7 @@
  * Carrega TEST_DATABASE_URL (de .env.prospect.test.local / .env.local) e
  * executa o comando seguinte. Uso no Windows sem `set -a; . file`.
  *
- *   node scripts/run-with-test-env.mjs vitest run src/lib/email
+ *   node scripts/run-with-test-env.mjs vitest run Back_end/src/lib/email
  *   npm run test:email
  */
 

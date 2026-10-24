@@ -15,10 +15,10 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { getTicketForm } from "@/lib/tickets/form-config";
-import { listTicketPortalProjectsForSpace } from "@/lib/tickets/repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
+import { listTicketPortalProjectsForSpace } from "@backend/lib/tickets/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -4,10 +4,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { listTickets, getTicketStats } from "@/lib/tickets/repository";
-import { TICKET_STATUSES, type TicketStatus } from "@/lib/tickets/types";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { listTickets, getTicketStats } from "@backend/lib/tickets/repository";
+import { TICKET_STATUSES, type TicketStatus } from "@backend/lib/tickets/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

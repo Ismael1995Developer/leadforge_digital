@@ -7,10 +7,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { simulateCombo } from "@/lib/comercial/repository";
-import { comboSimulationSchema } from "@/lib/comercial/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { simulateCombo } from "@backend/lib/comercial/repository";
+import { comboSimulationSchema } from "@backend/lib/comercial/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

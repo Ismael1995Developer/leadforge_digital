@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { reorderClientLogos } from "@/lib/clientLogos/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { reorderClientLogos } from "@backend/lib/clientLogos/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

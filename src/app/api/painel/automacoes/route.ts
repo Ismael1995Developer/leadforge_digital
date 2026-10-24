@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listAutomations, createAutomation } from "@/lib/automacoes/repository";
-import { createAutomationSchema } from "@/lib/automacoes/validation";
-import { maskAutomationForRole } from "@/lib/automacoes/types";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  listAutomations,
+  createAutomation,
+} from "@backend/lib/automacoes/repository";
+import { createAutomationSchema } from "@backend/lib/automacoes/validation";
+import { maskAutomationForRole } from "@backend/lib/automacoes/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

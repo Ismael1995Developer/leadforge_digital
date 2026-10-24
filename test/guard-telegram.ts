@@ -5,7 +5,7 @@
  *   1. Ambiente (`neutralizeTelegram`): `TELEGRAM_BOT_TOKEN` DEFINIDO e
  *      vazio. Definido porque o Prisma não sobrescreve variável que já existe
  *      — é isso que impede o `.env` do desenvolvedor de trazer o token real.
- *   2. Código (`src/lib/telegram/bot-api.ts`): num processo do Vitest, a
+ *   2. Código (`Back_end/src/lib/telegram/bot-api.ts`): num processo do Vitest, a
  *      chamada sem transporte injetado (`fetchImpl`) é recusada antes de
  *      abrir conexão com `api.telegram.org`.
  *
@@ -14,7 +14,7 @@
  * Teste que PROVA a trava consome o registro com `takeTelegramGuardAttempts()`.
  */
 
-import { takeTelegramGuardAttempts } from "../src/lib/telegram/bot-api";
+import { takeTelegramGuardAttempts } from "@backend/lib/telegram/bot-api";
 
 export function neutralizeTelegram(env: NodeJS.ProcessEnv): void {
   env.TELEGRAM_BOT_TOKEN = "";
@@ -26,6 +26,6 @@ export function assertNoTelegramGuardAttempts(where: string): void {
   throw new Error(
     `[telegram-guard] ${where} chegou à Bot API real sem transporte injetado ` +
       `(${[...new Set(attempts)].join(", ")}). Injete fetchImpl ou mocke ` +
-      `"@/lib/telegram/bot-api".`,
+      `"@backend/lib/telegram/bot-api".`,
   );
 }

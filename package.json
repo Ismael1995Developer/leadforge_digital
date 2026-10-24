@@ -96,7 +96,7 @@
     "db:generate": "prisma generate",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:test": "node scripts/migrate-test.mjs",
-    "test:email": "node scripts/run-with-test-env.mjs vitest run test/guard-smtp.test.ts src/lib/email src/lib/tickets/opening-email --pool=forks --no-file-parallelism",
+    "test:email": "node scripts/run-with-test-env.mjs vitest run test/guard-smtp.test.ts Back_end/src/lib/email Back_end/src/lib/tickets/opening-email --pool=forks --no-file-parallelism",
     "db:seed": "prisma db seed",
     "db:seed-clickup": "tsx database/seed-clickup.ts",
     "db:seed-comercial": "tsx database/seed-comercial.ts",

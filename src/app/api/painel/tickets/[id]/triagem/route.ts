@@ -23,30 +23,33 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin, TICKETS_TENANT_ID } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { sendEmail } from "@/lib/email";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
-import { prisma } from "@/lib/prisma";
-import { triageTicketSchema } from "@/lib/tickets/validation";
+import {
+  requireTicketsAdmin,
+  TICKETS_TENANT_ID,
+} from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { sendEmail } from "@backend/lib/email";
+import { resolveEmailDispatch } from "@backend/lib/email/resolve-dispatch";
+import { prisma } from "@backend/lib/prisma";
+import { triageTicketSchema } from "@backend/lib/tickets/validation";
 import {
   triageTicket,
   logTicketEvent,
   openTicketExposureCents,
   resolveTicketHourlyRateCents,
-} from "@/lib/tickets/repository";
+} from "@backend/lib/tickets/repository";
 import {
   isImmediateQueueEntry,
   queueEntryTrailEvent,
-} from "@/lib/tickets/queue-entry";
-import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
-import { getPricingSettings } from "@/lib/precifica/repository";
-import { getTicketForm } from "@/lib/tickets/form-config";
-import { renderTriageEmail, triageSubject } from "@/lib/tickets/email";
-import { APPROVAL_REASON_LABELS } from "@/lib/tickets/approval-mode";
-import { notifyTicketTeamSafe } from "@/lib/tickets/notifications";
-import { brandedConfig } from "@/lib/tickets/opening-email";
+} from "@backend/lib/tickets/queue-entry";
+import { deliverQueueEnteredEmail } from "@backend/lib/tickets/queue-email";
+import { getPricingSettings } from "@backend/lib/precifica/repository";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
+import { renderTriageEmail, triageSubject } from "@backend/lib/tickets/email";
+import { APPROVAL_REASON_LABELS } from "@backend/lib/tickets/approval-mode";
+import { notifyTicketTeamSafe } from "@backend/lib/tickets/notifications";
+import { brandedConfig } from "@backend/lib/tickets/opening-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

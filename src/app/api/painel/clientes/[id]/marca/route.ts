@@ -9,13 +9,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   getClientLogoForPanel,
   upsertClientLogo,
   deleteClientLogo,
-} from "@/lib/marca/client-brand";
+} from "@backend/lib/marca/client-brand";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

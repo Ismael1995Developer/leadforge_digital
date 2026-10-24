@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import { UserCircle } from "lucide-react";
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
-import { TelegramCard } from "@/components/panel/conta/TelegramCard";
-import { getTelegramLinkStatus } from "@/lib/telegram/link";
-import { normalizeBotUsername } from "@/lib/telegram/config";
-import { PanelPage } from "@/components/panel/PanelPage";
+import { prisma } from "@backend/lib/prisma";
+import { SegurancaCard } from "@frontend/components/panel/conta/SegurancaCard";
+import { TelegramCard } from "@frontend/components/panel/conta/TelegramCard";
+import { getTelegramLinkStatus } from "@backend/lib/telegram/link";
+import { normalizeBotUsername } from "@backend/lib/telegram/config";
+import { PanelPage } from "@frontend/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 

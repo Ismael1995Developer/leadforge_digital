@@ -11,14 +11,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({ requireMasterAdmin: vi.fn() }));
-vi.mock("@/lib/jornada/finance/report", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({ requireMasterAdmin: vi.fn() }));
+vi.mock("@backend/lib/jornada/finance/report", () => ({
   getJornadaFinanceReport: vi.fn(),
 }));
 
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { getJornadaFinanceReport } from "@/lib/jornada/finance/report";
-import { ForbiddenError } from "@/lib/api";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { getJornadaFinanceReport } from "@backend/lib/jornada/finance/report";
+import { ForbiddenError } from "@backend/lib/api";
 import { GET } from "./route";
 
 const requireMasterAdminMock = requireMasterAdmin as unknown as ReturnType<

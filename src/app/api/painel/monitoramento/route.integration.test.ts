@@ -26,14 +26,14 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { GET as resumo } from "./resumo/route";
 import { GET as atividades } from "./atividades/route";
 import { GET as acessos } from "./acessos/route";
 import { GET as sessoesGet, POST as revogar } from "./sessoes/route";
 import { POST as presenca } from "./presenca/route";
-import { recordActivity } from "@/lib/auditoria/repository";
-import { recordAccess } from "@/lib/monitoramento/access";
+import { recordActivity } from "@backend/lib/auditoria/repository";
+import { recordAccess } from "@backend/lib/monitoramento/access";
 
 const sufixo = randomUUID().slice(0, 8);
 const TENANT_A = `mr-a-${sufixo}`;

@@ -9,14 +9,14 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   getPaymentById,
   gateway,
   updatePaymentByExternalId,
-} from "@/lib/pagamentos";
-import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
-import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
+} from "@backend/lib/pagamentos";
+import { settleInvoiceFromApprovedPayment } from "@backend/lib/cobranca";
+import { settleSitePackagePurchaseFromApprovedPayment } from "@backend/lib/sitePackages/checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

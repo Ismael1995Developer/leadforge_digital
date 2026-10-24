@@ -6,11 +6,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { simulate, simulationSchema } from "@/lib/precifica/simulacao";
-import { redactCostContext } from "@/lib/precifica/cost-redaction";
-import { canSeeFinanceSensitive } from "@/lib/financeiro/authz";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { simulate, simulationSchema } from "@backend/lib/precifica/simulacao";
+import { redactCostContext } from "@backend/lib/precifica/cost-redaction";
+import { canSeeFinanceSensitive } from "@backend/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

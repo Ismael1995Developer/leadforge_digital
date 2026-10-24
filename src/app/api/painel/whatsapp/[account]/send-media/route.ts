@@ -4,9 +4,9 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { assertAccountAccess } from "@/lib/whatsapp/guard";
-import { handleApiError } from "@/lib/api";
-import { GatewayError, gwSendMedia } from "@/lib/whatsapp/gateway";
+import { assertAccountAccess } from "@backend/lib/whatsapp/guard";
+import { handleApiError } from "@backend/lib/api";
+import { GatewayError, gwSendMedia } from "@backend/lib/whatsapp/gateway";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -11,8 +11,8 @@
  * Corpo: { type, clientId, idempotencyKey?, payload }. Ver lib/integracoes/ingest.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { handleN8nIngest } from "@/lib/integracoes/ingest";
+import { handleApiError } from "@backend/lib/api";
+import { handleN8nIngest } from "@backend/lib/integracoes/ingest";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

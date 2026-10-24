@@ -19,13 +19,13 @@
  */
 
 import { pathToFileURL } from "url";
-import { isValidWebhookSecret } from "@/lib/telegram/config";
+import { isValidWebhookSecret } from "@backend/lib/telegram/config";
 import {
   deleteTelegramWebhook,
   getTelegramWebhookInfo,
   setTelegramWebhook,
   telegramBotToken,
-} from "@/lib/telegram/bot-api";
+} from "@backend/lib/telegram/bot-api";
 
 const WEBHOOK_PATH = "/api/webhooks/telegram";
 

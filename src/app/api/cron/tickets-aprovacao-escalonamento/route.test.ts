@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/tickets/escalation", () => ({
+vi.mock("@backend/lib/tickets/escalation", () => ({
   runTicketApprovalEscalationSweep: vi.fn(),
 }));
 
-import { runTicketApprovalEscalationSweep } from "@/lib/tickets/escalation";
+import { runTicketApprovalEscalationSweep } from "@backend/lib/tickets/escalation";
 import { POST } from "./route";
 
 const CRON_SECRET = "segredo-de-teste-nao-real";

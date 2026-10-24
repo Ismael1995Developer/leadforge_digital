@@ -228,7 +228,9 @@ describe("resolveTestDatabaseUrl — sem fallback para desenvolvimento", () => {
 describe("isIntegrationTestPath", () => {
   it("reconhece suíte de integração com separador POSIX e Windows", () => {
     expect(
-      isIntegrationTestPath("src/lib/financeiro/repo.integration.test.ts"),
+      isIntegrationTestPath(
+        "Back_end/src/lib/financeiro/repo.integration.test.ts",
+      ),
     ).toBe(true);
     // No Windows o `testPath` vem com `\` — ancorar só em `/` deixaria a
     // proteção passar batido justamente onde ela foi escrita.
@@ -238,14 +240,14 @@ describe("isIntegrationTestPath", () => {
   });
 
   it("não confunde teste unitário com integração", () => {
-    expect(isIntegrationTestPath("src/lib/financeiro/sensitive.test.ts")).toBe(
-      false,
-    );
+    expect(
+      isIntegrationTestPath("Back_end/src/lib/financeiro/sensitive.test.ts"),
+    ).toBe(false);
     expect(isIntegrationTestPath("src/components/Foo.test.tsx")).toBe(false);
     // "integration" no meio do nome, sem ser o sufixo da convenção.
-    expect(isIntegrationTestPath("src/lib/integration-helper.test.ts")).toBe(
-      false,
-    );
+    expect(
+      isIntegrationTestPath("Back_end/src/lib/integration-helper.test.ts"),
+    ).toBe(false);
   });
 });
 

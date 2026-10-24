@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import {
   updateCatalogItem,
   deleteCatalogItem,
-} from "@/lib/crm/catalog/repository";
-import { updateCatalogItemSchema } from "@/lib/crm/catalog/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/crm/catalog/repository";
+import { updateCatalogItemSchema } from "@backend/lib/crm/catalog/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

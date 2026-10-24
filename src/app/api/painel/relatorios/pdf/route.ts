@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { resolveReportContext } from "@/lib/relatorios/context";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { resolveReportContext } from "@backend/lib/relatorios/context";
 import {
   buildReportSnapshot,
   reportFileName,
-} from "@/lib/relatorios/export-snapshot";
-import { renderReportPdf } from "@/lib/relatorios/report-pdf";
-import { reportPdfQuerySchema } from "@/lib/relatorios/validation";
+} from "@backend/lib/relatorios/export-snapshot";
+import { renderReportPdf } from "@backend/lib/relatorios/report-pdf";
+import { reportPdfQuerySchema } from "@backend/lib/relatorios/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -6,9 +6,9 @@
  * continuam intocados (ver o cabeçalho de `scrape/repository.ts`).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { archiveProspectSearch } from "@/lib/prospect/scrape/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { archiveProspectSearch } from "@backend/lib/prospect/scrape/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

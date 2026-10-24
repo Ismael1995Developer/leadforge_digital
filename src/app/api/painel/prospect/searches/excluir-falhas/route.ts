@@ -5,10 +5,10 @@
  * para cada id; o que não se qualifica volta em `skipped`, com o motivo.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { deleteFailedProspectSearches } from "@/lib/prospect/scrape/repository";
-import { deleteFailedSearchesSchema } from "@/lib/prospect/scrape/validation";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { deleteFailedProspectSearches } from "@backend/lib/prospect/scrape/repository";
+import { deleteFailedSearchesSchema } from "@backend/lib/prospect/scrape/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

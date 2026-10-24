@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { BadRequestError, handleApiError } from "@/lib/api";
-import { importAccesses } from "@/lib/acessos/repository";
-import { parseAccessImportCsv } from "@/lib/acessos/import";
-import { createAccessSchema } from "@/lib/acessos/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
+import { importAccesses } from "@backend/lib/acessos/repository";
+import { parseAccessImportCsv } from "@backend/lib/acessos/import";
+import { createAccessSchema } from "@backend/lib/acessos/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

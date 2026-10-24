@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   generatePartnerPayouts,
   listTenantPartners,
   type PayoutBase,
-} from "@/lib/vinculos/repository";
+} from "@backend/lib/vinculos/repository";
 import {
   getRealizedProfit,
   getDistributableProfit,
   getCashBalance,
-} from "@/lib/financeiro/repository";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { requireFinance } from "@/lib/financeiro/authz";
+} from "@backend/lib/financeiro/repository";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { requireFinance } from "@backend/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

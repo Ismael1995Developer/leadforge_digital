@@ -5,16 +5,20 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { type AuthUser } from "@/lib/auth-guard";
-import { BadRequestError, ForbiddenError, handleApiError } from "@/lib/api";
-import { isSpaceId } from "@/lib/spaces/config";
-import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
+import { type AuthUser } from "@backend/lib/auth-guard";
+import {
+  BadRequestError,
+  ForbiddenError,
+  handleApiError,
+} from "@backend/lib/api";
+import { isSpaceId } from "@backend/lib/spaces/config";
+import { getAllowedWhatsAppSpaceIds } from "@backend/lib/whatsapp/guard";
 import {
   archiveDepartment,
   updateDepartment,
-} from "@/lib/whatsapp/departments/repository";
-import { updateDepartmentSchema } from "@/lib/whatsapp/departments/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/whatsapp/departments/repository";
+import { updateDepartmentSchema } from "@backend/lib/whatsapp/departments/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,19 +1,19 @@
 import type { Metadata } from "next";
-import HeaderHome from "../../../components/layout/HeaderHome";
-import { Footer } from "../../../components/layout/Footer";
-import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { FaqSection } from "@/components/shared/FaqSection";
-import { Container } from "../../../components/ui/Container";
-import { Section } from "../../../components/ui/Section";
-import { ServiceSalesTemplate } from "../../../components/templates/ServiceSalesTemplate";
-import { Contact } from "../../../components/sections/Contact";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
+import { FaqSection } from "@website/components/shared/FaqSection";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { ServiceSalesTemplate } from "@website/components/templates/ServiceSalesTemplate";
+import { Contact } from "@website/components/sections/Contact";
 import {
   EMPRESA,
   servicoSchema,
   tituloDaPagina,
   type PerguntaFrequente,
-} from "@/lib/site";
+} from "@backend/lib/site";
 
 const PAGE_PATH = "/servicos/wordpress";
 

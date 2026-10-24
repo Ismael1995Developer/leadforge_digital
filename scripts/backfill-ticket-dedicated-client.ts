@@ -31,9 +31,9 @@
  */
 
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
-import { SPACE_IDS, getSpace } from "@/lib/spaces/config";
-import { resolveDedicatedClientId } from "@/lib/tickets/dedicated-client";
+import { prisma } from "@backend/lib/prisma";
+import { SPACE_IDS, getSpace } from "@backend/lib/spaces/config";
+import { resolveDedicatedClientId } from "@backend/lib/tickets/dedicated-client";
 
 export interface ChamadosSemCliente {
   tenantId: string;

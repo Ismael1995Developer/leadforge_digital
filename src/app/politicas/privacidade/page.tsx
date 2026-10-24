@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Shield, Mail, Phone } from "lucide-react";
-import { EMPRESA, absoluteUrl } from "@/lib/site";
+import { EMPRESA, absoluteUrl } from "@backend/lib/site";
 
 const PAGE_PATH = "/politicas/privacidade";
 

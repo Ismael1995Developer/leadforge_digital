@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import HeaderHome from "../../components/layout/HeaderHome";
-import { Footer } from "../../components/layout/Footer";
-import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { Container } from "../../components/ui/Container";
-import { Section } from "../../components/ui/Section";
-import { Projects } from "../../components/sections/Projects";
-import { Contact } from "../../components/sections/Contact";
-import { EMPRESA } from "@/lib/site";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Projects } from "@website/components/sections/Projects";
+import { Contact } from "@website/components/sections/Contact";
+import { EMPRESA } from "@backend/lib/site";
 
 const PAGE_PATH = "/portfolio";
 

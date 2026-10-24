@@ -7,10 +7,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireMachineAuth } from "@/lib/machine-auth";
-import { handleApiError } from "@/lib/api";
-import { simulate, simulationSchema } from "@/lib/precifica/simulacao";
-import { systemPricingTenantId } from "@/lib/precifica/tenant";
+import { requireMachineAuth } from "@backend/lib/machine-auth";
+import { handleApiError } from "@backend/lib/api";
+import { simulate, simulationSchema } from "@backend/lib/precifica/simulacao";
+import { systemPricingTenantId } from "@backend/lib/precifica/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,7 +1,7 @@
 import { Metadata } from "next";
-import { Container } from "../../../components/ui/Container";
-import { Section } from "../../../components/ui/Section";
-import { EMPRESA, absoluteUrl } from "@/lib/site";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { EMPRESA, absoluteUrl } from "@backend/lib/site";
 
 const PAGE_PATH = "/politicas/cookies";
 

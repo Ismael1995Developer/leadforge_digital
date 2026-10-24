@@ -5,8 +5,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { getGenerationView } from "@/lib/bio-instagram/repository";
+import { handleApiError } from "@backend/lib/api";
+import { getGenerationView } from "@backend/lib/bio-instagram/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

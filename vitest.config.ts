@@ -15,11 +15,9 @@ export default defineConfig({
     // (docs/arquitetura-pastas.md); só o alvo muda quando os arquivos migrarem.
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "@backend": fileURLToPath(new URL("./src/lib", import.meta.url)),
-      "@frontend": fileURLToPath(new URL("./src/components", import.meta.url)),
-      "@website": fileURLToPath(
-        new URL("./src/components/sections", import.meta.url),
-      ),
+      "@backend": fileURLToPath(new URL("./Back_end/src", import.meta.url)),
+      "@frontend": fileURLToPath(new URL("./Front_End/src", import.meta.url)),
+      "@website": fileURLToPath(new URL("./WebSite/src", import.meta.url)),
     },
   },
   // tsconfig.json usa "jsx": "preserve" (o SWC do Next faz a transformação

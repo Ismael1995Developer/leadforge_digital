@@ -18,11 +18,11 @@ model User {
   // Admin ignora esta lista (vê todos). Vazio + colaborador = sem acesso.
   spaces               String[]  @default([])
   // Espaços cujo WhatsApp o colaborador pode ver/usar — subconjunto de
-  // `spaces`, liberado à parte pelo admin (ver src/lib/whatsapp/guard.ts).
+  // `spaces`, liberado à parte pelo admin (ver Back_end/src/lib/whatsapp/guard.ts).
   // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
   whatsappSpaces       String[]  @default([])
   // Notificações que o usuário recebe por E-MAIL — permissão liberada pelo
-  // admin, uma a uma (chaves em src/lib/notificacoes/email-permissions.ts).
+  // admin, uma a uma (chaves em Back_end/src/lib/notificacoes/email-permissions.ts).
   // Vazio = nenhuma: lembrete automático só chega a quem foi habilitado.
   // Usuário de IA nunca recebe, mesmo com chave gravada. Não cobre e-mail de
   // chamado, que segue a configuração própria de Tickets.
@@ -39,7 +39,7 @@ model User {
   // (createUserSchema/updateUserSchema) não expõe este campo de propósito —
   // só é ligado por escrita direta no banco. `requireMasterAdmin()` faz
   // leitura própria deste campo (não confia no JWT da sessão) — ver
-  // src/lib/auth-guard.ts.
+  // Back_end/src/lib/auth-guard.ts.
   isMasterAdmin        Boolean   @default(false)
   // Verificação em duas etapas (TOTP). Opt-in: vazio = login só com senha.
   twoFactorEnabled     Boolean   @default(false)
@@ -83,7 +83,7 @@ model User {
 /// entra pela tela de login. Decisão do proprietário, 2026-10-06. Só o hash
 /// é gravado: o segredo aparece uma única vez, na geração. Revogar é
 /// definitivo (`revokedAt`); a linha fica para auditoria. Ver
-/// src/lib/usuarios/api-keys.ts.
+/// Back_end/src/lib/usuarios/api-keys.ts.
 model UserApiKey {
   id       String @id @default(cuid())
   tenantId String
@@ -108,7 +108,7 @@ model UserApiKey {
 }
 
 /// Capacidade delegável no Financeiro. Espelha `FinanceCapability` de
-/// src/lib/financeiro/authz.ts: WRITE inclui ler; SENSITIVE (salário,
+/// Back_end/src/lib/financeiro/authz.ts: WRITE inclui ler; SENSITIVE (salário,
 /// pró-labore, distribuição de lucro) só vale junto de READ ou WRITE.
 enum FinanceGrantCapability {
   READ
@@ -123,7 +123,7 @@ enum FinanceGrantCapability {
 /// por (tenant, usuário, espaço, capacidade) — índice parcial único, só na
 /// migration (o Prisma não representa índice com WHERE). Soft-FK em `userId`:
 /// o histórico sobrevive à exclusão do usuário. Ver
-/// src/lib/financeiro/access-grants.ts.
+/// Back_end/src/lib/financeiro/access-grants.ts.
 model FinanceAccessGrant {
   id          String                 @id @default(cuid())
   tenantId    String
@@ -421,7 +421,7 @@ model UserActiveDaily {
 }
 
 // Central de Notificações persistente (Fase 11) — evento já traduzido em algo
-// que o destinatário lê no painel (ver src/lib/notificacoes). Registro
+// que o destinatário lê no painel (ver Back_end/src/lib/notificacoes). Registro
 // append-only: nunca é editado, só marcado como lido (`readAt`) ou apagado
 // via retenção. Mesmo padrão de tabela de evento de CommercialFlowEvent
 // (tenantId + space + type + metadata Json?), mas com destinatário
@@ -573,7 +573,7 @@ model Client {
   // `whatsapp` é reservado pra número CONFIRMADO como WhatsApp (link wa.me/
   // api.whatsapp.com identificado, ou informado manualmente) — nunca um
   // telefone genérico assumido como WhatsApp. Telefone comum/não confirmado
-  // vai em `phone`. Ver src/lib/prospect/scrape/import.ts.
+  // vai em `phone`. Ver Back_end/src/lib/prospect/scrape/import.ts.
   phone                 String?
   whatsapp              String?
   email                 String?
@@ -716,7 +716,7 @@ enum IntegrationStatus {
 // Ação MANUAL no projeto Bolten do cliente (PR 4B.1). A Bolten não tem API
 // para ativar/desativar projeto: a LeadForge só registra o que o operador
 // precisa fazer na Área do Parceiro e, no 4B.2, quando ele fez. Nenhuma
-// chamada à Bolten nasce daqui. Regra e convergência: src/lib/bolten-acoes.
+// chamada à Bolten nasce daqui. Regra e convergência: Back_end/src/lib/bolten-acoes.
 enum BoltenProjectActionType {
   DEACTIVATE_PROJECT
   REACTIVATE_PROJECT
@@ -1689,7 +1689,7 @@ model BillingLine {
 }
 
 // Status do Kanban. As colunas exibidas por espaço são definidas em
-// src/lib/spaces/config.ts — este enum é o universo de valores possíveis.
+// Back_end/src/lib/spaces/config.ts — este enum é o universo de valores possíveis.
 enum TaskStatus {
   // Espaço Marketing & Software (LeadForge Digital)
   BACKLOG
@@ -1719,7 +1719,7 @@ enum Priority {
 
 // ---------- PROJETOS DE ENGENHARIA ELÉTRICA (espaço solar/Ultratech) ----------
 // Substitui o Kanban linear único do solar. ~50 serviços agrupados em 5 fluxos
-// (config em src/lib/projetos/config.ts). flow/stage/serviceType são String
+// (config em Back_end/src/lib/projetos/config.ts). flow/stage/serviceType são String
 // (não enum) p/ permitir etapas customizadas e modelos sem migração.
 model Project {
   id             String    @id @default(cuid())
@@ -1794,7 +1794,7 @@ model Concessionaria {
 
 // Modelo .docx enviado para o gerador oficial (parte dinâmica). Substitui ou
 // adiciona o modelo embutido por concessionária/documento. A convenção de tags
-// é tag = nome do campo (ver src/lib/projetos/docx.ts).
+// é tag = nome do campo (ver Back_end/src/lib/projetos/docx.ts).
 model DocTemplate {
   id             String   @id @default(cuid())
   tenantId       String   @default("leadforge")
@@ -2109,7 +2109,7 @@ model Deal {
   // entrar em renegociação por expiração automática; reiniciado (+7 dias)
   // por um sinal de recuperação real (nova Proposal criada, follow-up
   // concluído); zerado ao sair da etapa por qualquer caminho (proposta
-  // enviada, saída manual, virar Perdido). Ver src/lib/crm/recovery-window.ts.
+  // enviada, saída manual, virar Perdido). Ver Back_end/src/lib/crm/recovery-window.ts.
   proposalRecoveryDeadline  DateTime?
   // ---- Precifica Fase 6: qualificação + recomendação por regras (§12) ----
   budgetMonthly             Decimal?           @db.Decimal(10, 2) // orçamento mensal do lead (manual ou extraído do onboarding)
@@ -2466,7 +2466,7 @@ model ProposalVersion {
 // (SENT/VIEWED) → ACEITA → CONCLUÍDA, e nenhuma cobrança nasce antes do
 // contrato assinado. COMPLETED marca a proposta cujo contrato foi assinado
 // (só aí a cobrança é liberada); CANCELLED é o cancelamento manual antes de
-// qualquer decisão do cliente. Ver src/lib/propostas/status.ts.
+// qualquer decisão do cliente. Ver Back_end/src/lib/propostas/status.ts.
 enum ProposalStatus {
   DRAFT
   SENT
@@ -2552,7 +2552,7 @@ model Contract {
 // enviado, esperando o cliente). CANCELLED_BY_EXPIRATION é o cancelamento
 // automático quando o prazo de assinatura estoura — distinto do cancelamento
 // manual (CANCELLED) porque não houve decisão humana. Ver
-// src/lib/contratos/status.ts.
+// Back_end/src/lib/contratos/status.ts.
 enum ContractStatus {
   DRAFT
   SENT
@@ -2568,12 +2568,12 @@ enum ContractStatus {
 // cron, webhook do gateway) e, sem uma trilha única, não dava pra reconstruir
 // por que uma cobrança foi (ou não foi) emitida. `type` é String de propósito —
 // novos eventos não exigem migration (mesmo precedente de WaMessage.type).
-// Ver src/lib/comercial/eventos.ts.
+// Ver Back_end/src/lib/comercial/eventos.ts.
 model CommercialFlowEvent {
   id         String  @id @default(cuid())
   tenantId   String  @default("leadforge")
   space      String
-  type       String // CommercialEventType (src/lib/comercial/eventos.ts)
+  type       String // CommercialEventType (Back_end/src/lib/comercial/eventos.ts)
   dealId     String? // soft-FK — timeline do negócio
   proposalId String? // soft-FK — o log sobrevive ao soft-delete da origem
   contractId String?
@@ -2600,7 +2600,7 @@ model CommercialFlowEvent {
 // Log TÉCNICO (erro de sistema, stack, request/response) — deliberadamente
 // separado de CommercialFlowEvent (trilha de NEGÓCIO: proposta→contrato→
 // cobrança). Não reaproveitar um pelo outro: públicos e formatos diferentes.
-// Ver auditoria de observabilidade e src/lib/observability/.
+// Ver auditoria de observabilidade e Back_end/src/lib/observability/.
 enum LogLevel {
   INFO
   WARN
@@ -2609,7 +2609,7 @@ enum LogLevel {
 }
 
 // Nunca grava payload bruto — `metadata`/`message`/`sanitizedStack` passam
-// por sanitização (src/lib/observability/sanitize.ts) antes de chegar aqui.
+// por sanitização (Back_end/src/lib/observability/sanitize.ts) antes de chegar aqui.
 // tenantId/space/userId são opcionais de propósito: um erro pode acontecer
 // antes desse contexto existir (ex.: falha na própria resolução de sessão).
 model TechnicalLogEvent {
@@ -2638,7 +2638,7 @@ model TechnicalLogEvent {
 }
 
 /// Agendador interno (2026-10-02) — uma linha por rotina de `api/cron/*`,
-/// no lugar do n8n como relógio (ver `src/lib/agendador`). Guarda a trava da
+/// no lugar do n8n como relógio (ver `Back_end/src/lib/agendador`). Guarda a trava da
 /// execução em curso e a ocorrência já coberta: duas instâncias nunca rodam a
 /// mesma ocorrência, e servidor fora do ar não perde rotina. Infraestrutura
 /// do processo, não dado de tenant: as rotas iteram tenants/espaços sozinhas.
@@ -2825,7 +2825,7 @@ model ContractedService {
   // { posts?, carousels?, reels?, stories?, storiesMode?: "individual"|"sequence",
   // storiesPerSequence?, postsPerWeek? }. Nenhuma tela escreve aqui ainda
   // (fase futura); null = o wizard cai no preenchimento manual (nunca inventa
-  // quantidade). Ver src/lib/planejamento-editorial/quota-resolution.ts.
+  // quantidade). Ver Back_end/src/lib/planejamento-editorial/quota-resolution.ts.
   contentQuotas    Json?
   createdAt        DateTime                  @default(now())
   updatedAt        DateTime                  @updatedAt
@@ -2849,7 +2849,7 @@ enum ContractedServiceStatus {
 // mês (Posts/Reels/Stories respeitando a quantidade contratada, pilares de
 // conteúdo, datas sazonais relevantes). Nunca escreve direto no calendário —
 // sempre passa por pré-visualização editável antes de confirmar (ver
-// EditorialPlanItem.contentPostId). Ver src/lib/planejamento-editorial.
+// EditorialPlanItem.contentPostId). Ver Back_end/src/lib/planejamento-editorial.
 model EditorialPlan {
   id       String @id @default(cuid())
   tenantId String @default("leadforge")
@@ -2862,8 +2862,8 @@ model EditorialPlan {
   version Int                 @default(1) // nova versão ao "criar nova versão" no conflito
   status  EditorialPlanStatus @default(ATUAL)
 
-  // AI = gerado por IA (src/lib/planejamento-editorial/ai.ts); MANUAL_RULES =
-  // motor determinístico sem IA (src/lib/planejamento-editorial/manual-engine.ts).
+  // AI = gerado por IA (Back_end/src/lib/planejamento-editorial/ai.ts); MANUAL_RULES =
+  // motor determinístico sem IA (Back_end/src/lib/planejamento-editorial/manual-engine.ts).
   // Os dois fluxos usam os MESMOS modelos (nunca duplicar) — só este campo os
   // distingue; nunca misturado dentro do mesmo plano.
   generationMode EditorialPlanGenerationMode @default(AI)
@@ -2904,8 +2904,8 @@ enum EditorialPlanStatus {
 }
 
 enum EditorialPlanGenerationMode {
-  AI // gerado por IA (Anthropic) — src/lib/planejamento-editorial/ai.ts
-  MANUAL_RULES // motor determinístico, sem IA — src/lib/planejamento-editorial/manual-engine.ts
+  AI // gerado por IA (Anthropic) — Back_end/src/lib/planejamento-editorial/ai.ts
+  MANUAL_RULES // motor determinístico, sem IA — Back_end/src/lib/planejamento-editorial/manual-engine.ts
 }
 
 enum EditorialPlanItemFormat {
@@ -2928,7 +2928,7 @@ enum EditorialPlanItemStatus {
 // Um conteúdo dentro de um EditorialPlan — o "rascunho rico" gerado pela IA
 // (ou adicionado manualmente na pré-visualização). Ao confirmar o plano, cada
 // item cria (e se vincula a) um ContentPost no calendário de verdade — ver
-// src/lib/planejamento-editorial/status-mapping.ts pro mapeamento de status.
+// Back_end/src/lib/planejamento-editorial/status-mapping.ts pro mapeamento de status.
 model EditorialPlanItem {
   id       String        @id @default(cuid())
   tenantId String        @default("leadforge")
@@ -3124,7 +3124,7 @@ model Invoice {
   // `financeiro-recorrentes`, botão "Gerar recorrentes"); CUSTOMER_LIFECYCLE =
   // o ciclo de vida do cliente SaaS (PR 4C.1), que gera só a próxima fatura,
   // pela âncora, e nunca é tocada pelo motor genérico. Sem backfill: toda série
-  // anterior fica NULL. Ver src/lib/ciclo-vida/recorrencia.ts.
+  // anterior fica NULL. Ver Back_end/src/lib/ciclo-vida/recorrencia.ts.
   recurrenceManagedBy InvoiceRecurrenceManager?
   category           String? // moradia, alimentação, transporte... (livre por espaço)
   toolId             String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
@@ -3558,7 +3558,7 @@ model ClientBrand {
 // Intake de chamados de uma página PÚBLICA (sem login) — o solicitante informa
 // e-mail/nome/descrição e consente com o uso dos dados (LGPD). A triagem é feita
 // na aba "Tickets" do painel. O formulário é config-driven por espaço
-// (src/lib/tickets/form-config.ts): tipos, categorias, marca e e-mails mudam por
+// (Back_end/src/lib/tickets/form-config.ts): tipos, categorias, marca e e-mails mudam por
 // espaço, o código não. Número sequencial por espaço (ex.: MF-0001).
 model Ticket {
   id       String @id @default(cuid())
@@ -4543,7 +4543,7 @@ model WaFlowInstance {
 // msgs/conversa e perdido se o volume do container falhar). Alimentado via
 // webhook fire-and-forget do gateway (POST /api/whatsapp-webhooks/wa-sync) —
 // upsert idempotente, nunca reimplementa regra de negócio (nomes, contagem de
-// não-lidas etc. já vêm calculados do gateway). Ver src/lib/whatsapp/sync/repository.ts.
+// não-lidas etc. já vêm calculados do gateway). Ver Back_end/src/lib/whatsapp/sync/repository.ts.
 model WaContact {
   id       String  @id @default(cuid())
   tenantId String  @default("leadforge")
@@ -4601,7 +4601,7 @@ model WaMessage {
   fromMe          Boolean
   timestamp       DateTime
   text            String    @db.Text
-  type            String // WaMessageType (src/lib/whatsapp/types.ts) como string — evolui sem migration
+  type            String // WaMessageType (Back_end/src/lib/whatsapp/types.ts) como string — evolui sem migration
   pushName        String?
   mimetype        String?
   fileName        String?
@@ -4773,7 +4773,7 @@ model Message {
   // recebidas: a UI não infere autor.
   senderUserId      String?
   senderName        String?
-  senderType        String? // ChannelSenderType (src/lib/channels/provider.ts) — evolui sem migration
+  senderType        String? // ChannelSenderType (Back_end/src/lib/channels/provider.ts) — evolui sem migration
   // Chave de idempotência do envio pelo painel (duplo clique / reenvio da
   // mesma ação). Única por conversa; nula em tudo que não nasce no painel
   // (Postgres trata NULLs como distintos no índice único).
@@ -5476,7 +5476,7 @@ enum ProjectComplexity {
 }
 
 // Template de reunião: perguntas e itens de checklist pré-carregados. Há 3
-// built-in (em src/lib/reunioes/templates.ts) e o usuário pode criar/duplicar os
+// built-in (em Back_end/src/lib/reunioes/templates.ts) e o usuário pode criar/duplicar os
 // seus aqui. space null = disponível em todos os espaços.
 model MeetingTemplate {
   id           String    @id @default(cuid())
@@ -5499,7 +5499,7 @@ model MeetingTemplate {
 // Modelo (template) de checklist reutilizável em tarefas — evita recadastrar
 // os mesmos itens (ex.: "Correção de falha", "Desenvolvimento de software").
 // Mesmo padrão de MeetingTemplate: há modelos built-in (em
-// src/lib/checklist-templates/templates.ts, protegidos contra exclusão — não
+// Back_end/src/lib/checklist-templates/templates.ts, protegidos contra exclusão — não
 // são linhas do banco) e o usuário pode duplicar/criar os seus aqui.
 // space null = disponível em todos os espaços.
 model ChecklistTemplate {
@@ -5521,7 +5521,7 @@ model ChecklistTemplate {
 }
 
 // ---------- PAGAMENTOS (gateway reutilizável — Mercado Pago) ----------
-// Registra cada cobrança criada pelo módulo de pagamentos (src/lib/pagamentos).
+// Registra cada cobrança criada pelo módulo de pagamentos (Back_end/src/lib/pagamentos).
 // Provider-agnóstico (hoje só mercadopago); externalId = id do pagamento no
 // provedor. O webhook atualiza status pelo externalId.
 model Payment {
@@ -5549,7 +5549,7 @@ model Payment {
 }
 
 // ---------- GERADOR DE BIO PARA INSTAGRAM (ferramenta paga, IA) ----------
-// Primeiro produto digital de compra imediata do site. A IA (src/lib/bio-ai)
+// Primeiro produto digital de compra imediata do site. A IA (Back_end/src/lib/bio-ai)
 // SÓ é chamada depois de um pagamento aprovado — sem isso, custaria dinheiro
 // de verdade a cada visitante que só quer espiar o produto. Antes de pagar,
 // o "preview" é um exemplo genérico pré-cadastrado por nicho (BioNicheExample,
@@ -5703,7 +5703,7 @@ enum CompanyCalendarExceptionKind {
 /// D7) — recesso, feriado local, plantão. Por TENANT, sem espaço, mesma
 /// escala de `CompanyInfo.businessDays/Start/End/timezone`. Precedência no
 /// cálculo do calendário: exceção > feriado nacional > regra da semana
-/// (`src/lib/tickets/business-calendar.ts`).
+/// (`Back_end/src/lib/tickets/business-calendar.ts`).
 ///
 /// `tenantId` SEM `@default` — grava sempre explícito (mesmo cuidado que a
 /// auditoria multi-tenant apontou faltando nas tabelas antigas; ver F2 em
@@ -5741,7 +5741,7 @@ model TicketQueueSettings {
   /// D1: atendimento padrão — início em até 3 dias úteis (D+3).
   slaStandardBusinessDays Int      @default(3)
   /// D12: frentes de atendimento simultâneas na previsão de posição
-  /// (`simulateQueueStarts`, `src/lib/tickets/queue.ts`) — nunca o prazo.
+  /// (`simulateQueueStarts`, `Back_end/src/lib/tickets/queue.ts`) — nunca o prazo.
   queueParallelism        Int      @default(1)
   updatedAt               DateTime @updatedAt
 }
@@ -5763,9 +5763,9 @@ model EditorialReminderSettings {
 
 // ---------- INDICADORES DA LP /crm-whatsapp-ia (Comercial > Website) ----------
 // Os 3 números da faixa de prova social da landing page pública, editáveis
-// no painel em vez de hardcoded em src/content/provaSocial.ts — uma única
+// no painel em vez de hardcoded em WebSite/src/content/provaSocial.ts — uma única
 // linha por tenant. Campo vazio = mostra o placeholder {{PREENCHER: ...}}
-// correspondente (ver src/lib/provaSocial/repository.ts).
+// correspondente (ver Back_end/src/lib/provaSocial/repository.ts).
 // Apesar do nome (histórico), este é o singleton de configuração pública do
 // site em geral, editável em Comercial > Website — prova social + vídeo de
 // demonstração + notificações. Uma linha por tenant.
@@ -5959,7 +5959,7 @@ enum ServiceNature {
   PERSONALIZADO
 }
 
-// Complexidade agora é constante fixa (src/lib/precifica/complexidade.ts).
+// Complexidade agora é constante fixa (Back_end/src/lib/precifica/complexidade.ts).
 // Service.complexityId armazena o slug (soft-FK).
 
 // SLA: entrega (sites/design/campanhas) vs atendimento (suporte/manutenção) §11.
@@ -6327,9 +6327,9 @@ model ClientIntegrationLinkEvent {
 // LeadForge Prospect AI — prospecção B2B
 // ============================================================================
 // Empresas coletadas por conectores externos, enriquecidas com a análise de
-// site que já existe (src/lib/diagnostico/audit.ts) e pontuadas por regras
+// site que já existe (Back_end/src/lib/diagnostico/audit.ts) e pontuadas por regras
 // configuráveis. O score NÃO é calculado aqui: fica em
-// src/lib/prospect/scoring, determinístico e coberto por testes.
+// Back_end/src/lib/prospect/scoring, determinístico e coberto por testes.
 
 /// Origem dos dados de uma empresa. Novo conector = novo valor aqui.
 enum ProspectSource {
@@ -6530,7 +6530,7 @@ model ProspectEnrichment {
 }
 
 /// Critério de score configurável. `field` e `operator` são interpretados pelo
-/// motor em src/lib/prospect/scoring — adicionar critério é inserir linha, não
+/// motor em Back_end/src/lib/prospect/scoring — adicionar critério é inserir linha, não
 /// alterar código.
 ///
 model ProspectScoreRule {

@@ -24,14 +24,15 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => undefined }),
 }));
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 // O aviso de abertura registra falha de configuração; não deixa linha no banco.
-vi.mock("@/lib/observability/logger", async (importOriginal) => {
+vi.mock("@backend/lib/observability/logger", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/observability/logger")>();
+    await importOriginal<typeof import("@backend/lib/observability/logger")>();
   return {
     ...actual,
     logWarn: vi.fn().mockResolvedValue(undefined),
@@ -40,11 +41,11 @@ vi.mock("@/lib/observability/logger", async (importOriginal) => {
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getPricingSettings } from "@/lib/precifica/repository";
-import { createApprovalToken } from "@/lib/tickets/approval";
-import { applyClientDecision } from "@/lib/tickets/repository";
-import { TICKETS_TENANT_ID } from "@/lib/tickets/scope";
+import { prisma } from "@backend/lib/prisma";
+import { getPricingSettings } from "@backend/lib/precifica/repository";
+import { createApprovalToken } from "@backend/lib/tickets/approval";
+import { applyClientDecision } from "@backend/lib/tickets/repository";
+import { TICKETS_TENANT_ID } from "@backend/lib/tickets/scope";
 import { POST as abrirTicket } from "./route";
 
 const SPACE = "myfamily";

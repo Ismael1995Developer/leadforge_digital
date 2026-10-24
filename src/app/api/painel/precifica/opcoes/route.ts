@@ -6,15 +6,15 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { TECHNICAL_AREAS } from "@/lib/precifica/areas-tecnicas";
-import { COMPLEXITY_PROFILES } from "@/lib/precifica/complexidade";
-import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { TECHNICAL_AREAS } from "@backend/lib/precifica/areas-tecnicas";
+import { COMPLEXITY_PROFILES } from "@backend/lib/precifica/complexidade";
+import { SERVICE_CATEGORIES } from "@backend/lib/precifica/categorias-servico";
 import {
   listSlaProfiles,
   listComponentTemplates,
-} from "@/lib/precifica/catalogo";
+} from "@backend/lib/precifica/catalogo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

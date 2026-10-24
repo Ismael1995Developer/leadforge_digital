@@ -4,9 +4,9 @@ import { useState } from "react";
 import {
   CheckoutBrick,
   type CheckoutResult,
-} from "@/components/pagamentos/CheckoutBrick";
-import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
-import { PendingPayment } from "@/components/pagamentos/PendingPayment";
+} from "@website/components/pagamentos/CheckoutBrick";
+import { ThreeDsChallenge } from "@website/components/pagamentos/ThreeDsChallenge";
+import { PendingPayment } from "@website/components/pagamentos/PendingPayment";
 
 const AMOUNT = 10; // R$ 10,00 — item de teste fixo
 const DESCRIPTION = "Pagamento de teste — LeadForge";

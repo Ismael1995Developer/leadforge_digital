@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { ClinicaEsteticaDemo } from "@/components/portfolio-demos/ClinicaEsteticaDemo";
-import { getDemoLandingPage } from "@/content/demoLandingPages";
+import { ClinicaEsteticaDemo } from "@website/components/portfolio-demos/ClinicaEsteticaDemo";
+import { getDemoLandingPage } from "@website/content/demoLandingPages";
 
 const demo = getDemoLandingPage("clinica-estetica");
 

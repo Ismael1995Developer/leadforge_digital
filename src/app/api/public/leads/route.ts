@@ -11,13 +11,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
-import { findOrCreatePublicClient } from "@/lib/clientes/repository";
-import { triggerAutomationsByType } from "@/lib/automacoes/repository";
-import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
-import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
+import { prisma } from "@backend/lib/prisma";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { getDefaultPipeline } from "@backend/lib/crm/pipelines/repository";
+import { findOrCreatePublicClient } from "@backend/lib/clientes/repository";
+import { triggerAutomationsByType } from "@backend/lib/automacoes/repository";
+import { LEAD_NOVO_AUTOMATION_TYPE } from "@backend/lib/automacoes/types";
+import { sendMetaCapiLeadEvent } from "@backend/lib/tracking/metaCapi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +40,7 @@ const leadSchema = z.object({
   // honeypot anti-bot — se preenchido, descarta silenciosamente.
   website: z.string().max(0).optional().or(z.literal("")),
   // Dedup do evento de conversão Meta CAPI com o Pixel do navegador (ver
-  // src/lib/tracking/metaCapi.ts) — opcional, o servidor gera um id se ausente.
+  // Back_end/src/lib/tracking/metaCapi.ts) — opcional, o servidor gera um id se ausente.
   eventId: z.string().trim().max(100).optional(),
   pageUrl: z.string().trim().max(500).optional(),
 });
@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Evento de conversão para a Meta CAPI — nunca falha o cadastro do lead
-    // por causa disso (ver src/lib/tracking/metaCapi.ts).
+    // por causa disso (ver Back_end/src/lib/tracking/metaCapi.ts).
     const finalEventId = data.eventId || randomUUID();
     await sendMetaCapiLeadEvent(req, {
       eventId: finalEventId,

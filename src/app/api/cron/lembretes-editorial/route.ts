@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { sendEditorialReminders } from "@/lib/calendario-editorial/reminders";
+import { handleApiError } from "@backend/lib/api";
+import { sendEditorialReminders } from "@backend/lib/calendario-editorial/reminders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

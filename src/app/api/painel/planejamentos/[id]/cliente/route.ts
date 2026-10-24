@@ -6,10 +6,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { updateProjectPlanClientSchema } from "@/lib/planejamentos/validation";
-import { updateProjectPlanClient } from "@/lib/planejamentos/workspace-repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { updateProjectPlanClientSchema } from "@backend/lib/planejamentos/validation";
+import { updateProjectPlanClient } from "@backend/lib/planejamentos/workspace-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

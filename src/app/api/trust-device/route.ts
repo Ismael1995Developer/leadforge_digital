@@ -10,7 +10,7 @@ import {
   signTrustToken,
   TRUST_COOKIE,
   TRUST_MAX_AGE,
-} from "@/lib/2fa/trusted-device";
+} from "@backend/lib/2fa/trusted-device";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

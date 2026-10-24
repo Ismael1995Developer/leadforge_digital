@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import { SHORT_SESSION_HOURS } from "@/lib/monitoramento/revocation";
+import { SHORT_SESSION_HOURS } from "@backend/lib/monitoramento/revocation";
 
 const schema = z.object({
   email: z.string().email("E-mail inválido"),

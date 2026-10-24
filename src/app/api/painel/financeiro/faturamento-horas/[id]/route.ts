@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireFinance } from "@/lib/financeiro/authz";
+import { handleApiError } from "@backend/lib/api";
+import { requireFinance } from "@backend/lib/financeiro/authz";
 import {
   getBillingRun,
   hourlyBillingScope,
-} from "@/lib/faturamento-horas/repository";
-import { loadBillingRunFinance } from "@/lib/faturamento-horas/statement-repository";
+} from "@backend/lib/faturamento-horas/repository";
+import { loadBillingRunFinance } from "@backend/lib/faturamento-horas/statement-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

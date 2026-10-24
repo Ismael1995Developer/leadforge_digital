@@ -1,6 +1,6 @@
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import type { BoltenClientScope } from "@/lib/integracoes/bolten-link";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import type { BoltenClientScope } from "@backend/lib/integracoes/bolten-link";
 
 /** Tenant e espaço sempre da sessão; do request só vem o id do cliente. */
 export async function boltenScope(

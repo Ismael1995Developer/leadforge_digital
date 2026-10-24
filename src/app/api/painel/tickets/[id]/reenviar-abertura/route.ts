@@ -15,10 +15,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getTicket } from "@/lib/tickets/repository";
-import { deliverOpeningEmail } from "@/lib/tickets/opening-email";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getTicket } from "@backend/lib/tickets/repository";
+import { deliverOpeningEmail } from "@backend/lib/tickets/opening-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

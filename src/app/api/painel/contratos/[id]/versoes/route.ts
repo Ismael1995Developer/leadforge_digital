@@ -4,9 +4,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listContractVersions } from "@/lib/contratos/versioning";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listContractVersions } from "@backend/lib/contratos/versioning";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

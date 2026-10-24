@@ -10,10 +10,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { recalculateAllPrices } from "@/lib/precifica/versioning";
-import { systemPricingTenantId } from "@/lib/precifica/tenant";
-import { SPACE_IDS } from "@/lib/spaces/config";
+import { handleApiError } from "@backend/lib/api";
+import { recalculateAllPrices } from "@backend/lib/precifica/versioning";
+import { systemPricingTenantId } from "@backend/lib/precifica/tenant";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

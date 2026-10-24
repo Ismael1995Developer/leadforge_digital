@@ -1,6 +1,6 @@
 import Link from "next/link"
-import { Button } from "../../components/ui/Button"
-import { CookieBanner } from "../../features/cookies/components/CookieBanner"
+import { Button } from "@frontend/components/ui/Button"
+import { CookieBanner } from "@website/features/cookies/components/CookieBanner"
 
 export default function DevPage() {
   return (

@@ -2,7 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 import {
   shortSessionExpired,
   shortSessionExpiry,
-} from "@/lib/monitoramento/revocation";
+} from "@backend/lib/monitoramento/revocation";
 
 export const authConfig: NextAuthConfig = {
   session: { strategy: "jwt" },

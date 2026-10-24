@@ -2,14 +2,15 @@
 module.exports = {
   content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-    // lib inclui a config de espaços (src/lib/spaces/config.ts), onde ficam as
+    "./Front_End/src/components/**/*.{js,ts,jsx,tsx,mdx}",
+    "./WebSite/src/components/**/*.{js,ts,jsx,tsx,mdx}",
+    // lib inclui a config de espaços (Back_end/src/lib/spaces/config.ts), onde ficam as
     // classes de cor (accent) de cada espaço — precisam ser escaneadas aqui.
-    "./src/lib/**/*.{js,ts,jsx,tsx,mdx}",
-    // features (ex.: src/features/cookies) ficava fora do content — classes só
+    "./Back_end/src/lib/**/*.{js,ts,jsx,tsx,mdx}",
+    // features (ex.: WebSite/src/features/cookies) ficava fora do content — classes só
     // usadas ali (ex.: variantes lg: do CookieBanner) nunca eram geradas.
-    "./src/features/**/*.{js,ts,jsx,tsx,mdx}",
+    "./WebSite/src/features/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   // dark: apenas via classe manual — site marketing sempre light; painel admin pode ativar
   darkMode: "class",
@@ -109,7 +110,7 @@ module.exports = {
           teal: "#14B8A6",
         },
         // Paleta escura real do WhatsApp — só pro widget de atendimento
-        // (src/components/panel/whatsapp), não usada no resto do painel.
+        // (Front_End/src/components/panel/whatsapp), não usada no resto do painel.
         whatsapp: {
           header: "#202C33",
           bg: "#0B141A",

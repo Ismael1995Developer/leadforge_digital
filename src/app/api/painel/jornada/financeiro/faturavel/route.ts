@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   resolveBillableRate,
   setBillableRate,
-} from "@/lib/jornada/finance/repository";
-import { setBillableRateSchema } from "@/lib/jornada/finance/validation";
+} from "@backend/lib/jornada/finance/repository";
+import { setBillableRateSchema } from "@backend/lib/jornada/finance/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

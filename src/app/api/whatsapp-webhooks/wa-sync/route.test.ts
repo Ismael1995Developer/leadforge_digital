@@ -10,22 +10,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/whatsapp/sync/repository", () => ({
+vi.mock("@backend/lib/whatsapp/sync/repository", () => ({
   ingestSyncBatch: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/whatsapp/inbox/repository", () => ({
+vi.mock("@backend/lib/whatsapp/inbox/repository", () => ({
   RECENT_INBOUND_WINDOW_MS: 10 * 60 * 1000,
   touchInboxOnChat: vi.fn().mockResolvedValue(undefined),
   touchInboxOnMessage: vi.fn(),
   releaseAwayReply: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/channels/registry", () => ({
+vi.mock("@backend/lib/channels/registry", () => ({
   getWhatsAppProvider: vi.fn(),
 }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   resolveTenantIdForChannelAccount: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logWarn: vi.fn().mockResolvedValue(undefined),
   logError: vi.fn().mockResolvedValue(undefined),
 }));
@@ -34,9 +34,9 @@ import {
   releaseAwayReply,
   touchInboxOnMessage,
   type WaAwayReplyJob,
-} from "@/lib/whatsapp/inbox/repository";
-import { getWhatsAppProvider } from "@/lib/channels/registry";
-import { logWarn } from "@/lib/observability/logger";
+} from "@backend/lib/whatsapp/inbox/repository";
+import { getWhatsAppProvider } from "@backend/lib/channels/registry";
+import { logWarn } from "@backend/lib/observability/logger";
 import { POST } from "./route";
 
 const JID = "5511999990000@s.whatsapp.net";

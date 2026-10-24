@@ -19,15 +19,20 @@ import {
   Workflow,
   Zap,
 } from "lucide-react";
-import HeaderHome from "../../components/layout/HeaderHome";
-import { Footer } from "../../components/layout/Footer";
-import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { LeadCtaButton } from "@/components/shared/LeadCtaButton";
-import { Container } from "../../components/ui/Container";
-import { Section } from "../../components/ui/Section";
-import { ScrollReveal } from "../../components/ui/ScrollReveal";
-import { EMPRESA, SCHEMA_IDS, absoluteUrl, tituloDaPagina } from "@/lib/site";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
+import { LeadCtaButton } from "@website/components/shared/LeadCtaButton";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { ScrollReveal } from "@frontend/components/ui/ScrollReveal";
+import {
+  EMPRESA,
+  SCHEMA_IDS,
+  absoluteUrl,
+  tituloDaPagina,
+} from "@backend/lib/site";
 
 const PAGE_PATH = "/sobre";
 

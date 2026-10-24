@@ -9,11 +9,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { verifyTurnstile } from "@/lib/turnstile";
-import { generateBioSchema } from "@/lib/bio-instagram/validation";
-import { createGeneration } from "@/lib/bio-instagram/repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { verifyTurnstile } from "@backend/lib/turnstile";
+import { generateBioSchema } from "@backend/lib/bio-instagram/validation";
+import { createGeneration } from "@backend/lib/bio-instagram/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

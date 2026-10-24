@@ -1,6 +1,6 @@
 # Tráfego > Analytics — Umami (fundação)
 
-Evolução da aba **Tráfego** (`Gestão de Tráfego`, `src/lib/campanhas/`) com uma
+Evolução da aba **Tráfego** (`Gestão de Tráfego`, `Back_end/src/lib/campanhas/`) com uma
 nova aba **Analytics**: visitantes, pageviews, páginas, origem de tráfego,
 UTM, dispositivos, navegadores, países e eventos do site do cliente, via um
 Umami Analytics self-hosted e isolado.
@@ -16,17 +16,17 @@ receita, replays nem Core Web Vitals na UI — ver [Roadmap](#roadmap).
 
 | Item | Classificação | Onde |
 | --- | --- | --- |
-| Aba "Tráfego" (rota, filtro cliente/mês/ano, tabs) | **ESTENDER** | `src/components/panel/campanhas/CampanhasView.tsx` — 6ª tab adicionada |
-| Métricas de Ads (Investimento, ROAS, ROI, CTR, CPC, CPM, CPA, Margem…) | **NÃO TOCAR** | `src/lib/campanhas/kpis.ts` — fórmulas intocadas, nunca misturadas com dado de site na mesma seção |
-| Ingestão de métricas de Ads (webhook N8N `ad.metrics`) | **NÃO TOCAR** | `src/lib/integracoes/ingest.ts` — roteia por `type`, nunca por `IntegrationPlatform`; UMAMI não interfere |
+| Aba "Tráfego" (rota, filtro cliente/mês/ano, tabs) | **ESTENDER** | `Front_End/src/components/panel/campanhas/CampanhasView.tsx` — 6ª tab adicionada |
+| Métricas de Ads (Investimento, ROAS, ROI, CTR, CPC, CPM, CPA, Margem…) | **NÃO TOCAR** | `Back_end/src/lib/campanhas/kpis.ts` — fórmulas intocadas, nunca misturadas com dado de site na mesma seção |
+| Ingestão de métricas de Ads (webhook N8N `ad.metrics`) | **NÃO TOCAR** | `Back_end/src/lib/integracoes/ingest.ts` — roteia por `type`, nunca por `IntegrationPlatform`; UMAMI não interfere |
 | Vínculo cliente↔conta externa (Meta/Google/Instagram/GMN) | **ESTENDER** | `ClientIntegration` + `IntegrationPlatform` (`database/schema.prisma:439`) — `UMAMI` adicionada ao enum em vez de um model novo |
-| Ficha de configuração por plataforma (id externo, apelido, ligar/desligar) | **ESTENDER** | `src/lib/integracoes/{repository,validation,types}.ts` + `IntegracoesTab.tsx` — `UMAMI` adicionada a `INTEGRATION_PLATFORMS`/`INTEGRATION_PLATFORM_META`; zero CRUD novo |
-| Saúde/monitoramento das integrações do cliente | **ESTENDER** | `src/lib/campanhas/monitoramento.ts` — genérico sobre `ClientIntegration`; só precisou de `PLATFORM_LABELS.UMAMI` |
-| Guard de rota do painel | **REUTILIZAR** | `requireAuth()` + `handleApiError` (`src/lib/api.ts`), mesmo padrão de `campanhas/dashboard/route.ts` |
+| Ficha de configuração por plataforma (id externo, apelido, ligar/desligar) | **ESTENDER** | `Back_end/src/lib/integracoes/{repository,validation,types}.ts` + `IntegracoesTab.tsx` — `UMAMI` adicionada a `INTEGRATION_PLATFORMS`/`INTEGRATION_PLATFORM_META`; zero CRUD novo |
+| Saúde/monitoramento das integrações do cliente | **ESTENDER** | `Back_end/src/lib/campanhas/monitoramento.ts` — genérico sobre `ClientIntegration`; só precisou de `PLATFORM_LABELS.UMAMI` |
+| Guard de rota do painel | **REUTILIZAR** | `requireAuth()` + `handleApiError` (`Back_end/src/lib/api.ts`), mesmo padrão de `campanhas/dashboard/route.ts` |
 | Tenant/espaço | **REUTILIZAR** | `getCurrentTenantId()`, `getActiveSpaceId()` — toda leitura de `ClientIntegration` escopada pelos dois |
-| Logger técnico (falha de provedor externo) | **REUTILIZAR** | `logWarn` (`src/lib/observability/logger.ts`) |
-| Cache em memória por TTL | **SUBSTITUIR (não existia)** | módulo novo `src/lib/analytics/cache.ts` — `Map`+timestamp, sem Redis; não havia utilitário de cache genérico no projeto para reaproveitar |
-| Contrato de provedor plugável (ex. `ConectorEmpresas` do Prospect AI) | **PADRÃO SEGUIDO, não reaproveitado literalmente** | `AnalyticsProvider` (`src/lib/analytics/types.ts`) segue o mesmo espírito de `ConectorEmpresas`, mas é uma interface nova — os contratos não são intercambiáveis (um coleta empresas, o outro consulta métricas de site) |
+| Logger técnico (falha de provedor externo) | **REUTILIZAR** | `logWarn` (`Back_end/src/lib/observability/logger.ts`) |
+| Cache em memória por TTL | **SUBSTITUIR (não existia)** | módulo novo `Back_end/src/lib/analytics/cache.ts` — `Map`+timestamp, sem Redis; não havia utilitário de cache genérico no projeto para reaproveitar |
+| Contrato de provedor plugável (ex. `ConectorEmpresas` do Prospect AI) | **PADRÃO SEGUIDO, não reaproveitado literalmente** | `AnalyticsProvider` (`Back_end/src/lib/analytics/types.ts`) segue o mesmo espírito de `ConectorEmpresas`, mas é uma interface nova — os contratos não são intercambiáveis (um coleta empresas, o outro consulta métricas de site) |
 | Isolamento de serviço sibling (sem porta pública, credencial própria) | **PADRÃO SEGUIDO** | mesma forma de `wpp-gateway`/`prospect-scraper-worker` — replicada na proposta de Docker abaixo, não aplicada |
 
 Não foi encontrado nenhum tracking de site de cliente, nenhum SDK de
@@ -99,7 +99,7 @@ LeadForge é exposta ao Umami.
 ## Fase 3/4 — O que foi implementado
 
 ```
-src/lib/analytics/
+Back_end/src/lib/analytics/
   types.ts        — AnalyticsProvider (contrato), AnalyticsSummary,
                      AnalyticsMetricRow, AnalyticsProviderUnavailableError
   umami-provider.ts — UmamiAnalyticsProvider (login+cache de token, timeout
@@ -115,7 +115,7 @@ src/lib/analytics/
 src/app/api/painel/campanhas/analytics/route.ts
   GET ?clientId&startDate&endDate — dashboard do período
 
-src/components/panel/campanhas/AnalyticsView.tsx
+Front_End/src/components/panel/campanhas/AnalyticsView.tsx
   6ª aba de Tráfego — resumo, série, páginas, referrers, UTM, dispositivos,
   navegadores/SO, países, eventos. Sem site vinculado: aponta pra aba
   "Integrações" do cliente (reaproveitada, não duplicada — ver Fase 0).
@@ -126,10 +126,10 @@ oferece **Testar conexão**. Esse teste usa somente o website id já persistido 
 
 Alterações em arquivos existentes (todas aditivas):
   database/schema.prisma          — +1 valor no enum IntegrationPlatform (UMAMI)
-  src/lib/integracoes/{types,validation}.ts — UMAMI na lista de plataformas
-  src/components/panel/clientes/integracoes/IntegracoesTab.tsx — ícone UMAMI
-  src/lib/campanhas/monitoramento.ts — PLATFORM_LABELS.UMAMI
-  src/components/panel/campanhas/CampanhasView.tsx — 6ª tab "Analytics"
+  Back_end/src/lib/integracoes/{types,validation}.ts — UMAMI na lista de plataformas
+  Front_End/src/components/panel/clientes/integracoes/IntegracoesTab.tsx — ícone UMAMI
+  Back_end/src/lib/campanhas/monitoramento.ts — PLATFORM_LABELS.UMAMI
+  Front_End/src/components/panel/campanhas/CampanhasView.tsx — 6ª tab "Analytics"
   env.example — UMAMI_BASE_URL/UMAMI_USERNAME/UMAMI_PASSWORD documentadas
 ```
 
@@ -193,7 +193,7 @@ mecanismo, para não duplicar.
 
 Esta fundação **não implementa atribuição** (Ads → visita → sessão →
 evento → lead → CRM → negócio → receita). Os números de Ads
-(`src/lib/campanhas/kpis.ts`) e os números de Analytics (Umami) aparecem em
+(`Back_end/src/lib/campanhas/kpis.ts`) e os números de Analytics (Umami) aparecem em
 seções visualmente separadas do dashboard, cada um rotulado com a própria
 fonte — nunca somados ou cruzados automaticamente. Qualquer atribuição
 futura precisa ser explicitamente rotulada como observada, atribuída,
@@ -298,7 +298,7 @@ referência (`v3.3.1`) e o copyright, por transparência.
 
 ## Testes
 
-`src/lib/analytics/`: `umami-provider.test.ts` (12 casos — config ausente,
+`Back_end/src/lib/analytics/`: `umami-provider.test.ts` (12 casos — config ausente,
 cálculo de taxas com e sem divisão por zero, reautenticação sob 401, erro
 HTTP sem vazar corpo, timeout/erro de rede, série de pageviews, eventos,
 health-check), `cache.test.ts` (4 casos — TTL, chaves isoladas, erro não

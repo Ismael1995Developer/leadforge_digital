@@ -1,60 +1,63 @@
 # Arquitetura de pastas — LeadForge
 
-Mapa das seis áreas do repositório e do que mora em cada uma. Complementa
+Mapa das áreas do repositório e do que mora em cada uma. Complementa
 `docs/architecture.md` (que descreve as camadas do código) e é a referência
 para decidir **onde** colocar algo novo.
 
-## As seis áreas
+## As áreas
 
-| Pasta | O que é | Estado |
-| --- | --- | --- |
-| `Back_end/` | Serviços independentes do app: `gateway/` (WhatsApp) e `workers/` (scraper do Google Maps) | **Movido** |
-| `database/` | Schema Prisma, migrations, seeds e SQL operacional (`sql/`) | **Movido** (era `prisma/` e `scripts/sql/`) |
-| `infra/` | Docker de produção: `docker/Dockerfile`, `entrypoint*.sh`, `docker-compose.yml` | **Movido** (era `docker/`) |
-| `cybersecurity/` | Mapa dos controles de segurança e checklist de revisão | **Documentação** — o código não se moveu |
-| `Front_End/` | Sistema (painel autenticado) | **Mapa** — o código continua em `src/` |
-| `WebSite/` | Site público, landing pages, páginas por token | **Mapa** — o código continua em `src/` |
+| Pasta | O que é |
+| --- | --- |
+| `Back_end/src/lib/` | Regra de negócio: um módulo por domínio (`repository.ts`, `types.ts`, `validation.ts`, `status.ts`) |
+| `Back_end/gateway/`, `Back_end/workers/` | Serviços independentes: gateway de WhatsApp e scraper do Google Maps |
+| `Front_End/src/` | Sistema: componentes do painel (`components/panel`, `ui`, `tickets`, `forms`, `propostas`) e `hooks/` |
+| `WebSite/src/` | Site público: `components/` (sections, public, plataforma, layout, shared, templates, pagamentos, portfolio-demos, diagnostico, ferramentas), `content/` e `features/` |
+| `database/` | Schema Prisma, migrations, seeds e SQL operacional (`sql/`) |
+| `infra/` | Docker de produção: `docker/Dockerfile`, `entrypoint*.sh`, `docker-compose.yml` |
+| `cybersecurity/` | Mapa dos controles de segurança e checklist de revisão (sem código: os controles ficam junto da camada que protegem) |
 
-## Por que `src/` não foi dividido nesta etapa
+## O que continua em `src/`
 
-O backend, o painel e o site público são **um único app Next.js**. O Next exige
-`app/` dentro do projeto que ele roda, e `src/lib` (cerca de 90 módulos) é
-importado por todo lado via `@/lib/...`. Dividir `src/` em três pastas exige
-reescrever o alias `@/*` e mexer em `tsconfig`, Vitest, ESLint, Makefile, Docker e
-CI de uma vez. Isso fica para uma etapa própria, depois desta estar mergeada.
+O backend, o painel e o site público são **um único app Next.js**, e o Next exige
+`app/` dentro de `src/`. Por isso `src/` mantém só o que o framework ou todas as
+áreas compartilham:
 
-## Onde está cada coisa hoje (dentro de `src/`)
+- `src/app/**` — páginas e rotas HTTP (`api/**`, cada rota atrás de um guard:
+  `requireAuth`, `requireAdmin`, `requireMachineAuth`). Páginas do painel em
+  `(panel)/dashboard`; páginas públicas e por token (`proposta`, `contrato`,
+  `cobranca`, `pagamento`, `aprovar-planejamento`, `abrir-chamado`, `chamados`) fora dele.
+- `src/auth.ts`, `src/auth.config.ts`, `src/middleware.ts`, `src/instrumentation.ts`
+  (o Next procura `middleware` e `instrumentation` na raiz de `src/`).
+- `src/utils`, `src/types`, `src/data`, `src/styles`, `src/assets`.
 
-### Backend (regra de negócio e HTTP)
+## Aliases
 
-- `src/lib/<dominio>/` — `repository.ts`, `types.ts`, `validation.ts`, `status.ts`.
-- `src/app/api/**` — rotas HTTP, cada uma atrás de um guard
-  (`requireAuth`, `requireAdmin`, `requireMachineAuth`).
-- `src/auth.ts`, `src/auth.config.ts`, `src/middleware.ts`, `src/instrumentation.ts`.
-- `src/lib/agendador/` — cron e jobs.
+Cada área é importada pelo seu alias; `@/` continua apontando para `src/`.
 
-### Front_End (sistema)
+| Alias | Pasta |
+| --- | --- |
+| `@backend/*` | `Back_end/src/*` (ex.: `@backend/lib/propostas/repository`) |
+| `@frontend/*` | `Front_End/src/*` (ex.: `@frontend/components/ui/Button`) |
+| `@website/*` | `WebSite/src/*` (ex.: `@website/components/sections/FAQ`, `@website/content/home`) |
+| `@/*` | `src/*` (ex.: `@/utils/utils`, `@/auth`) |
 
-- `src/app/(panel)/dashboard/**` — páginas do painel.
-- `src/components/panel/**`, `src/components/ui/**`, `src/components/tickets/**`,
-  `src/components/plataforma/**`, `src/components/pagamentos/**`,
-  `src/components/layout/**`, `src/components/forms/**`.
-- `src/hooks/`, `src/features/`.
+Os aliases estão no `tsconfig.json` e nos dois `vitest*.config.ts`;
+`src/aliases.test.ts` falha se divergirem. Mesma área importa por caminho
+relativo; área diferente, pelo alias.
 
-### WebSite (público)
+Testes que varrem o projeto inteiro (travas estruturais) usam
+`SOURCE_ROOTS` de `test/source-roots.ts`. Uma raiz nova de código entra ali, senão
+a trava passa sem olhar para ela.
 
-- Páginas fora do painel: `src/app/page.tsx`, `servicos`, `sobre`, `portfolio`,
-  `contato`, `politicas`, `diagnostico`, `ferramentas`, `crm-whatsapp-ia-lp`,
-  `login`, `recuperar-senha`, `redefinir-senha`.
-- Páginas por token do cliente final: `proposta`, `contrato`, `cobranca`,
-  `pagamento`, `aprovar-planejamento`, `abrir-chamado`, `chamados`.
-- `src/components/sections/**`, `src/components/public/**`,
-  `src/components/portfolio-demos/**`, `src/content/**`, `src/app/sitemap.ts`,
-  `src/app/robots.ts`.
+## Onde colocar algo novo
 
-> As páginas por token são tela do **sistema** vista pelo cliente. Ficam em
-> `WebSite/` por serem públicas, mas usam o backend e as regras financeiras do
-> servidor como qualquer outra rota.
+- Regra de negócio, repository, validação Zod, cálculo → `Back_end/src/lib/<dominio>/`
+- Rota HTTP → `src/app/api/**`, com guard explícito
+- Tela do painel → `src/app/(panel)/dashboard/**` + componente em `Front_End/src/components/panel/`
+- Página pública ou do cliente por token → `src/app/**` + componente em `WebSite/src/components/`
+- Texto e dados do site → `WebSite/src/content/`
+- Tabela, migration, seed → `database/`
+- Dockerfile, entrypoint, compose de produção → `infra/`
 
 ## Fora das áreas
 
@@ -66,24 +69,14 @@ propósito**: o Compose deriva o nome do projeto da pasta do arquivo, e mover o
 arquivo faria o volume do Postgres de desenvolvimento (que tem dados reais)
 aparecer vazio.
 
-## Etapas
+## Histórico
 
-1. **Concluída:** `database/`, `infra/` e `Back_end/` (gateway, workers) fora do app,
-   com `package.json`, Makefile, Dockerfile, CI, ESLint, Prettier e docs ajustados.
-2. **Concluída:** aliases no `tsconfig.json` e nos dois `vitest*.config.ts`, sem
-   mover arquivos nem reescrever os ~5.600 imports `@/...` existentes (que
-   continuam válidos). Código novo já pode usar:
-
-   | Alias | Aponta hoje para |
-   | --- | --- |
-   | `@backend/*` | `src/lib/*` |
-   | `@frontend/*` | `src/components/*` |
-   | `@website/*` | `src/components/sections/*` (o site público também usa `public/` e `portfolio-demos/`, que seguem por `@frontend/public/*` até a etapa 3) |
-
-   `src/aliases.test.ts` garante que cada alias resolve para o mesmo módulo que
-   `@/...`. Na etapa 3, só o alvo do alias muda.
-3. **Próxima:** mover `src/lib` para `Back_end/` e as telas para `Front_End/` e
-   `WebSite/`, um domínio por PR.
-4. **Opcional:** monorepo com workspaces, se a separação física total for desejada.
+1. `database/`, `infra/` e `Back_end/` (gateway, workers) fora do app (PR #439).
+2. Aliases de área no `tsconfig` e no Vitest (PR #439).
+3. `src/lib`, `src/components`, `src/hooks`, `src/features` e `src/content` movidos
+   para `Back_end/src`, `Front_End/src` e `WebSite/src`, com os ~7.000 imports
+   reescritos por resolução de caminho (não por busca e troca de texto).
+4. **Opcional, futuro:** monorepo com workspaces, se a separação física total
+   (cada área com seu próprio `package.json` e build) for desejada.
 5. **Agentes:** regras por área em `.claude/` e `.agents/` (um `CLAUDE.md` curto por
-   pasta), depois que as etapas 2 e 3 estabilizarem os caminhos.
+   pasta).

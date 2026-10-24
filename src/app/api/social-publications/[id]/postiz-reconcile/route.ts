@@ -5,12 +5,12 @@
  * publicação não existe. Ver postiz-reconcile.ts.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { reconcilePostizOutcome } from "@/lib/social-publications/postiz-reconcile";
-import { PostizProviderError } from "@/lib/social-publications/postiz-provider";
+import { handleApiError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { reconcilePostizOutcome } from "@backend/lib/social-publications/postiz-reconcile";
+import { PostizProviderError } from "@backend/lib/social-publications/postiz-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

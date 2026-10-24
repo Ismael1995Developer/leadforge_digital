@@ -9,16 +9,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/whatsapp/flows/repository", () => ({
+vi.mock("@backend/lib/whatsapp/flows/repository", () => ({
   advanceDueInstances: vi.fn(),
   cancelFlowInstanceOnPausedSend: vi.fn().mockResolvedValue(undefined),
   rescheduleFailedFlowStep: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/whatsapp/gateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/whatsapp/gateway")>()),
+vi.mock("@backend/lib/whatsapp/gateway", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@backend/lib/whatsapp/gateway")>()),
   gwJson: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logWarn: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -27,9 +27,9 @@ import {
   cancelFlowInstanceOnPausedSend,
   rescheduleFailedFlowStep,
   type FlowSendJob,
-} from "@/lib/whatsapp/flows/repository";
-import { GatewayError, gwJson } from "@/lib/whatsapp/gateway";
-import { logWarn } from "@/lib/observability/logger";
+} from "@backend/lib/whatsapp/flows/repository";
+import { GatewayError, gwJson } from "@backend/lib/whatsapp/gateway";
+import { logWarn } from "@backend/lib/observability/logger";
 import { POST } from "./route";
 
 const advanceMock = vi.mocked(advanceDueInstances);

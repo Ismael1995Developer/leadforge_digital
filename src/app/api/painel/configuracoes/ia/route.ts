@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { prisma } from "@/lib/prisma";
+import { handleApiError } from "@backend/lib/api";
+import { prisma } from "@backend/lib/prisma";
 import {
   isAiAutoReplyGloballyEnabled,
   isAiGloballyEnabled,
-} from "@/lib/ai/policy";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/ai/policy";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

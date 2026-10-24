@@ -1,5 +1,5 @@
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { ObservabilidadeView } from "@/components/panel/configuracoes/observabilidade/ObservabilidadeView";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { ObservabilidadeView } from "@frontend/components/panel/configuracoes/observabilidade/ObservabilidadeView";
 
 export const dynamic = "force-dynamic";
 

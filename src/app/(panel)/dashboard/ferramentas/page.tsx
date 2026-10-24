@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { FerramentasPanel } from "@/components/panel/ferramentas/FerramentasPanel";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { FerramentasPanel } from "@frontend/components/panel/ferramentas/FerramentasPanel";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

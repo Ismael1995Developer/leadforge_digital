@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { createResetToken } from "@/lib/auth/reset";
-import { sendEmail } from "@/lib/email";
-import { rateLimit } from "@/lib/rate-limit";
-import { getClientIp } from "@/lib/api";
+import { prisma } from "@backend/lib/prisma";
+import { createResetToken } from "@backend/lib/auth/reset";
+import { sendEmail } from "@backend/lib/email";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { getClientIp } from "@backend/lib/api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

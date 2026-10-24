@@ -68,7 +68,7 @@ O sistema de e-mail já está integrado ao formulário de contato (`/personal/co
 
 ## 🚀 Uso Programático
 
-Veja o arquivo `src/lib/email/README.md` para exemplos de uso programático da biblioteca de e-mail.
+Veja o arquivo `Back_end/src/lib/email/README.md` para exemplos de uso programático da biblioteca de e-mail.
 
 ## ⚠️ Importante
 

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { AtendimentoRegionalTemplate } from "@/components/templates/AtendimentoRegionalTemplate";
+import { AtendimentoRegionalTemplate } from "@website/components/templates/AtendimentoRegionalTemplate";
 import {
   ATENDIMENTO_PATH,
   ESTADOS_ATENDIDOS,
@@ -9,8 +9,8 @@ import {
   metadataRegional,
   pathCidade,
   pathEstado,
-} from "@/content/atendimento";
-import { EMPRESA, servicoSchema } from "@/lib/site";
+} from "@website/content/atendimento";
+import { EMPRESA, servicoSchema } from "@backend/lib/site";
 
 type Params = { params: Promise<{ uf: string; cidade: string }> };
 

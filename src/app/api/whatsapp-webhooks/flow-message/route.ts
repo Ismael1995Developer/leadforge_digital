@@ -12,19 +12,19 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   GatewayError,
   gwJson,
   isSendPausedError,
-} from "@/lib/whatsapp/gateway";
+} from "@backend/lib/whatsapp/gateway";
 import {
   cancelFlowInstanceOnPausedSend,
   rescheduleFailedFlowStep,
   startInstanceIfNeeded,
-} from "@/lib/whatsapp/flows/repository";
-import { logWarn } from "@/lib/observability/logger";
-import type { WaMessage } from "@/lib/whatsapp/types";
+} from "@backend/lib/whatsapp/flows/repository";
+import { logWarn } from "@backend/lib/observability/logger";
+import type { WaMessage } from "@backend/lib/whatsapp/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

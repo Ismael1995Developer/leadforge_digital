@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   updateChecklistTemplate,
   softDeleteChecklistTemplate,
-} from "@/lib/checklist-templates/repository";
-import { updateChecklistTemplateSchema } from "@/lib/checklist-templates/validation";
+} from "@backend/lib/checklist-templates/repository";
+import { updateChecklistTemplateSchema } from "@backend/lib/checklist-templates/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

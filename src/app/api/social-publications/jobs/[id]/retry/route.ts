@@ -4,16 +4,16 @@
  * orçamento novo — ver plano) e redispara pro n8n.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { retryJob } from "@/lib/social-publications/repository";
+import { handleApiError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { retryJob } from "@backend/lib/social-publications/repository";
 import {
   resolveProviderForJob,
   retryPostizTextNow,
-} from "@/lib/social-publications/postiz-publish";
-import { PostizProviderError } from "@/lib/social-publications/postiz-provider";
+} from "@backend/lib/social-publications/postiz-publish";
+import { PostizProviderError } from "@backend/lib/social-publications/postiz-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

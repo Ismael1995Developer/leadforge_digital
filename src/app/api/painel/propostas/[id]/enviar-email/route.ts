@@ -14,10 +14,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { sendProposalByEmail } from "@/lib/propostas/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { sendProposalByEmail } from "@backend/lib/propostas/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

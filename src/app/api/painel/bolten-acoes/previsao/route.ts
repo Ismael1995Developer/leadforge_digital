@@ -10,11 +10,11 @@
  */
 
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAdmin } from "@/lib/auth-guard";
-import { previewBoltenActionRollout } from "@/lib/bolten-acoes/rollout";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { handleApiError } from "@backend/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { previewBoltenActionRollout } from "@backend/lib/bolten-acoes/rollout";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

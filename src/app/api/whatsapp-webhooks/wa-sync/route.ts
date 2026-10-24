@@ -5,10 +5,10 @@
  * (server-to-server), protegido por segredo compartilhado (header
  * `x-wpp-sync-secret`).
  *
- * Grava no Postgres (ver src/lib/whatsapp/sync/repository.ts) — o espelho
+ * Grava no Postgres (ver Back_end/src/lib/whatsapp/sync/repository.ts) — o espelho
  * durável que substitui o limite de 100 msgs/conversa do cache local do
  * gateway (Back_end/gateway/src/store.ts). Também alimenta a camada de atendimento
- * (fila/status/ausência — ver src/lib/whatsapp/inbox/repository.ts), já que
+ * (fila/status/ausência — ver Back_end/src/lib/whatsapp/inbox/repository.ts), já que
  * este webhook é o único ponto por onde toda mensagem/chat passa.
  *
  * Sem WPP_SYNC_WEBHOOK_SECRET configurado o endpoint fica desligado (503) —
@@ -16,21 +16,21 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   RECENT_INBOUND_WINDOW_MS,
   releaseAwayReply,
   touchInboxOnChat,
   touchInboxOnMessage,
   type WaAwayReplyJob,
-} from "@/lib/whatsapp/inbox/repository";
-import { logWarn } from "@/lib/observability/logger";
-import { ingestSyncBatch } from "@/lib/whatsapp/sync/repository";
-import type { WaSyncBatch } from "@/lib/whatsapp/sync/types";
-import type { WaMessage } from "@/lib/whatsapp/types";
-import { isSpaceId } from "@/lib/spaces/config";
-import { getWhatsAppProvider } from "@/lib/channels/registry";
-import { resolveTenantIdForChannelAccount } from "@/lib/tenant/context";
+} from "@backend/lib/whatsapp/inbox/repository";
+import { logWarn } from "@backend/lib/observability/logger";
+import { ingestSyncBatch } from "@backend/lib/whatsapp/sync/repository";
+import type { WaSyncBatch } from "@backend/lib/whatsapp/sync/types";
+import type { WaMessage } from "@backend/lib/whatsapp/types";
+import { isSpaceId } from "@backend/lib/spaces/config";
+import { getWhatsAppProvider } from "@backend/lib/channels/registry";
+import { resolveTenantIdForChannelAccount } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

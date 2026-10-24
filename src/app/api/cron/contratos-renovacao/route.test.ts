@@ -1,19 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/contratos/repository", () => ({
+vi.mock("@backend/lib/contratos/repository", () => ({
   listContractsDueForRenewal: vi.fn(),
   renewContract: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logError: vi.fn(),
 }));
 
 import {
   listContractsDueForRenewal,
   renewContract,
-} from "@/lib/contratos/repository";
-import { logError } from "@/lib/observability/logger";
+} from "@backend/lib/contratos/repository";
+import { logError } from "@backend/lib/observability/logger";
 import { POST } from "./route";
 
 const CRON_SECRET = "segredo-de-teste-nao-real";

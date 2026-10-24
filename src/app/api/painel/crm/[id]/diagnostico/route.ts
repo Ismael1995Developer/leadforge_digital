@@ -7,13 +7,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   getDealCommercialDiagnosis,
   saveDealCommercialDiagnosis,
-} from "@/lib/crm/repository";
-import { commercialDiagnosisPatchSchema } from "@/lib/crm/commercial-diagnosis";
+} from "@backend/lib/crm/repository";
+import { commercialDiagnosisPatchSchema } from "@backend/lib/crm/commercial-diagnosis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

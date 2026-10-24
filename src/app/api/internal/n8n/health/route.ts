@@ -17,8 +17,8 @@
  * faltou, se a chave estava errada ou se o tamanho bateu.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { APP_VERSION } from "@/lib/app-version";
-import { verifyN8nApiKey } from "@/lib/security/n8n-auth";
+import { APP_VERSION } from "@backend/lib/app-version";
+import { verifyN8nApiKey } from "@backend/lib/security/n8n-auth";
 
 // timingSafeEqual exige o runtime Node (não roda no Edge).
 export const runtime = "nodejs";

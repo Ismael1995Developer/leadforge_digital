@@ -1,20 +1,20 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ProposalResponse } from "@/components/public/propostas/ProposalResponse";
-import { ProposalPreparing } from "@/components/public/propostas/ProposalPreparing";
+import { ProposalResponse } from "@website/components/public/propostas/ProposalResponse";
+import { ProposalPreparing } from "@website/components/public/propostas/ProposalPreparing";
 import {
   getProposalByShareToken,
   markSentByShareTokenDetailed,
   markViewedByShareToken,
   markExpiredIfPastDue,
-} from "@/lib/propostas/repository";
-import { getCompanyInfo } from "@/lib/empresa/repository";
+} from "@backend/lib/propostas/repository";
+import { getCompanyInfo } from "@backend/lib/empresa/repository";
 import {
   initialChargeRepairNeeded,
   resolveProposalNextStep,
-} from "@/lib/propostas/initial-charge-invoice";
-import { getStrategicClients } from "@/lib/clientes/repository";
-import { getClientLogoForEmbedding } from "@/lib/marca/client-brand";
+} from "@backend/lib/propostas/initial-charge-invoice";
+import { getStrategicClients } from "@backend/lib/clientes/repository";
+import { getClientLogoForEmbedding } from "@backend/lib/marca/client-brand";
 
 export const dynamic = "force-dynamic";
 

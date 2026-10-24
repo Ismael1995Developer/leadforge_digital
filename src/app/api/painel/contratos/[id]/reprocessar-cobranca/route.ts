@@ -13,11 +13,15 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { BadRequestError, NotFoundError, handleApiError } from "@/lib/api";
-import { getContract } from "@/lib/contratos/repository";
-import { syncInvoicesForSignedContract } from "@/lib/propostas/repository";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireAuth } from "@backend/lib/auth-guard";
+import {
+  BadRequestError,
+  NotFoundError,
+  handleApiError,
+} from "@backend/lib/api";
+import { getContract } from "@backend/lib/contratos/repository";
+import { syncInvoicesForSignedContract } from "@backend/lib/propostas/repository";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

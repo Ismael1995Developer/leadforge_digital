@@ -4,8 +4,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runEmailBusinessHoursSweep } from "@/lib/email/business-hours-sweep";
+import { handleApiError } from "@backend/lib/api";
+import { runEmailBusinessHoursSweep } from "@backend/lib/email/business-hours-sweep";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

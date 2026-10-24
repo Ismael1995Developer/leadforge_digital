@@ -29,24 +29,31 @@ import { randomUUID } from "crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return {
     ...actual,
     getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
     getActiveSpace: vi.fn().mockResolvedValue({ id: "marketing" }),
   };
 });
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
 
-import { prisma } from "@/lib/prisma";
-import type { SpaceId } from "@/lib/spaces/config";
-import { getSchedule, upsertSchedule } from "@/lib/usuarios/repository";
-import { defaultSchedule, DEFAULT_TIMEZONE } from "@/lib/usuarios/schedule";
-import type { ScheduleInput } from "@/lib/usuarios/validation";
-import { startTimerSession, stopTimerSession } from "@/lib/tarefas/repository";
+import { prisma } from "@backend/lib/prisma";
+import type { SpaceId } from "@backend/lib/spaces/config";
+import { getSchedule, upsertSchedule } from "@backend/lib/usuarios/repository";
+import {
+  defaultSchedule,
+  DEFAULT_TIMEZONE,
+} from "@backend/lib/usuarios/schedule";
+import type { ScheduleInput } from "@backend/lib/usuarios/validation";
+import {
+  startTimerSession,
+  stopTimerSession,
+} from "@backend/lib/tarefas/repository";
 import { backfillFase1 } from "./backfill-workschedule-space-fase1";
 import { backfillFase2 } from "./backfill-workschedule-space-fase2";
 

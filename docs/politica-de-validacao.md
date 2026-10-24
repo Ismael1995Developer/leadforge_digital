@@ -107,13 +107,13 @@ inclusive Markdown.
 ## SMTP e testes de segurança
 
 **Nenhum teste alcança e-mail real** (incidente de 2026-09-21). A trava
-fail-closed está em `test/guard-smtp.ts` e `src/lib/email/smtp-guard.ts`.
+fail-closed está em `test/guard-smtp.ts` e `Back_end/src/lib/email/smtp-guard.ts`.
 
 Antes de qualquer suíte ampla — `make check`, `make ship`, `npm test`,
 `npm run test:gate`, `vitest` sem filtro ou um lote de arquivos de integração —
 comprove a trava (cerca de 2 s, sem banco):
 
-    npx vitest run test/guard-smtp.test.ts src/lib/email/smtp-guard.test.ts src/lib/email/sender.reset-modules.test.ts
+    npx vitest run test/guard-smtp.test.ts Back_end/src/lib/email/smtp-guard.test.ts Back_end/src/lib/email/sender.reset-modules.test.ts
 
 Se falhar, **não rode a suíte ampla**: corrija a trava primeiro.
 

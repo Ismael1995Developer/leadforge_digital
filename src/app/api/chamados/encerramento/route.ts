@@ -9,14 +9,14 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { closureResponseSchema } from "@/lib/tickets/validation";
-import { respondToClosure } from "@/lib/tickets/closure-repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { closureResponseSchema } from "@backend/lib/tickets/validation";
+import { respondToClosure } from "@backend/lib/tickets/closure-repository";
 import {
   notifyClosureContested,
   sendClosureCompletedEmail,
-} from "@/lib/tickets/closure-notify";
+} from "@backend/lib/tickets/closure-notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

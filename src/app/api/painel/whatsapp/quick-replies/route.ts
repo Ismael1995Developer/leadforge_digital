@@ -9,17 +9,17 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { ForbiddenError, handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { isSpaceId } from "@/lib/spaces/config";
-import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { ForbiddenError, handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { isSpaceId } from "@backend/lib/spaces/config";
+import { getAllowedWhatsAppSpaceIds } from "@backend/lib/whatsapp/guard";
 import {
   createQuickReply,
   listQuickReplies,
-} from "@/lib/whatsapp/quick-replies/repository";
-import { createQuickReplySchema } from "@/lib/whatsapp/quick-replies/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/whatsapp/quick-replies/repository";
+import { createQuickReplySchema } from "@backend/lib/whatsapp/quick-replies/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

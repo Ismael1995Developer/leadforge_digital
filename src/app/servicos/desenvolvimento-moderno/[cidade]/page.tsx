@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ServicoLocalTemplate } from "@/components/templates/ServicoLocalTemplate";
+import { ServicoLocalTemplate } from "@website/components/templates/ServicoLocalTemplate";
 import {
   encontrarPaginaServicoLocal,
   metadataServicoLocal,
   paginasDoServico,
-} from "@/content/litoral-norte";
+} from "@website/content/litoral-norte";
 
 /** Criação de sites e landing pages numa localidade do Litoral Norte gaúcho. */
 

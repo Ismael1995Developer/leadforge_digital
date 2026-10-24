@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { setLaborCostRate } from "@/lib/jornada/finance/repository";
-import { setLaborCostRateSchema } from "@/lib/jornada/finance/validation";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { setLaborCostRate } from "@backend/lib/jornada/finance/repository";
+import { setLaborCostRateSchema } from "@backend/lib/jornada/finance/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

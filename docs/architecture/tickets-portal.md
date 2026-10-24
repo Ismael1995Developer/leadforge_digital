@@ -1,7 +1,7 @@
 # Portal público de chamados (MyFamily)
 
 O mesmo formulário/fluxo atende todos os espaços; o que muda por espaço é só a
-config (`src/lib/tickets/form-config.ts`). Marketing, Solar e MyFamily estão
+config (`Back_end/src/lib/tickets/form-config.ts`). Marketing, Solar e MyFamily estão
 habilitados dentro do mesmo tenant `leadforge`, com isolamento por `space`.
 
 > **Escopo desta fase: single-tenant, dono `leadforge`.** O portal decide o dono
@@ -69,7 +69,7 @@ key (a PÚBLICA — a secreta nunca sai do servidor).
 
 ### Rate limit é por instância — decisão, não esquecimento
 
-`src/lib/rate-limit.ts` é um `Map` em memória: não sobrevive a restart nem se
+`Back_end/src/lib/rate-limit.ts` é um `Map` em memória: não sobrevive a restart nem se
 soma entre réplicas. Fica assim de propósito — a aplicação não usa Redis em
 lugar nenhum, e introduzir um só por esta rota custaria mais (infra, modo de
 falha, deploy) do que resolve. Quem carrega o peso anti-abuso aqui é o
@@ -80,7 +80,7 @@ anotado como hardening para quando a aplicação rodar multi-instância de fato.
 
 Nome, assunto e descrição vêm de formulário público e são abertos por quem
 triage, num cliente que renderiza HTML. Tudo passa por `esc()` em
-`src/lib/tickets/email.ts` — escapado, nunca removido: apagar esconderia do
+`Back_end/src/lib/tickets/email.ts` — escapado, nunca removido: apagar esconderia do
 atendente o que a pessoa escreveu. Coberto por `email.test.ts`.
 
 ## Ticket → Task
@@ -92,7 +92,7 @@ falhar, o Ticket não é persistido. Chamados legados ganham a sua por
 A Task **nunca** copia PII do solicitante — quem precisa desses dados abre o
 chamado. No Kanban ela se identifica por um badge **CHAMADO** + o código
 (`MF-0001`), e o prefixo `[TICKET MF-0001]` sai do título exibido para não
-repetir. A convenção do título mora em `src/lib/tickets/task-title.ts`, um
+repetir. A convenção do título mora em `Back_end/src/lib/tickets/task-title.ts`, um
 lugar só, porque o card é client component e não pode importar o repositório.
 
 `Task.ticketId` é **soft-FK** (sem `@relation`, decisão explícita do schema,

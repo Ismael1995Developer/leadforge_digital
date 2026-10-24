@@ -9,12 +9,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { BILLING_SPACES } from "@/lib/cobranca";
+import { handleApiError } from "@backend/lib/api";
+import { BILLING_SPACES } from "@backend/lib/cobranca";
 import {
   runCustomerLifecycleCycle,
   type LifecycleCycleResult,
-} from "@/lib/ciclo-vida/repository";
+} from "@backend/lib/ciclo-vida/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

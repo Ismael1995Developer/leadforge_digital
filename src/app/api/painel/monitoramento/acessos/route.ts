@@ -7,10 +7,10 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import type { UserAccessKind } from "@prisma/client";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { listAccessEvents } from "@/lib/monitoramento/access";
-import { parsePage, parseRange } from "@/lib/monitoramento/validation";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { listAccessEvents } from "@backend/lib/monitoramento/access";
+import { parsePage, parseRange } from "@backend/lib/monitoramento/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

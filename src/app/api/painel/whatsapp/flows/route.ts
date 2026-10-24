@@ -9,13 +9,13 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { ForbiddenError, handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { isSpaceId } from "@/lib/spaces/config";
-import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
-import { createFlow, listFlows } from "@/lib/whatsapp/flows/repository";
-import { createFlowSchema } from "@/lib/whatsapp/flows/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { ForbiddenError, handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { isSpaceId } from "@backend/lib/spaces/config";
+import { getAllowedWhatsAppSpaceIds } from "@backend/lib/whatsapp/guard";
+import { createFlow, listFlows } from "@backend/lib/whatsapp/flows/repository";
+import { createFlowSchema } from "@backend/lib/whatsapp/flows/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

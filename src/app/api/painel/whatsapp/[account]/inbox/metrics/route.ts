@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { getInboxMetrics } from "@/lib/whatsapp/inbox/metrics";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { getInboxMetrics } from "@backend/lib/whatsapp/inbox/metrics";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -21,7 +21,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { pathToFileURL } from "url";
-import { SPACE_IDS, isSpaceId, type SpaceId } from "../src/lib/spaces/config";
+import { SPACE_IDS, isSpaceId, type SpaceId } from "@backend/lib/spaces/config";
 
 const prisma = new PrismaClient();
 

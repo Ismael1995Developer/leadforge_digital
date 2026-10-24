@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { listUsers, createUser } from "@/lib/usuarios/repository";
-import { createUserSchema } from "@/lib/usuarios/validation";
-import { replaceUserSpaceRoles } from "@/lib/vinculos/repository";
-import { userSpaceRolesSchema } from "@/lib/vinculos/validation";
+import { handleApiError } from "@backend/lib/api";
+import { listUsers, createUser } from "@backend/lib/usuarios/repository";
+import { createUserSchema } from "@backend/lib/usuarios/validation";
+import { replaceUserSpaceRoles } from "@backend/lib/vinculos/repository";
+import { userSpaceRolesSchema } from "@backend/lib/vinculos/validation";
 import {
   requireAdminScope,
   requireOwnerScope,
-} from "@/lib/usuarios/tenant-scope";
+} from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

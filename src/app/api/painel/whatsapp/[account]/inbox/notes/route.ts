@@ -1,9 +1,9 @@
 /** POST /api/painel/whatsapp/[account]/inbox/notes?jid= */
 
 import type { NextRequest } from "next/server";
-import { BadRequestError } from "@/lib/api";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { addInboxNote } from "@/lib/whatsapp/inbox/repository";
+import { BadRequestError } from "@backend/lib/api";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { addInboxNote } from "@backend/lib/whatsapp/inbox/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

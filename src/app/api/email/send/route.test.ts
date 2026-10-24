@@ -10,19 +10,19 @@
  * usuário+IP: nunca mais utilizáveis anonimamente, nem por um colaborador
  * comum, como relay de SMTP.
  *
- * SMTP é mockado (`@/lib/email`) — nenhum e-mail real é disparado.
+ * SMTP é mockado (`@backend/lib/email`) — nenhum e-mail real é disparado.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
-import { UnauthorizedError, ForbiddenError } from "@/lib/api-errors";
+import { UnauthorizedError, ForbiddenError } from "@backend/lib/api-errors";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAdmin: vi.fn(),
 }));
-vi.mock("@/lib/rate-limit", () => ({
+vi.mock("@backend/lib/rate-limit", () => ({
   rateLimit: vi.fn(() => ({ ok: true, retryAfterSeconds: 0 })),
 }));
-vi.mock("@/lib/email", () => ({
+vi.mock("@backend/lib/email", () => ({
   sendEmail: vi.fn(),
   emailTemplates: {
     contactForm: vi.fn(() => "<html>contactForm</html>"),
@@ -30,29 +30,31 @@ vi.mock("@/lib/email", () => ({
   },
   validateEmailConfig: vi.fn(() => ({ valid: true })),
 }));
-vi.mock("@/lib/env", () => ({ getEnvFileName: vi.fn(() => ".env.local") }));
-vi.mock("@/lib/tracking/metaCapi", () => ({
+vi.mock("@backend/lib/env", () => ({
+  getEnvFileName: vi.fn(() => ".env.local"),
+}));
+vi.mock("@backend/lib/tracking/metaCapi", () => ({
   sendMetaCapiLeadEvent: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/clientes/repository", () => ({
+vi.mock("@backend/lib/clientes/repository", () => ({
   findOrCreatePublicClient: vi.fn(),
 }));
-vi.mock("@/lib/crm/pipelines/repository", () => ({
+vi.mock("@backend/lib/crm/pipelines/repository", () => ({
   getDefaultPipeline: vi.fn(),
 }));
-vi.mock("@/lib/provaSocial/repository", () => ({
+vi.mock("@backend/lib/provaSocial/repository", () => ({
   getNotifyEmailOnContact: vi.fn().mockResolvedValue(false),
 }));
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@backend/lib/prisma", () => ({
   prisma: { deal: { create: vi.fn() } },
 }));
 
-import { requireAdmin } from "@/lib/auth-guard";
-import { rateLimit } from "@/lib/rate-limit";
-import { sendEmail } from "@/lib/email";
-import { findOrCreatePublicClient } from "@/lib/clientes/repository";
-import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
-import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { sendEmail } from "@backend/lib/email";
+import { findOrCreatePublicClient } from "@backend/lib/clientes/repository";
+import { getDefaultPipeline } from "@backend/lib/crm/pipelines/repository";
+import { prisma } from "@backend/lib/prisma";
 import { POST } from "./route";
 
 const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;

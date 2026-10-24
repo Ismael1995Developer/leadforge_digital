@@ -13,8 +13,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { reapStaleScrapeJobs } from "@/lib/prospect/scrape/repository";
+import { handleApiError } from "@backend/lib/api";
+import { reapStaleScrapeJobs } from "@backend/lib/prospect/scrape/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

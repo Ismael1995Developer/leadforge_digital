@@ -8,16 +8,16 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { requireEmailEventKey } from "@/lib/email/space-event-config";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { requireEmailEventKey } from "@backend/lib/email/space-event-config";
 import {
   clearSpaceEmailTemplateOverride,
   getSpaceEmailTemplateOverride,
   isTemplateOverrideSupported,
   saveSpaceEmailTemplateOverride,
-} from "@/lib/email/templates/space-template-override";
+} from "@backend/lib/email/templates/space-template-override";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

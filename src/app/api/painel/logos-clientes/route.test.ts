@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
-vi.mock("@/lib/clientLogos/repository", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({ requireAuth: vi.fn() }));
+vi.mock("@backend/lib/clientLogos/repository", () => ({
   listClientLogos: vi.fn(),
   createClientLogo: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
-import { UnauthorizedError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { createClientLogo } from "@/lib/clientLogos/repository";
+import { UnauthorizedError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { createClientLogo } from "@backend/lib/clientLogos/repository";
 import { POST } from "./route";
 
 beforeEach(() => vi.clearAllMocks());

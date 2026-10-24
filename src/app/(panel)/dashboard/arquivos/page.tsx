@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { ArquivosView } from "@/components/panel/arquivos/ArquivosView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { ArquivosView } from "@frontend/components/panel/arquivos/ArquivosView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

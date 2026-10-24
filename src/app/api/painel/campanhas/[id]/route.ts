@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getCampaign,
   updateCampaign,
   softDeleteCampaign,
-} from "@/lib/campanhas/repository";
-import { updateCampaignSchema } from "@/lib/campanhas/validation";
+} from "@backend/lib/campanhas/repository";
+import { updateCampaignSchema } from "@backend/lib/campanhas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

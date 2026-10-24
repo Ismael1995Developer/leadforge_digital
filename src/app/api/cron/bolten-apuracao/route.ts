@@ -9,10 +9,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { closePreviousCompetence } from "@/lib/external-addons/bolten-cost-accrual-repository";
-import { SPACE_IDS } from "@/lib/spaces/config";
-import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
+import { handleApiError } from "@backend/lib/api";
+import { closePreviousCompetence } from "@backend/lib/external-addons/bolten-cost-accrual-repository";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
+import { systemFinanceTenantId } from "@backend/lib/financeiro/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

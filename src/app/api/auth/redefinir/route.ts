@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { consumeResetToken } from "@/lib/auth/reset";
+import { prisma } from "@backend/lib/prisma";
+import { consumeResetToken } from "@backend/lib/auth/reset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

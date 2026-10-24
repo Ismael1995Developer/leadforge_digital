@@ -70,7 +70,7 @@ cenário montado (legado, revogado, dois tenants, sem dono, chamado órfão).
 
 Arquivos de produção (2):
 
-- `src/lib/usuarios/repository.ts` — `createUser(input, { tenantId })`: usuário e
+- `Back_end/src/lib/usuarios/repository.ts` — `createUser(input, { tenantId })`: usuário e
   `TenantMembership` na mesma `$transaction`. `tenantId` é obrigatório e sem
   padrão. Só INSERE: e-mail já cadastrado é 409, sem tocar no usuário existente
   nem nos vínculos dele.
@@ -92,7 +92,7 @@ Arquivos de produção (2):
 
 **Compatibilidade com o legado:** usuários sem vínculo continuam funcionando (o
 JWT cai no tenant padrão, e a exceção estreita de
-`src/lib/notificacoes/tenant.ts` segue intacta). `createUser` não toca em
+`Back_end/src/lib/notificacoes/tenant.ts` segue intacta). `createUser` não toca em
 nenhum vínculo existente. Um Master legado, sem vínculo, cria conta no tenant do
 contexto dele, provado como ativo.
 
@@ -100,7 +100,7 @@ contexto dele, provado como ativo.
 
 | Arquivo | O que prova |
 | --- | --- |
-| `src/lib/usuarios/repository.tenant.integration.test.ts` (10) | Vínculo no tenant certo e em nenhum outro; papel sempre `member`; conta desligada com vínculo ativo; **rollback real** (tenant inexistente e tenant vazio: o usuário não sobra); e-mail repetido é 409 e vínculo **revogado continua revogado**; legado intocado. |
+| `Back_end/src/lib/usuarios/repository.tenant.integration.test.ts` (10) | Vínculo no tenant certo e em nenhum outro; papel sempre `member`; conta desligada com vínculo ativo; **rollback real** (tenant inexistente e tenant vazio: o usuário não sobra); e-mail repetido é 409 e vínculo **revogado continua revogado**; legado intocado. |
 | `src/app/api/painel/usuarios/tenant.integration.test.ts` (18) | Dono de A cria em A e dono de B em B; `tenantId`, `membership` e `tenantRole` no corpo são ignorados; cookie de tenant é ignorado para quem não é Master; token que afirma tenant sem vínculo → 403; sem sessão 401, colaborador e admin não-dono 403; vínculo revogado → 403 e nada é reativado; **Master alternando A → B → A**, com cookie de tenant inativo, sem vínculo (legado) e com tenant do contexto inativo. |
 | `database/sql/*.test.ts` e `*.integration.test.ts` | O SQL do E0 e a proposta do M1, como descrito acima. |
 
@@ -128,7 +128,7 @@ defeito original.
   para não apagar a própria conta — nenhum dos dois olha o tenant do alvo
   (`src/app/api/painel/usuarios/[id]/route.ts:22,67`).
 - `getUser`, `updateUser` e `deleteUser` buscam por `id` puro, sem tenant
-  (`src/lib/usuarios/repository.ts:57,122,167`). `updateUser` grava
+  (`Back_end/src/lib/usuarios/repository.ts:57,122,167`). `updateUser` grava
   `data.password` (`:161`).
 - `GET /api/painel/usuarios` exige `requireAdmin()` (nem dono) e `listUsers()`
   devolve todos (`route.ts:17-18`, `repository.ts:35`).
@@ -148,7 +148,7 @@ padrão e negando só as operações sensíveis sobre ele.
   gerando legado. Anterior ao E1; decidir se o seed também vincula (só se não
   existir linha, para não restaurar revogado).
 - **Cookie de tenant inválido cai no tenant do Master, sem aviso**
-  (`src/lib/tenant/ownership.ts:107`). Para leitura é aceitável; para *criar*
+  (`Back_end/src/lib/tenant/ownership.ts:107`). Para leitura é aceitável; para *criar*
   conta, o Master que acha que está em B pode criar em A. O teste fixa só que
   o tenant inativo nunca recebe a conta.
 - **Criação de usuário pelo Master em outro tenant não é auditada**, embora
@@ -230,11 +230,11 @@ O que foi feito, no mínimo para esse escopo — o que é garantido e onde está
 
 | O quê | Arquivos |
 | --- | --- |
-| Guards dos Tickets e o dono como constante do servidor | `src/lib/tickets/scope.ts`; uma linha em cada rota de `api/painel/tickets/**` e `relatorios/tickets` |
-| Portal e trilha sem depender da sessão do visitante; link de aprovação só do dono | `src/lib/tickets/repository.ts` (4 pontos), `project-link-repository.ts` |
-| Gestão de usuários (F11) | `src/lib/usuarios/tenant-scope.ts`, `repository.ts`, rotas `api/painel/usuarios/**` |
+| Guards dos Tickets e o dono como constante do servidor | `Back_end/src/lib/tickets/scope.ts`; uma linha em cada rota de `api/painel/tickets/**` e `relatorios/tickets` |
+| Portal e trilha sem depender da sessão do visitante; link de aprovação só do dono | `Back_end/src/lib/tickets/repository.ts` (4 pontos), `project-link-repository.ts` |
+| Gestão de usuários (F11) | `Back_end/src/lib/usuarios/tenant-scope.ts`, `repository.ts`, rotas `api/painel/usuarios/**` |
 | Admin inicial com vínculo na mesma transação | `database/seed-admin.ts`, `database/seed.ts` |
-| `DEFAULT_TENANT_ID` vazio falha; único leitor | `src/lib/tenant/default.ts`, `src/auth.ts` |
+| `DEFAULT_TENANT_ID` vazio falha; único leitor | `Back_end/src/lib/tenant/default.ts`, `src/auth.ts` |
 
 **Legado.** Conta sem nenhuma linha de vínculo é preservada: opera os Tickets, aparece
 na lista do tenant padrão e tem a jornada operável. Operação sensível sobre ela

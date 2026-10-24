@@ -2,7 +2,7 @@
  * POST /api/cron/comercial-expiracao — rotina de expiração do fluxo comercial:
  * fecha propostas cuja validade (7 dias) venceu sem aceite e cancela contratos
  * que passaram das 48h sem assinatura, cancelando as cobranças pendentes
- * junto. Ver src/lib/comercial/expiracao.ts.
+ * junto. Ver Back_end/src/lib/comercial/expiracao.ts.
  *
  * Mesmo padrão de proteção dos demais crons (`x-cron-secret` = CRON_SECRET;
  * 503 sem o segredo). Acionar pelo N8N — de hora em hora, não diariamente: o
@@ -11,8 +11,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runExpirationSweep } from "@/lib/comercial/expiracao";
+import { handleApiError } from "@backend/lib/api";
+import { runExpirationSweep } from "@backend/lib/comercial/expiracao";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

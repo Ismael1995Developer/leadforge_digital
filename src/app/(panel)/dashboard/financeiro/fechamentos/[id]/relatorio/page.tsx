@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getActiveSpace } from "@/lib/spaces/server";
-import { requireFinance } from "@/lib/financeiro/authz";
-import { BadRequestError, NotFoundError } from "@/lib/api-errors";
-import { hourlyBillingScope } from "@/lib/faturamento-horas/repository";
-import { loadClientStatement } from "@/lib/faturamento-horas/statement-repository";
+import { getActiveSpace } from "@backend/lib/spaces/server";
+import { requireFinance } from "@backend/lib/financeiro/authz";
+import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
+import { hourlyBillingScope } from "@backend/lib/faturamento-horas/repository";
+import { loadClientStatement } from "@backend/lib/faturamento-horas/statement-repository";
 import {
   STATEMENT_MODES,
   statementSubject,
   type StatementMode,
-} from "@/lib/faturamento-horas/statement";
-import { RUN_STATUS_LABEL } from "@/lib/faturamento-horas/labels";
-import { StatementPreview } from "@/components/panel/financeiro/StatementPreview";
-import { StatementSendPanel } from "@/components/panel/financeiro/StatementSendPanel";
+} from "@backend/lib/faturamento-horas/statement";
+import { RUN_STATUS_LABEL } from "@backend/lib/faturamento-horas/labels";
+import { StatementPreview } from "@frontend/components/panel/financeiro/StatementPreview";
+import { StatementSendPanel } from "@frontend/components/panel/financeiro/StatementSendPanel";
 
 export const dynamic = "force-dynamic";
 

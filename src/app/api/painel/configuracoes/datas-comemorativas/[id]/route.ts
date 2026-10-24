@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { deleteCustomHoliday } from "@/lib/calendario-editorial/custom-holidays-repository";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { deleteCustomHoliday } from "@backend/lib/calendario-editorial/custom-holidays-repository";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export async function DELETE(
   _req: NextRequest,

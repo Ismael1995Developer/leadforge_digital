@@ -1,5 +1,5 @@
-import { ClienteDetail } from "@/components/panel/clientes/ClienteDetail";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { ClienteDetail } from "@frontend/components/panel/clientes/ClienteDetail";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

@@ -9,7 +9,7 @@ ativado**.
 > (`docs/n8n/workflows/tickets-fila-sla.json`) está com `"active": false` e o
 > segredo como placeholder. Nada roda sozinho até alguém seguir a seção 6.
 >
-> Regra de negócio inteira em `src/lib/tickets/queue-sweep.ts`; a rota é só a
+> Regra de negócio inteira em `Back_end/src/lib/tickets/queue-sweep.ts`; a rota é só a
 > borda. Planejamento: `docs/tickets-2c-fila-sla.md`.
 
 ## 1. O que a varredura faz

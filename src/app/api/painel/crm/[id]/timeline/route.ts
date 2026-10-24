@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getDeal, getDealTimeline } from "@/lib/crm/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getDeal, getDealTimeline } from "@backend/lib/crm/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -11,9 +11,9 @@ Bolten, sincronização, cobrança, estado de licença nem gestão de usuários.
 objetivo é confirmar a documentação na prática antes de qualquer operação de
 escrita.
 
-Código: `src/lib/integracoes/bolten/` (adapter),
-`src/lib/integracoes/bolten-link.ts` (vínculo) e
-`src/lib/external-addons/bolten-catalog.ts` (catálogo). Teste real:
+Código: `Back_end/src/lib/integracoes/bolten/` (adapter),
+`Back_end/src/lib/integracoes/bolten-link.ts` (vínculo) e
+`Back_end/src/lib/external-addons/bolten-catalog.ts` (catálogo). Teste real:
 `scripts/bolten-smoke.ts`.
 
 ## Fonte da verdade
@@ -148,7 +148,7 @@ O adapter **não repete sozinho**: devolve `retryable` e `retryAfterSeconds`,
 e quem agenda é o executor que vier depois. Repetir dentro da requisição
 prenderia a rota por 30 s ou mais. A espera é o `Retry-After` quando a
 Bolten mandar (segundos ou data HTTP, teto de 1 h); sem ele, o backoff de
-`src/lib/social-publications/retry-policy.ts` (30 s, 60 s, 120 s… teto de
+`Back_end/src/lib/social-publications/retry-policy.ts` (30 s, 60 s, 120 s… teto de
 1 h). Numa escrita futura, 5xx, timeout e erro de rede serão
 `OUTCOME_UNKNOWN`: não se sabe se a Bolten gravou, e repetir pode duplicar
 (mesma regra da Postiz).
@@ -519,7 +519,7 @@ real: o custo real é a fatura da Bolten, conciliada em etapa posterior (4D.2).
 A Bolten não tem API para ativar ou desativar projeto. A LeadForge **não
 executa nada**: registra o que o operador precisa fazer na Área do Parceiro
 (`BoltenProjectAction`) e, a partir do 4B.2, quando ele fez. Nenhum
-POST/PATCH/DELETE à Bolten nasce daqui — o módulo `src/lib/bolten-acoes` nem
+POST/PATCH/DELETE à Bolten nasce daqui — o módulo `Back_end/src/lib/bolten-acoes` nem
 importa o adapter.
 
 ### Modelo

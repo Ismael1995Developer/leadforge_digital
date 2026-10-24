@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/content/produtos", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/content/produtos")>();
+vi.mock("@website/content/produtos", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@website/content/produtos")>();
   return {
     ...real,
     PRODUTOS: [
@@ -21,7 +22,7 @@ vi.mock("@/content/produtos", async (importOriginal) => {
 });
 
 import sitemap from "./sitemap";
-import { absoluteUrl } from "@/lib/site";
+import { absoluteUrl } from "@backend/lib/site";
 
 describe("sitemap — páginas de produto", () => {
   it("cada produto entra com a data de atualização da própria configuração", () => {

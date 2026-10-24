@@ -6,9 +6,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getClientCaseImagePath } from "@/lib/clientes/repository";
-import { readUpload } from "@/lib/uploads/storage";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getClientCaseImagePath } from "@backend/lib/clientes/repository";
+import { readUpload } from "@backend/lib/uploads/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

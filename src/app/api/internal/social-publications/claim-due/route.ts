@@ -6,10 +6,10 @@
  * lib/security/n8n-auth.ts). Sempre 200 — array vazio = nada devido.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { BadRequestError, handleApiError } from "@/lib/api";
-import { requireN8nApiKey } from "@/lib/security/n8n-auth";
-import { claimDueJobs } from "@/lib/social-publications/repository";
-import { buildClaimedJobDTO } from "@/lib/social-publications/claimed-job-dto";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
+import { requireN8nApiKey } from "@backend/lib/security/n8n-auth";
+import { claimDueJobs } from "@backend/lib/social-publications/repository";
+import { buildClaimedJobDTO } from "@backend/lib/social-publications/claimed-job-dto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

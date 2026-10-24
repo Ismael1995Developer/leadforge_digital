@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { ContractDetail } from "@/components/panel/comercial/ContractDetail";
+import { ContractDetail } from "@frontend/components/panel/comercial/ContractDetail";
 import {
   getContract,
   ensureContractShareToken,
-} from "@/lib/contratos/repository";
-import { PanelPage } from "@/components/panel/PanelPage";
+} from "@backend/lib/contratos/repository";
+import { PanelPage } from "@frontend/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 

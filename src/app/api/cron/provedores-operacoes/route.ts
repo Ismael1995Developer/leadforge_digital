@@ -11,13 +11,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { BILLING_SPACES } from "@/lib/cobranca";
+import { handleApiError } from "@backend/lib/api";
+import { BILLING_SPACES } from "@backend/lib/cobranca";
 import {
   EXECUTOR_BUDGET_MS,
   runProviderExecutor,
   type ExecutorResult,
-} from "@/lib/provedores/executor";
+} from "@backend/lib/provedores/executor";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

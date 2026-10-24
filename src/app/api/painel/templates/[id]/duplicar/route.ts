@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { duplicateTemplate } from "@/lib/templates/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { duplicateTemplate } from "@backend/lib/templates/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

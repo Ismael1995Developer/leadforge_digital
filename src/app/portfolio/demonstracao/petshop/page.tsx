@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { PetshopDemo } from "@/components/portfolio-demos/PetshopDemo";
-import { getDemoLandingPage } from "@/content/demoLandingPages";
+import { PetshopDemo } from "@website/components/portfolio-demos/PetshopDemo";
+import { getDemoLandingPage } from "@website/content/demoLandingPages";
 
 const demo = getDemoLandingPage("petshop");
 

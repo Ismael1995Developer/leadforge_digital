@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JWT } from "next-auth/jwt";
 import { authConfig } from "./auth.config";
 import { SHORT_SESSION_MS } from "@backend/lib/monitoramento/revocation";
+import { sessionUserFromToken } from "@backend/lib/auth/session-user";
 
 const jwt = authConfig.callbacks!.jwt!;
 type JwtParams = Parameters<typeof jwt>[0];
@@ -60,5 +61,48 @@ describe("auth.config jwt — 'Permanecer conectado'", () => {
     const token = (await entrar()) as JWT;
     expect(token.sessionExpiresAt).toBeUndefined();
     expect(token.id).toBe("u1");
+  });
+});
+
+describe("paridade da sessão: Next (auth.config) x backend NestJS", () => {
+  // O backend NestJS monta `session.user` com `sessionUserFromToken`; o Next,
+  // com este callback. Mudar um lado sem o outro faria os dois enxergarem
+  // usuários diferentes para o MESMO cookie.
+  it("os mesmos campos de identidade e escopo para o mesmo token", () => {
+    const token = {
+      id: "u1",
+      name: "Pessoa",
+      email: "p@x.test",
+      role: "colaborador",
+      spaces: ["solar"],
+      whatsappSpaces: ["marketing"],
+      tenantId: "t1",
+    } as unknown as JWT;
+    const sessao = authConfig.callbacks!.session!({
+      session: { user: { name: "Pessoa", email: "p@x.test" }, expires: "" },
+      token,
+    } as never) as unknown as { user: Record<string, unknown> };
+    const backend = sessionUserFromToken(token);
+    for (const campo of [
+      "id",
+      "role",
+      "spaces",
+      "whatsappSpaces",
+      "tenantId",
+    ]) {
+      expect(sessao.user[campo], campo).toEqual(
+        (backend as Record<string, unknown>)[campo],
+      );
+    }
+  });
+
+  it("sem espaços no token, os dois lados dão lista vazia", () => {
+    const token = { id: "u2", role: "admin" } as unknown as JWT;
+    const sessao = authConfig.callbacks!.session!({
+      session: { user: {}, expires: "" },
+      token,
+    } as never) as unknown as { user: Record<string, unknown> };
+    expect(sessao.user.spaces).toEqual(sessionUserFromToken(token).spaces);
+    expect(sessao.user.whatsappSpaces).toEqual([]);
   });
 });

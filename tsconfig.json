@@ -23,7 +23,8 @@
       "@backend/*": ["./Back_end/src/*"],
       "@frontend/*": ["./Front_End/src/*"],
       "@website/*": ["./WebSite/src/*"]
-    }
+    },
+    "experimentalDecorators": true
   },
   "include": [
     "Front_End/next-env.d.ts",

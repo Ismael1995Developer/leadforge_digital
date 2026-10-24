@@ -31,7 +31,7 @@ import { slaOnInbound, slaOnOutbound } from "./sla";
  * Janela que separa tráfego ao vivo de backfill de histórico. Uma mensagem
  * mais antiga que isto não move a fila nem dispara resposta de ausência — o
  * webhook de sync recebe os dois tipos pelo mesmo caminho (ver
- * src/app/api/whatsapp-webhooks/wa-sync/route.ts).
+ * Front_End/src/app/api/whatsapp-webhooks/wa-sync/route.ts).
  */
 export const RECENT_INBOUND_WINDOW_MS = 5 * 60 * 1000;
 const AWAY_COOLDOWN_MS = 12 * 60 * 60 * 1000;

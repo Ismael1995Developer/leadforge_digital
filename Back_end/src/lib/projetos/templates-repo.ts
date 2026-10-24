@@ -5,7 +5,7 @@
  *   1. DocTemplate enviado e específico da concessionária (mais específico);
  *   2. DocTemplate enviado genérico (concessionaria = null) para o documento;
  *   3. modelo EMBUTIDO no repo (DocumentTemplate.docxTemplate em
- *      public/doc-templates/), quando existir.
+ *      Front_End/public/doc-templates/), quando existir.
  *
  * Adicionar/trocar modelo de uma concessionária = upload (sem deploy).
  */
@@ -47,9 +47,9 @@ function toDTO(t: DocTemplate): DocTemplateDTO {
   };
 }
 
-/** Caminho do modelo EMBUTIDO (em public/doc-templates). */
+/** Caminho do modelo EMBUTIDO (em Front_End/public/doc-templates). */
 function builtinPath(file: string): string {
-  return path.join(process.cwd(), "public", "doc-templates", file);
+  return path.join(process.cwd(), "Front_End", "public", "doc-templates", file);
 }
 
 /** Há algum modelo (embutido ou enviado) disponível para o documento? */

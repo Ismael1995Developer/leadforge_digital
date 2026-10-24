@@ -18,7 +18,7 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 
-const base = "src/app/api/painel";
+const base = "Front_End/src/app/api/painel";
 const ler = (rota: string) => readFileSync(`${base}/${rota}/route.ts`, "utf8");
 
 /**

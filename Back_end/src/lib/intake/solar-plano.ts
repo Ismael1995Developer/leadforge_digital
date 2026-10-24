@@ -3,7 +3,7 @@
  * (seção "Planos"). Cria/reaproveita um Client no espaço `solar` — diferente
  * da intake de projeto de microgeração (lib/intake/solar-project.ts), aqui
  * não existe Project: é só cadastro de cliente + o pagamento vinculado a ele
- * depois (ver src/app/api/public/planos-ultratech/pagamento). Roda FORA de
+ * depois (ver Front_End/src/app/api/public/planos-ultratech/pagamento). Roda FORA de
  * sessão/cookie, mesmo padrão do solar-project.ts.
  */
 

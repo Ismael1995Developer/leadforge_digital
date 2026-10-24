@@ -10,7 +10,7 @@ cliente final abre por link com token.
 - `src/content/**` — textos e dados do site
 - `src/features/**` — funcionalidades do site (ex.: consentimento de cookies)
 
-As rotas e páginas em si ficam em `src/app/**` (o Next exige `app/` em `src/`).
+As rotas e páginas em si ficam em `Front_End/src/app/**` (o Next exige `app/` em `src/`).
 Importe com `@website/...`.
 
 Regra: página pública nunca assume o espaço por omissão. Passe o espaço

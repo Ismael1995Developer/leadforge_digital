@@ -17,7 +17,7 @@
  *
  * Guarda de runtime — OBRIGATÓRIO: nenhuma rota deste projeto roda em Edge
  * (todo `route.ts` declara `export const runtime = "nodejs"`; confirmado por
- * busca em `src/app/api`), MAS `src/middleware.ts` roda em Edge por padrão
+ * busca em `Front_End/src/app/api`), MAS `Front_End/src/middleware.ts` roda em Edge por padrão
  * (não declara `runtime`, e o Next não expõe um jeito de forçar Node ali sem
  * reescrever o guard de auth — fora de escopo aqui). Como `routeType` deste
  * hook inclui `"middleware"`, o Next compila (e portanto tenta resolver os

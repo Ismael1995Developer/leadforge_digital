@@ -131,7 +131,7 @@ export async function createUser(
 
   // IA não tem senha (o acesso dela é por chave de API): grava o hash de um
   // segredo aleatório descartado na hora — nenhuma senha digitada casa com
-  // ele. O login ainda recusa `kind = AI` antes de comparar (src/auth.ts).
+  // ele. O login ainda recusa `kind = AI` antes de comparar (Front_End/src/auth.ts).
   const secret =
     input.kind === "AI" ? randomBytes(32).toString("hex") : input.password;
   if (!secret) throw new BadRequestError("Senha de no mínimo 6 caracteres");

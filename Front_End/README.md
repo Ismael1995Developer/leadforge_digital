@@ -7,7 +7,7 @@
 - `src/components/tickets/**`, `forms/**`, `propostas/**`, `TurnstileWidget.tsx`
 - `src/hooks/` — hooks de interface
 
-As rotas e páginas em si ficam em `src/app/(panel)/dashboard/**` (o Next exige
+As rotas e páginas em si ficam em `Front_End/src/app/(panel)/dashboard/**` (o Next exige
 `app/` em `src/`). Importe com `@frontend/...`.
 
 Regra: componente de tela não decide preço, total, desconto, permissão nem

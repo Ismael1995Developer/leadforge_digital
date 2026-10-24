@@ -1,6 +1,6 @@
 /**
  * As rotinas que o agendador interno dispara — uma por rota de
- * `src/app/api/cron/*`. Substitui o n8n como relógio (decisão do
+ * `Front_End/src/app/api/cron/*`. Substitui o n8n como relógio (decisão do
  * proprietário, 2026-10-02): os workflows versionados em `docs/n8n/workflows`
  * estavam desativados e oito rotas nem tinham workflow, então nada rodava
  * sozinho — e-mails parados em "Aguardando horário comercial", fechamento
@@ -16,7 +16,7 @@
 import { assertValidSchedule, type JobSchedule } from "./schedule";
 
 export interface ScheduledJob {
-  /** Nome da pasta em `src/app/api/cron/`. */
+  /** Nome da pasta em `Front_End/src/app/api/cron/`. */
   key: string;
   schedule: JobSchedule;
 }

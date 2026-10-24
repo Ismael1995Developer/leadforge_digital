@@ -8,7 +8,7 @@ Na execução completa do gate (368 arquivos, `--maxWorkers=1`), uma única
 falha:
 
 ```
-FAIL src/app/api/painel/monitoramento/route.integration.test.ts
+FAIL Front_End/src/app/api/painel/monitoramento/route.integration.test.ts
   > segredos nunca entram na trilha
   > falha de login guarda o e-mail tentado, jamais a senha
 TypeError: Cannot read properties of undefined (reading 'emailAttempted')

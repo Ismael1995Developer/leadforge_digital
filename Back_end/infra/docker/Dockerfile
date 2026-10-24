@@ -57,9 +57,9 @@ RUN apk add --no-cache wget openssl
 
 # copy production-needed artifacts from builder
 COPY --from=builder /app/package*.json ./
-COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/Front_End/.next ./Front_End/.next
 COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/public ./public
+COPY --from=builder /app/Front_End/public ./Front_End/public
 COPY --from=builder /app/Back_end/database ./Back_end/database
 
 # Entrypoint aplica as migrations (prisma migrate deploy) antes de subir o

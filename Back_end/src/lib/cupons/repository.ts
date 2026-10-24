@@ -2,7 +2,7 @@
  * Repositório do módulo Cupons — CRUD do painel (escopado pelo espaço ativo,
  * soft delete) + as duas funções usadas pelo checkout público (sem sessão,
  * `space` explícito): validar um cupom e contar o uso quando o projeto é
- * de fato enviado. Ver src/app/api/public/projetos-solar/cupom/route.ts.
+ * de fato enviado. Ver Front_End/src/app/api/public/projetos-solar/cupom/route.ts.
  */
 
 import { prisma } from "@backend/lib/prisma";

@@ -26,7 +26,7 @@ Um novo modelo só deve assumir um papel após medição nessa tarefa.
 
 ```text
 make agent-status
-make agent-summary FILES="src/utils/documento.ts"
+make agent-summary FILES="Front_End/src/utils/documento.ts"
 make agent-review FILES="scripts/ship.sh"
 make check-agent
 make check
@@ -38,7 +38,7 @@ mostra configuração, modelos instalados e carregados. Para caminhos com espaç
 ou caracteres de shell, prefira argumentos diretos devidamente citados:
 
 ```text
-node scripts/local-agent.mjs review "src/app/(panel)/dashboard/page.tsx"
+node scripts/local-agent.mjs review "Front_End/src/app/(panel)/dashboard/page.tsx"
 ```
 
 `FILES` não aceita globs nem diretórios. Arquivos removidos, material grande e
@@ -106,7 +106,7 @@ medições anteriores nesta máquina já mostraram lentidão incompatível com o
 da etapa. Reavaliar o padrão quando os casos de referência crescerem ou o
 hardware mudar.
 
-Em uso real, o resumo de `src/utils/documento.ts` processou 793 tokens de entrada
+Em uso real, o resumo de `Front_End/src/utils/documento.ts` processou 793 tokens de entrada
 e gerou 139 em 48,02 s, incluindo 13,76 s de carga. A repetição com o mesmo
 conteúdo veio do cache em 127 ms. Isso confirma que o cache traz o maior ganho
 nas consultas repetidas e que a primeira geração ainda deve ser usada somente

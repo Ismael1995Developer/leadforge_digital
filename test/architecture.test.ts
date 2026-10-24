@@ -59,7 +59,14 @@ function expectSemNovos(achados: string[], pendentes: readonly string[]) {
   ).toEqual([]);
 }
 
-const FRONT_E_SITE = ["Front_End/src", "WebSite/src"];
+// Componentes de interface. Front_End/src/app (páginas e rotas de API, que
+// ainda são backend até a migração para o NestJS) e auth/middleware têm
+// regra própria abaixo.
+const FRONT_E_SITE = [
+  "Front_End/src/components",
+  "Front_End/src/hooks",
+  "WebSite/src",
+];
 
 describe("Back_end não conhece interface", () => {
   it("não importa @frontend nem @website (testes incluídos)", () => {
@@ -142,51 +149,51 @@ describe("Front_End e WebSite falam com o backend por contrato, não por banco",
   });
 
   const PENDENTES_PAGINAS: string[] = [
-    "src/app/(panel)/dashboard/acessos/page.tsx",
-    "src/app/(panel)/dashboard/arquivos/page.tsx",
-    "src/app/(panel)/dashboard/automacoes/page.tsx",
-    "src/app/(panel)/dashboard/campanhas/page.tsx",
-    "src/app/(panel)/dashboard/clientes/[id]/page.tsx",
-    "src/app/(panel)/dashboard/clientes/page.tsx",
-    "src/app/(panel)/dashboard/comercial/page.tsx",
-    "src/app/(panel)/dashboard/configuracoes/observabilidade/page.tsx",
-    "src/app/(panel)/dashboard/configuracoes/page.tsx",
-    "src/app/(panel)/dashboard/conta/page.tsx",
-    "src/app/(panel)/dashboard/contratos/[id]/page.tsx",
-    "src/app/(panel)/dashboard/crm/page.tsx",
-    "src/app/(panel)/dashboard/ferramentas/page.tsx",
-    "src/app/(panel)/dashboard/financeiro/fechamentos/[id]/relatorio/page.tsx",
-    "src/app/(panel)/dashboard/financeiro/page.tsx",
-    "src/app/(panel)/dashboard/foco/page.tsx",
-    "src/app/(panel)/dashboard/jornada/page.tsx",
-    "src/app/(panel)/dashboard/marca/page.tsx",
-    "src/app/(panel)/dashboard/page.tsx",
-    "src/app/(panel)/dashboard/planejamento/page.tsx",
-    "src/app/(panel)/dashboard/planejamentos/[id]/page.tsx",
-    "src/app/(panel)/dashboard/planejamentos/page.tsx",
-    "src/app/(panel)/dashboard/propostas/[id]/page.tsx",
-    "src/app/(panel)/dashboard/propostas/page.tsx",
-    "src/app/(panel)/dashboard/prospeccao/google-maps/page.tsx",
-    "src/app/(panel)/dashboard/relatorios/page.tsx",
-    "src/app/(panel)/dashboard/reunioes/page.tsx",
-    "src/app/(panel)/dashboard/tarefas/page.tsx",
-    "src/app/(panel)/dashboard/templates/page.tsx",
-    "src/app/(panel)/dashboard/tickets/[id]/relatorio/page.tsx",
-    "src/app/(panel)/dashboard/tickets/page.tsx",
-    "src/app/(panel)/dashboard/usuarios/page.tsx",
-    "src/app/(panel)/layout.tsx",
-    "src/app/abrir-chamado/[space]/page.tsx",
-    "src/app/chamados/avaliacao/page.tsx",
-    "src/app/chamados/encerramento/page.tsx",
-    "src/app/contrato/[token]/page.tsx",
-    "src/app/ferramentas/bio-instagram/resultado/[token]/page.tsx",
-    "src/app/page.tsx",
-    "src/app/produtos/[slug]/page.tsx",
-    "src/app/proposta/[token]/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/acessos/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/arquivos/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/automacoes/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/campanhas/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/clientes/[id]/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/clientes/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/comercial/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/configuracoes/observabilidade/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/configuracoes/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/conta/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/contratos/[id]/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/crm/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/ferramentas/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/financeiro/fechamentos/[id]/relatorio/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/financeiro/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/foco/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/jornada/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/marca/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/planejamento/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/planejamentos/[id]/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/planejamentos/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/propostas/[id]/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/propostas/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/prospeccao/google-maps/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/relatorios/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/reunioes/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/tarefas/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/templates/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/tickets/[id]/relatorio/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/tickets/page.tsx",
+    "Front_End/src/app/(panel)/dashboard/usuarios/page.tsx",
+    "Front_End/src/app/(panel)/layout.tsx",
+    "Front_End/src/app/abrir-chamado/[space]/page.tsx",
+    "Front_End/src/app/chamados/avaliacao/page.tsx",
+    "Front_End/src/app/chamados/encerramento/page.tsx",
+    "Front_End/src/app/contrato/[token]/page.tsx",
+    "Front_End/src/app/ferramentas/bio-instagram/resultado/[token]/page.tsx",
+    "Front_End/src/app/page.tsx",
+    "Front_End/src/app/produtos/[slug]/page.tsx",
+    "Front_End/src/app/proposta/[token]/page.tsx",
   ];
   it("páginas do Next importam repository direto só onde já estava mapeado (lista só encolhe)", () => {
-    const paginas = arquivos("src/app").filter(
-      (f) => !f.startsWith("src/app/api/"),
+    const paginas = arquivos("Front_End/src/app").filter(
+      (f) => !f.startsWith("Front_End/src/app/api/"),
     );
     const achados = paginas
       .filter((f) => !TESTE.test(f))
@@ -241,16 +248,20 @@ describe("WebSite não depende do Front_End", () => {
     "Front_End/src/components/panel/crm/CRMBoard.tsx",
     "Front_End/src/components/panel/propostas/ProposalPreview.tsx",
   ];
-  it("Front_End não importa @website (lista só encolhe)", () => {
+  // Só os componentes e hooks do painel: `Front_End/src/app` ainda hospeda as
+  // páginas do site (até a fase do Astro), que importam o WebSite por natureza.
+  it("componentes do painel não importam @website (lista só encolhe)", () => {
     expectSemNovos(
-      violadores(["Front_End/src"], (s) => /^@website\//.test(s)),
+      violadores(["Front_End/src/components", "Front_End/src/hooks"], (s) =>
+        /^@website\//.test(s),
+      ),
       PENDENTES_FRONT_SITE,
     );
   });
 });
 
 describe("a varredura enxerga o código", () => {
-  it("as quatro raízes têm arquivos (a trava não passa em branco)", () => {
+  it("todas as raízes de código têm arquivos (a trava não passa em branco)", () => {
     for (const raiz of SOURCE_ROOTS) {
       expect(arquivos(raiz).length, raiz).toBeGreaterThan(10);
     }

@@ -112,7 +112,7 @@ Back_end/src/lib/analytics/
                      tenantId+space, chama o provider com cache, NUNCA
                      lança — degrada para { available:false, unavailableReason }
 
-src/app/api/painel/campanhas/analytics/route.ts
+Front_End/src/app/api/painel/campanhas/analytics/route.ts
   GET ?clientId&startDate&endDate — dashboard do período
 
 Front_End/src/components/panel/campanhas/AnalyticsView.tsx

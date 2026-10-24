@@ -13,9 +13,17 @@ const bundleAnalyzer = withBundleAnalyzer({
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// O app Next mora em Front_End/, mas importa código das outras áreas do
+// monorepo (Back_end/src, WebSite/src) e o node_modules fica na raiz.
+const RAIZ_DO_MONOREPO = path.join(__dirname, "..");
+
 const nextConfig: NextConfig = {
-  // Força a raiz correta do projeto para tracing/watcher.
-  outputFileTracingRoot: __dirname,
+  // Força a raiz correta do monorepo para tracing/watcher (e não um lockfile
+  // acima do projeto).
+  outputFileTracingRoot: RAIZ_DO_MONOREPO,
+  // Mesma raiz para o Turbopack do `next dev`, que senão recusa arquivos de
+  // fora de Front_End/.
+  turbopack: { root: RAIZ_DO_MONOREPO },
   // Desliga a compressão gzip embutida do Next (default: true). Ela bufferiza
   // a resposta até fechar um bloco deflate, o que atrasa a entrega de cada
   // evento do SSE do WhatsApp (/api/painel/whatsapp/[account]/stream) — mesmo
@@ -27,6 +35,9 @@ const nextConfig: NextConfig = {
     // num nó extra no SSR que a hidratação não reproduz, e o useId do Radix
     // diverge (ex.: "Alterar tema" na sidebar). Produção nunca o renderiza.
     devtoolSegmentExplorer: false,
+    // Compila TypeScript de fora de Front_End/ (Back_end/src, WebSite/src),
+    // importado pelos aliases @backend/* e @website/*.
+    externalDir: true,
   },
   images: {
     // Só imagens locais (`/public` e rotas `/api/public/...`): todo

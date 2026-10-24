@@ -6,7 +6,6 @@
  * trava passaria sem checar nada.
  */
 export const SOURCE_ROOTS = [
-  "src",
   "Back_end/src",
   "Front_End/src",
   "WebSite/src",

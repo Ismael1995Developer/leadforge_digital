@@ -1,7 +1,7 @@
 /**
  * Converte o .docx OFICIAL do Anexo F (GED 15303, modelo Sustenta) num TEMPLATE
  * com tags docxtemplater (convenção: tag = nome do campo do config ANEXO_F).
- * Roda 1x para gerar public/doc-templates/anexo_f.docx (versionado no repo).
+ * Roda 1x para gerar Front_End/public/doc-templates/anexo_f.docx (versionado no repo).
  *
  * Diferente do Anexo E (placeholders textuais "Informar"/"0000"), o modelo do
  * Anexo F é uma TABELA: cada rótulo fica numa célula e o valor na célula

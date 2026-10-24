@@ -17,7 +17,7 @@ Verificado no código, não presumido:
 | Onde procurei | Resultado |
 | --- | --- |
 | Biblioteca de agendamento (`node-cron`, `cron`, `agenda`, `bull`, `bullmq`, `node-schedule`, `croner`) em `package.json` | Nenhuma |
-| `src/instrumentation.ts` | Só o gancho de erro (`onRequestError`); não registra rotina periódica |
+| `Front_End/src/instrumentation.ts` | Só o gancho de erro (`onRequestError`); não registra rotina periódica |
 | `setInterval` em código de servidor (`src/**/*.ts`, fora de testes) | Nenhum |
 | GitHub Actions (`.github/workflows/`) | CI (push na `main` ou manual), builds de imagem e deploy (`workflow_dispatch`); nenhum `schedule:` |
 | Convenção documentada | `docs/n8n/README.md`: **n8n → `POST /api/cron/*` com o header `x-cron-secret`** |

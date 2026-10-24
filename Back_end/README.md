@@ -10,7 +10,7 @@ Tudo que não é tela:
 | `database/`                    | Schema Prisma, migrations, seeds e SQL operacional (ver `database/README.md`)                                           |
 | `infra/`                       | Dockerfile, entrypoints e compose da VPS e do ambiente local (ver `infra/README.md`)                                    |
 
-As rotas HTTP ficam em `src/app/api/**` (o Next exige `app/` em `src/`); cada
+As rotas HTTP ficam em `Front_End/src/app/api/**` (o Next exige `app/` em `src/`); cada
 rota chama um módulo de `src/lib` atrás de um guard explícito.
 
 O ESLint, o Prettier, o Vitest e o `tsconfig` da raiz **ignoram** `gateway/` e

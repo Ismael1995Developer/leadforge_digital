@@ -2,7 +2,7 @@
  * Tipos do módulo Cupons (aba Comercial) — cupons de desconto por espaço,
  * com validade, limite de uso e gasto mínimo. Consumidos pelo formulário
  * público de orçamento do site Ultratech via validação server-to-server
- * (ver src/app/api/public/projetos-solar/cupom).
+ * (ver Front_End/src/app/api/public/projetos-solar/cupom).
  */
 
 import type { Coupon } from "@prisma/client";

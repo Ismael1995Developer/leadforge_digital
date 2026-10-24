@@ -8,8 +8,8 @@ coverage/
 .claude/
 .vscode/
 
-# Sandbox de testes — não vai para produção (ver src/app/_dev/README.md)
-src/app/_dev/
+# Sandbox de testes — não vai para produção (ver Front_End/src/app/_dev/README.md)
+Front_End/src/app/_dev/
 
 # Lockfiles
 package-lock.json
@@ -34,4 +34,4 @@ Back_end/workers/
 
 # Fontes OFL self-hosted (woff2 + licença, sem parser)
 WebSite/src/components/portfolio-demos/fonts/
-src/app/fonts/
+Front_End/src/app/fonts/

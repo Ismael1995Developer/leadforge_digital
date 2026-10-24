@@ -18,7 +18,7 @@ Um **monólito modular em Next.js** (App Router, React 19, TypeScript) com
 aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
 
     ┌─────────────────────────── aplicação Next.js ───────────────────────────┐
-    │  src/app        páginas (RSC) + rotas HTTP (route handlers)             │
+    │  Front_End/src/app        páginas (RSC) + rotas HTTP (route handlers)             │
     │  src/components interface                                              │
     │  Back_end/src/lib/<dom>  regras de negócio, repositories, validações            │
     └──────────────────────────────┬─────────────────────────────────────────┘
@@ -37,7 +37,7 @@ aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
 
 ## Camadas e pastas
 
-### `src/app` — páginas e rotas HTTP
+### `Front_End/src/app` — páginas e rotas HTTP
 
 Duas responsabilidades no mesmo lugar, separadas por convenção:
 
@@ -213,7 +213,7 @@ Tickets, inventário de produção (E0), backfill de vínculos (M1) e exigir
 
 ## Autenticação e guards
 
-NextAuth v5 (`src/auth.ts`, `src/auth.config.ts`), com `src/middleware.ts`
+NextAuth v5 (`Front_End/src/auth.ts`, `Front_End/src/auth.config.ts`), com `Front_End/src/middleware.ts`
 protegendo `/dashboard/:path*`. Há 2FA (`Back_end/src/lib/2fa`) e dispositivos confiáveis
 (`api/trust-device`).
 
@@ -287,7 +287,7 @@ todas iterando espaços explicitamente por não terem sessão.
 
 **Quem dispara: o agendador interno** (`Back_end/src/lib/agendador`, desde
 2026-10-02), no lugar do n8n. Liga com `INTERNAL_SCHEDULER=on` (só em
-produção) pelo `register()` de `src/instrumentation.ts`; a cada minuto chama
+produção) pelo `register()` de `Front_End/src/instrumentation.ts`; a cada minuto chama
 por HTTP local as rotas cuja ocorrência venceu (`jobs.ts` tem o horário de
 cada uma; `jobs.test.ts` garante que toda pasta de `api/cron` está lá). A
 trava em `ScheduledJobRun` impede duas instâncias na mesma ocorrência, e uma

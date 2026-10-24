@@ -201,7 +201,7 @@ describe("createProposalFromQuoteSchema — compartilhado entre painel e machine
   });
 
   it("extensão da rota de máquina (.extend com space) preserva as regras base", () => {
-    // Mesmo padrão usado em src/app/api/machine/propostas/route.ts.
+    // Mesmo padrão usado em Front_End/src/app/api/machine/propostas/route.ts.
     const machineSchema = createProposalFromQuoteSchema.extend({
       space: z.string(),
     });

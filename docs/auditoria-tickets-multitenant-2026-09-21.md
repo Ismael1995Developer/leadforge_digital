@@ -30,7 +30,7 @@ e nenhuma delas é conferida contra o chamado.
 | --- | --- |
 | Constante `"leadforge"` | `Back_end/src/lib/tickets/repository.ts:89` — todo o repositório |
 | Tenant de origem da sessão (`getCurrentTenantId`) | `Back_end/src/lib/tickets/project-link-repository.ts:59,133`; trilha (`Back_end/src/lib/comercial/eventos.ts:196`); relatórios |
-| Tenant-alvo do admin (`requireTenantAdmin`, segue o cookie do Master) | Configurações: `src/app/api/painel/tickets/aprovadores/route.ts:60,78`, `avisos/route.ts:44,57`; Precifica (`Back_end/src/lib/precifica/tenant.ts:44-48`) |
+| Tenant-alvo do admin (`requireTenantAdmin`, segue o cookie do Master) | Configurações: `Front_End/src/app/api/painel/tickets/aprovadores/route.ts:60,78`, `avisos/route.ts:44,57`; Precifica (`Back_end/src/lib/precifica/tenant.ts:44-48`) |
 
 ## Falhas comprovadas
 
@@ -114,7 +114,7 @@ de B.
 - `createUser` (`Back_end/src/lib/usuarios/repository.ts:62-85`) não cria
   `TenantMembership`. Só existe vínculo para quem já estava cadastrado na
   migration de 2026-07-29.
-- Quem não tem vínculo recebe o tenant padrão no JWT (`src/auth.ts:226-228`).
+- Quem não tem vínculo recebe o tenant padrão no JWT (`Front_End/src/auth.ts:226-228`).
 - `resolveTicketTeam` exige vínculo ativo (`Back_end/src/lib/tickets/notifications.ts:154`),
   então **hoje** esses usuários, admins incluídos, nunca recebem notificação de
   chamado no sino. Isso é um defeito funcional silencioso.
@@ -159,7 +159,7 @@ do painel nem inclui `protocol` (`repository.ts:974-979`), só o código interno
   espaço (`[id]/route.ts:36,55`), e o botão não depende de admin
   (`Front_End/src/components/panel/tickets/TicketDetailModal.tsx:436-444`). É coerente
   entre tela e API; confirmar se é a regra de produto desejada.
-- `src/auth.ts:227`: com `DEFAULT_TENANT_ID` definido e **vazio**, o JWT recebe
+- `Front_End/src/auth.ts:227`: com `DEFAULT_TENANT_ID` definido e **vazio**, o JWT recebe
   `tenantId: ""` (o `??` não trata string vazia).
 - `@default("leadforge")` no `tenantId` de `Ticket` (`schema.prisma:3043`),
   `TicketApproverConfig` (`:3299`), `TicketNotificationConfig` (`:3443`),
@@ -329,7 +329,7 @@ notificações e os caminhos dos anexos seguem valendo sem migração de dado.
 1. `rg 'const TENANT_ID|getCurrentTenantId' Back_end/src/lib/tickets` → nada. O teste
    do E8 garante isso no CI.
 2. Os 16 testes de isolamento acima passando contra `leadforge_test`.
-3. Toda rota de `src/app/api/painel/tickets/**` resolve o escopo por
+3. Toda rota de `Front_End/src/app/api/painel/tickets/**` resolve o escopo por
    `resolveTicketsPanelScope`: `rg` confirma, e os testes 1 a 5 provam.
 4. As rotas públicas usam só `ticketPortalTenantId` ou o token (testes 7 a 9).
 5. Triagem e vínculo usam `ticket.tenantId` em todas as leituras dependentes e

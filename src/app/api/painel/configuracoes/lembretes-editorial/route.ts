@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   getEditorialReminderSettings,
   updateEditorialReminderSettings,
   updateEditorialReminderSettingsSchema,
-} from "@/lib/calendario-editorial/reminder-settings";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/calendario-editorial/reminder-settings";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

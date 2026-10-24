@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getProjectDocumentForDownload } from "@/lib/projetos/repository";
-import { readUpload } from "@/lib/uploads/storage";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getProjectDocumentForDownload } from "@backend/lib/projetos/repository";
+import { readUpload } from "@backend/lib/uploads/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

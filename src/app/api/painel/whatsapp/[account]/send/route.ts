@@ -1,8 +1,8 @@
 /** POST /api/painel/whatsapp/[account]/send — envia texto: { jid, text }. */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { getWhatsAppProvider } from "@/lib/channels/registry";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { getWhatsAppProvider } from "@backend/lib/channels/registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

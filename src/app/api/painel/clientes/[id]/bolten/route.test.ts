@@ -1,26 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
   requireAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/integracoes/bolten-link", () => ({
+vi.mock("@backend/lib/integracoes/bolten-link", () => ({
   getBoltenStatus: vi.fn(),
   listBoltenProjectsForClient: vi.fn(),
   linkBoltenProject: vi.fn(),
   unlinkBoltenProject: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api";
-import { requireAdmin, requireAuth } from "@/lib/auth-guard";
-import * as link from "@/lib/integracoes/bolten-link";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireAdmin, requireAuth } from "@backend/lib/auth-guard";
+import * as link from "@backend/lib/integracoes/bolten-link";
 import { GET as statusGET } from "./route";
 import { GET as projectsGET } from "./projects/route";
 import { DELETE as linkDELETE, POST as linkPOST } from "./link/route";

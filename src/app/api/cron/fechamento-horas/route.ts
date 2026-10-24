@@ -11,10 +11,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { systemFinanceTenantId } from "@/lib/financeiro/tenant";
-import { generateMonthlyDrafts } from "@/lib/faturamento-horas/repository";
-import { SPACE_IDS } from "@/lib/spaces/config";
+import { handleApiError } from "@backend/lib/api";
+import { systemFinanceTenantId } from "@backend/lib/financeiro/tenant";
+import { generateMonthlyDrafts } from "@backend/lib/faturamento-horas/repository";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

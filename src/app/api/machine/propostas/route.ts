@@ -6,12 +6,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireMachineAuth } from "@/lib/machine-auth";
-import { handleApiError, BadRequestError } from "@/lib/api";
+import { requireMachineAuth } from "@backend/lib/machine-auth";
+import { handleApiError, BadRequestError } from "@backend/lib/api";
 import { z } from "zod";
-import { createProposalFromQuote } from "@/lib/propostas/repository";
-import { createProposalFromQuoteSchema } from "@/lib/propostas/validation";
-import { isSpaceId } from "@/lib/spaces/config";
+import { createProposalFromQuote } from "@backend/lib/propostas/repository";
+import { createProposalFromQuoteSchema } from "@backend/lib/propostas/validation";
+import { isSpaceId } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

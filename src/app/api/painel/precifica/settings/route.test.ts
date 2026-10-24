@@ -3,24 +3,24 @@ import { NextRequest } from "next/server";
 
 // O guard tem suíte própria (tenant/ownership.integration). Aqui ele é
 // simulado: este arquivo testa o comportamento da ROTA, não a autorização.
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-vi.mock("@/lib/precifica/repository", () => ({
+vi.mock("@backend/lib/precifica/repository", () => ({
   getPricingSettings: vi.fn(),
   updatePricingSettings: vi.fn(),
 }));
-vi.mock("@/lib/precifica/versioning", () => ({
+vi.mock("@backend/lib/precifica/versioning", () => ({
   recalculateAllPrices: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logError: vi.fn(),
 }));
 
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { updatePricingSettings } from "@/lib/precifica/repository";
-import { recalculateAllPrices } from "@/lib/precifica/versioning";
-import { logError } from "@/lib/observability/logger";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { updatePricingSettings } from "@backend/lib/precifica/repository";
+import { recalculateAllPrices } from "@backend/lib/precifica/versioning";
+import { logError } from "@backend/lib/observability/logger";
 import { PUT } from "./route";
 
 const requireAdminMock = requireTenantAdmin as unknown as ReturnType<

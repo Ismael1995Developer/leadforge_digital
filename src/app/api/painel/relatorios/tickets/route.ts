@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
 import {
   assertReportAvailable,
   resolveReportContext,
-} from "@/lib/relatorios/context";
-import { getTicketsReport } from "@/lib/relatorios/tickets-report";
-import { normalizeRange } from "@/lib/relatorios/period";
-import { ticketsReportQuerySchema } from "@/lib/relatorios/validation";
+} from "@backend/lib/relatorios/context";
+import { getTicketsReport } from "@backend/lib/relatorios/tickets-report";
+import { normalizeRange } from "@backend/lib/relatorios/period";
+import { ticketsReportQuerySchema } from "@backend/lib/relatorios/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

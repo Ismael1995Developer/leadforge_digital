@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getSitePackagePurchaseView } from "@/lib/sitePackages/checkout";
+import { getSitePackagePurchaseView } from "@backend/lib/sitePackages/checkout";
 import { PacoteCheckout } from "./PacoteCheckout";
 
 export const dynamic = "force-dynamic";

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getProject } from "@/lib/projetos/repository";
-import { getProjectDocuments } from "@/lib/projetos/config";
-import { generateOfficialDocx } from "@/lib/projetos/docx";
-import { generateOfficialDocumentPdf } from "@/lib/projetos/pdf";
-import { resolveTemplateBytes } from "@/lib/projetos/templates-repo";
-import { DOC_FIELD_FALLBACKS } from "@/lib/projetos/field-aliases";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getProject } from "@backend/lib/projetos/repository";
+import { getProjectDocuments } from "@backend/lib/projetos/config";
+import { generateOfficialDocx } from "@backend/lib/projetos/docx";
+import { generateOfficialDocumentPdf } from "@backend/lib/projetos/pdf";
+import { resolveTemplateBytes } from "@backend/lib/projetos/templates-repo";
+import { DOC_FIELD_FALLBACKS } from "@backend/lib/projetos/field-aliases";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

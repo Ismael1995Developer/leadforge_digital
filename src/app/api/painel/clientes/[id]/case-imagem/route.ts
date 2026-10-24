@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { BadRequestError, handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
 import {
   setClientCaseImage,
   removeClientCaseImage,
-} from "@/lib/clientes/repository";
+} from "@backend/lib/clientes/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

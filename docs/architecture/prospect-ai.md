@@ -17,13 +17,13 @@ existia no sistema. O que segue **não foi reescrito**:
 
 | Necessidade | Já existe em |
 | --- | --- |
-| Pipeline de enriquecimento (SSL, viewport, title, description, Open Graph, analytics, tempo de resposta, nota 0–100) | `src/lib/diagnostico/audit.ts` |
-| Padrão "IA vs motor determinístico", com teste que prova que o modo sem IA não instancia o SDK | `src/lib/planejamento-editorial/manual-engine.ts` e `no-ai-guard.test.ts` |
-| CRM (empresa, contato, negócio) | `Client`, `Deal`, `Contact` · `src/lib/crm/` |
+| Pipeline de enriquecimento (SSL, viewport, title, description, Open Graph, analytics, tempo de resposta, nota 0–100) | `Back_end/src/lib/diagnostico/audit.ts` |
+| Padrão "IA vs motor determinístico", com teste que prova que o modo sem IA não instancia o SDK | `Back_end/src/lib/planejamento-editorial/manual-engine.ts` e `no-ai-guard.test.ts` |
+| CRM (empresa, contato, negócio) | `Client`, `Deal`, `Contact` · `Back_end/src/lib/crm/` |
 | Fluxos e execuções | `Automation`, `AutomationRun`, `WaFlow*` |
-| Campanhas | `AdCampaign` · `src/lib/campanhas/` |
+| Campanhas | `AdCampaign` · `Back_end/src/lib/campanhas/` |
 | Permissões, auditoria, rate limit | `UserSpaceRole`, `auth-guard.ts`, `rate-limit.ts` |
-| Kill switch e limite mensal de IA | `src/lib/ai/policy.ts` |
+| Kill switch e limite mensal de IA | `Back_end/src/lib/ai/policy.ts` |
 | Geração de PDF | `pdf-lib` · `planejamento-editorial/pdf.ts` |
 
 ---
@@ -33,7 +33,7 @@ existia no sistema. O que segue **não foi reescrito**:
 1. **O domínio não conhece Prisma nem provedores.** Conectores traduzem cada
    origem para `EmpresaColetada`; o motor de score opera sobre
    `EmpresaAvaliavel`. Trocar de banco ou de provedor não altera
-   `src/lib/prospect/types.ts`.
+   `Back_end/src/lib/prospect/types.ts`.
 
 2. **Regras de score vivem no banco, não no código.** `ProspectScoreRule`
    guarda `field`, `operator`, `value` e `points`. Adicionar critério é inserir
@@ -128,7 +128,7 @@ Enums: `ProspectSource`, `ProspectStatus`, `ProspectAnalysisMode`.
 ## Arquivos
 
 ```
-src/lib/prospect/
+Back_end/src/lib/prospect/
 ├── types.ts                        domínio puro, sem Prisma
 ├── scoring.ts                      motor determinístico (Modo 2 — Bot)
 ├── scoring.test.ts                 26 testes
@@ -167,7 +167,7 @@ de dedup da decisão 7. Normalizar `domain` e telefone na entrada. Registrar
 `ProspectEvent` de coleta.
 
 ### 2. Enriquecimento
-Plugar `src/lib/diagnostico/audit.ts` e gravar em `ProspectEnrichment`.
+Plugar `Back_end/src/lib/diagnostico/audit.ts` e gravar em `ProspectEnrichment`.
 Mapear os `DiagnosticCheck` para as colunas booleanas. Campos que o `audit.ts`
 ainda não verifica (`hasSitemap`, `hasRobots`, `hasTagManager`, `hasMetaPixel`,
 `hasContactForm`, `hasWhatsappLink`, `hasChat`) precisam ser adicionados lá —
@@ -190,7 +190,7 @@ ser a fonte de verdade da validação, junto de um schema Zod na borda.
 
 ### 6. Conversão para CRM
 `ProspectCompany` → `Client` + `Deal`, preenchendo `convertedClientId` e
-`convertedAt`. Reusar `src/lib/crm/`.
+`convertedAt`. Reusar `Back_end/src/lib/crm/`.
 
 ### 7. Diagnóstico em PDF
 Reusar o gerador de `planejamento-editorial/pdf.ts`.
@@ -201,7 +201,7 @@ Avaliar reuso de `AdCampaign` antes de criar modelo novo.
 ### 9. Construtor visual de fluxo
 Último. É um projeto à parte. Avaliar antes se `WaFlow`/`WaFlowStep` e
 `Automation` já cobrem o caso — a especificação pede algo estilo n8n, e o
-sistema já integra com o n8n de verdade (`src/lib/n8n/`).
+sistema já integra com o n8n de verdade (`Back_end/src/lib/n8n/`).
 
 ---
 
@@ -212,7 +212,7 @@ sistema já integra com o n8n de verdade (`src/lib/n8n/`).
   liberar busca ampla aos usuários.
 - **`audit.ts` cobre menos checagens do que o banco prevê.** Ver item 2 do
   roadmap.
-- **Rate limit atual é em memória, por instância** (`src/lib/rate-limit.ts`).
+- **Rate limit atual é em memória, por instância** (`Back_end/src/lib/rate-limit.ts`).
   Prospecção em lote é justamente o caso que expõe essa limitação se o sistema
   virar multi-instância.
 - **Nenhum teste de carga.** O módulo se propõe a "processamento em larga
@@ -256,7 +256,7 @@ Esta rodada:
   adiciona `Client.linkedin`) — telefone comum vai lá; `Client.whatsapp` só
   recebe `ProspectCompany.whatsapp`, que por sua vez só é preenchido pelo
   worker quando um link wa.me/api.whatsapp.com foi encontrado de verdade.
-- **`findOrCreateClientIdentity`** (`src/lib/clientes/identity.ts`) ganhou
+- **`findOrCreateClientIdentity`** (`Back_end/src/lib/clientes/identity.ts`) ganhou
   campos opcionais (`phone`, `website`, `instagram`, `facebook`, `linkedin`,
   endereço estruturado) — todos fill-only (nunca sobrescrevem dado já
   presente), nenhum novo participa da hierarquia de dedup (que continua
@@ -265,7 +265,7 @@ Esta rodada:
   que mantém assinatura estreita pros outros ~3 callers existentes) e ganhou
   isolamento de erro por empresa — uma empresa com CNPJ inválido no lote não
   derruba a importação das demais selecionadas.
-- **`CnpjEnrichmentProvider`** (`src/lib/prospect/cnpj/`) — interface +
+- **`CnpjEnrichmentProvider`** (`Back_end/src/lib/prospect/cnpj/`) — interface +
   `NullCnpjEnrichmentProvider` (sempre "não configurado"). Nenhum serviço
   pago conectado; extensão futura entra aqui sem tocar chamador nenhum.
 - **UI**: checkbox "Enriquecer dados da empresa" no formulário de busca;

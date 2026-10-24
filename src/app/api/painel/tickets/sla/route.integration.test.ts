@@ -28,7 +28,7 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { GET, PUT } from "./route";
 
 const sfx = randomUUID().slice(0, 8);

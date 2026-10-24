@@ -1,4 +1,4 @@
-# Fechamento por horas (`src/lib/faturamento-horas`)
+# Fechamento por horas (`Back_end/src/lib/faturamento-horas`)
 
 Decisões que o código sozinho não explica. O "como" está nos comentários de
 cada arquivo; aqui fica o "por quê" e o que ficou de fora.
@@ -132,7 +132,7 @@ A edição comum de lançamentos (`updateInvoice`, `postponeInvoice`,
 divergir do fechamento: valor (comparado em centavos), tipo, cliente,
 recorrência, entrar ou sair de `CANCELLED` e exclusão. Descrição,
 vencimento, observações, categoria e `PENDING ↔ PAID` seguem editáveis.
-Regra pura em `src/lib/financeiro/billing-run-invoice.ts`; fatura sem
+Regra pura em `Back_end/src/lib/financeiro/billing-run-invoice.ts`; fatura sem
 `billingRunId` não é afetada.
 
 ### Estorno

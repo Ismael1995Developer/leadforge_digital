@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
-import { JornadaView } from "@/components/panel/jornada/JornadaView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { JornadaView } from "@frontend/components/panel/jornada/JornadaView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

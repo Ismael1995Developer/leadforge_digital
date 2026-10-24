@@ -14,8 +14,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runTicketQueueSweep } from "@/lib/tickets/queue-sweep";
+import { handleApiError } from "@backend/lib/api";
+import { runTicketQueueSweep } from "@backend/lib/tickets/queue-sweep";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

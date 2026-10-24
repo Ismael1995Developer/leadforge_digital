@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { TemplatesList } from "@/components/panel/templates/TemplatesList";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { TemplatesList } from "@frontend/components/panel/templates/TemplatesList";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

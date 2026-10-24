@@ -10,9 +10,12 @@ import { describe, expect, it } from "vitest";
 import {
   REAL_SMTP_TEST_AUTHORIZATION,
   REAL_SMTP_TEST_ENV,
-} from "@/lib/email/smtp-guard";
-import { sendEmail } from "@/lib/email/sender";
-import { TEST_EMAIL_SUBJECT, renderTestEmail } from "@/lib/email/test-message";
+} from "@backend/lib/email/smtp-guard";
+import { sendEmail } from "@backend/lib/email/sender";
+import {
+  TEST_EMAIL_SUBJECT,
+  renderTestEmail,
+} from "@backend/lib/email/test-message";
 
 const autorizado =
   process.env[REAL_SMTP_TEST_ENV] === REAL_SMTP_TEST_AUTHORIZATION;

@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/tickets/closure-repository", () => ({
+vi.mock("@backend/lib/tickets/closure-repository", () => ({
   respondToClosure: vi.fn(),
 }));
-vi.mock("@/lib/tickets/closure-notify", () => ({
+vi.mock("@backend/lib/tickets/closure-notify", () => ({
   sendClosureCompletedEmail: vi.fn(),
   notifyClosureContested: vi.fn(),
 }));
 
-import { respondToClosure } from "@/lib/tickets/closure-repository";
+import { respondToClosure } from "@backend/lib/tickets/closure-repository";
 import {
   notifyClosureContested,
   sendClosureCompletedEmail,
-} from "@/lib/tickets/closure-notify";
+} from "@backend/lib/tickets/closure-notify";
 import { POST } from "./route";
 
 const respond = vi.mocked(respondToClosure);

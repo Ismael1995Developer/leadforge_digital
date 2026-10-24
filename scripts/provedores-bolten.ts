@@ -21,12 +21,12 @@
 
 import { writeFileSync } from "fs";
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import {
   buildBoltenParityReport,
   copyBoltenActions,
-} from "@/lib/provedores/bolten-copia";
-import { buildBoltenShadowReport } from "@/lib/provedores/bolten-shadow";
+} from "@backend/lib/provedores/bolten-copia";
+import { buildBoltenShadowReport } from "@backend/lib/provedores/bolten-shadow";
 import { assertOutsideRepository } from "./dry-run-cobranca-horas";
 
 function arg(name: string): string | undefined {

@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@/lib/auth-guard", () => ({ requireSessionAuth: vi.fn() }));
-vi.mock("@/lib/telegram/link", () => ({ disconnectTelegram: vi.fn() }));
+vi.mock("@backend/lib/auth-guard", () => ({ requireSessionAuth: vi.fn() }));
+vi.mock("@backend/lib/telegram/link", () => ({ disconnectTelegram: vi.fn() }));
 
-import { requireSessionAuth } from "@/lib/auth-guard";
-import { disconnectTelegram } from "@/lib/telegram/link";
+import { requireSessionAuth } from "@backend/lib/auth-guard";
+import { disconnectTelegram } from "@backend/lib/telegram/link";
 import { POST } from "./route";
 
 const requireSessionAuthMock = requireSessionAuth as unknown as ReturnType<

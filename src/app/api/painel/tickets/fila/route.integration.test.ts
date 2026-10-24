@@ -1,7 +1,7 @@
 /**
  * GET /api/painel/tickets/fila — guards e resposta mínima (2C, etapa 6).
  * A lógica da fila em si (membership, ordem, posição, previsão) tem prova
- * própria em `src/lib/tickets/queue-repository.integration.test.ts`; aqui
+ * própria em `Back_end/src/lib/tickets/queue-repository.integration.test.ts`; aqui
  * só o que é específico da ROTA: autenticação, tenant e o formato da
  * resposta.
  *
@@ -14,18 +14,19 @@ import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace } from "@/lib/spaces/config";
-import * as spacesServer from "@/lib/spaces/server";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace } from "@backend/lib/spaces/config";
+import * as spacesServer from "@backend/lib/spaces/server";
 import { GET } from "./route";
 
 const TENANT_ID = "leadforge";

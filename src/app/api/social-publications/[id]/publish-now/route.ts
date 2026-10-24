@@ -9,20 +9,20 @@
  * mídia nem integração Meta); todo o resto segue o fluxo legado intacto.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { BadRequestError, handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import {
   getPublishPreconditionContext,
   requestPublishNow,
-} from "@/lib/social-publications/repository";
+} from "@backend/lib/social-publications/repository";
 import {
   publishPostizTextNow,
   resolveProviderForJob,
-} from "@/lib/social-publications/postiz-publish";
-import { PostizProviderError } from "@/lib/social-publications/postiz-provider";
-import { validatePublishPreconditions } from "@/lib/social-publications/preconditions";
+} from "@backend/lib/social-publications/postiz-publish";
+import { PostizProviderError } from "@backend/lib/social-publications/postiz-provider";
+import { validatePublishPreconditions } from "@backend/lib/social-publications/preconditions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

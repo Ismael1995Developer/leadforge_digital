@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   ACCESS_IMPORT_TEMPLATE,
   ACCESS_IMPORT_TEMPLATE_FILENAME,
-} from "@/lib/acessos/import";
+} from "@backend/lib/acessos/import";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

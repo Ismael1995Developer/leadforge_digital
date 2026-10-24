@@ -13,13 +13,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { linkMeetingSchema } from "@/lib/planejamentos/validation";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { linkMeetingSchema } from "@backend/lib/planejamentos/validation";
 import {
   linkMeetingToProject,
   listLinkableMeetings,
-} from "@/lib/planejamentos/workspace-repository";
+} from "@backend/lib/planejamentos/workspace-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

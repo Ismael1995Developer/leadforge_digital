@@ -4,16 +4,16 @@
  */
 
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { listEmailDeliveryQueue } from "@/lib/email/delivery-queue";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { listEmailDeliveryQueue } from "@backend/lib/email/delivery-queue";
 import {
   EMAIL_EVENTS,
   isEmailEventKey,
   EMAIL_DELIVERY_POLICY_LABELS,
   resolveDeliveryPolicy,
-} from "@/lib/email/events";
+} from "@backend/lib/email/events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -5,13 +5,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   listContentPosts,
   createContentPost,
-} from "@/lib/calendario-editorial/repository";
-import { contentPostCreateSchema } from "@/lib/calendario-editorial/validation";
+} from "@backend/lib/calendario-editorial/repository";
+import { contentPostCreateSchema } from "@backend/lib/calendario-editorial/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

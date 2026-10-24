@@ -7,15 +7,15 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getSpace } from "@/lib/spaces/config";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getSpace } from "@backend/lib/spaces/config";
 import {
   createEmailCopyRecipient,
   getSpaceClientScope,
   listEmailCopyRecipientsForMatrix,
-} from "@/lib/email/copy-recipients";
+} from "@backend/lib/email/copy-recipients";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

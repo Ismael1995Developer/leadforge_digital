@@ -30,11 +30,11 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { GET, POST } from "./route";
 import { DELETE } from "./[id]/route";
-import { getTicketCalendar } from "@/lib/tickets/calendar-repository";
-import { isBusinessMoment } from "@/lib/tickets/business-calendar";
+import { getTicketCalendar } from "@backend/lib/tickets/calendar-repository";
+import { isBusinessMoment } from "@backend/lib/tickets/business-calendar";
 
 const sfx = randomUUID().slice(0, 8);
 const T_OUTRO = `excecoes-b-${sfx}`;

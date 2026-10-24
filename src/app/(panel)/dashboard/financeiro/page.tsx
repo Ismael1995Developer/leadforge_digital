@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { FinanceiroPanel } from "@/components/panel/financeiro/FinanceiroPanel";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { FinanceiroPanel } from "@frontend/components/panel/financeiro/FinanceiroPanel";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

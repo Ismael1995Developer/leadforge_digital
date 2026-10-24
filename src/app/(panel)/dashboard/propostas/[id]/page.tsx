@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { PropostaDetail } from "@/components/panel/propostas/PropostaDetail";
+import { PropostaDetail } from "@frontend/components/panel/propostas/PropostaDetail";
 import {
   getProposalWithBillingStatus,
   buildProposalText,
   ensureProposalShareToken,
-} from "@/lib/propostas/repository";
-import { getCompanyInfo } from "@/lib/empresa/repository";
-import { getStrategicClients } from "@/lib/clientes/repository";
-import { PanelPage } from "@/components/panel/PanelPage";
+} from "@backend/lib/propostas/repository";
+import { getCompanyInfo } from "@backend/lib/empresa/repository";
+import { getStrategicClients } from "@backend/lib/clientes/repository";
+import { PanelPage } from "@frontend/components/panel/PanelPage";
 
 export const dynamic = "force-dynamic";
 

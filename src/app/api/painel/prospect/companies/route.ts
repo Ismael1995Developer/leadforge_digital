@@ -3,9 +3,9 @@
  * filtrados por job ou pesquisa, pra tela de seleção/importação pro CRM.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listScrapeCompanies } from "@/lib/prospect/scrape/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listScrapeCompanies } from "@backend/lib/prospect/scrape/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

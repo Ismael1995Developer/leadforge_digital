@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getActiveLogo, upsertLogo, deleteLogo } from "@/lib/marca/repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  getActiveLogo,
+  upsertLogo,
+  deleteLogo,
+} from "@backend/lib/marca/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

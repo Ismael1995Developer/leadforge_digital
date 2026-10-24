@@ -4,19 +4,19 @@
  *
  * 1. Colaboradores em jornada sem atividade (Fase 10): dentro do horário
  *    configurado, fora de break, sem sessão HUMAN de cronômetro ativa há mais
- *    que a tolerância do Space. Ver src/lib/tarefas/activity-monitor.ts.
+ *    que a tolerância do Space. Ver Back_end/src/lib/tarefas/activity-monitor.ts.
  * 2. Meta semanal (Fase 9.2): progresso abaixo do ritmo, dia útil sem hora
  *    registrada, fim da semana de trabalho com saldo, meta concluída/
  *    excedida. Só se aplica a quem tem `weeklyTargetMinutes` configurado. Ver
- *    src/lib/jornada/weeklyTargetMonitor.ts.
+ *    Back_end/src/lib/jornada/weeklyTargetMonitor.ts.
  * 3. Auto-pausa do cronômetro de Tarefas: encerra sessão HUMAN ativa que
  *    cruzou um break (`autoPause`) ou o fim do expediente (`autoCloseAtEnd`)
  *    — nunca inicia nem retoma cronômetro, isso continua 100% manual. Não é
- *    ponto/jornada do usuário. Ver src/lib/tarefas/repository.ts
+ *    ponto/jornada do usuário. Ver Back_end/src/lib/tarefas/repository.ts
  *    (runTimerAutoPauseSweep).
  * 4. Lembrete de tarefas atrasadas (Space MyFamily): tarefa com `dueDate`
  *    vencido e status ainda ativo gera 1 notificação por dia (dedupKey por
- *    tarefa+dia). Ver src/lib/tarefas/overdue-reminder.ts.
+ *    tarefa+dia). Ver Back_end/src/lib/tarefas/overdue-reminder.ts.
  *
  * Mesmo padrão de proteção dos demais crons (`x-cron-secret` = CRON_SECRET;
  * 503 sem o segredo configurado, 401 com o segredo errado/ausente). Acionar
@@ -32,11 +32,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runActivityMonitorSweep } from "@/lib/tarefas/activity-monitor";
-import { runWeeklyTargetMonitorSweep } from "@/lib/jornada/weeklyTargetMonitor";
-import { runTimerAutoPauseSweep } from "@/lib/tarefas/repository";
-import { runOverdueTaskReminderSweep } from "@/lib/tarefas/overdue-reminder";
+import { handleApiError } from "@backend/lib/api";
+import { runActivityMonitorSweep } from "@backend/lib/tarefas/activity-monitor";
+import { runWeeklyTargetMonitorSweep } from "@backend/lib/jornada/weeklyTargetMonitor";
+import { runTimerAutoPauseSweep } from "@backend/lib/tarefas/repository";
+import { runOverdueTaskReminderSweep } from "@backend/lib/tarefas/overdue-reminder";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -6,13 +6,13 @@
  * tenant são checados dentro de `createScrapeJob` (ver scrape/policy.ts).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   createScrapeJob,
   listScrapeJobs,
-} from "@/lib/prospect/scrape/repository";
-import { createScrapeJobSchema } from "@/lib/prospect/scrape/validation";
+} from "@backend/lib/prospect/scrape/repository";
+import { createScrapeJobSchema } from "@backend/lib/prospect/scrape/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

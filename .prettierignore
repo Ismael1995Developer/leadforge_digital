@@ -33,5 +33,5 @@ Back_end/gateway/
 Back_end/workers/
 
 # Fontes OFL self-hosted (woff2 + licença, sem parser)
-src/components/portfolio-demos/fonts/
+WebSite/src/components/portfolio-demos/fonts/
 src/app/fonts/

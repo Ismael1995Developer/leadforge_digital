@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { Section } from "../../../components/ui/Section";
-import { Container } from "../../../components/ui/Container";
-import { Button } from "../../../components/ui/Button";
+import { Section } from "@frontend/components/ui/Section";
+import { Container } from "@frontend/components/ui/Container";
+import { Button } from "@frontend/components/ui/Button";
 
 export const metadata: Metadata = {
   title:

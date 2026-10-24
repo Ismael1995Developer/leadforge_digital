@@ -9,13 +9,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireTicketsOwner } from "@/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { requireTicketsOwner } from "@backend/lib/tickets/scope";
 import {
   getTicketQueueSettings,
   updateTicketQueueSettings,
-} from "@/lib/tickets/queue-settings";
-import { updateTicketQueueSettingsSchema } from "@/lib/tickets/validation";
+} from "@backend/lib/tickets/queue-settings";
+import { updateTicketQueueSettingsSchema } from "@backend/lib/tickets/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

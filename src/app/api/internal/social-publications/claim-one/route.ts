@@ -12,11 +12,11 @@ import {
   ConflictError,
   NotFoundError,
   handleApiError,
-} from "@/lib/api";
-import { prisma } from "@/lib/prisma";
-import { requireN8nApiKey } from "@/lib/security/n8n-auth";
-import { claimOneJob } from "@/lib/social-publications/repository";
-import { buildClaimedJobDTO } from "@/lib/social-publications/claimed-job-dto";
+} from "@backend/lib/api";
+import { prisma } from "@backend/lib/prisma";
+import { requireN8nApiKey } from "@backend/lib/security/n8n-auth";
+import { claimOneJob } from "@backend/lib/social-publications/repository";
+import { buildClaimedJobDTO } from "@backend/lib/social-publications/claimed-job-dto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

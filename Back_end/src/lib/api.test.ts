@@ -1,0 +1,145 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ZodError, z } from "zod";
+
+vi.mock("@backend/lib/observability/logger", () => ({
+  logError: vi.fn(),
+}));
+
+import { logError } from "@backend/lib/observability/logger";
+import {
+  getClientIp,
+  handleApiError,
+  NotFoundError,
+  UnauthorizedError,
+  ForbiddenError,
+  ConflictError,
+  BadRequestError,
+  ServiceUnavailableError,
+} from "./api";
+
+const logErrorMock = logError as unknown as ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  logErrorMock.mockReset();
+  logErrorMock.mockResolvedValue(undefined);
+});
+
+describe("handleApiError — erros de negócio esperados", () => {
+  it("ZodError → 400 com issues, sem TechnicalLogEvent", async () => {
+    const schema = z.object({ nome: z.string() });
+    const parsed = schema.safeParse({});
+    const zodError = parsed.error as ZodError;
+
+    const res = await handleApiError(zodError);
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe("Dados inválidos.");
+    expect(body.issues).toEqual(zodError.issues);
+    expect(logErrorMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new NotFoundError(), 404],
+    [new UnauthorizedError(), 401],
+    [new ForbiddenError(), 403],
+    [new ConflictError(), 409],
+    [new BadRequestError(), 400],
+    [new ServiceUnavailableError(), 503],
+  ])(
+    "%s → status %i preservado, sem TechnicalLogEvent",
+    async (error, status) => {
+      const res = await handleApiError(error);
+      expect(res.status).toBe(status);
+      const body = await res.json();
+      expect(body.error).toBe(error.message);
+      expect(logErrorMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserva mensagem customizada das classes de erro conhecidas", async () => {
+    const res = await handleApiError(
+      new NotFoundError("Proposta não encontrada"),
+    );
+    const body = await res.json();
+    expect(body.error).toBe("Proposta não encontrada");
+    expect(logErrorMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleApiError — erro inesperado", () => {
+  it("responde 500 genérico e registra TechnicalLogEvent via logError", async () => {
+    const err = new Error("falha de conexão com o gateway");
+    const res = await handleApiError(err);
+
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error).toBe("Erro interno do servidor.");
+
+    expect(logErrorMock).toHaveBeenCalledTimes(1);
+    const input = logErrorMock.mock.calls[0][0];
+    expect(input.scope).toBe("api");
+    expect(input.action).toBe("unhandled-error");
+    expect(input.statusCode).toBe(500);
+    expect(input.error).toBe(err);
+  });
+
+  it("normaliza exceção que não é instância de Error (thrown não padrão)", async () => {
+    const res = await handleApiError({ weird: "thrown value" });
+    expect(res.status).toBe(500);
+
+    const input = logErrorMock.mock.calls[0][0];
+    expect(input.message).toBe("Exceção não padrão lançada.");
+    expect(input.metadata).toEqual({ thrown: { weird: "thrown value" } });
+  });
+
+  it("resposta 500 original continua funcionando mesmo se o logger falhar", async () => {
+    logErrorMock.mockRejectedValueOnce(new Error("logger indisponível"));
+
+    const res = await handleApiError(new Error("erro real da rota"));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error).toBe("Erro interno do servidor.");
+  });
+});
+
+describe("getClientIp — IP do cliente atrás do Cloudflare", () => {
+  function req(headers: Record<string, string>): Request {
+    return new Request("https://exemplo.test/api", { headers });
+  }
+
+  it("cf-connecting-ip vence o x-forwarded-for forjado pelo cliente", () => {
+    expect(
+      getClientIp(
+        req({
+          "cf-connecting-ip": "203.0.113.7",
+          "x-forwarded-for": "1.1.1.1, 203.0.113.7",
+          "x-real-ip": "172.70.0.1",
+        }),
+      ),
+    ).toBe("203.0.113.7");
+  });
+
+  it("nunca usa o 1º valor do x-forwarded-for (é o que o cliente manda)", () => {
+    expect(
+      getClientIp(req({ "x-forwarded-for": "1.1.1.1, 198.51.100.9" })),
+    ).toBe("198.51.100.9");
+  });
+
+  it("sem Cloudflare, usa o x-real-ip do proxy", () => {
+    expect(
+      getClientIp(
+        req({ "x-real-ip": "198.51.100.2", "x-forwarded-for": "1.1.1.1" }),
+      ),
+    ).toBe("198.51.100.2");
+  });
+
+  it("x-forwarded-for de um valor só continua valendo", () => {
+    expect(getClientIp(req({ "x-forwarded-for": " 10.0.0.5 " }))).toBe(
+      "10.0.0.5",
+    );
+  });
+
+  it("sem cabeçalho nenhum → unknown", () => {
+    expect(getClientIp(req({}))).toBe("unknown");
+  });
+});

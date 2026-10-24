@@ -9,13 +9,13 @@ Numa execução completa do `make check` (log `check19`, 377 arquivos, 495s), um
 único teste falhou:
 
 ```
-FAIL src/lib/propostas/repository.send-email.integration.test.ts
+FAIL Back_end/src/lib/propostas/repository.send-email.integration.test.ts
   > sendProposalByEmail — concorrência real (Promise.all, ...)
   > 13. 2 chamadas INITIAL concorrentes na MESMA Proposal DRAFT:
        exatamente 1 SMTP, exatamente 1 proposal.sent, ZERO proposal.email_resent
 
 AssertionError: expected "spy" to be called 1 times, but got 2 times
-  src/lib/propostas/repository.send-email.integration.test.ts:675
+  Back_end/src/lib/propostas/repository.send-email.integration.test.ts:675
 ```
 
 As asserções anteriores (`r1.sent`, `r2.sent`) passaram: as **duas** chamadas

@@ -7,19 +7,23 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, ForbiddenError, NotFoundError } from "@/lib/api";
-import { getClient } from "@/lib/clientes/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import {
+  handleApiError,
+  ForbiddenError,
+  NotFoundError,
+} from "@backend/lib/api";
+import { getClient } from "@backend/lib/clientes/repository";
 import {
   computeNextDocumentVersion,
   createClientDocument,
   getPlanById,
-} from "@/lib/planejamento-editorial/repository";
-import { generateEditorialPlanPdf } from "@/lib/planejamento-editorial/pdf";
-import { buildPlanDocumentFileName } from "@/lib/planejamento-editorial/pdf-format";
-import { resolvePdfLogos } from "@/lib/planejamento-editorial/pdf-assets";
-import { DEFAULT_PDF_OPTIONS } from "@/lib/planejamento-editorial/pdf-options";
-import { saveUpload } from "@/lib/uploads/storage";
+} from "@backend/lib/planejamento-editorial/repository";
+import { generateEditorialPlanPdf } from "@backend/lib/planejamento-editorial/pdf";
+import { buildPlanDocumentFileName } from "@backend/lib/planejamento-editorial/pdf-format";
+import { resolvePdfLogos } from "@backend/lib/planejamento-editorial/pdf-assets";
+import { DEFAULT_PDF_OPTIONS } from "@backend/lib/planejamento-editorial/pdf-options";
+import { saveUpload } from "@backend/lib/uploads/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { HeaderHome } from "../../components/layout/HeaderHome";
-import { Footer } from "../../components/layout/Footer";
-import { Container } from "../../components/ui/Container";
-import { Section } from "../../components/ui/Section";
-import { EMPRESA } from "../../lib/site";
+import { HeaderHome } from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { EMPRESA } from "@backend/lib/site";
 import {
   Bot,
   Search,

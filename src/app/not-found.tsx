@@ -1,6 +1,6 @@
 import Link from "next/link";
-import HeaderHome from "../components/layout/HeaderHome";
-import { Footer } from "../components/layout/Footer";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
 
 export default function NotFound() {
   return (

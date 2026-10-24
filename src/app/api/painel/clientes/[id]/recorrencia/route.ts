@@ -8,12 +8,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { NotFoundError, handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { getClientRecurrenceView } from "@/lib/ciclo-vida/recorrencia-view";
-import { prisma } from "@/lib/prisma";
-import { getActiveSpace } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { NotFoundError, handleApiError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getClientRecurrenceView } from "@backend/lib/ciclo-vida/recorrencia-view";
+import { prisma } from "@backend/lib/prisma";
+import { getActiveSpace } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

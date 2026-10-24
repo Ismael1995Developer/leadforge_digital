@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { AutomacoesPanel } from "@/components/panel/automacoes/AutomacoesPanel";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { AutomacoesPanel } from "@frontend/components/panel/automacoes/AutomacoesPanel";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

@@ -16,10 +16,10 @@ import {
   getClientIp,
   handleApiError,
   ServiceUnavailableError,
-} from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { desbloquearSchema } from "@/lib/bio-instagram/validation";
-import { unlockAndGenerate } from "@/lib/bio-instagram/repository";
+} from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { desbloquearSchema } from "@backend/lib/bio-instagram/validation";
+import { unlockAndGenerate } from "@backend/lib/bio-instagram/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

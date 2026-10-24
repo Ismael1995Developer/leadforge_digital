@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listCreditCards, createCreditCard } from "@/lib/cartoes/repository";
-import { createCreditCardSchema } from "@/lib/cartoes/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  listCreditCards,
+  createCreditCard,
+} from "@backend/lib/cartoes/repository";
+import { createCreditCardSchema } from "@backend/lib/cartoes/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

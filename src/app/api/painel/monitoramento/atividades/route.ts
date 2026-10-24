@@ -7,10 +7,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { listActivities } from "@/lib/auditoria/repository";
-import { parsePage, parseRange } from "@/lib/monitoramento/validation";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { listActivities } from "@backend/lib/auditoria/repository";
+import { parsePage, parseRange } from "@backend/lib/monitoramento/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

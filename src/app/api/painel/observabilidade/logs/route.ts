@@ -5,9 +5,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listTechnicalLogs } from "@/lib/observability/repository";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listTechnicalLogs } from "@backend/lib/observability/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

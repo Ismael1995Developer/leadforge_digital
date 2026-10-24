@@ -5,12 +5,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, ServiceUnavailableError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, ServiceUnavailableError } from "@backend/lib/api";
 import { z } from "zod";
-import { listServices } from "@/lib/comercial/repository";
-import { aiConfigured, generateCombos } from "@/lib/precifica/combo-ai";
-import { getTenantAiPolicy } from "@/lib/ai/policy";
+import { listServices } from "@backend/lib/comercial/repository";
+import { aiConfigured, generateCombos } from "@backend/lib/precifica/combo-ai";
+import { getTenantAiPolicy } from "@backend/lib/ai/policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

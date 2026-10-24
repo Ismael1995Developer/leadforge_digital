@@ -16,18 +16,18 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { verifyTurnstile } from "@/lib/turnstile";
-import { publicTicketSchema } from "@/lib/tickets/validation";
-import { rejectAttachmentSet } from "@/lib/tickets/attachments";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { verifyTurnstile } from "@backend/lib/turnstile";
+import { publicTicketSchema } from "@backend/lib/tickets/validation";
+import { rejectAttachmentSet } from "@backend/lib/tickets/attachments";
 import {
   SIGNATURE_HEAD_BYTES,
   verifySignature,
-} from "@/lib/tickets/file-signature";
-import { createTicket, logTicketEvent } from "@/lib/tickets/repository";
-import { getTicketForm } from "@/lib/tickets/form-config";
-import { runTicketOpenedSideEffects } from "@/lib/tickets/on-opened";
+} from "@backend/lib/tickets/file-signature";
+import { createTicket, logTicketEvent } from "@backend/lib/tickets/repository";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
+import { runTicketOpenedSideEffects } from "@backend/lib/tickets/on-opened";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

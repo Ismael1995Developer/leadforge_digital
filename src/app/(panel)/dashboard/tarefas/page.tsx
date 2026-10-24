@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
-import { TarefasBoard } from "@/components/panel/tarefas/TarefasBoard";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { TarefasBoard } from "@frontend/components/panel/tarefas/TarefasBoard";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

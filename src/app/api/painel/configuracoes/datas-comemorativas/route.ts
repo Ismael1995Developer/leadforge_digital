@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   listCustomHolidays,
   createCustomHoliday,
-} from "@/lib/calendario-editorial/custom-holidays-repository";
-import { customHolidayCreateSchema } from "@/lib/calendario-editorial/custom-holidays-validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/calendario-editorial/custom-holidays-repository";
+import { customHolidayCreateSchema } from "@backend/lib/calendario-editorial/custom-holidays-validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export async function GET() {
   try {

@@ -28,9 +28,9 @@ e nenhuma delas é conferida contra o chamado.
 
 | Fonte | Onde |
 | --- | --- |
-| Constante `"leadforge"` | `src/lib/tickets/repository.ts:89` — todo o repositório |
-| Tenant de origem da sessão (`getCurrentTenantId`) | `src/lib/tickets/project-link-repository.ts:59,133`; trilha (`src/lib/comercial/eventos.ts:196`); relatórios |
-| Tenant-alvo do admin (`requireTenantAdmin`, segue o cookie do Master) | Configurações: `src/app/api/painel/tickets/aprovadores/route.ts:60,78`, `avisos/route.ts:44,57`; Precifica (`src/lib/precifica/tenant.ts:44-48`) |
+| Constante `"leadforge"` | `Back_end/src/lib/tickets/repository.ts:89` — todo o repositório |
+| Tenant de origem da sessão (`getCurrentTenantId`) | `Back_end/src/lib/tickets/project-link-repository.ts:59,133`; trilha (`Back_end/src/lib/comercial/eventos.ts:196`); relatórios |
+| Tenant-alvo do admin (`requireTenantAdmin`, segue o cookie do Master) | Configurações: `src/app/api/painel/tickets/aprovadores/route.ts:60,78`, `avisos/route.ts:44,57`; Precifica (`Back_end/src/lib/precifica/tenant.ts:44-48`) |
 
 ## Falhas comprovadas
 
@@ -39,9 +39,9 @@ Severidade pelo impacto quando houver um segundo tenant.
 ### F1 — Crítica: qualquer tenant alcança os chamados do MyFamily (IDOR entre tenants)
 
 - As rotas do painel checam só a sessão. `requireAuth()` e `requireAdmin()` não
-  olham tenant (`src/lib/auth-guard.ts:21-33`).
+  olham tenant (`Back_end/src/lib/auth-guard.ts:21-33`).
 - O espaço vem de `getActiveSpaceId()`, que libera **todos** os espaços para
-  `role: "admin"` ou sessão sem `role` (`src/lib/spaces/server.ts:29`).
+  `role: "admin"` ou sessão sem `role` (`Back_end/src/lib/spaces/server.ts:29`).
 - O repositório filtra `tenantId: "leadforge"` fixo em listagem (`:962-967`),
   detalhe (`:1023-1027`), anexo (`:1003-1017`), edição (`:1120-1127`),
   exclusão (`:1146-1150`), estatísticas (`:1159-1163`), tarefa (`:437`) e
@@ -58,13 +58,13 @@ decide cobrança e dispara o e-mail de aprovação ao aprovador do LeadForge.
 
 ### F2 — Alta: a triagem financeira mistura tenants na mesma decisão
 
-Dentro de `triageTicket` (`src/lib/tickets/repository.ts:628`):
+Dentro de `triageTicket` (`Back_end/src/lib/tickets/repository.ts:628`):
 
 | Dado | Tenant usado | Linha |
 | --- | --- | --- |
 | Chamado e soma da exposição em aberto | constante | `:640`, `:506` |
 | Limite de exposição e SLA (`getPricingSettings(space)`) | sessão/admin (`precifica/tenant.ts:44-48`) | `:634`, `:694` |
-| Taxa/hora (`resolveBillableRate`) | constante do Financeiro de horas (`src/lib/jornada/finance/repository.ts:51,256`) | `:678` |
+| Taxa/hora (`resolveBillableRate`) | constante do Financeiro de horas (`Back_end/src/lib/jornada/finance/repository.ts:51,256`) | `:678` |
 | Configuração do aprovador | constante | `:708` |
 | Configuração do aprovador **gravada** pelas Configurações | tenant-alvo do admin | `aprovadores/route.ts:78` |
 
@@ -100,7 +100,7 @@ no tenant de origem do usuário. Afeta as 7 chamadas:
 
 - `/abrir-chamado/[space]` e `POST /api/chamados` identificam só o **espaço**.
   O tenant é a constante (`repository.ts:199,243,277-296`), e a logo vem de
-  outra constante (`src/lib/marca/repository.ts:4,9`).
+  outra constante (`Back_end/src/lib/marca/repository.ts:4,9`).
 - O SLA da triagem, gravado na abertura, vem de `getPricingSettings(input.space)`
   (`repository.ts:252`). Essa função resolve o tenant **pela sessão do
   visitante**, se ele estiver logado (`precifica/tenant.ts:45-47`).
@@ -111,11 +111,11 @@ de B.
 
 ### F6 — Média: usuário criado pelo painel nunca ganha vínculo com tenant
 
-- `createUser` (`src/lib/usuarios/repository.ts:62-85`) não cria
+- `createUser` (`Back_end/src/lib/usuarios/repository.ts:62-85`) não cria
   `TenantMembership`. Só existe vínculo para quem já estava cadastrado na
   migration de 2026-07-29.
 - Quem não tem vínculo recebe o tenant padrão no JWT (`src/auth.ts:226-228`).
-- `resolveTicketTeam` exige vínculo ativo (`src/lib/tickets/notifications.ts:154`),
+- `resolveTicketTeam` exige vínculo ativo (`Back_end/src/lib/tickets/notifications.ts:154`),
   então **hoje** esses usuários, admins incluídos, nunca recebem notificação de
   chamado no sino. Isso é um defeito funcional silencioso.
 - Também bloqueia a 2C: exigir vínculo nas rotas de Tickets trancaria essas
@@ -124,8 +124,8 @@ de B.
 ### F7 — Média: o canal de e-mail das notificações está preso ao tenant padrão
 
 `findEligibleNotificationsForChannel` filtra por constante
-(`src/lib/notificacoes/repository.ts:37,266`), e a preferência de envio é lida
-no tenant padrão (`src/lib/notificacoes/emailDispatch.ts:43,91`). As
+(`Back_end/src/lib/notificacoes/repository.ts:37,266`), e a preferência de envio é lida
+no tenant padrão (`Back_end/src/lib/notificacoes/emailDispatch.ts:43,91`). As
 notificações de chamado de outro tenant nunca saem por e-mail. A falha é
 segura (nada vaza), mas o canal deixa de funcionar para esse tenant.
 
@@ -157,7 +157,7 @@ do painel nem inclui `protocol` (`repository.ts:974-979`), só o código interno
 
 - **Excluir e editar chamado** estão liberados a qualquer autenticado com o
   espaço (`[id]/route.ts:36,55`), e o botão não depende de admin
-  (`src/components/panel/tickets/TicketDetailModal.tsx:436-444`). É coerente
+  (`Front_End/src/components/panel/tickets/TicketDetailModal.tsx:436-444`). É coerente
   entre tela e API; confirmar se é a regra de produto desejada.
 - `src/auth.ts:227`: com `DEFAULT_TENANT_ID` definido e **vazio**, o JWT recebe
   `tenantId: ""` (o `??` não trata string vazia).
@@ -177,13 +177,13 @@ do painel nem inclui `protocol` (`repository.ts:974-979`), só o código interno
   (`opening-email.ts:416-418,324`), e os destinatários fecham para outro tenant
   (`notification-config.ts:120-135`).
 - **Sino:** `resolveNotificationTenantId` prova o vínculo e tem uma exceção de
-  legado estreita (`src/lib/notificacoes/tenant.ts:31-49`); a criação exige
+  legado estreita (`Back_end/src/lib/notificacoes/tenant.ts:31-49`); a criação exige
   `tenantId` (`notificacoes/repository.ts:114-117`).
 - **Configurações:** `requireTenantAdmin` nas rotas de aprovadores e avisos.
 - **Corpo público:** `publicTicketSchema` descarta chave desconhecida
   (`validation.ts:40`), então não há injeção de `tenantId` pelo formulário.
 - **Badge da Task:** `attachTicketCodes` já recebe o tenant
-  (`src/lib/tarefas/repository.ts:186-196`).
+  (`Back_end/src/lib/tarefas/repository.ts:186-196`).
 
 ## Origem correta do tenant, por fluxo
 
@@ -209,9 +209,9 @@ precisa ser conferido como tenant ativo no momento da requisição.
 
 Nenhuma tabela nova. Estender o que existe:
 
-1. **`TicketFormConfig.ownerTenantId`** em `src/lib/tickets/form-config.ts`
+1. **`TicketFormConfig.ownerTenantId`** em `Back_end/src/lib/tickets/form-config.ts`
    (`myfamily: "leadforge"`; espaços desabilitados sem dono).
-2. **`src/lib/tickets/tenant.ts`**, com duas portas nomeadas, como
+2. **`Back_end/src/lib/tickets/tenant.ts`**, com duas portas nomeadas, como
    `precifica/tenant.ts` e `notificacoes/tenant.ts`. Busca feita: não existe
    resolvedor de tenant de Tickets.
    - `ticketPortalTenantId(space)`: dono configurado e tenant ativo; senão
@@ -219,7 +219,7 @@ Nenhuma tabela nova. Estender o que existe:
    - `resolveTicketsPanelScope(user)`: `{ tenantId, space }`. O tenant sai de
      `getAdminAccess()`; para quem não é Master, com prova de vínculo.
    - A regra de legado de `resolveNotificationTenantId` **sai** de
-     `notificacoes/tenant.ts` para `src/lib/tenant/` (por exemplo,
+     `notificacoes/tenant.ts` para `Back_end/src/lib/tenant/` (por exemplo,
      `resolveMemberTenantId`) e as duas portas passam a usá-la. Uma regra só,
      sem cópia.
 3. **Repositório sem constante:** toda função exportada recebe o escopo
@@ -326,7 +326,7 @@ notificações e os caminhos dos anexos seguem valendo sem migração de dado.
 
 ## Critérios objetivos para liberar a 2C
 
-1. `rg 'const TENANT_ID|getCurrentTenantId' src/lib/tickets` → nada. O teste
+1. `rg 'const TENANT_ID|getCurrentTenantId' Back_end/src/lib/tickets` → nada. O teste
    do E8 garante isso no CI.
 2. Os 16 testes de isolamento acima passando contra `leadforge_test`.
 3. Toda rota de `src/app/api/painel/tickets/**` resolve o escopo por

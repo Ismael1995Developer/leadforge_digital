@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { listPipelines, createPipeline } from "@/lib/crm/pipelines/repository";
-import { createPipelineSchema } from "@/lib/crm/pipelines/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import {
+  listPipelines,
+  createPipeline,
+} from "@backend/lib/crm/pipelines/repository";
+import { createPipelineSchema } from "@backend/lib/crm/pipelines/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

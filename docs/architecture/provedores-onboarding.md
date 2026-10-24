@@ -7,7 +7,7 @@ NÃO autoriza adapter, migration nem flag — o adapter real é o 5B.3.2, depois
 da escolha do proprietário.
 
 Contexto obrigatório: `docs/architecture/provedores.md` (o que o framework faz
-e o que NUNCA faz) e `src/lib/provedores/registry.ts` (Bolten e Postiz como
+e o que NUNCA faz) e `Back_end/src/lib/provedores/registry.ts` (Bolten e Postiz como
 exemplos de fila legada e de pausa interna).
 
 ---

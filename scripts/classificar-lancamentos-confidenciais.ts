@@ -33,11 +33,11 @@
  */
 
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import {
   isSensitiveInvoice,
   PARTNER_PAYOUT_CATEGORY,
-} from "@/lib/financeiro/sensitive";
+} from "@backend/lib/financeiro/sensitive";
 import type { ConfidentialReason } from "@prisma/client";
 
 /** Categorias gravadas pelo sistema — casamento exato, sem interpretação. */

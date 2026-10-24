@@ -9,9 +9,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { signContractByShareToken } from "@/lib/contratos/repository";
-import { resolveNextStepForContract } from "@/lib/propostas/initial-charge-invoice";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { signContractByShareToken } from "@backend/lib/contratos/repository";
+import { resolveNextStepForContract } from "@backend/lib/propostas/initial-charge-invoice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

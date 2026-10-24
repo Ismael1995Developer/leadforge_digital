@@ -4,9 +4,9 @@
  * os mesmos de antes do arquivamento.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { restoreProspectSearch } from "@/lib/prospect/scrape/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { restoreProspectSearch } from "@backend/lib/prospect/scrape/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

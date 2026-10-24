@@ -8,9 +8,9 @@
  */
 
 import type { Metadata } from "next";
-import { peekClosureToken } from "@/lib/tickets/closure-repository";
-import { formatClosureDate } from "@/lib/tickets/closure-email";
-import { EncerramentoForm } from "@/components/tickets/EncerramentoForm";
+import { peekClosureToken } from "@backend/lib/tickets/closure-repository";
+import { formatClosureDate } from "@backend/lib/tickets/closure-email";
+import { EncerramentoForm } from "@frontend/components/tickets/EncerramentoForm";
 
 export const dynamic = "force-dynamic";
 

@@ -18,33 +18,35 @@ import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
 // O vínculo aprovado pode liberar o chamado e disparar QUEUE_ENTERED (2C,
 // etapa 7, `deliverQueueEnteredEmail`), que importa `sendEmail` de
-// `@/lib/email/sender` DIRETO (mesmo padrão de `opening-email.ts`). Sem
+// `@backend/lib/email/sender` DIRETO (mesmo padrão de `opening-email.ts`). Sem
 // este mock, a trava de SMTP barraria o teste de propósito.
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { setBillableRate } from "@/lib/jornada/finance/repository";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
+import { setBillableRate } from "@backend/lib/jornada/finance/repository";
 import {
   completeProjectPlanStage,
   createProjectPlan,
-} from "@/lib/planejamentos/repository";
-import { listEligibleProjectsForCorrection } from "@/lib/tickets/project-link-repository";
-import { triageTicket } from "@/lib/tickets/repository";
+} from "@backend/lib/planejamentos/repository";
+import { listEligibleProjectsForCorrection } from "@backend/lib/tickets/project-link-repository";
+import { triageTicket } from "@backend/lib/tickets/repository";
 import { POST as aprovacaoPOST } from "@/app/api/chamados/aprovacao/route";
 import AprovacaoPage from "@/app/chamados/aprovacao/page";
 import { GET as elegiveisGET } from "../projetos-elegiveis/route";

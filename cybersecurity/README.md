@@ -7,18 +7,18 @@ para responder "quem protege o quê" e servir de checklist de revisão.
 
 ## Controles e localização
 
-| Controle                                        | Onde está                                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------------------ |
-| Autenticação de rota (sessão, API key, máquina) | `src/lib/auth-guard.ts`, `src/lib/machine-auth.ts`, `src/auth.ts`              |
-| Middleware e cabeçalhos                         | `src/middleware.ts`, `next.config.ts`                                          |
-| 2FA                                             | `src/lib/2fa/`                                                                 |
-| Rate limit                                      | `src/lib/rate-limit.ts`                                                        |
-| Anti-bot em formulários públicos                | `src/lib/turnstile.ts`, `src/components/TurnstileWidget.tsx`                   |
-| Trilha de auditoria                             | `src/lib/auditoria/`                                                           |
-| Isolamento por tenant e espaço                  | `src/lib/spaces/`, `getCurrentTenantId()`, `getActiveSpaceId()`                |
-| Travas de teste (banco, SMTP, Telegram)         | `test/guard-database.ts`, `test/guard-smtp.ts`, `test/guard-telegram.ts`       |
-| Segredos                                        | variáveis de ambiente; modelo em `env.example`; nunca em código, log ou commit |
-| Hardening do container                          | `infra/docker/Dockerfile`, `infra/docker/entrypoint.sh`                        |
+| Controle                                        | Onde está                                                                           |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Autenticação de rota (sessão, API key, máquina) | `Back_end/src/lib/auth-guard.ts`, `Back_end/src/lib/machine-auth.ts`, `src/auth.ts` |
+| Middleware e cabeçalhos                         | `src/middleware.ts`, `next.config.ts`                                               |
+| 2FA                                             | `Back_end/src/lib/2fa/`                                                             |
+| Rate limit                                      | `Back_end/src/lib/rate-limit.ts`                                                    |
+| Anti-bot em formulários públicos                | `Back_end/src/lib/turnstile.ts`, `Front_End/src/components/TurnstileWidget.tsx`     |
+| Trilha de auditoria                             | `Back_end/src/lib/auditoria/`                                                       |
+| Isolamento por tenant e espaço                  | `Back_end/src/lib/spaces/`, `getCurrentTenantId()`, `getActiveSpaceId()`            |
+| Travas de teste (banco, SMTP, Telegram)         | `test/guard-database.ts`, `test/guard-smtp.ts`, `test/guard-telegram.ts`            |
+| Segredos                                        | variáveis de ambiente; modelo em `env.example`; nunca em código, log ou commit      |
+| Hardening do container                          | `infra/docker/Dockerfile`, `infra/docker/entrypoint.sh`                             |
 
 ## Regras que valem sempre
 

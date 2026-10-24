@@ -33,19 +33,20 @@ vi.mock("next/headers", () => ({
 }));
 // O e-mail de abertura não é o objeto deste teste, e o SMTP não existe aqui —
 // um teste jamais pode alcançar um servidor real. O mock é do módulo `sender`
-// (de onde TODOS importam; o índice `@/lib/email` só o reexporta): mockar só o
+// (de onde TODOS importam; o índice `@backend/lib/email` só o reexporta): mockar só o
 // índice deixaria o aviso de abertura, que importa do `sender`, falando com o
 // SMTP de verdade.
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { uploadRoot } from "@/lib/uploads/storage";
-import { parseProtocol } from "@/lib/tickets/protocol";
-import { getTicket } from "@/lib/tickets/repository";
+import { prisma } from "@backend/lib/prisma";
+import { uploadRoot } from "@backend/lib/uploads/storage";
+import { parseProtocol } from "@backend/lib/tickets/protocol";
+import { getTicket } from "@backend/lib/tickets/repository";
 import { POST as abrirTicket } from "./route";
 import { GET as baixarAnexo } from "@/app/api/painel/tickets/[id]/anexos/[attachmentId]/download/route";
 

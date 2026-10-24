@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/comercial/reconciliacao", () => ({
+vi.mock("@backend/lib/comercial/reconciliacao", () => ({
   reconcileAcceptedProposals: vi.fn(),
   reconcilePaidInitialCharges: vi.fn(),
   reconcileMissingKickoffTasks: vi.fn(),
@@ -13,8 +13,8 @@ import {
   reconcilePaidInitialCharges,
   reconcileMissingKickoffTasks,
   listActiveTenantIds,
-} from "@/lib/comercial/reconciliacao";
-import { SPACE_IDS } from "@/lib/spaces/config";
+} from "@backend/lib/comercial/reconciliacao";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 import { POST } from "./route";
 
 const CRON_SECRET = "segredo-de-teste-nao-real";

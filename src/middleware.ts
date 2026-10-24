@@ -12,7 +12,7 @@
  *    internamente pra `/abrir-chamado/[espaço]`. REWRITE, nunca redirect: a
  *    URL divulgada em material impresso/WhatsApp precisa continuar visível
  *    na barra de endereço. A allowlist de paths vem de `ticketsVanityPath`
- *    (src/lib/spaces/config.ts — config estática), nunca do request.
+ *    (Back_end/src/lib/spaces/config.ts — config estática), nunca do request.
  *
  * `ticketsVanityPathResponse` é exportada separada do middleware composto de
  * propósito: é pura (path → resposta, zero dependência de sessão), então os
@@ -28,7 +28,7 @@ import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
-import { spaceForTicketsVanityPath } from "@/lib/spaces/config";
+import { spaceForTicketsVanityPath } from "@backend/lib/spaces/config";
 
 /**
  * `null` = o path não é um caminho comercial de tickets (deixa o resto do

@@ -8,8 +8,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { acceptOrDeclineProposal } from "@/lib/propostas/repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { acceptOrDeclineProposal } from "@backend/lib/propostas/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

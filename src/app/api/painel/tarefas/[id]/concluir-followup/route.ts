@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { completeDealFollowUp } from "@/lib/comercial/follow-up";
-import { completeFollowUpSchema } from "@/lib/tarefas/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { completeDealFollowUp } from "@backend/lib/comercial/follow-up";
+import { completeFollowUpSchema } from "@backend/lib/tarefas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

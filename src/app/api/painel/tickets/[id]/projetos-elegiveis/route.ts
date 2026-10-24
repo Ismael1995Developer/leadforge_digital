@@ -10,10 +10,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getTicket } from "@/lib/tickets/repository";
-import { listEligibleProjectsForCorrection } from "@/lib/tickets/project-link-repository";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getTicket } from "@backend/lib/tickets/repository";
+import { listEligibleProjectsForCorrection } from "@backend/lib/tickets/project-link-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

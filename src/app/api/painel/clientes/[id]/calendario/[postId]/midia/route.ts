@@ -5,9 +5,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { BadRequestError, handleApiError } from "@/lib/api";
-import { addPostMedia } from "@/lib/calendario-editorial/media-repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
+import { addPostMedia } from "@backend/lib/calendario-editorial/media-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

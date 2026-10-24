@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getTool,
   updateTool,
   softDeleteTool,
-} from "@/lib/ferramentas/repository";
-import { updateToolSchema } from "@/lib/ferramentas/validation";
+} from "@backend/lib/ferramentas/repository";
+import { updateToolSchema } from "@backend/lib/ferramentas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

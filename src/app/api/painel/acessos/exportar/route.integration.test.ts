@@ -22,8 +22,9 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => {} }),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return {
     ...actual,
     getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
@@ -31,8 +32,8 @@ vi.mock("@/lib/spaces/server", async (importOriginal) => {
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { encryptSecret } from "@/lib/acessos/crypto";
+import { prisma } from "@backend/lib/prisma";
+import { encryptSecret } from "@backend/lib/acessos/crypto";
 import { POST } from "./route";
 
 const sufixo = randomUUID().slice(0, 8);

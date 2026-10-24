@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   getTemplate,
   updateTemplate,
   deleteTemplate,
-} from "@/lib/contratos/template-repository";
-import { updateTemplateSchema } from "@/lib/contratos/template-validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/contratos/template-repository";
+import { updateTemplateSchema } from "@backend/lib/contratos/template-validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

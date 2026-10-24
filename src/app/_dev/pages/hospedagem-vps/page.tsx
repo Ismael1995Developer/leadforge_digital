@@ -1,7 +1,7 @@
-import { Container } from "../../../../components/ui/Container";
-import { Section } from "../../../../components/ui/Section";
-import { Card, CardContent, CardHeader } from "../../../../components/ui/Card";
-import { Button } from "../../../../components/ui/Button";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Card, CardContent, CardHeader } from "@frontend/components/ui/Card";
+import { Button } from "@frontend/components/ui/Button";
 import { Check, Zap, Shield, TrendingUp, Sparkles } from "lucide-react";
 import Link from "next/link";
 

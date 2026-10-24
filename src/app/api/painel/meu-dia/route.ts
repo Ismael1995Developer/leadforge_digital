@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getMeuDia } from "@/lib/dashboard/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getMeuDia } from "@backend/lib/dashboard/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

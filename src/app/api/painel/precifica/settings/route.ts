@@ -7,15 +7,15 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   getPricingSettings,
   updatePricingSettings,
-} from "@/lib/precifica/repository";
-import { recalculateAllPrices } from "@/lib/precifica/versioning";
-import { pricingSettingsSchema } from "@/lib/precifica/validation";
-import { logError } from "@/lib/observability/logger";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/precifica/repository";
+import { recalculateAllPrices } from "@backend/lib/precifica/versioning";
+import { pricingSettingsSchema } from "@backend/lib/precifica/validation";
+import { logError } from "@backend/lib/observability/logger";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

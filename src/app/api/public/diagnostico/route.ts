@@ -8,18 +8,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { getDefaultPipeline } from "@/lib/crm/pipelines/repository";
+import { prisma } from "@backend/lib/prisma";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { getDefaultPipeline } from "@backend/lib/crm/pipelines/repository";
 import {
   auditSite,
   normalizeSiteUrl,
   isPublicHttpUrl,
-} from "@/lib/diagnostico/audit";
-import type { DiagnosticResult } from "@/lib/diagnostico/types";
-import { triggerAutomationsByType } from "@/lib/automacoes/repository";
-import { LEAD_NOVO_AUTOMATION_TYPE } from "@/lib/automacoes/types";
-import { sendMetaCapiLeadEvent } from "@/lib/tracking/metaCapi";
+} from "@backend/lib/diagnostico/audit";
+import type { DiagnosticResult } from "@backend/lib/diagnostico/types";
+import { triggerAutomationsByType } from "@backend/lib/automacoes/repository";
+import { LEAD_NOVO_AUTOMATION_TYPE } from "@backend/lib/automacoes/types";
+import { sendMetaCapiLeadEvent } from "@backend/lib/tracking/metaCapi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +40,7 @@ const schema = z.object({
   // honeypot — bots costumam preencher; se vier, descarta silenciosamente.
   fax: z.string().max(0).optional().or(z.literal("")),
   // Dedup do evento de conversão Meta CAPI com o Pixel do navegador (ver
-  // src/lib/tracking/metaCapi.ts) — opcional, o servidor gera um id se ausente.
+  // Back_end/src/lib/tracking/metaCapi.ts) — opcional, o servidor gera um id se ausente.
   eventId: z.string().trim().max(100).optional(),
   pageUrl: z.string().trim().max(500).optional(),
 });
@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
 
       // Evento de conversão para a Meta CAPI — event_source_url é a página do
       // formulário, não o site sendo auditado (esse é um dado do lead, não da
-      // conversão). Nunca falha (ver src/lib/tracking/metaCapi.ts).
+      // conversão). Nunca falha (ver Back_end/src/lib/tracking/metaCapi.ts).
       await sendMetaCapiLeadEvent(req, {
         eventId: finalEventId,
         eventSourceUrl:

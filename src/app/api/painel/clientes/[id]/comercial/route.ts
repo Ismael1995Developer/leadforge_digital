@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   getClientOverview,
   listClientDeals,
@@ -10,8 +10,8 @@ import {
   listClientInvoices,
   listClientTasks,
   listClientMeetings,
-} from "@/lib/clientes/comercial";
-import { CLIENT_COMERCIAL_SECTIONS } from "@/lib/clientes/comercial.types";
+} from "@backend/lib/clientes/comercial";
+import { CLIENT_COMERCIAL_SECTIONS } from "@backend/lib/clientes/comercial.types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ type Params = { params: Promise<{ id: string }> };
 // Correção pós-#296, item 10: `page` acima de um limite razoável é abuso de
 // recurso puro em paginação offset (força o Postgres a pular todas as
 // páginas anteriores) — nunca aceita `pageSize` do browser (sempre fixo em
-// `PAGE_SIZE`, `@/lib/clientes/comercial.ts`).
+// `PAGE_SIZE`, `@backend/lib/clientes/comercial.ts`).
 const MAX_PAGE = 1000;
 const querySchema = z.object({
   section: z.enum(CLIENT_COMERCIAL_SECTIONS).default("overview"),
@@ -39,7 +39,7 @@ const querySchema = z.object({
  * `proposals`, `contracts`, `invoices`, `tasks`, `meetings`) são listas
  * paginadas, carregadas lazy pelas tabs correspondentes. Toda a
  * autorização (Client-âncora, tenant/space, `showCrm`) vive em
- * `getClientOverview`/`listClient*` (`@/lib/clientes/comercial`) — este
+ * `getClientOverview`/`listClient*` (`@backend/lib/clientes/comercial`) — este
  * handler só valida o formato da query e faz o dispatch.
  */
 export async function GET(req: NextRequest, { params }: Params) {

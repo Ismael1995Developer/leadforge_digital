@@ -27,8 +27,8 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
-import { uploadRoot } from "@/lib/uploads/storage";
+import { prisma } from "@backend/lib/prisma";
+import { uploadRoot } from "@backend/lib/uploads/storage";
 
 /** Subdiretório do volume que este script pode varrer. */
 const TICKETS_SUBDIR = "tickets";

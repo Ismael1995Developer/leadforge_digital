@@ -4,35 +4,37 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
-vi.mock("@/lib/email/templates/space-template-override", () => ({
+vi.mock("@backend/lib/email/templates/space-template-override", () => ({
   isTemplateOverrideSupported: vi.fn((k: string) => k === "ticket.opened"),
   getSpaceEmailTemplateOverride: vi.fn(),
   saveSpaceEmailTemplateOverride: vi.fn(),
   clearSpaceEmailTemplateOverride: vi.fn(),
 }));
-vi.mock("@/lib/email/space-event-config", async (importOriginal) => {
+vi.mock("@backend/lib/email/space-event-config", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/email/space-event-config")>();
+    await importOriginal<
+      typeof import("@backend/lib/email/space-event-config")
+    >();
   return {
     ...actual,
     requireEmailEventKey: actual.requireEmailEventKey,
   };
 });
 
-import { ForbiddenError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   clearSpaceEmailTemplateOverride,
   getSpaceEmailTemplateOverride,
   saveSpaceEmailTemplateOverride,
-} from "@/lib/email/templates/space-template-override";
+} from "@backend/lib/email/templates/space-template-override";
 import { GET, PUT, DELETE } from "./route";
 
 const admin = {

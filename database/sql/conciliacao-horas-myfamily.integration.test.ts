@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { TaskStatus } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { readSqlStatements } from "./statements";
 
 const sfx = randomUUID().slice(0, 8);

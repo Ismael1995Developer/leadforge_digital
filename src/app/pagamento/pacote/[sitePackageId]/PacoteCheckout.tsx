@@ -5,10 +5,10 @@ import { CheckCircle2 } from "lucide-react";
 import {
   CheckoutBrick,
   type CheckoutResult,
-} from "@/components/pagamentos/CheckoutBrick";
-import { ThreeDsChallenge } from "@/components/pagamentos/ThreeDsChallenge";
-import { PendingPayment } from "@/components/pagamentos/PendingPayment";
-import type { SitePackagePurchaseView } from "@/lib/sitePackages/checkout";
+} from "@website/components/pagamentos/CheckoutBrick";
+import { ThreeDsChallenge } from "@website/components/pagamentos/ThreeDsChallenge";
+import { PendingPayment } from "@website/components/pagamentos/PendingPayment";
+import type { SitePackagePurchaseView } from "@backend/lib/sitePackages/checkout";
 
 const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
   approved: { text: "Pagamento aprovado ✅", cls: "text-emerald-300" },
@@ -20,7 +20,7 @@ const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
 
 /** Reconstrói a mesma reference que o backend usa
  *  (`sitepkgcheckout:<clientId>:<sitePackageId>`) — ver
- *  src/lib/sitePackages/checkout.ts (não importado aqui pra não levar Prisma
+ *  Back_end/src/lib/sitePackages/checkout.ts (não importado aqui pra não levar Prisma
  *  pro bundle do cliente). */
 function sitePackageCheckoutReference(
   clientId: string,

@@ -7,14 +7,14 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   createProjectTemplate,
   listProjectTemplates,
   projectTemplateLimits,
-} from "@/lib/planejamentos/templates-repository";
-import { projectTemplateSchema } from "@/lib/planejamentos/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/planejamentos/templates-repository";
+import { projectTemplateSchema } from "@backend/lib/planejamentos/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { Container } from "../../../../components/ui/Container";
-import { Section } from "../../../../components/ui/Section";
-import { Button } from "../../../../components/ui/Button";
-import { Card, CardContent } from "../../../../components/ui/Card";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Button } from "@frontend/components/ui/Button";
+import { Card, CardContent } from "@frontend/components/ui/Card";
 import {
   Zap,
   Globe,

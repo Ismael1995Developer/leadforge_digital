@@ -18,21 +18,22 @@ import {
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/financeiro/authz", () => ({ canReadFinance: vi.fn() }));
+vi.mock("@backend/lib/financeiro/authz", () => ({ canReadFinance: vi.fn() }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace } from "@/lib/spaces/config";
-import * as spacesServer from "@/lib/spaces/server";
-import { canReadFinance } from "@/lib/financeiro/authz";
-import type { TicketTimelineItem } from "@/lib/tickets/timeline";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace } from "@backend/lib/spaces/config";
+import * as spacesServer from "@backend/lib/spaces/server";
+import { canReadFinance } from "@backend/lib/financeiro/authz";
+import type { TicketTimelineItem } from "@backend/lib/tickets/timeline";
 import { GET } from "./route";
 
 const TENANT = "leadforge";

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { CampanhasView } from "@/components/panel/campanhas/CampanhasView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { CampanhasView } from "@frontend/components/panel/campanhas/CampanhasView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

@@ -20,14 +20,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn() };
 });
 
-import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email/sender";
-import { deliverOpeningEmail } from "@/lib/tickets/opening-email";
+import { prisma } from "@backend/lib/prisma";
+import { sendEmail } from "@backend/lib/email/sender";
+import { deliverOpeningEmail } from "@backend/lib/tickets/opening-email";
 import { POST as abrirTicket } from "./route";
 
 const TENANT = "leadforge";

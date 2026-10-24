@@ -2,7 +2,7 @@
  * POST /api/cron/notificacoes-email — escalada por e-mail da Central de
  * Notificações (Fase 13): notificações de ausência mais velhas que
  * `emailAfterMinutes` do Space, cuja ausência ainda é válida, ganham e-mail
- * pelo canal EMAIL. Ver src/lib/notificacoes/emailDispatch.ts.
+ * pelo canal EMAIL. Ver Back_end/src/lib/notificacoes/emailDispatch.ts.
  *
  * Cron SEPARADO do `/api/cron/tarefas-atividade` de propósito (Regra 6 do
  * briefing): a persistência da Notification precisa continuar rápida, sem
@@ -12,8 +12,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runEmailEscalationSweep } from "@/lib/notificacoes/emailDispatch";
+import { handleApiError } from "@backend/lib/api";
+import { runEmailEscalationSweep } from "@backend/lib/notificacoes/emailDispatch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

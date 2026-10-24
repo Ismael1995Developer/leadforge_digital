@@ -8,8 +8,11 @@ import * as indice from "./page";
 import * as estadoPage from "./[uf]/page";
 import * as cidadePage from "./[uf]/[cidade]/page";
 import sitemap from "../sitemap";
-import { absoluteUrl } from "@/lib/site";
-import { ESTADOS_ATENDIDOS, pathsRegionais } from "@/content/atendimento";
+import { absoluteUrl } from "@backend/lib/site";
+import {
+  ESTADOS_ATENDIDOS,
+  pathsRegionais,
+} from "@website/content/atendimento";
 
 function params<T>(value: T) {
   return { params: Promise.resolve(value) };

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getDeal, getDealTimeline } from "@/lib/crm/repository";
-import { DEAL_STAGE_LABELS } from "@/lib/crm/types";
-import { suggestNextAction } from "@/lib/crm/ai/suggestion";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getDeal, getDealTimeline } from "@backend/lib/crm/repository";
+import { DEAL_STAGE_LABELS } from "@backend/lib/crm/types";
+import { suggestNextAction } from "@backend/lib/crm/ai/suggestion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

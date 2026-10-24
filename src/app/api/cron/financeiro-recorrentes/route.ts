@@ -11,9 +11,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { generateRecurringInvoices } from "@/lib/financeiro/repository";
-import { SPACE_IDS } from "@/lib/spaces/config";
+import { handleApiError } from "@backend/lib/api";
+import { generateRecurringInvoices } from "@backend/lib/financeiro/repository";
+import { SPACE_IDS } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

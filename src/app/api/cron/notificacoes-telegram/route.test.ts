@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/notificacoes/telegramDispatch", () => ({
+vi.mock("@backend/lib/notificacoes/telegramDispatch", () => ({
   runTelegramDispatchSweep: vi.fn(),
 }));
 
-import { runTelegramDispatchSweep } from "@/lib/notificacoes/telegramDispatch";
+import { runTelegramDispatchSweep } from "@backend/lib/notificacoes/telegramDispatch";
 import { POST } from "./route";
 
 function post(secret?: string) {

@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getJornada } from "@/lib/jornada/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getJornada } from "@backend/lib/jornada/repository";
 import {
   renderJornadaReportHtml,
   renderJornadaReportText,
   reportSubject,
   inferReportKind,
-} from "@/lib/jornada/report";
-import { sendEmail } from "@/lib/email";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getSpace } from "@/lib/spaces/config";
+} from "@backend/lib/jornada/report";
+import { sendEmail } from "@backend/lib/email";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getSpace } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

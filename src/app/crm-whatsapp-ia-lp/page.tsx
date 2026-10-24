@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { CrmWhatsappIaBody } from "../../components/plataforma/CrmWhatsappIaBody";
+import { CrmWhatsappIaBody } from "@website/components/plataforma/CrmWhatsappIaBody";
 
 const PAGE_PATH = "/crm-whatsapp-ia-lp";
 

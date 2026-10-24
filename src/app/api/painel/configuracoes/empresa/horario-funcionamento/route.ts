@@ -14,13 +14,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireTicketsOwner } from "@/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { requireTicketsOwner } from "@backend/lib/tickets/scope";
 import {
   getBusinessHours,
   updateBusinessHours,
-} from "@/lib/empresa/repository";
-import { updateBusinessHoursSchema } from "@/lib/empresa/validation";
+} from "@backend/lib/empresa/repository";
+import { updateBusinessHoursSchema } from "@backend/lib/empresa/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

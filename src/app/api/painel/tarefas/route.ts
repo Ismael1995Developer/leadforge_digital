@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getBoard, createTask } from "@/lib/tarefas/repository";
-import { createTaskSchema } from "@/lib/tarefas/validation";
-import type { Priority } from "@/lib/tarefas/types";
-import { listTaskTags } from "@/lib/tarefas/tags/repository";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getBoard, createTask } from "@backend/lib/tarefas/repository";
+import { createTaskSchema } from "@backend/lib/tarefas/validation";
+import type { Priority } from "@backend/lib/tarefas/types";
+import { listTaskTags } from "@backend/lib/tarefas/tags/repository";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

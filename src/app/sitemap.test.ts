@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import sitemap from "./sitemap";
-import { absoluteUrl } from "@/lib/site";
+import { absoluteUrl } from "@backend/lib/site";
 
 describe("sitemap — lastmod", () => {
   const entradas = sitemap();

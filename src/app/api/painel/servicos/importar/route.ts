@@ -6,20 +6,23 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { importServices } from "@/lib/comercial/repository";
-import { createServiceSchema } from "@/lib/comercial/validation";
-import { SERVICE_TYPE_LABELS, RECURRENCE_LABELS } from "@/lib/comercial/types";
-import { SERVICE_CATEGORIES } from "@/lib/precifica/categorias-servico";
-import { TECHNICAL_AREAS } from "@/lib/precifica/areas-tecnicas";
-import { COMPLEXITY_PROFILES } from "@/lib/precifica/complexidade";
-import { listSlaProfiles } from "@/lib/precifica/catalogo";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { importServices } from "@backend/lib/comercial/repository";
+import { createServiceSchema } from "@backend/lib/comercial/validation";
+import {
+  SERVICE_TYPE_LABELS,
+  RECURRENCE_LABELS,
+} from "@backend/lib/comercial/types";
+import { SERVICE_CATEGORIES } from "@backend/lib/precifica/categorias-servico";
+import { TECHNICAL_AREAS } from "@backend/lib/precifica/areas-tecnicas";
+import { COMPLEXITY_PROFILES } from "@backend/lib/precifica/complexidade";
+import { listSlaProfiles } from "@backend/lib/precifica/catalogo";
 import {
   BILLING_TYPES,
   BILLING_TYPE_LABELS,
   SERVICE_NATURE_LABELS,
-} from "@/lib/precifica/catalogo-types";
+} from "@backend/lib/precifica/catalogo-types";
 import * as XLSX from "xlsx";
 
 export const runtime = "nodejs";

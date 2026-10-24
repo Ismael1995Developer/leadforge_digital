@@ -1,33 +1,33 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
 }));
-vi.mock("@/lib/usuarios/repository", () => ({
+vi.mock("@backend/lib/usuarios/repository", () => ({
   getSchedule: vi.fn(),
   upsertSchedule: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
 // A prova de tenant do alvo é testada com Postgres real em
 // `usuarios/seguranca.integration.test.ts`; aqui só se verifica a FIAÇÃO da rota.
-vi.mock("@/lib/usuarios/tenant-scope", () => ({
+vi.mock("@backend/lib/usuarios/tenant-scope", () => ({
   requireAdminScope: vi.fn(),
   loadTenantMember: vi.fn(),
   assertCanManage: vi.fn(),
 }));
 
-import { requireAuth } from "@/lib/auth-guard";
-import { getSchedule, upsertSchedule } from "@/lib/usuarios/repository";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { ForbiddenError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getSchedule, upsertSchedule } from "@backend/lib/usuarios/repository";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { ForbiddenError, NotFoundError } from "@backend/lib/api";
 import {
   assertCanManage,
   loadTenantMember,
   requireAdminScope,
-} from "@/lib/usuarios/tenant-scope";
+} from "@backend/lib/usuarios/tenant-scope";
 import { GET, PUT } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;

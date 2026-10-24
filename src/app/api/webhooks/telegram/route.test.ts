@@ -8,20 +8,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logWarn: vi.fn(),
   logError: vi.fn(),
 }));
-vi.mock("@/lib/telegram/webhook", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/telegram/webhook")>();
+vi.mock("@backend/lib/telegram/webhook", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/telegram/webhook")>();
   return { ...real, handleTelegramUpdate: vi.fn() };
 });
 
-import { logError } from "@/lib/observability/logger";
+import { logError } from "@backend/lib/observability/logger";
 import {
   handleTelegramUpdate,
   TELEGRAM_MAX_BODY_BYTES,
-} from "@/lib/telegram/webhook";
+} from "@backend/lib/telegram/webhook";
 import { POST } from "./route";
 
 const SECRET = "segredo_de-teste_123";

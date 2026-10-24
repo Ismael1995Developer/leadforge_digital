@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/auth-guard";
-import { MarcaView } from "@/components/panel/marca/MarcaView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { MarcaView } from "@frontend/components/panel/marca/MarcaView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

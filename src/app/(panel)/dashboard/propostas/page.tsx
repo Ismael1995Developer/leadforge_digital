@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { PropostasList } from "@/components/panel/propostas/PropostasList";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { PropostasList } from "@frontend/components/panel/propostas/PropostasList";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

@@ -11,9 +11,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { upsertSolarProjectPayment } from "@/lib/intake/solar-payment";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { upsertSolarProjectPayment } from "@backend/lib/intake/solar-payment";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

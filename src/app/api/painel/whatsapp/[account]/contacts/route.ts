@@ -1,12 +1,12 @@
 /**
  * GET /api/painel/whatsapp/[account]/contacts — contatos da conta.
  * Lê do Postgres em vez do cache do gateway — ver
- * src/lib/whatsapp/sync/repository.ts.
+ * Back_end/src/lib/whatsapp/sync/repository.ts.
  */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { listContacts } from "@/lib/whatsapp/sync/repository";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { listContacts } from "@backend/lib/whatsapp/sync/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

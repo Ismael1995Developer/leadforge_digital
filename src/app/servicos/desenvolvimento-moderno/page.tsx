@@ -1,24 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, MessageCircle } from "lucide-react";
-import HeaderHome from "../../../components/layout/HeaderHome";
-import { Footer } from "../../../components/layout/Footer";
-import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { MetaContactLink } from "@/components/shared/MetaContactLink";
-import { FaqSection } from "@/components/shared/FaqSection";
-import { Container } from "../../../components/ui/Container";
-import { Section } from "../../../components/ui/Section";
-import { DesenvolvimentoSection } from "../../../components/sections/DesenvolvimentoSection";
-import { BeyondWebsiteSection } from "../../../components/sections/BeyondWebsiteSection";
-import { Contact } from "../../../components/sections/Contact";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
+import { MetaContactLink } from "@website/components/shared/MetaContactLink";
+import { FaqSection } from "@website/components/shared/FaqSection";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { DesenvolvimentoSection } from "@website/components/sections/DesenvolvimentoSection";
+import { BeyondWebsiteSection } from "@website/components/sections/BeyondWebsiteSection";
+import { Contact } from "@website/components/sections/Contact";
 import {
   EMPRESA,
   servicoSchema,
   tituloDaPagina,
   type PerguntaFrequente,
-} from "@/lib/site";
-import { ServicoLocalLinks } from "@/components/shared/ServicoLocalLinks";
+} from "@backend/lib/site";
+import { ServicoLocalLinks } from "@website/components/shared/ServicoLocalLinks";
 
 const PAGE_PATH = "/servicos/desenvolvimento-moderno";
 

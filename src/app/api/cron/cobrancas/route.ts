@@ -8,8 +8,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runBillingCycle, BILLING_SPACES } from "@/lib/cobranca";
+import { handleApiError } from "@backend/lib/api";
+import { runBillingCycle, BILLING_SPACES } from "@backend/lib/cobranca";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

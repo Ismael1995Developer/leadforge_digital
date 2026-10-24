@@ -1,12 +1,12 @@
 /** GET/PATCH /api/painel/whatsapp/[account]/inbox?jid= */
 
 import type { NextRequest } from "next/server";
-import { BadRequestError } from "@/lib/api";
-import { guardAndRun } from "@/lib/whatsapp/guard";
+import { BadRequestError } from "@backend/lib/api";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
 import {
   getInboxDetails,
   updateInboxConversation,
-} from "@/lib/whatsapp/inbox/repository";
+} from "@backend/lib/whatsapp/inbox/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

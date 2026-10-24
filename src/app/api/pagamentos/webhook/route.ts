@@ -28,10 +28,10 @@ import {
   updatePaymentByExternalId,
   verifyMercadoPagoWebhook,
   mpWebhookSecret,
-} from "@/lib/pagamentos";
-import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
-import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
-import { logCritical } from "@/lib/observability/logger";
+} from "@backend/lib/pagamentos";
+import { settleInvoiceFromApprovedPayment } from "@backend/lib/cobranca";
+import { settleSitePackagePurchaseFromApprovedPayment } from "@backend/lib/sitePackages/checkout";
+import { logCritical } from "@backend/lib/observability/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

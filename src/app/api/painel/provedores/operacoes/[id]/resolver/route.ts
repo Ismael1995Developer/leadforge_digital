@@ -10,12 +10,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAdmin } from "@/lib/auth-guard";
-import { resolveProviderOperation } from "@/lib/provedores/operacao";
-import { resolveProviderOperationSchema } from "@/lib/provedores/validation";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { handleApiError } from "@backend/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { resolveProviderOperation } from "@backend/lib/provedores/operacao";
+import { resolveProviderOperationSchema } from "@backend/lib/provedores/validation";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -2,27 +2,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/ownership", () => ({ requireTenantAdmin: vi.fn() }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
+  requireTenantAdmin: vi.fn(),
+}));
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
-vi.mock("@/lib/auditoria/repository", () => ({
+vi.mock("@backend/lib/auditoria/repository", () => ({
   recordActivity: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/external-addons/bolten-cost-accrual-repository", () => ({
+vi.mock("@backend/lib/external-addons/bolten-cost-accrual-repository", () => ({
   closeBoltenCompetence: vi.fn(),
   reconcileBoltenCompetence: vi.fn(),
   getCompetenceReport: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api-errors";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { recordActivity } from "@/lib/auditoria/repository";
+import { ForbiddenError } from "@backend/lib/api-errors";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { recordActivity } from "@backend/lib/auditoria/repository";
 import {
   closeBoltenCompetence,
   getCompetenceReport,
   reconcileBoltenCompetence,
-} from "@/lib/external-addons/bolten-cost-accrual-repository";
+} from "@backend/lib/external-addons/bolten-cost-accrual-repository";
 import { GET, POST } from "./route";
 
 const URL =

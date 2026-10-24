@@ -6,10 +6,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { closureFeedbackSchema } from "@/lib/tickets/validation";
-import { submitFeedback } from "@/lib/tickets/closure-repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { closureFeedbackSchema } from "@backend/lib/tickets/validation";
+import { submitFeedback } from "@backend/lib/tickets/closure-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

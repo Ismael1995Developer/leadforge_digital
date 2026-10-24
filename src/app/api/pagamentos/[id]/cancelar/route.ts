@@ -7,12 +7,16 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { BadRequestError, NotFoundError, handleApiError } from "@/lib/api";
+import {
+  BadRequestError,
+  NotFoundError,
+  handleApiError,
+} from "@backend/lib/api";
 import {
   gateway,
   getPaymentById,
   updatePaymentByExternalId,
-} from "@/lib/pagamentos";
+} from "@backend/lib/pagamentos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

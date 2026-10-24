@@ -2,13 +2,15 @@
 
 Área do **sistema**: o painel autenticado que a equipe usa no dia a dia.
 
-O código ainda mora em `src/` (ver `docs/arquitetura-pastas.md`, etapas 2 e 3).
-Esta pasta marca o destino e lista o que pertence a ela:
+- `src/components/panel/**` — telas do painel, por domínio
+- `src/components/ui/**` — componentes base (botão, cartão, modal…), usados também pelo site
+- `src/components/tickets/**`, `forms/**`, `propostas/**`, `TurnstileWidget.tsx`
+- `src/hooks/` — hooks de interface
 
-- `src/app/(panel)/dashboard/**` — páginas do painel
-- `src/components/panel/**`, `ui/**`, `tickets/**`, `plataforma/**`,
-  `pagamentos/**`, `layout/**`, `forms/**`
-- `src/hooks/`, `src/features/`
+As rotas e páginas em si ficam em `src/app/(panel)/dashboard/**` (o Next exige
+`app/` em `src/`). Importe com `@frontend/...`.
 
 Regra: componente de tela não decide preço, total, desconto, permissão nem
-status. Isso é recalculado pelo backend (`src/lib/<dominio>/`).
+status. Isso é recalculado pelo backend (`@backend/lib/<dominio>/`).
+
+Mapa completo: `docs/arquitetura-pastas.md`.

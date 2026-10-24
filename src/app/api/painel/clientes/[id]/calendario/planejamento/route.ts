@@ -6,12 +6,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, BadRequestError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, BadRequestError } from "@backend/lib/api";
 import {
   getActiveContractQuotas,
   getCurrentPlan,
-} from "@/lib/planejamento-editorial/repository";
+} from "@backend/lib/planejamento-editorial/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -14,7 +14,7 @@ estenda em vez de criar ao lado. Se criar mesmo assim, diga na resposta o que
 foi encontrado e por que não serviu.
 
 O sistema já tem muito mais pronto do que parece: dezenas de módulos em
-`src/lib/`, no padrão `repository.ts` / `types.ts` / `validation.ts` /
+`Back_end/src/lib/`, no padrão `repository.ts` / `types.ts` / `validation.ts` /
 `status.ts`. O briefing quase sempre pede algo que já existe sob outro nome.
 O mapa dos domínios está em `docs/architecture.md`; o das pastas (Back_end,
 Front_End, WebSite, database, infra, cybersecurity) em

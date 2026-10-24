@@ -24,15 +24,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: workers/google-maps-scraper/requirements-dev.txt
+          cache-dependency-path: Back_end/workers/google-maps-scraper/requirements-dev.txt
 
       - name: Instalar dependências
         run: pip install -r requirements-dev.txt
-        working-directory: workers/google-maps-scraper
+        working-directory: Back_end/workers/google-maps-scraper
 
       - name: Rodar testes (SSRF guard + parsing puro — sem browser, sem rede)
         run: python -m pytest tests/ -v
-        working-directory: workers/google-maps-scraper
+        working-directory: Back_end/workers/google-maps-scraper
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -46,15 +46,15 @@ jobs:
       - name: Build imagem local para smoke test (sem push)
         uses: docker/build-push-action@v5
         with:
-          context: ./workers/google-maps-scraper
-          file: ./workers/google-maps-scraper/Dockerfile
+          context: ./Back_end/workers/google-maps-scraper
+          file: ./Back_end/workers/google-maps-scraper/Dockerfile
           push: false
           load: true
           tags: ${{ env.IMAGE_NAME }}:ci-smoke-test
           cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
 
       - name: Smoke test — usuário não-root + Chromium sobe de verdade
-        working-directory: workers/google-maps-scraper
+        working-directory: Back_end/workers/google-maps-scraper
         run: |
           set -euo pipefail
           CONTAINER_USER=$(docker run --rm "${{ env.IMAGE_NAME }}:ci-smoke-test" whoami)
@@ -74,8 +74,8 @@ jobs:
       - name: Build & Push da imagem
         uses: docker/build-push-action@v5
         with:
-          context: ./workers/google-maps-scraper
-          file: ./workers/google-maps-scraper/Dockerfile
+          context: ./Back_end/workers/google-maps-scraper
+          file: ./Back_end/workers/google-maps-scraper/Dockerfile
           push: true
           tags: |
             ${{ env.IMAGE_NAME }}:latest

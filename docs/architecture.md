@@ -14,7 +14,7 @@ registro do que existe, para servir de mapa antes de qualquer alteração.
 
 Um **monólito modular em Next.js** (App Router, React 19, TypeScript) com
 **PostgreSQL via Prisma**, mais **um serviço independente** para o WhatsApp
-(`gateway/`, Node + Baileys + Fastify). Toda a regra de negócio vive dentro da
+(`Back_end/gateway/`, Node + Baileys + Fastify). Toda a regra de negócio vive dentro da
 aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
 
     ┌─────────────────────────── aplicação Next.js ───────────────────────────┐
@@ -29,7 +29,7 @@ aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
                                    ▲
                   webhooks         │
     ┌──────────────────┐   HTTP    │        ┌──────────────┐
-    │ gateway/ (WPP)   │───────────┘        │ Telegram,    │
+    │ Back_end/gateway │───────────┘        │ Telegram,    │
     │ Baileys+Fastify  │                    │ Mercado Pago,│
     └──────────────────┘                    │ Meta, n8n*   │
                                             └──────────────┘
@@ -95,7 +95,7 @@ estático do site), `data/`, `features/`, `styles/`, `assets/`.
 `schema.prisma` é a fonte única do modelo de dados. `migrations/` guarda as
 migrations versionadas (26 na observação), aplicadas com `prisma migrate deploy`
 (o CI faz isso contra um Postgres de serviço). Há seeds por domínio em
-`prisma/seed*.ts`.
+`database/seed*.ts`.
 
 Convenções presentes em quase todos os models: `tenantId`, `space`, `deletedAt`
 (soft delete), `createdAt`/`updatedAt`, e campos `Json` para snapshots
@@ -196,7 +196,7 @@ garantido no backend, assim:
 | Link de aprovação | `applyClientDecision` | O token só decide chamado do `leadforge`. |
 | `DEFAULT_TENANT_ID` | `src/lib/tenant/default.ts` (único ponto que lê a variável) | Ausente: `leadforge` (a VPS não precisa de variável nova). Definida e em branco: erro registrado, nenhum tenant é escolhido. Os Tickets não dependem dela. |
 | Gestão de usuários (F11) | `src/lib/usuarios/tenant-scope.ts` | O alvo tem que ser membro ativo do tenant de quem age; conta compartilhada entre tenants ou Master só o Master altera. |
-| Admin inicial | `prisma/seed-admin.ts` | Conta e vínculo na mesma transação; `owner` só se o tenant ainda não tem dono. |
+| Admin inicial | `database/seed-admin.ts` | Conta e vínculo na mesma transação; `owner` só se o tenant ainda não tem dono. |
 | Crons de Tickets | `tickets-aprovacao-escalonamento` e `tickets-fila-sla` | Os dois filtram `tenantId = TICKETS_TENANT_ID` no banco (decisão D18 da 2C). Sem isso, o dia em que outro tenant tiver chamados, o escalonamento emitiria token e e-mail para pedidos que não são dele. |
 | Configuração da fila | `TicketQueueSettings`, `CompanyInfo` (horário) e `CompanyCalendarException` | Gravadas só por rota de Tickets com `requireTicketsOwner`, que confere o tenant-ALVO. Fora do schema da Precifica. A tabela de exceções não tem `@default` de tenant. |
 | Destinatários do sino | `resolveTicketTeam` (`src/lib/tickets/notifications.ts`) | Reutiliza `assertTicketsAccess`: conta ativa, permissão pertinente (admin ou atribuição ao espaço) e autorização comprovada. Vínculo revogado falha fechado. Não cria vínculo nem concede permissão. |
@@ -391,7 +391,7 @@ em redes sociais usa um par assíncrono: a aplicação expõe claim/callback em
 | Integração | Uso | Onde |
 | --- | --- | --- |
 | Mercado Pago | cobrança, checkout, webhook | `src/lib/pagamentos` |
-| WhatsApp (gateway próprio) | sessão Baileys | `gateway/` + `src/lib/whatsapp` |
+| WhatsApp (gateway próprio) | sessão Baileys | `Back_end/gateway/` + `src/lib/whatsapp` |
 | WhatsApp Cloud API | canal oficial | `src/lib/whatsapp/channel` |
 | Telegram (bot nativo) | vínculo da conta e aviso operacional (ausência de atividade) | `src/lib/telegram`, `api/webhooks/telegram`, `src/lib/notificacoes/telegramDispatch.ts` |
 | n8n | **complementar**: integrações opcionais com outros sistemas e rotas de máquina legadas — não é requisito do núcleo | `src/lib/n8n`, `api/machine`, `api/internal` |
@@ -553,7 +553,7 @@ Três camadas, todas presentes (contagens da observação):
 - **E2E (Playwright)** — specs em `e2e/` (5), incluindo acessibilidade (axe-core)
   e performance.
 
-O `gateway/` tem sua própria suíte (5 arquivos na observação, `vitest.config.ts`
+O `Back_end/gateway/` tem sua própria suíte (5 arquivos na observação, `vitest.config.ts`
 próprio).
 
 A verificação completa roda pelo Makefile (`make check` / `make ship`); o CI da

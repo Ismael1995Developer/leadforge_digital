@@ -2,7 +2,7 @@
  * Armazenamento de arquivos em volume (sistema de arquivos).
  *
  * Em produção a app roda em Docker no VPS; o diretório de uploads é um VOLUME
- * persistente montado em UPLOAD_DIR (ver docker/docker-compose.yml). Como o
+ * persistente montado em UPLOAD_DIR (ver infra/docker/docker-compose.yml). Como o
  * container é recriado a cada deploy, NUNCA guardar arquivos fora do volume.
  *
  * Os arquivos não são servidos estaticamente — o download passa por uma rota

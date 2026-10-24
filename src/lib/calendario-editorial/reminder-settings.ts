@@ -1,6 +1,6 @@
 /**
  * Config única por tenant do lembrete do calendário editorial (Configurações,
- * admin). Ver reminders.ts (consumidor) e prisma/schema.prisma.
+ * admin). Ver reminders.ts (consumidor) e database/schema.prisma.
  */
 
 import { z } from "zod";

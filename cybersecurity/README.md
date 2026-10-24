@@ -1,0 +1,44 @@
+# cybersecurity
+
+Mapa dos controles de segurança do LeadForge e onde cada um vive no código.
+Esta pasta **não contém código**: os controles ficam junto da camada que
+protegem (mover guard de rota para fora do app quebraria o build). Ela existe
+para responder "quem protege o quê" e servir de checklist de revisão.
+
+## Controles e localização
+
+| Controle                                        | Onde está                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------------ |
+| Autenticação de rota (sessão, API key, máquina) | `src/lib/auth-guard.ts`, `src/lib/machine-auth.ts`, `src/auth.ts`              |
+| Middleware e cabeçalhos                         | `src/middleware.ts`, `next.config.ts`                                          |
+| 2FA                                             | `src/lib/2fa/`                                                                 |
+| Rate limit                                      | `src/lib/rate-limit.ts`                                                        |
+| Anti-bot em formulários públicos                | `src/lib/turnstile.ts`, `src/components/TurnstileWidget.tsx`                   |
+| Trilha de auditoria                             | `src/lib/auditoria/`                                                           |
+| Isolamento por tenant e espaço                  | `src/lib/spaces/`, `getCurrentTenantId()`, `getActiveSpaceId()`                |
+| Travas de teste (banco, SMTP, Telegram)         | `test/guard-database.ts`, `test/guard-smtp.ts`, `test/guard-telegram.ts`       |
+| Segredos                                        | variáveis de ambiente; modelo em `env.example`; nunca em código, log ou commit |
+| Hardening do container                          | `infra/docker/Dockerfile`, `infra/docker/entrypoint.sh`                        |
+
+## Regras que valem sempre
+
+- Toda rota passa por um guard explícito; rota pública é decisão consciente.
+- Preço, total, desconto, permissão e status são recalculados no servidor.
+- Pertencer ao tenant não é autorização: operação sensível exige papel e titularidade.
+- Não logar dado pessoal nem payload cru de webhook.
+- Nenhum teste alcança e-mail real, banco de produção ou serviço externo real.
+
+## Checklist de revisão de uma mudança
+
+1. Rota nova: qual guard? Entrada validada com Zod?
+2. Leitura/escrita filtram `tenantId` **e** `space`?
+3. Valor financeiro ou status vem do frontend ou é recalculado?
+4. Fluxo de dinheiro, contrato ou webhook é idempotente?
+5. Há segredo, token ou dado pessoal em código, log, teste ou documentação?
+6. Efeito colateral (e-mail, automação) pode derrubar a ação principal?
+
+## Documentos relacionados
+
+- `docs/architecture.md` — seções "Tenant e space" e "Autenticação e guards".
+- `docs/politica-de-validacao.md` — travas de teste e SMTP.
+- `docs/auditoria-engenharia-2026-09-12.md` e `docs/auditoria-tickets-multitenant-2026-09-21.md`.

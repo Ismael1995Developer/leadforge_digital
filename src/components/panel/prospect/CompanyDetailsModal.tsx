@@ -104,7 +104,7 @@ function Row({
 /**
  * `website` normalizado pra link clicável de verdade. Quase sempre já vem
  * com protocolo (o worker só aceita `href` iniciado por "http" na maioria
- * dos caminhos de extração — ver `workers/google-maps-scraper/scraper.py`,
+ * dos caminhos de extração — ver `Back_end/workers/google-maps-scraper/scraper.py`,
  * `extract_social_links`/seletor `authority`), mas UM caminho de fallback
  * (aria-label "Site: dominio.com.br" sem link `<a>` nenhum por perto) pode
  * gravar só o domínio, sem protocolo. Mesmo tratamento já usado em

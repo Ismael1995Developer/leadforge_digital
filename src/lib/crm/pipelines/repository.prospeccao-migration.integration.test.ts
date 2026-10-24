@@ -47,7 +47,7 @@ import { getDefaultPipeline } from "./repository";
 const MIGRATION_SQL = readFileSync(
   join(
     process.cwd(),
-    "prisma/migrations/20260831135730_crm_prospeccao_aquisicao_digital/migration.sql",
+    "database/migrations/20260831135730_crm_prospeccao_aquisicao_digital/migration.sql",
   ),
   "utf8",
 );

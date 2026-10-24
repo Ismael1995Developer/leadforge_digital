@@ -21,16 +21,16 @@ package-lock.json
 env.example
 
 # Dockerfiles (sem parser)
-docker/Dockerfile
+infra/docker/Dockerfile
 
 # Documentação autoral (plano de engenharia etc.) — não reformatar
 docs/
 
 # Serviço wpp-gateway — projeto Node separado (formatação própria)
-gateway/
+Back_end/gateway/
 
 # Worker de prospecção — projeto Python separado, sem parser Prettier pra .py
-workers/
+Back_end/workers/
 
 # Fontes OFL self-hosted (woff2 + licença, sem parser)
 src/components/portfolio-demos/fonts/

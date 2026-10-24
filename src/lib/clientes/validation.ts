@@ -44,7 +44,7 @@ export const isValidBrPhone = (v: string) => {
  * lead recém-chegado, sem negócio, sem proposta, só um nome e um contato.
  * Isso nunca bateu com o resto do sistema:
  *
- * - `prisma/schema.prisma` já documentava `personType`/`cpfCnpj` como
+ * - `database/schema.prisma` já documentava `personType`/`cpfCnpj` como
  *   "opcionais porque clientes antigos ainda não têm isso preenchido" — o
  *   Zod é quem destoava, não o modelo;
  * - `clientes/qualification.ts` (o gate real de "pronto pra proposta") já

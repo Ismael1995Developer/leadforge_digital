@@ -397,7 +397,7 @@ ou migration nova; nenhuma chamada à Bolten; `BOLTEN_API_KEY` não é usada.
 
 ### Como entra no banco
 
-`npm run db:seed-comercial` (`prisma/seed-comercial.ts`) cria em
+`npm run db:seed-comercial` (`database/seed-comercial.ts`) cria em
 `leadforge`/`marketing` os add-ons que faltarem. É idempotente pela
 `featureKey` e não sobrescreve o que o admin já ajustou; slug ocupado por
 outro add-on é avisado e não é criado. Alternativa: cadastrar pela tela

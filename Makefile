@@ -66,4 +66,4 @@ local-migrate-test:
 
 test-prospect: local-migrate-test
 	@set -a; . ./.env.prospect.test.local; set +a; npm test -- prospect scrape import identity guard-database
-	@cd workers/google-maps-scraper && python -m pytest -q
+	@cd Back_end/workers/google-maps-scraper && python -m pytest -q

@@ -561,7 +561,7 @@ export async function listChats(
   };
 }
 
-/** Mesmo filtro/ordenação de gateway/src/store.ts `getContacts()`. */
+/** Mesmo filtro/ordenação de Back_end/gateway/src/store.ts `getContacts()`. */
 export async function listContacts(space: string): Promise<WaContact[]> {
   const tenantId = await resolveTenantIdForChannelAccount(space);
   const rows = await prisma.waContact.findMany({

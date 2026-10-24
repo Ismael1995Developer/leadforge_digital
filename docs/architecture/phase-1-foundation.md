@@ -36,7 +36,7 @@
 ## Migration e backfill
 
 Arquivo:
-`prisma/migrations/20260729210000_phase1_channel_foundation/migration.sql`.
+`database/migrations/20260729210000_phase1_channel_foundation/migration.sql`.
 O complemento `20260729220000_repair_existing_schema_drift` alinha, de forma
 aditiva, campos e estados antigos que já constavam no Prisma, mas não existiam
 fisicamente em todos os bancos.

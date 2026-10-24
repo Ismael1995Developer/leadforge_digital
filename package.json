@@ -98,15 +98,16 @@
     "db:migrate:test": "node scripts/migrate-test.mjs",
     "test:email": "node scripts/run-with-test-env.mjs vitest run test/guard-smtp.test.ts src/lib/email src/lib/tickets/opening-email --pool=forks --no-file-parallelism",
     "db:seed": "prisma db seed",
-    "db:seed-clickup": "tsx prisma/seed-clickup.ts",
-    "db:seed-comercial": "tsx prisma/seed-comercial.ts",
-    "db:seed-templates": "tsx prisma/seed-templates.ts",
-    "db:seed-myfamily": "tsx prisma/seed-myfamily.ts",
-    "db:seed-concessionarias": "tsx prisma/seed-concessionarias.ts",
-    "db:seed-bio-nichos": "tsx prisma/seed-bio-nichos.ts"
+    "db:seed-clickup": "tsx database/seed-clickup.ts",
+    "db:seed-comercial": "tsx database/seed-comercial.ts",
+    "db:seed-templates": "tsx database/seed-templates.ts",
+    "db:seed-myfamily": "tsx database/seed-myfamily.ts",
+    "db:seed-concessionarias": "tsx database/seed-concessionarias.ts",
+    "db:seed-bio-nichos": "tsx database/seed-bio-nichos.ts"
   },
   "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "schema": "database/schema.prisma",
+    "seed": "tsx database/seed.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.110.0",

@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { isValidCpfCnpj } from "@/utils/documento";
+import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 
 /** "" / null / undefined → undefined; caso contrário mantém o valor. */
 const emptyToUndef = (v: unknown): unknown =>

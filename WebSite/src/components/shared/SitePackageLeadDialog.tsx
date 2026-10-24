@@ -7,8 +7,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
-import { maskPhone, maskCpfCnpj } from "@/utils/masks";
-import { isValidCpfCnpj } from "@/utils/documento";
+import { maskPhone, maskCpfCnpj } from "@backend/lib/shared/masks";
+import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 import {
   buildCheckoutUrl,
   getMetaAttribution,

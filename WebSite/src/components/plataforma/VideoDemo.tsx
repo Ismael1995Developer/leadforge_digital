@@ -7,7 +7,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@frontend/components/ui/Dialog";
-import { isEmbedVideoUrl } from "@/utils/url";
+import { isEmbedVideoUrl } from "@backend/lib/shared/url";
 
 /** Gravação local empacotada no repo — mesmo padrão de fallback de
  *  PlataformaEmAcao.tsx (videoFunilUrl/videoTarefasUrl). */

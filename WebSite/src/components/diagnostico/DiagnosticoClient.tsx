@@ -15,7 +15,7 @@ import type {
   DiagnosticResult,
   CheckStatus,
 } from "@backend/lib/diagnostico/types";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 import { trackFbqEvent } from "@backend/lib/tracking";
 import { MetaContactLink } from "@website/components/shared/MetaContactLink";
 

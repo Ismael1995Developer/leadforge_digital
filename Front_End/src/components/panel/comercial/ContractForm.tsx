@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { maskCpfCnpj } from "@/utils/masks";
+import { maskCpfCnpj } from "@backend/lib/shared/masks";
 import {
   CLIENT_PERSON_TYPES,
   CLIENT_PERSON_TYPE_LABELS,

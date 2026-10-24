@@ -41,7 +41,7 @@ vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
 });
 
 import { prisma } from "@backend/lib/prisma";
-import { maskPhone } from "@/utils/masks";
+import { maskPhone } from "@backend/lib/shared/masks";
 import {
   getDealCommercialDiagnosis,
   saveDealCommercialDiagnosis,

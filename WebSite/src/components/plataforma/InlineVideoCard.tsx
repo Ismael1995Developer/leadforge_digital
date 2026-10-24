@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import { Play } from "lucide-react";
-import { isEmbedVideoUrl } from "@/utils/url";
+import { isEmbedVideoUrl } from "@backend/lib/shared/url";
 
 /**
  * Card de vídeo "clique para reproduzir": mostra só a imagem de poster até o

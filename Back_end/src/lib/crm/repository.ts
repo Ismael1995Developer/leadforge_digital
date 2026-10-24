@@ -74,7 +74,7 @@ import { ensureClientWelcomeEmail } from "@backend/lib/clientes/welcome";
 import { RECOVERY_WINDOW_MS } from "./recovery-window";
 import { acquireStageTransitionLock } from "./stage-lock";
 import { assertManualStageChangeAllowed } from "@backend/lib/ciclo-vida/crm-guard";
-import { isHttpUrl } from "@/utils/url";
+import { isHttpUrl } from "@backend/lib/shared/url";
 
 type DealWithRelations = Deal & {
   client?: { companyName: string } | null;

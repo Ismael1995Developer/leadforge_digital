@@ -11,7 +11,7 @@
 
 import { prisma } from "@backend/lib/prisma";
 import { ForbiddenError } from "@backend/lib/api";
-import { isValidCpfCnpj } from "@/utils/documento";
+import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 import { startOfOperationDayUtc } from "@backend/lib/shared/dates";
 import { getBusinessHours } from "@backend/lib/empresa/repository";
 

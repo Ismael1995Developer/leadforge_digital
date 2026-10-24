@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { FocoView } from "@/components/panel/foco/FocoView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { FocoView } from "@frontend/components/panel/foco/FocoView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

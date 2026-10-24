@@ -14,8 +14,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { runTicketApprovalEscalationSweep } from "@/lib/tickets/escalation";
+import { handleApiError } from "@backend/lib/api";
+import { runTicketApprovalEscalationSweep } from "@backend/lib/tickets/escalation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

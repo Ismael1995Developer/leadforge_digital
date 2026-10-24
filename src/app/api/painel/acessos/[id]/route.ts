@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { recordActivity } from "@/lib/auditoria/repository";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { recordActivity } from "@backend/lib/auditoria/repository";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   getAccess,
   updateAccess,
   softDeleteAccess,
-} from "@/lib/acessos/repository";
-import { updateAccessSchema } from "@/lib/acessos/validation";
+} from "@backend/lib/acessos/repository";
+import { updateAccessSchema } from "@backend/lib/acessos/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

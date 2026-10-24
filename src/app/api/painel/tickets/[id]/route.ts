@@ -9,26 +9,30 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { ForbiddenError, handleApiError, NotFoundError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email/sender";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import {
+  ForbiddenError,
+  handleApiError,
+  NotFoundError,
+} from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { prisma } from "@backend/lib/prisma";
+import { sendEmail } from "@backend/lib/email/sender";
+import { resolveEmailDispatch } from "@backend/lib/email/resolve-dispatch";
 import {
   getTicket,
   logTicketEvent,
   updateTicket,
   softDeleteTicket,
-} from "@/lib/tickets/repository";
-import { updateTicketSchema } from "@/lib/tickets/validation";
-import { resolveSlaClass } from "@/lib/tickets/queue";
-import { getTicketForm } from "@/lib/tickets/form-config";
+} from "@backend/lib/tickets/repository";
+import { updateTicketSchema } from "@backend/lib/tickets/validation";
+import { resolveSlaClass } from "@backend/lib/tickets/queue";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
 import {
   priorityChangedSubject,
   renderPriorityChangedEmail,
-} from "@/lib/tickets/email";
-import { brandedConfig } from "@/lib/tickets/opening-email";
+} from "@backend/lib/tickets/email";
+import { brandedConfig } from "@backend/lib/tickets/opening-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

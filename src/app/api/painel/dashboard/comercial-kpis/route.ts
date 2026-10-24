@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { BadRequestError, handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
 import {
   getCommercialDashboardKpis,
   resolveDashboardRange,
   type DashboardRangePreset,
-} from "@/lib/dashboard/kpis";
+} from "@backend/lib/dashboard/kpis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

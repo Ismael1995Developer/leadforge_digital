@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { loadCheckoutSession } from "@/lib/checkout/session";
+import { loadCheckoutSession } from "@backend/lib/checkout/session";
 import { CheckoutStart } from "./CheckoutStart";
 
 export const dynamic = "force-dynamic";

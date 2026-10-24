@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getOnboarding } from "@/lib/onboarding/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getOnboarding } from "@backend/lib/onboarding/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

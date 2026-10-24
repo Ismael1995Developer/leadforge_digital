@@ -18,8 +18,8 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { pathToFileURL } from "url";
-import { deriveWeeklyTargetMinutesFromGrid } from "../src/lib/usuarios/schedule";
-import type { WorkBreak } from "../src/lib/usuarios/types";
+import { deriveWeeklyTargetMinutesFromGrid } from "@backend/lib/usuarios/schedule";
+import type { WorkBreak } from "@backend/lib/usuarios/types";
 
 const prisma = new PrismaClient();
 

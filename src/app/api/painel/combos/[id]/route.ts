@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getCombo,
   updateCombo,
   softDeleteCombo,
-} from "@/lib/comercial/repository";
-import { updateComboSchema } from "@/lib/comercial/validation";
+} from "@backend/lib/comercial/repository";
+import { updateComboSchema } from "@backend/lib/comercial/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

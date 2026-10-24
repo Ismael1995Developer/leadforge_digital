@@ -8,9 +8,9 @@
  */
 
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireTicketsOwner } from "@/lib/tickets/scope";
-import { deleteCalendarException } from "@/lib/empresa/repository";
+import { handleApiError } from "@backend/lib/api";
+import { requireTicketsOwner } from "@backend/lib/tickets/scope";
+import { deleteCalendarException } from "@backend/lib/empresa/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

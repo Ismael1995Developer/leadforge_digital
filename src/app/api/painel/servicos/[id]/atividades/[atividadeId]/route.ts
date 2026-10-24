@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   updateActivityTemplate,
   softDeleteActivityTemplate,
   updateActivityTemplateSchema,
-} from "@/lib/comercial/atividades";
+} from "@backend/lib/comercial/atividades";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

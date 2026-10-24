@@ -7,16 +7,16 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getSpace } from "@/lib/spaces/config";
+import { handleApiError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getSpace } from "@backend/lib/spaces/config";
 import {
   clearClientFunctionalRecipient,
   listClientFunctionalRecipientsForClient,
   upsertClientFunctionalRecipient,
-} from "@/lib/email/functional-recipients";
-import { listEmailFunctionalPurposes } from "@/lib/email/functional-purposes";
+} from "@backend/lib/email/functional-recipients";
+import { listEmailFunctionalPurposes } from "@backend/lib/email/functional-purposes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

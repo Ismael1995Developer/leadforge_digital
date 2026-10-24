@@ -4,16 +4,16 @@ import { NextRequest } from "next/server";
 // A exclusão em si é testada com Postgres real em
 // `prospect/scrape/repository.searches.integration.test.ts`; aqui só se
 // verifica a FIAÇÃO da rota: guard de admin antes de qualquer exclusão.
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAdmin: vi.fn(),
 }));
-vi.mock("@/lib/prospect/scrape/repository", () => ({
+vi.mock("@backend/lib/prospect/scrape/repository", () => ({
   deleteProspectSearch: vi.fn(),
 }));
 
-import { requireAdmin } from "@/lib/auth-guard";
-import { deleteProspectSearch } from "@/lib/prospect/scrape/repository";
-import { ConflictError, ForbiddenError } from "@/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { deleteProspectSearch } from "@backend/lib/prospect/scrape/repository";
+import { ConflictError, ForbiddenError } from "@backend/lib/api";
 import { DELETE } from "./route";
 
 const requireAdminMock = requireAdmin as unknown as ReturnType<typeof vi.fn>;

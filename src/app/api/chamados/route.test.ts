@@ -7,10 +7,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/rate-limit", () => ({
+vi.mock("@backend/lib/rate-limit", () => ({
   rateLimit: vi.fn(() => ({ ok: true, retryAfterSeconds: 0 })),
 }));
-vi.mock("@/lib/turnstile", () => ({
+vi.mock("@backend/lib/turnstile", () => ({
   // Padrão = Turnstile DESLIGADO no servidor (como em local/test): o helper
   // real devolve true quando não há TURNSTILE_SECRET_KEY.
   verifyTurnstile: vi.fn().mockResolvedValue(true),
@@ -20,16 +20,16 @@ vi.mock("@/lib/turnstile", () => ({
 // `lib/tickets/opening-email.integration.test.ts` e
 // `lib/tickets/notifications.integration.test.ts`. Aqui só importa QUANDO a
 // rota o dispara: depois de a OS existir, e nunca antes.
-vi.mock("@/lib/tickets/on-opened", () => ({
+vi.mock("@backend/lib/tickets/on-opened", () => ({
   runTicketOpenedSideEffects: vi
     .fn()
     .mockResolvedValue({ email: null, notified: null }),
 }));
-vi.mock("@/lib/tickets/repository", () => ({
+vi.mock("@backend/lib/tickets/repository", () => ({
   createTicket: vi.fn(),
   logTicketEvent: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/lib/tickets/form-config", () => ({
+vi.mock("@backend/lib/tickets/form-config", () => ({
   getTicketForm: vi.fn(() => ({
     enabled: true,
     codePrefix: "MF",
@@ -40,10 +40,10 @@ vi.mock("@/lib/tickets/form-config", () => ({
   })),
 }));
 
-import { createTicket } from "@/lib/tickets/repository";
-import { verifyTurnstile } from "@/lib/turnstile";
-import { rateLimit } from "@/lib/rate-limit";
-import { runTicketOpenedSideEffects } from "@/lib/tickets/on-opened";
+import { createTicket } from "@backend/lib/tickets/repository";
+import { verifyTurnstile } from "@backend/lib/turnstile";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { runTicketOpenedSideEffects } from "@backend/lib/tickets/on-opened";
 import { POST } from "./route";
 
 const createTicketMock = createTicket as unknown as ReturnType<typeof vi.fn>;

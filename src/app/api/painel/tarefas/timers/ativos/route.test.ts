@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET } from "./route";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
 }));
-vi.mock("@/lib/tarefas/repository", () => ({
+vi.mock("@backend/lib/tarefas/repository", () => ({
   listActiveSessions: vi.fn(),
 }));
 
-import { requireAuth } from "@/lib/auth-guard";
-import { listActiveSessions } from "@/lib/tarefas/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { listActiveSessions } from "@backend/lib/tarefas/repository";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
 const listMock = listActiveSessions as unknown as ReturnType<typeof vi.fn>;

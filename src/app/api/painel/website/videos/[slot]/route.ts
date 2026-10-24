@@ -6,16 +6,16 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { BadRequestError, handleApiError } from "@/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
 import {
   setVideoUpload,
   removeVideoUpload,
-} from "@/lib/provaSocial/repository";
+} from "@backend/lib/provaSocial/repository";
 import {
   VIDEO_UPLOAD_SLOTS,
   type VideoUploadSlot,
-} from "@/lib/provaSocial/types";
+} from "@backend/lib/provaSocial/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

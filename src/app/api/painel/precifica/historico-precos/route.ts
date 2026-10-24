@@ -5,9 +5,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { listAllPriceVersions } from "@/lib/precifica/versioning";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { listAllPriceVersions } from "@backend/lib/precifica/versioning";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

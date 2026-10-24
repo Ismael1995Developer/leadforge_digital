@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { postponeInvoice } from "@/lib/financeiro/repository";
-import { requireFinance, financeScope } from "@/lib/financeiro/authz";
+import { handleApiError } from "@backend/lib/api";
+import { postponeInvoice } from "@backend/lib/financeiro/repository";
+import { requireFinance, financeScope } from "@backend/lib/financeiro/authz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

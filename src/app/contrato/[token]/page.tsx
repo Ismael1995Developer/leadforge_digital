@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ContractSignature } from "@/components/public/contratos/ContractSignature";
+import { ContractSignature } from "@website/components/public/contratos/ContractSignature";
 import {
   getContractByShareToken,
   markSentByShareToken,
-} from "@/lib/contratos/repository";
-import { getCompanyInfo } from "@/lib/empresa/repository";
-import { resolveNextStepForContract } from "@/lib/propostas/initial-charge-invoice";
+} from "@backend/lib/contratos/repository";
+import { getCompanyInfo } from "@backend/lib/empresa/repository";
+import { resolveNextStepForContract } from "@backend/lib/propostas/initial-charge-invoice";
 
 export const dynamic = "force-dynamic";
 

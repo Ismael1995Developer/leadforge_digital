@@ -1,29 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { sendEmail } from "@/lib/email";
-import { rateLimit } from "@/lib/rate-limit";
-import { logInfo, logWarn } from "@/lib/observability/logger";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { sendEmail } from "@backend/lib/email";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { logInfo, logWarn } from "@backend/lib/observability/logger";
 import {
   assertReportAvailable,
   resolveReportContext,
-} from "@/lib/relatorios/context";
+} from "@backend/lib/relatorios/context";
 import {
   buildReportSnapshot,
   reportFileName,
-} from "@/lib/relatorios/export-snapshot";
+} from "@backend/lib/relatorios/export-snapshot";
 import {
   renderReportEmailHtml,
   renderReportEmailText,
   reportEmailSubject,
-} from "@/lib/relatorios/report-email";
-import { renderReportPdf } from "@/lib/relatorios/report-pdf";
-import { reportEmailBodySchema } from "@/lib/relatorios/validation";
+} from "@backend/lib/relatorios/report-email";
+import { renderReportPdf } from "@backend/lib/relatorios/report-pdf";
+import { reportEmailBodySchema } from "@backend/lib/relatorios/validation";
 import {
   externalRecipients,
   INTERNAL_REPORT_RECIPIENTS_MESSAGE,
   isInternalOnlyReport,
-} from "@/lib/relatorios/recipients";
+} from "@backend/lib/relatorios/recipients";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

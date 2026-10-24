@@ -45,7 +45,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 
 const MIGRATION_SQL = readFileSync(
   join(

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSpaceLogo } from "@/lib/marca/repository";
-import { logoServingHeaders } from "@/lib/uploads/logo-image";
-import { isSpaceId } from "@/lib/spaces/config";
+import { getSpaceLogo } from "@backend/lib/marca/repository";
+import { logoServingHeaders } from "@backend/lib/uploads/logo-image";
+import { isSpaceId } from "@backend/lib/spaces/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

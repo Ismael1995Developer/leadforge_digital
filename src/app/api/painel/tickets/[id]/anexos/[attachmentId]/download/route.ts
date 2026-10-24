@@ -16,15 +16,15 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getTicketAttachmentForDownload } from "@/lib/tickets/repository";
-import { attachmentHeaders } from "@/lib/tickets/attachment-serving";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getTicketAttachmentForDownload } from "@backend/lib/tickets/repository";
+import { attachmentHeaders } from "@backend/lib/tickets/attachment-serving";
 import {
   SIGNATURE_HEAD_BYTES,
   isVerifiedRasterImage,
-} from "@/lib/tickets/file-signature";
-import { readUpload } from "@/lib/uploads/storage";
+} from "@backend/lib/tickets/file-signature";
+import { readUpload } from "@backend/lib/uploads/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

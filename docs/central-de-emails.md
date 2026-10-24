@@ -2,8 +2,8 @@
 
 Mapa da fundação até a Etapa 17 (projetos, financeiro ampliado, legados,
 templates e biblioteca visual). Complementa `docs/architecture.md`
-(linha SMTP / `src/lib/email`). Não substitui o README legado
-(`src/lib/email/README.md` / `doc/CONFIGURACAO_EMAIL.md`).
+(linha SMTP / `Back_end/src/lib/email`). Não substitui o README legado
+(`Back_end/src/lib/email/README.md` / `doc/CONFIGURACAO_EMAIL.md`).
 
 ## Arquitetura
 
@@ -17,7 +17,7 @@ Por Space (sempre `tenantId` + `space`):
 | From (aliases fechados) | `events.ts` → `senderProfile` → `sender.ts` |
 | Política de cópia | `ccClass`: `SAFE_CC` \| `NO_CC` |
 | Override de template | `SpaceEmailTemplateOverride` + flag `EMAIL_TEMPLATE_OVERRIDES_ENABLED` |
-| Layout visual compartilhado | `src/lib/email/layout/shell.ts` (`emailShell`, `emailButton`, `emailInfoRow`) |
+| Layout visual compartilhado | `Back_end/src/lib/email/layout/shell.ts` (`emailShell`, `emailButton`, `emailInfoRow`) |
 
 A Central **não** substitui TO de forma genérica. Templates nunca controlam
 TO/CC/BCC/From/Reply-To/headers/attachments/SMTP.
@@ -90,7 +90,7 @@ Sem novos crons / marketing.
 posts) são os dois e-mails que o sistema manda a um **usuário interno pela
 identidade dele**. Desde 2026-10-13 só saem para quem o admin habilitou, um a
 um, em **Usuários → Notificações por e-mail** (`User.emailNotifications`,
-catálogo e regra em `src/lib/notificacoes/email-permissions.ts`):
+catálogo e regra em `Back_end/src/lib/notificacoes/email-permissions.ts`):
 
 - a lista nasce **vazia**: ninguém recebe até ser habilitado (sem backfill —
   quem recebia antes passou a depender da permissão);
@@ -128,7 +128,7 @@ atribuída a IA.
 ### Ciclo de vida do projeto
 
 Etapas `BACKLOG → PLANNING → DEVELOPMENT → QA → BETA → WARRANTY → CLOSING`
-(`src/lib/planejamentos/`). Só projetos do ciclo novo (`betaDays`/
+(`Back_end/src/lib/planejamentos/`). Só projetos do ciclo novo (`betaDays`/
 `warrantyDays` gravados) têm os gates abaixo; legados avançam como antes.
 
 - BACKLOG → PLANNING: definição mínima (problema, objetivo, descrição,
@@ -195,13 +195,13 @@ Concluir o Beta (`completeProjectPlanStage`, depois do commit) chama
 
 ### Parecer da Task (`completionReport`)
 
-Relatório de conclusão da Task (`src/lib/tarefas/completion-report.ts`),
+Relatório de conclusão da Task (`Back_end/src/lib/tarefas/completion-report.ts`),
 usado no e-mail `ticket.execution_completed`. O chamado só resolve quando
 todas as Tasks vinculadas estão concluídas (`tickets/task-closure.ts`).
 
 ## Biblioteca visual (17)
 
-Helpers em `src/lib/email/layout/shell.ts` (navy `#0B1F66`, laranja `#F2531B`,
+Helpers em `Back_end/src/lib/email/layout/shell.ts` (navy `#0B1F66`, laranja `#F2531B`,
 600px). Usados pelos templates de projeto; cobranca/welcome mantêm shell
 compatível.
 
@@ -245,7 +245,7 @@ SMTP dentro do expediente da empresa (`CompanyInfo` + feriados +
 - Operação de negócio nunca bloqueia; só o SMTP externo espera.
 - Observabilidade: Configurações → E-mails → “Fila — horário comercial”.
 
-Entrada única: `sendAutomaticEmail` (`src/lib/email/automatic-delivery.ts`).
+Entrada única: `sendAutomaticEmail` (`Back_end/src/lib/email/automatic-delivery.ts`).
 Evento com horário: grava a linha da fila primeiro (unique
 `tenantId + space + idempotencyKey`) → SEND XOR QUEUE. Dentro do expediente
 a mesma chamada faz claim (CAS em `claimedAt`, lease 2 min) e envia; fora,

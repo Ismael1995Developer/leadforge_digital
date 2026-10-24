@@ -1,17 +1,20 @@
 import { notFound, redirect } from "next/navigation";
-import { getActiveSpace } from "@/lib/spaces/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { canReadFinance } from "@/lib/financeiro/authz";
-import { getTicketTimeline } from "@/lib/tickets/timeline-repository";
-import type { TimelineDetail } from "@/lib/tickets/timeline";
-import { TICKET_STATUS_LABELS, type TicketStatus } from "@/lib/tickets/types";
-import { PRIORITY_LABELS } from "@/lib/tarefas/types";
-import { BILLING_KIND_LABEL } from "@/lib/faturamento-horas/labels";
-import { CLOSURE_REASON_LABELS } from "@/lib/tickets/closure";
-import { DEFAULT_DECISION_TIMEZONE } from "@/lib/tickets/approval-decision";
-import { fmtDuration } from "@/lib/tarefas/time";
-import { fmtMoneyCents } from "@/lib/relatorios/snapshot";
-import { TicketReportPrintButton } from "@/components/panel/tickets/TicketReportPrintButton";
+import { getActiveSpace } from "@backend/lib/spaces/server";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { canReadFinance } from "@backend/lib/financeiro/authz";
+import { getTicketTimeline } from "@backend/lib/tickets/timeline-repository";
+import type { TimelineDetail } from "@backend/lib/tickets/timeline";
+import {
+  TICKET_STATUS_LABELS,
+  type TicketStatus,
+} from "@backend/lib/tickets/types";
+import { PRIORITY_LABELS } from "@backend/lib/tarefas/types";
+import { BILLING_KIND_LABEL } from "@backend/lib/faturamento-horas/labels";
+import { CLOSURE_REASON_LABELS } from "@backend/lib/tickets/closure";
+import { DEFAULT_DECISION_TIMEZONE } from "@backend/lib/tickets/approval-decision";
+import { fmtDuration } from "@backend/lib/tarefas/time";
+import { fmtMoneyCents } from "@backend/lib/relatorios/snapshot";
+import { TicketReportPrintButton } from "@frontend/components/panel/tickets/TicketReportPrintButton";
 
 export const dynamic = "force-dynamic";
 

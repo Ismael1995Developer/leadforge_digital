@@ -5,10 +5,10 @@
  * expõe nem altera o webhook, então não exige admin.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getAutomation } from "@/lib/automacoes/repository";
-import { dispatchTestEvent } from "@/lib/social-publications/dispatch";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getAutomation } from "@backend/lib/automacoes/repository";
+import { dispatchTestEvent } from "@backend/lib/social-publications/dispatch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

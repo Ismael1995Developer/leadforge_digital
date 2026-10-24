@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   getProvaSocialStats,
   updateProvaSocialStats,
-} from "@/lib/provaSocial/repository";
-import { updateProvaSocialStatsSchema } from "@/lib/provaSocial/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/provaSocial/repository";
+import { updateProvaSocialStatsSchema } from "@backend/lib/provaSocial/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

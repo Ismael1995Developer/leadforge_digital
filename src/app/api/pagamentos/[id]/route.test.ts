@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/pagamentos", () => ({
+vi.mock("@backend/lib/pagamentos", () => ({
   getPaymentById: vi.fn(),
   updatePaymentByExternalId: vi.fn(),
   gateway: { getPayment: vi.fn() },
 }));
-vi.mock("@/lib/cobranca", () => ({
+vi.mock("@backend/lib/cobranca", () => ({
   settleInvoiceFromApprovedPayment: vi.fn(),
 }));
-vi.mock("@/lib/sitePackages/checkout", () => ({
+vi.mock("@backend/lib/sitePackages/checkout", () => ({
   settleSitePackagePurchaseFromApprovedPayment: vi.fn(),
 }));
 
@@ -17,9 +17,9 @@ import {
   gateway,
   getPaymentById,
   updatePaymentByExternalId,
-} from "@/lib/pagamentos";
-import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
-import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
+} from "@backend/lib/pagamentos";
+import { settleInvoiceFromApprovedPayment } from "@backend/lib/cobranca";
+import { settleSitePackagePurchaseFromApprovedPayment } from "@backend/lib/sitePackages/checkout";
 import { GET } from "./route";
 
 const getLocalMock = getPaymentById as unknown as ReturnType<typeof vi.fn>;

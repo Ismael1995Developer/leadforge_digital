@@ -4,10 +4,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { BadRequestError, handleApiError } from "@/lib/api";
-import { createSpaceFile, listSpaceFiles } from "@/lib/arquivos/repository";
-import { listArchivedReports } from "@/lib/retencao/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { BadRequestError, handleApiError } from "@backend/lib/api";
+import {
+  createSpaceFile,
+  listSpaceFiles,
+} from "@backend/lib/arquivos/repository";
+import { listArchivedReports } from "@backend/lib/retencao/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

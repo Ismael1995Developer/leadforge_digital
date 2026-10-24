@@ -10,17 +10,17 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { requireAuth } from "@/lib/auth-guard";
-import { getCurrentTenantId } from "@/lib/tenant/context";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { readDeviceId } from "@/lib/monitoramento/device";
+import { handleApiError } from "@backend/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { readDeviceId } from "@backend/lib/monitoramento/device";
 import {
   listSessions,
   revokeUserSessions,
-} from "@/lib/monitoramento/repository";
-import { recordAccess } from "@/lib/monitoramento/access";
-import { recordActivity } from "@/lib/auditoria/repository";
+} from "@backend/lib/monitoramento/repository";
+import { recordAccess } from "@backend/lib/monitoramento/access";
+import { recordActivity } from "@backend/lib/auditoria/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     // IDOR: o alvo precisa pertencer AO TENANT que este administrador provou
     // administrar. Sem esta checagem, um id de outro tenant derrubaria a
     // sessão de alguém que não é dele.
-    const { prisma } = await import("@/lib/prisma");
+    const { prisma } = await import("@backend/lib/prisma");
     const alvo = await prisma.user.findFirst({
       where: {
         id: parsed.data.userId,

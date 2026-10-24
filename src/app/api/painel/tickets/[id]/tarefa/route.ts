@@ -7,13 +7,13 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   createAdditionalTicketTask,
   ensureTicketTask,
   getTicket,
-} from "@/lib/tickets/repository";
+} from "@backend/lib/tickets/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

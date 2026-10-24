@@ -7,13 +7,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getVideoUploadPath } from "@/lib/provaSocial/repository";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getVideoUploadPath } from "@backend/lib/provaSocial/repository";
 import {
   VIDEO_UPLOAD_SLOTS,
   type VideoUploadSlot,
-} from "@/lib/provaSocial/types";
-import { readUpload } from "@/lib/uploads/storage";
+} from "@backend/lib/provaSocial/types";
+import { readUpload } from "@backend/lib/uploads/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

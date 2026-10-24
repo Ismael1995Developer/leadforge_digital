@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireFinance } from "@/lib/financeiro/authz";
-import { hourlyBillingScope } from "@/lib/faturamento-horas/repository";
-import { getHourlyReport } from "@/lib/faturamento-horas/reports";
-import { reportFiltersSchema } from "@/lib/faturamento-horas/validation";
+import { handleApiError } from "@backend/lib/api";
+import { requireFinance } from "@backend/lib/financeiro/authz";
+import { hourlyBillingScope } from "@backend/lib/faturamento-horas/repository";
+import { getHourlyReport } from "@backend/lib/faturamento-horas/reports";
+import { reportFiltersSchema } from "@backend/lib/faturamento-horas/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

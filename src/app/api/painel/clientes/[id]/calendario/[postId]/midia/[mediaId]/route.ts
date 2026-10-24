@@ -4,13 +4,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
 import {
   getPostMediaForDownload,
   removePostMedia,
-} from "@/lib/calendario-editorial/media-repository";
-import { readUpload } from "@/lib/uploads/storage";
+} from "@backend/lib/calendario-editorial/media-repository";
+import { readUpload } from "@backend/lib/uploads/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

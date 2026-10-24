@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
+import { handleApiError } from "@backend/lib/api";
 import {
   listFinanceGrants,
   setFinanceGrants,
-} from "@/lib/financeiro/access-grants";
-import { setFinanceGrantsSchema } from "@/lib/financeiro/validation";
-import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
+} from "@backend/lib/financeiro/access-grants";
+import { setFinanceGrantsSchema } from "@backend/lib/financeiro/validation";
+import { requireOwnerScope } from "@backend/lib/usuarios/tenant-scope";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

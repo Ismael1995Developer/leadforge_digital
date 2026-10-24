@@ -1,17 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireMasterAdmin: vi.fn(),
 }));
 vi.mock(
-  "@/components/panel/configuracoes/observabilidade/ObservabilidadeView",
+  "@frontend/components/panel/configuracoes/observabilidade/ObservabilidadeView",
   () => ({
     ObservabilidadeView: () => null,
   }),
 );
 
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { ForbiddenError } from "@/lib/api-errors";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { ForbiddenError } from "@backend/lib/api-errors";
 import ObservabilidadePage from "./page";
 
 const requireMasterAdminMock = requireMasterAdmin as unknown as ReturnType<

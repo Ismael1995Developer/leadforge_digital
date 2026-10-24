@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listCampaigns, createCampaign } from "@/lib/campanhas/repository";
-import { createCampaignSchema } from "@/lib/campanhas/validation";
-import type { AdPlatform } from "@/lib/campanhas/constants";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  listCampaigns,
+  createCampaign,
+} from "@backend/lib/campanhas/repository";
+import { createCampaignSchema } from "@backend/lib/campanhas/validation";
+import type { AdPlatform } from "@backend/lib/campanhas/constants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

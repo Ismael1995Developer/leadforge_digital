@@ -8,14 +8,17 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin, requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { ticketCommunicationSchema } from "@/lib/tickets/validation";
+import {
+  requireTicketsAdmin,
+  requireTicketsUser,
+} from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { ticketCommunicationSchema } from "@backend/lib/tickets/validation";
 import {
   getTicketCommunication,
   previewTicketCommunication,
   sendTicketCommunication,
-} from "@/lib/tickets/communication-repository";
+} from "@backend/lib/tickets/communication-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

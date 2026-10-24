@@ -4,8 +4,8 @@
  */
 
 import type { Metadata } from "next";
-import { peekFeedbackToken } from "@/lib/tickets/closure-repository";
-import { AvaliacaoForm } from "@/components/tickets/AvaliacaoForm";
+import { peekFeedbackToken } from "@backend/lib/tickets/closure-repository";
+import { AvaliacaoForm } from "@frontend/components/tickets/AvaliacaoForm";
 
 export const dynamic = "force-dynamic";
 

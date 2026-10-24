@@ -3,7 +3,7 @@
 Como a LeadForge revende software de terceiros (white-label) **sem** criar um
 fluxo comercial, de cobrança, de ciclo de vida ou de checkout por fornecedor.
 
-Código: `src/lib/provedores/`. Telas: Configurações → **Provedores**. Rotas:
+Código: `Back_end/src/lib/provedores/`. Telas: Configurações → **Provedores**. Rotas:
 `api/painel/provedores/*` (admin) e `api/cron/provedores-operacoes`.
 
 ## O que o framework NÃO faz
@@ -136,7 +136,7 @@ Rollback: tirar a plataforma da lista (as operações ficam como histórico).
 
 ## Produto comercial
 
-`src/content/produtos.ts` (configuração em código, sem CMS) → `/produtos/<slug>`
+`WebSite/src/content/produtos.ts` (configuração em código, sem CMS) → `/produtos/<slug>`
 e seção na home. Preço, período, trial, CTA e checkout vêm do `SitePackage`
 (4E). Nenhum texto pode citar um fornecedor (`validateProdutos` + teste).
 `featureKey` de provider novo é **neutra**; `bolten.*` é histórico imutável.

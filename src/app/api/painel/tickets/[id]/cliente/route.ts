@@ -15,15 +15,15 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTicketsAdmin } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { ticketClientLinkSchema } from "@/lib/tickets/validation";
+import { requireTicketsAdmin } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { ticketClientLinkSchema } from "@backend/lib/tickets/validation";
 import {
   getTicketClientLink,
   setTicketClient,
-} from "@/lib/tickets/client-link-repository";
-import { logTicketEvent } from "@/lib/tickets/repository";
+} from "@backend/lib/tickets/client-link-repository";
+import { logTicketEvent } from "@backend/lib/tickets/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

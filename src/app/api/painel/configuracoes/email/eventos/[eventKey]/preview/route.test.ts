@@ -6,24 +6,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
-vi.mock("@/lib/email/templates/render-preview", () => ({
+vi.mock("@backend/lib/email/templates/render-preview", () => ({
   buildEventEmailPreview: vi.fn(),
 }));
-vi.mock("@/lib/email/sender", () => ({
+vi.mock("@backend/lib/email/sender", () => ({
   sendEmail: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { buildEventEmailPreview } from "@/lib/email/templates/render-preview";
-import { sendEmail } from "@/lib/email/sender";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { buildEventEmailPreview } from "@backend/lib/email/templates/render-preview";
+import { sendEmail } from "@backend/lib/email/sender";
 import { GET, POST } from "./route";
 
 const admin = {
@@ -93,7 +93,7 @@ describe("GET .../preview", () => {
   });
 
   it("recusa preview de evento sem suporte", async () => {
-    const { BadRequestError } = await import("@/lib/api");
+    const { BadRequestError } = await import("@backend/lib/api");
     vi.mocked(buildEventEmailPreview).mockRejectedValue(
       new BadRequestError(
         "Preview disponível apenas para eventos com suporte nesta etapa.",

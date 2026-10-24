@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   assertReportAvailable,
   resolveReportContext,
-} from "@/lib/relatorios/context";
-import { getProjectsReport } from "@/lib/relatorios/projects-report";
-import { normalizeRange } from "@/lib/relatorios/period";
-import { reportFiltersQuerySchema } from "@/lib/relatorios/validation";
+} from "@backend/lib/relatorios/context";
+import { getProjectsReport } from "@backend/lib/relatorios/projects-report";
+import { normalizeRange } from "@backend/lib/relatorios/period";
+import { reportFiltersQuerySchema } from "@backend/lib/relatorios/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

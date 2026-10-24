@@ -1,9 +1,9 @@
 /** POST /api/painel/whatsapp/[account]/connect — inicia/retoma a sessão (QR via SSE). */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { gwJson } from "@/lib/whatsapp/gateway";
-import type { SessionState } from "@/lib/whatsapp/types";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { gwJson } from "@backend/lib/whatsapp/gateway";
+import type { SessionState } from "@backend/lib/whatsapp/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

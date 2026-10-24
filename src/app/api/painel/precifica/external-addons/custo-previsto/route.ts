@@ -7,10 +7,10 @@
  * conta a pagar, não entra no lucro realizado e não chama a Bolten.
  */
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getBoltenCostForecast } from "@/lib/external-addons/bolten-cost-live";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getBoltenCostForecast } from "@backend/lib/external-addons/bolten-cost-live";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

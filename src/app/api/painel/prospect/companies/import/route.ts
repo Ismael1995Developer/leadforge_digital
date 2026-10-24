@@ -11,14 +11,14 @@
  * (`importAllScrapeJobsToCrm`).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   importAllScrapeJobsToCrm,
   importScrapeCompaniesToCrm,
   importScrapeJobToCrm,
-} from "@/lib/prospect/scrape/import";
-import { importScrapeCompaniesSchema } from "@/lib/prospect/scrape/validation";
+} from "@backend/lib/prospect/scrape/import";
+import { importScrapeCompaniesSchema } from "@backend/lib/prospect/scrape/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

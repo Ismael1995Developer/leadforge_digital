@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireMasterAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getJornadaFinanceReport } from "@/lib/jornada/finance/report";
+import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getJornadaFinanceReport } from "@backend/lib/jornada/finance/report";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

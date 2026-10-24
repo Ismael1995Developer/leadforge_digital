@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { getN8nConnectionInfo, saveN8nConnection } from "@/lib/n8n/client";
-import { n8nConnectionSchema } from "@/lib/n8n/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import {
+  getN8nConnectionInfo,
+  saveN8nConnection,
+} from "@backend/lib/n8n/client";
+import { n8nConnectionSchema } from "@backend/lib/n8n/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

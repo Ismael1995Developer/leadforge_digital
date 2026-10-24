@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { runRepair, PHASES, type PhaseDef } from "./repair-production-data";
 
 /**

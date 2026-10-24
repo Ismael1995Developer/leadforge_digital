@@ -12,9 +12,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { upsertSolarPlanPayment } from "@/lib/intake/solar-plano-payment";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { upsertSolarPlanPayment } from "@backend/lib/intake/solar-plano-payment";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

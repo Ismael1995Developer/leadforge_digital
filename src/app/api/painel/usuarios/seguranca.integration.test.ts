@@ -37,15 +37,15 @@ vi.mock("next/headers", () => ({
 // `handleApiError` registra o erro inesperado. Simulado para não deixar linha no
 // banco de teste — e para provar QUE o erro foi registrado (caso do tenant padrão
 // em branco).
-vi.mock("@/lib/observability/logger", async (importOriginal) => {
+vi.mock("@backend/lib/observability/logger", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/observability/logger")>();
+    await importOriginal<typeof import("@backend/lib/observability/logger")>();
   return { ...actual, logError: vi.fn().mockResolvedValue(undefined) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { logError } from "@/lib/observability/logger";
+import { prisma } from "@backend/lib/prisma";
+import { logError } from "@backend/lib/observability/logger";
 import { GET as listar, POST as criar } from "./route";
 import { PATCH as editar, DELETE as apagar } from "./[id]/route";
 import { POST as desligar2fa } from "./[id]/2fa/disable/route";

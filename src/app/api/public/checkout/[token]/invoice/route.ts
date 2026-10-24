@@ -9,10 +9,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { selfServiceCheckoutEnabled } from "@/lib/checkout/flag";
-import { ensureCheckoutInvoice } from "@/lib/checkout/invoice";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { selfServiceCheckoutEnabled } from "@backend/lib/checkout/flag";
+import { ensureCheckoutInvoice } from "@backend/lib/checkout/invoice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

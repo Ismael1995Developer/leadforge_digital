@@ -20,33 +20,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
 // Reclassificar a CLASSE (urgente ↔ padrão) dispara o aviso ao solicitante
-// (2C, etapa 7) — `sendEmail` vem de `@/lib/email/sender` DIRETO, mesmo
+// (2C, etapa 7) — `sendEmail` vem de `@backend/lib/email/sender` DIRETO, mesmo
 // padrão de `opening-email.ts`. Sem este mock, a trava de SMTP barraria o
 // teste de propósito.
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace } from "@/lib/spaces/config";
-import * as spacesServer from "@/lib/spaces/server";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace } from "@backend/lib/spaces/config";
+import * as spacesServer from "@backend/lib/spaces/server";
 import {
   addBusinessDays,
   businessMinutesBetween,
   type BusinessWindow,
-} from "@/lib/tickets/business-calendar";
-import { resolveSlaClass } from "@/lib/tickets/queue";
-import { sendEmail } from "@/lib/email/sender";
+} from "@backend/lib/tickets/business-calendar";
+import { resolveSlaClass } from "@backend/lib/tickets/queue";
+import { sendEmail } from "@backend/lib/email/sender";
 import { PATCH } from "./route";
 
 const TENANT_ID = "leadforge";

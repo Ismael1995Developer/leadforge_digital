@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getDeal } from "@/lib/crm/repository";
-import { logCommercialEvent } from "@/lib/comercial/eventos";
-import { incrementTemplateUsage } from "@/lib/templates/repository";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getDeal } from "@backend/lib/crm/repository";
+import { logCommercialEvent } from "@backend/lib/comercial/eventos";
+import { incrementTemplateUsage } from "@backend/lib/templates/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

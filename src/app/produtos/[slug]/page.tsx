@@ -2,16 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
-import HeaderHome from "@/components/layout/HeaderHome";
-import { Footer } from "@/components/layout/Footer";
-import { WhatsAppFloat } from "@/components/shared/WhatsAppFloat";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
-import { Container } from "@/components/ui/Container";
-import { Section } from "@/components/ui/Section";
-import { Pacotes } from "@/components/sections/Pacotes";
-import { getProduto, plansOf, produtoPath } from "@/content/produtos";
-import { listPublicSitePackages } from "@/lib/sitePackages/repository";
-import { EMPRESA } from "@/lib/site";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
+import { Container } from "@frontend/components/ui/Container";
+import { Section } from "@frontend/components/ui/Section";
+import { Pacotes } from "@website/components/sections/Pacotes";
+import { getProduto, plansOf, produtoPath } from "@website/content/produtos";
+import { listPublicSitePackages } from "@backend/lib/sitePackages/repository";
+import { EMPRESA } from "@backend/lib/site";
 
 /**
  * Página de produto (PR 5A.11) — conteúdo de `content/produtos`, planos do

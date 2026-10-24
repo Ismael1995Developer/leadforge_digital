@@ -23,47 +23,51 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/email", () => ({
+vi.mock("@backend/lib/email", () => ({
   getEmailConfig: vi.fn(() => ({ from: { address: "noreply@example.com" } })),
   sendEmail: vi.fn(),
 }));
-// A rota importa `sendEmail` de `@/lib/email` (acima) para o e-mail de
+// A rota importa `sendEmail` de `@backend/lib/email` (acima) para o e-mail de
 // decisão, mas o aviso QUEUE_ENTERED (2C, etapa 7, `deliverQueueEnteredEmail`)
-// importa de `@/lib/email/sender` DIRETO — o mesmo padrão de
+// importa de `@backend/lib/email/sender` DIRETO — o mesmo padrão de
 // `opening-email.ts`. Sem este segundo mock, a trava de SMTP barraria o
 // teste de propósito.
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
-vi.mock("@/lib/notificacoes/repository", async (importOriginal) => {
+vi.mock("@backend/lib/notificacoes/repository", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/notificacoes/repository")>();
+    await importOriginal<
+      typeof import("@backend/lib/notificacoes/repository")
+    >();
   return {
     ...actual,
     createNotificationsIdempotent: vi.fn(actual.createNotificationsIdempotent),
   };
 });
-vi.mock("@/lib/observability/logger", async (importOriginal) => {
+vi.mock("@backend/lib/observability/logger", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/observability/logger")>();
+    await importOriginal<typeof import("@backend/lib/observability/logger")>();
   return { ...actual, logWarn: vi.fn().mockResolvedValue(undefined) };
 });
 
-import { prisma } from "@/lib/prisma";
-import { getSpace } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { sendEmail } from "@/lib/email";
-import { sendEmail as sendQueueEmail } from "@/lib/email/sender";
-import { createNotificationsIdempotent } from "@/lib/notificacoes/repository";
-import { setBillableRate } from "@/lib/jornada/finance/repository";
-import { createTicket, triageTicket } from "@/lib/tickets/repository";
-import { peekApprovalToken } from "@/lib/tickets/approval";
-import type { PublicTicketInput } from "@/lib/tickets/validation";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
+import { sendEmail } from "@backend/lib/email";
+import { sendEmail as sendQueueEmail } from "@backend/lib/email/sender";
+import { createNotificationsIdempotent } from "@backend/lib/notificacoes/repository";
+import { setBillableRate } from "@backend/lib/jornada/finance/repository";
+import { createTicket, triageTicket } from "@backend/lib/tickets/repository";
+import { peekApprovalToken } from "@backend/lib/tickets/approval";
+import type { PublicTicketInput } from "@backend/lib/tickets/validation";
 import { POST } from "./route";
 
 const SPACE = "myfamily";

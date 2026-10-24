@@ -12,8 +12,8 @@
  */
 
 import type { Metadata } from "next";
-import { peekApprovalToken } from "@/lib/tickets/approval";
-import { AprovacaoForm } from "@/components/tickets/AprovacaoForm";
+import { peekApprovalToken } from "@backend/lib/tickets/approval";
+import { AprovacaoForm } from "@frontend/components/tickets/AprovacaoForm";
 
 export const dynamic = "force-dynamic";
 

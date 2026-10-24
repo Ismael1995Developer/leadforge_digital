@@ -12,17 +12,17 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { sendEmail } from "@/lib/email/sender";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { sendEmail } from "@backend/lib/email/sender";
 import {
   createServicoEletricoIntake,
   type ServicoIntakeInput,
-} from "@/lib/intake/servico-eletrico";
+} from "@backend/lib/intake/servico-eletrico";
 import {
   servicoClientConfirmationEmail,
   servicoUltratechNotificationEmail,
-} from "@/lib/intake/servico-emails";
+} from "@backend/lib/intake/servico-emails";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

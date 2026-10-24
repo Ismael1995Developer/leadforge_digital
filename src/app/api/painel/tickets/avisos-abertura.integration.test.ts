@@ -38,26 +38,28 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...actual, sendEmail: vi.fn() };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { sendEmail } from "@/lib/email/sender";
-import { createTicket } from "@/lib/tickets/repository";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
+import { sendEmail } from "@backend/lib/email/sender";
+import { createTicket } from "@backend/lib/tickets/repository";
 import {
   CLAIM_LEASE_MS,
   deliverOpeningEmail,
-} from "@/lib/tickets/opening-email";
-import type { PublicTicketInput } from "@/lib/tickets/validation";
+} from "@backend/lib/tickets/opening-email";
+import type { PublicTicketInput } from "@backend/lib/tickets/validation";
 import { GET as getAvisos, PUT as putAvisos } from "./avisos/route";
 import { POST as reenviar } from "./[id]/reenviar-abertura/route";
 

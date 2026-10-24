@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { AcessosPanel } from "@/components/panel/acessos/AcessosPanel";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { AcessosPanel } from "@frontend/components/panel/acessos/AcessosPanel";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

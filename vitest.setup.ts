@@ -64,9 +64,9 @@ afterAll(() => assertNoTelegramGuardAttempts("Um hook deste arquivo"));
 // quem testa fila/fora do horário declara o próprio `vi.mock` do módulo (a
 // declaração do arquivo substitui esta). Função comum, não `vi.fn`, para
 // sobreviver a `vi.resetAllMocks()` dos arquivos.
-vi.mock("@/lib/email/business-hours", async (importOriginal) => {
+vi.mock("@backend/lib/email/business-hours", async (importOriginal) => {
   const real =
-    await importOriginal<typeof import("@/lib/email/business-hours")>();
+    await importOriginal<typeof import("@backend/lib/email/business-hours")>();
   return {
     ...real,
     evaluateBusinessHours: async (now: Date = new Date()) => ({

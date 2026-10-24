@@ -8,9 +8,9 @@ import type { Metadata } from "next";
 import {
   getPlanningApprovalPreview,
   recordPlanningApprovalView,
-} from "@/lib/planejamentos/planning-approval";
-import { AprovarPlanejamentoForm } from "@/components/public/planejamentos/AprovarPlanejamentoForm";
-import { PlanningApprovalView } from "@/components/public/planejamentos/PlanningApprovalView";
+} from "@backend/lib/planejamentos/planning-approval";
+import { AprovarPlanejamentoForm } from "@website/components/public/planejamentos/AprovarPlanejamentoForm";
+import { PlanningApprovalView } from "@website/components/public/planejamentos/PlanningApprovalView";
 
 export const dynamic = "force-dynamic";
 

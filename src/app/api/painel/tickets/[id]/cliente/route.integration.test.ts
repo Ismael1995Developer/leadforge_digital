@@ -18,29 +18,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
 // A triagem manda e-mail pelo índice e o aviso de fila pelo `sender` direto:
 // os dois mockados, nunca só o índice (ver docs/politica-de-validacao.md).
-vi.mock("@/lib/email", () => ({
+vi.mock("@backend/lib/email", () => ({
   getEmailConfig: vi.fn(() => ({ from: { address: "noreply@example.com" } })),
   sendEmail: vi.fn().mockResolvedValue({ success: true }),
 }));
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const real =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return { ...real, sendEmail: vi.fn().mockResolvedValue({ success: true }) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace, type SpaceId } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { CLIENT_LINK_LOCKED_MESSAGE } from "@/lib/tickets/client-link";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
+import { CLIENT_LINK_LOCKED_MESSAGE } from "@backend/lib/tickets/client-link";
 import { POST as triagemPOST } from "../triagem/route";
 import { GET, PUT } from "./route";
 

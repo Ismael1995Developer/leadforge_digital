@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   previewDealCommercialEmailDispatch,
   sendDealCommercialEmail,
-} from "@/lib/crm/commercial-email";
+} from "@backend/lib/crm/commercial-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

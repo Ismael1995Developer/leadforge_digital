@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { setClientBillingBlock } from "@/lib/cobranca";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { setClientBillingBlock } from "@backend/lib/cobranca";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

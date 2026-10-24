@@ -6,18 +6,18 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   listIntegrations,
   upsertIntegration,
   deleteIntegration,
-} from "@/lib/integracoes/repository";
+} from "@backend/lib/integracoes/repository";
 import {
   integrationConnectionTestSchema,
   integrationUpsertSchema,
-} from "@/lib/integracoes/validation";
-import { testAnalyticsConnection } from "@/lib/analytics/repository";
+} from "@backend/lib/integracoes/validation";
+import { testAnalyticsConnection } from "@backend/lib/analytics/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -5,14 +5,14 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { SPACES } from "@/lib/spaces/config";
-import { gwJson } from "@/lib/whatsapp/gateway";
-import { getAllowedWhatsAppSpaceIds } from "@/lib/whatsapp/guard";
-import type { SessionState, WaAccount } from "@/lib/whatsapp/types";
-import { prisma } from "@/lib/prisma";
-import { getDefaultTenantId } from "@/lib/tenant/context";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { SPACES } from "@backend/lib/spaces/config";
+import { gwJson } from "@backend/lib/whatsapp/gateway";
+import { getAllowedWhatsAppSpaceIds } from "@backend/lib/whatsapp/guard";
+import type { SessionState, WaAccount } from "@backend/lib/whatsapp/types";
+import { prisma } from "@backend/lib/prisma";
+import { getDefaultTenantId } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

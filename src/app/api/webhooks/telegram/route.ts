@@ -16,14 +16,14 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { logError, logWarn } from "@/lib/observability/logger";
-import { normalizeBotUsername } from "@/lib/telegram/config";
+import { handleApiError } from "@backend/lib/api";
+import { logError, logWarn } from "@backend/lib/observability/logger";
+import { normalizeBotUsername } from "@backend/lib/telegram/config";
 import {
   handleTelegramUpdate,
   readBodyWithLimit,
   requireTelegramWebhookSecret,
-} from "@/lib/telegram/webhook";
+} from "@backend/lib/telegram/webhook";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

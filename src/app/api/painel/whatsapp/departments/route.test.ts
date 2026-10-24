@@ -10,28 +10,28 @@ import { NextRequest } from "next/server";
 // Escrita de configuração passou a exigir o dono da conta (ver
 // tenant/ownership, com suíte própria). Aqui o guard é simulado: este arquivo
 // testa a ROTA, não a autorização.
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
-vi.mock("@/lib/auth-guard", () => ({
+vi.mock("@backend/lib/auth-guard", () => ({
   requireAuth: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn().mockResolvedValue("marketing"),
 }));
-vi.mock("@/lib/whatsapp/departments/repository", () => ({
+vi.mock("@backend/lib/whatsapp/departments/repository", () => ({
   listDepartments: vi.fn().mockResolvedValue([]),
   createDepartment: vi.fn().mockResolvedValue({ id: "dept-1" }),
 }));
 
-import { requireAuth, type AuthUser } from "@/lib/auth-guard";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { requireAuth, type AuthUser } from "@backend/lib/auth-guard";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   listDepartments,
   createDepartment,
-} from "@/lib/whatsapp/departments/repository";
+} from "@backend/lib/whatsapp/departments/repository";
 import { GET, POST } from "./route";
 
 const requireAuthMock = requireAuth as unknown as ReturnType<typeof vi.fn>;
@@ -173,7 +173,7 @@ describe("POST /api/painel/whatsapp/departments — mesma regra pra escrita", ()
   it("não-admin (requireAdmin rejeita) → 403, nunca chega ao repositório", async () => {
     // POST é admin-only; confirma que rejeição de role barra ANTES de
     // qualquer checagem de espaço ou chamada ao repositório.
-    const { ForbiddenError } = await import("@/lib/api");
+    const { ForbiddenError } = await import("@backend/lib/api");
     requireAdminMock.mockRejectedValue(
       new ForbiddenError("Ação restrita a administradores."),
     );

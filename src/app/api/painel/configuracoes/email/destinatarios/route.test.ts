@@ -6,15 +6,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
-vi.mock("@/lib/email/copy-recipients", async (importOriginal) => {
+vi.mock("@backend/lib/email/copy-recipients", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/email/copy-recipients")>();
+    await importOriginal<typeof import("@backend/lib/email/copy-recipients")>();
   return {
     ...actual,
     listEmailCopyRecipientsForMatrix: vi.fn(),
@@ -22,13 +22,13 @@ vi.mock("@/lib/email/copy-recipients", async (importOriginal) => {
   };
 });
 
-import { ForbiddenError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   createEmailCopyRecipient,
   listEmailCopyRecipientsForMatrix,
-} from "@/lib/email/copy-recipients";
+} from "@backend/lib/email/copy-recipients";
 import { GET, POST } from "./route";
 
 const admin = {

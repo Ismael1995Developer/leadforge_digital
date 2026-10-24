@@ -18,13 +18,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireN8nApiKey } from "@/lib/security/n8n-auth";
-import { handleApiError } from "@/lib/api";
-import { logError } from "@/lib/observability/logger";
+import { requireN8nApiKey } from "@backend/lib/security/n8n-auth";
+import { handleApiError } from "@backend/lib/api";
+import { logError } from "@backend/lib/observability/logger";
 import {
   consumeTelegramLinkCode,
   type TelegramLinkFailureReason,
-} from "@/lib/telegram/link";
+} from "@backend/lib/telegram/link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

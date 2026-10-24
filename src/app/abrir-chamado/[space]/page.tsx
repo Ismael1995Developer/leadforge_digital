@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTicketForm } from "@/lib/tickets/form-config";
-import { TicketForm } from "@/components/tickets/TicketForm";
-import { getSpaceLogo } from "@/lib/marca/repository";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
+import { TicketForm } from "@frontend/components/tickets/TicketForm";
+import { getSpaceLogo } from "@backend/lib/marca/repository";
 
 type Params = { params: Promise<{ space: string }> };
 

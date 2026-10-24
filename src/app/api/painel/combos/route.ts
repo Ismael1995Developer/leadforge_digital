@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listCombos, createCombo } from "@/lib/comercial/repository";
-import { createComboSchema } from "@/lib/comercial/validation";
-import type { ComboStatus } from "@/lib/comercial/types";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listCombos, createCombo } from "@backend/lib/comercial/repository";
+import { createComboSchema } from "@backend/lib/comercial/validation";
+import type { ComboStatus } from "@backend/lib/comercial/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,15 +1,15 @@
 /**
  * GET /api/painel/whatsapp/[account]/messages?jid=&limit=&before= — histórico
  * de uma conversa. Lê do Postgres (espelho durável, sem limite de histórico)
- * em vez do cache do gateway — ver src/lib/whatsapp/sync/repository.ts.
+ * em vez do cache do gateway — ver Back_end/src/lib/whatsapp/sync/repository.ts.
  *
  * `before` (epoch em segundos) devolve a página anterior a esse instante —
  * usado pelo "carregar mensagens anteriores" da conversa.
  */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { listMessages } from "@/lib/whatsapp/sync/repository";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { listMessages } from "@backend/lib/whatsapp/sync/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

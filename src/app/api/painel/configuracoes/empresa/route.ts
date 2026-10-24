@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { getCompanyInfo, updateCompanyInfo } from "@/lib/empresa/repository";
-import { updateCompanyInfoSchema } from "@/lib/empresa/validation";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import {
+  getCompanyInfo,
+  updateCompanyInfo,
+} from "@backend/lib/empresa/repository";
+import { updateCompanyInfoSchema } from "@backend/lib/empresa/validation";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

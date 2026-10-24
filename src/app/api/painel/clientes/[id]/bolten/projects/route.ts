@@ -4,9 +4,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listBoltenProjectsForClient } from "@/lib/integracoes/bolten-link";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { listBoltenProjectsForClient } from "@backend/lib/integracoes/bolten-link";
 import { boltenScope } from "../scope";
 
 export const runtime = "nodejs";

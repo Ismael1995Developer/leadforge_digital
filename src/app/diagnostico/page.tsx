@@ -8,10 +8,10 @@ import {
   Share2,
   BarChart3,
 } from "lucide-react";
-import HeaderHome from "@/components/layout/HeaderHome";
-import { Footer } from "@/components/layout/Footer";
-import { DiagnosticoClient } from "@/components/diagnostico/DiagnosticoClient";
-import { tituloDaPagina } from "@/lib/site";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { DiagnosticoClient } from "@website/components/diagnostico/DiagnosticoClient";
+import { tituloDaPagina } from "@backend/lib/site";
 
 const URL = "https://leadforgedigital.com.br/diagnostico";
 const TITLE = "Diagnóstico Digital Gratuito — Analise seu Site em Segundos";

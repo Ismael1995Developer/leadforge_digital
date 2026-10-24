@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listTaskTags, createTaskTag } from "@/lib/tarefas/tags/repository";
-import { createTaskTagSchema } from "@/lib/tarefas/tags/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  listTaskTags,
+  createTaskTag,
+} from "@backend/lib/tarefas/tags/repository";
+import { createTaskTagSchema } from "@backend/lib/tarefas/tags/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

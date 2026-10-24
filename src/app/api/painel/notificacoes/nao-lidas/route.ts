@@ -5,11 +5,11 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { getAllowedSpaceIds } from "@/lib/spaces/server";
-import { handleApiError } from "@/lib/api";
-import { countUnreadNotifications } from "@/lib/notificacoes/repository";
-import { resolveNotificationTenantId } from "@/lib/notificacoes/tenant";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { getAllowedSpaceIds } from "@backend/lib/spaces/server";
+import { handleApiError } from "@backend/lib/api";
+import { countUnreadNotifications } from "@backend/lib/notificacoes/repository";
+import { resolveNotificationTenantId } from "@backend/lib/notificacoes/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

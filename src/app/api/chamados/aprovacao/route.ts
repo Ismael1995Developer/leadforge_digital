@@ -13,23 +13,29 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getClientIp, handleApiError } from "@/lib/api";
-import { rateLimit } from "@/lib/rate-limit";
-import { clientDecisionSchema } from "@/lib/tickets/validation";
-import { prisma } from "@/lib/prisma";
-import { applyClientDecision, logTicketEvent } from "@/lib/tickets/repository";
+import { getClientIp, handleApiError } from "@backend/lib/api";
+import { rateLimit } from "@backend/lib/rate-limit";
+import { clientDecisionSchema } from "@backend/lib/tickets/validation";
+import { prisma } from "@backend/lib/prisma";
+import {
+  applyClientDecision,
+  logTicketEvent,
+} from "@backend/lib/tickets/repository";
 import {
   isImmediateQueueEntry,
   queueEntryTrailEvent,
-} from "@/lib/tickets/queue-entry";
-import { deliverQueueEnteredEmail } from "@/lib/tickets/queue-email";
-import { getTicketForm } from "@/lib/tickets/form-config";
-import { decisionSubject, renderDecisionEmail } from "@/lib/tickets/email";
-import { sendEmail } from "@/lib/email";
-import { resolveEmailDispatch } from "@/lib/email/resolve-dispatch";
-import type { EmailEventKey } from "@/lib/email/events";
-import { notifyTicketTeamSafe } from "@/lib/tickets/notifications";
-import { brandedConfig } from "@/lib/tickets/opening-email";
+} from "@backend/lib/tickets/queue-entry";
+import { deliverQueueEnteredEmail } from "@backend/lib/tickets/queue-email";
+import { getTicketForm } from "@backend/lib/tickets/form-config";
+import {
+  decisionSubject,
+  renderDecisionEmail,
+} from "@backend/lib/tickets/email";
+import { sendEmail } from "@backend/lib/email";
+import { resolveEmailDispatch } from "@backend/lib/email/resolve-dispatch";
+import type { EmailEventKey } from "@backend/lib/email/events";
+import { notifyTicketTeamSafe } from "@backend/lib/tickets/notifications";
+import { brandedConfig } from "@backend/lib/tickets/opening-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

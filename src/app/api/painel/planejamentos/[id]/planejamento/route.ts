@@ -4,10 +4,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { updatePlanningDefinitionSchema } from "@/lib/planejamentos/validation";
-import { updatePlanningDefinition } from "@/lib/planejamentos/planning-lifecycle-repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { updatePlanningDefinitionSchema } from "@backend/lib/planejamentos/validation";
+import { updatePlanningDefinition } from "@backend/lib/planejamentos/planning-lifecycle-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

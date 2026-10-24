@@ -3,21 +3,28 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { authConfig } from "./auth.config";
-import { prisma } from "@/lib/prisma";
-import { rateLimit, resetRateLimit, peekRateLimit } from "@/lib/rate-limit";
+import { prisma } from "@backend/lib/prisma";
+import {
+  rateLimit,
+  resetRateLimit,
+  peekRateLimit,
+} from "@backend/lib/rate-limit";
 import {
   verifyTotp,
   decryptTotpSecret,
   matchBackupCode,
-} from "@/lib/2fa/service";
-import { verifyTrustToken, TRUST_COOKIE } from "@/lib/2fa/trusted-device";
-import { verifyTurnstile } from "@/lib/turnstile";
-import { shouldRecheck } from "@/lib/monitoramento/revocation";
-import { revalidateSessionToken } from "@/lib/auth/session-claims";
-import { recordAccess } from "@/lib/monitoramento/access";
-import { recordActivity } from "@/lib/auditoria/repository";
-import { getDefaultTenantId } from "@/lib/tenant/context";
-import { canLoginWithPassword } from "@/lib/usuarios/types";
+} from "@backend/lib/2fa/service";
+import {
+  verifyTrustToken,
+  TRUST_COOKIE,
+} from "@backend/lib/2fa/trusted-device";
+import { verifyTurnstile } from "@backend/lib/turnstile";
+import { shouldRecheck } from "@backend/lib/monitoramento/revocation";
+import { revalidateSessionToken } from "@backend/lib/auth/session-claims";
+import { recordAccess } from "@backend/lib/monitoramento/access";
+import { recordActivity } from "@backend/lib/auditoria/repository";
+import { getDefaultTenantId } from "@backend/lib/tenant/context";
+import { canLoginWithPassword } from "@backend/lib/usuarios/types";
 
 const loginSchema = z.object({
   email: z.string().email(),

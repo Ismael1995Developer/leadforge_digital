@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
-import { UnifiedDashboard } from "@/components/panel/UnifiedDashboard";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { UnifiedDashboard } from "@frontend/components/panel/UnifiedDashboard";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

@@ -6,11 +6,11 @@
  */
 
 import { NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { requireAdmin } from "@/lib/auth-guard";
-import { getProvidersOverview } from "@/lib/provedores/overview";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { handleApiError } from "@backend/lib/api";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { getProvidersOverview } from "@backend/lib/provedores/overview";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

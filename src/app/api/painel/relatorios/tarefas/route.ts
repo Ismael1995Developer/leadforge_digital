@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { resolveReportContext } from "@/lib/relatorios/context";
-import { getTarefasReport } from "@/lib/relatorios/tarefas-report";
-import { tarefasReportQuerySchema } from "@/lib/relatorios/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { resolveReportContext } from "@backend/lib/relatorios/context";
+import { getTarefasReport } from "@backend/lib/relatorios/tarefas-report";
+import { tarefasReportQuerySchema } from "@backend/lib/relatorios/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

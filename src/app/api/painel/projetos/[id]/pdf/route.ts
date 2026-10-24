@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getProject } from "@/lib/projetos/repository";
-import { generateProjectPdf } from "@/lib/projetos/pdf";
-import { formatFromQueryString } from "@/lib/documentos/format-options";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getProject } from "@backend/lib/projetos/repository";
+import { generateProjectPdf } from "@backend/lib/projetos/pdf";
+import { formatFromQueryString } from "@backend/lib/documentos/format-options";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -9,9 +9,9 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireTicketsUser } from "@/lib/tickets/scope";
-import { handleApiError } from "@/lib/api";
-import { listTicketQueue } from "@/lib/tickets/queue-repository";
+import { requireTicketsUser } from "@backend/lib/tickets/scope";
+import { handleApiError } from "@backend/lib/api";
+import { listTicketQueue } from "@backend/lib/tickets/queue-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -20,25 +20,26 @@ import { NextRequest } from "next/server";
 import { PDFDocument } from "pdf-lib";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/context", () => ({
+vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: vi.fn().mockResolvedValue("leadforge"),
 }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return { ...actual, getActiveSpaceId: vi.fn(), getActiveSpace: vi.fn() };
 });
-vi.mock("@/lib/relatorios/report-pdf", async (importOriginal) => {
+vi.mock("@backend/lib/relatorios/report-pdf", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/relatorios/report-pdf")>();
+    await importOriginal<typeof import("@backend/lib/relatorios/report-pdf")>();
   return { renderReportPdf: vi.fn(actual.renderReportPdf) };
 });
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getSpace, type SpaceId } from "@/lib/spaces/config";
-import { getActiveSpace, getActiveSpaceId } from "@/lib/spaces/server";
-import { renderReportPdf } from "@/lib/relatorios/report-pdf";
-import type { ReportSnapshot } from "@/lib/relatorios/snapshot";
+import { prisma } from "@backend/lib/prisma";
+import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
+import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
+import { renderReportPdf } from "@backend/lib/relatorios/report-pdf";
+import type { ReportSnapshot } from "@backend/lib/relatorios/snapshot";
 import { GET } from "./route";
 import { GET as ticketsGET } from "../tickets/route";
 

@@ -7,21 +7,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@backend/lib/prisma", () => ({
   prisma: { user: { findUnique: vi.fn() } },
 }));
-vi.mock("@/lib/auth/reset", () => ({
+vi.mock("@backend/lib/auth/reset", () => ({
   createResetToken: vi.fn().mockResolvedValue("token-de-teste"),
 }));
-vi.mock("@/lib/email", () => ({
+vi.mock("@backend/lib/email", () => ({
   sendEmail: vi.fn().mockResolvedValue({ success: true }),
 }));
-vi.mock("@/lib/email/sender", () => ({
+vi.mock("@backend/lib/email/sender", () => ({
   sendEmail: vi.fn().mockResolvedValue({ success: true }),
 }));
 
-import { prisma } from "@/lib/prisma";
-import { sendEmail } from "@/lib/email";
+import { prisma } from "@backend/lib/prisma";
+import { sendEmail } from "@backend/lib/email";
 import { POST } from "./route";
 
 const findUniqueMock = prisma.user.findUnique as unknown as ReturnType<

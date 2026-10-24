@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { PlanejamentoContasView } from "@/components/panel/financeiro/PlanejamentoContasView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { PlanejamentoContasView } from "@frontend/components/panel/financeiro/PlanejamentoContasView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

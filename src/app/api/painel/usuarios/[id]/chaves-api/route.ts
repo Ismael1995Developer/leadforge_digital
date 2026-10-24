@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleApiError } from "@/lib/api";
-import { createAgentApiKey, listAgentApiKeys } from "@/lib/usuarios/api-keys";
-import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
-import { createApiKeySchema } from "@/lib/usuarios/validation";
+import { handleApiError } from "@backend/lib/api";
+import {
+  createAgentApiKey,
+  listAgentApiKeys,
+} from "@backend/lib/usuarios/api-keys";
+import { requireOwnerScope } from "@backend/lib/usuarios/tenant-scope";
+import { createApiKeySchema } from "@backend/lib/usuarios/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

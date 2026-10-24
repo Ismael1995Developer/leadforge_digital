@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { moveProject } from "@/lib/projetos/repository";
-import { moveProjectSchema } from "@/lib/projetos/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { moveProject } from "@backend/lib/projetos/repository";
+import { moveProjectSchema } from "@backend/lib/projetos/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

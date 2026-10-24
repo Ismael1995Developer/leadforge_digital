@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { RelatoriosView } from "@/components/panel/relatorios/RelatoriosView";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { RelatoriosView } from "@frontend/components/panel/relatorios/RelatoriosView";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

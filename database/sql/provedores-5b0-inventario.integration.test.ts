@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../test/guard-database";
 import {
   GOLDEN_OFF_FROM,
@@ -26,7 +26,7 @@ import {
   limparCenariosGolden,
   montarCenarioGolden,
   type BoltenGoldenScenario,
-} from "@/lib/external-addons/testing/bolten-golden";
+} from "@backend/lib/external-addons/testing/bolten-golden";
 import { readSqlStatements } from "./statements";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });

@@ -139,6 +139,6 @@ describe("GET /api/internal/n8n/health", () => {
     const fonte = await import("node:fs/promises").then((fs) =>
       fs.readFile(new URL("./route.ts", import.meta.url), "utf8"),
     );
-    expect(fonte).not.toContain("@/lib/prisma");
+    expect(fonte).not.toContain("@backend/lib/prisma");
   });
 });

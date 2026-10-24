@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { updateTemplate, softDeleteTemplate } from "@/lib/reunioes/repository";
-import { templateSchema } from "@/lib/reunioes/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  updateTemplate,
+  softDeleteTemplate,
+} from "@backend/lib/reunioes/repository";
+import { templateSchema } from "@backend/lib/reunioes/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

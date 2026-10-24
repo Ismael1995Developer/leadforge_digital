@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 import tls from "node:tls";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { REAL_SMTP_TEST_ENV } from "../src/lib/email/smtp-guard";
+import { REAL_SMTP_TEST_ENV } from "@backend/lib/email/smtp-guard";
 import {
   BLOCKED_SMTP_PORTS,
   DEAD_SMTP_HOST,
@@ -100,7 +100,7 @@ describe("trava 1 — ambiente", () => {
 
     // O cliente Prisma carrega o `.env` ao ser instanciado; variável já
     // definida vence. É essa ordem que protege — verificada, não presumida.
-    const { prisma } = await import("@/lib/prisma");
+    const { prisma } = await import("@backend/lib/prisma");
     expect(prisma).toBeDefined();
 
     if (ausentesAntes.length > 0) {

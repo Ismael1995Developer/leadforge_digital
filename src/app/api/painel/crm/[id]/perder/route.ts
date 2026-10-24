@@ -8,10 +8,10 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getDeal, markDealLostWithReason } from "@/lib/crm/repository";
-import { markDealLostSchema } from "@/lib/crm/validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getDeal, markDealLostWithReason } from "@backend/lib/crm/repository";
+import { markDealLostSchema } from "@backend/lib/crm/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

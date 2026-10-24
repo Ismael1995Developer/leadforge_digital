@@ -8,11 +8,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError, NotFoundError } from "@/lib/api";
-import { getClient } from "@/lib/clientes/repository";
-import { buildManualPlan } from "@/lib/planejamento-editorial/manual-engine";
-import { manualWizardAnswersSchema } from "@/lib/planejamento-editorial/manual-validation";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError, NotFoundError } from "@backend/lib/api";
+import { getClient } from "@backend/lib/clientes/repository";
+import { buildManualPlan } from "@backend/lib/planejamento-editorial/manual-engine";
+import { manualWizardAnswersSchema } from "@backend/lib/planejamento-editorial/manual-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

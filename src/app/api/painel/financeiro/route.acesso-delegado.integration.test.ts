@@ -17,8 +17,9 @@ import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 // A quitação passa por `afterInvoiceSettled`: nenhum e-mail sai em teste.
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return {
     ...actual,
     sendEmail: vi
@@ -42,12 +43,12 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { generateApiKey, hashApiKey } from "@/lib/auth/api-key-format";
+import { prisma } from "@backend/lib/prisma";
+import { generateApiKey, hashApiKey } from "@backend/lib/auth/api-key-format";
 import {
   listFinanceGrants,
   setFinanceGrants,
-} from "@/lib/financeiro/access-grants";
+} from "@backend/lib/financeiro/access-grants";
 import { GET as listar, POST as criar } from "./route";
 import { GET as lucro } from "./distribuicao-lucro/route";
 import { POST as recorrentes } from "./recorrentes/route";

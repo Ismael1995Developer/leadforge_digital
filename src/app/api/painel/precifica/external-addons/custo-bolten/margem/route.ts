@@ -10,10 +10,10 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { handleApiError } from "@/lib/api";
-import { getBoltenMarginReport } from "@/lib/external-addons/bolten-margin-repository";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+import { handleApiError } from "@backend/lib/api";
+import { getBoltenMarginReport } from "@backend/lib/external-addons/bolten-margin-repository";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

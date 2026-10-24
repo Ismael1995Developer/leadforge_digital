@@ -1,8 +1,8 @@
 /** POST /api/painel/whatsapp/[account]/logout — encerra a sessão e apaga as credenciais. */
 
 import type { NextRequest } from "next/server";
-import { guardAndRun } from "@/lib/whatsapp/guard";
-import { gwJson } from "@/lib/whatsapp/gateway";
+import { guardAndRun } from "@backend/lib/whatsapp/guard";
+import { gwJson } from "@backend/lib/whatsapp/gateway";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

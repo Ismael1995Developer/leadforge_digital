@@ -30,8 +30,8 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getDefaultTenantId } from "@/lib/tenant/default";
+import { prisma } from "@backend/lib/prisma";
+import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { POST } from "./route";
 
 const sfx = randomUUID().slice(0, 8);

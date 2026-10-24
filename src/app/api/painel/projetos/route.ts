@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
 import {
   getBoard,
   listProjects,
   listArchived,
   createProject,
-} from "@/lib/projetos/repository";
-import { createProjectSchema } from "@/lib/projetos/validation";
-import { PROJECT_FLOW_IDS, type ProjectFlowId } from "@/lib/projetos/config";
-import type { Priority } from "@/lib/projetos/types";
+} from "@backend/lib/projetos/repository";
+import { createProjectSchema } from "@backend/lib/projetos/validation";
+import {
+  PROJECT_FLOW_IDS,
+  type ProjectFlowId,
+} from "@backend/lib/projetos/config";
+import type { Priority } from "@backend/lib/projetos/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

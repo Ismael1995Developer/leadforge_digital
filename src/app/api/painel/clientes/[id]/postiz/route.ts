@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin, requireAuth } from "@/lib/auth-guard";
-import { ForbiddenError, handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { requireAdmin, requireAuth } from "@backend/lib/auth-guard";
+import { ForbiddenError, handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import {
   configurePostizClientMapping,
   listPostizChannelsForClient,
   type PostizClientChannelsDTO,
-} from "@/lib/social-publications/postiz-repository";
+} from "@backend/lib/social-publications/postiz-repository";
 import {
   PostizProvider,
   PostizProviderError,
-} from "@/lib/social-publications/postiz-provider";
-import { postizClientMappingSchema } from "@/lib/social-publications/postiz-validation";
+} from "@backend/lib/social-publications/postiz-provider";
+import { postizClientMappingSchema } from "@backend/lib/social-publications/postiz-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

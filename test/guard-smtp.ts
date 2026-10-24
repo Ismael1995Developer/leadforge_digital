@@ -16,7 +16,7 @@
  *   1. Ambiente (`neutralizeSmtp`): host no loopback, porta 1, e credenciais
  *      DEFINIDAS e vazias. Definidas porque o Prisma não sobrescreve variável
  *      que já existe — é isso que impede o `.env` de trazê-las de volta.
- *   2. Transporte (`src/lib/email/smtp-guard.ts`): num processo do Vitest o
+ *   2. Transporte (`Back_end/src/lib/email/smtp-guard.ts`): num processo do Vitest o
  *      sender não cria o transporte real sem autorização explícita. Mora no
  *      código de produção, então vale mesmo num módulo recarregado.
  *   3. Socket (`installSmtpNetworkGuard`): nenhuma conexão TCP/TLS às portas
@@ -39,12 +39,12 @@ import {
   SmtpBlockedError,
   recordSmtpGuardAttempt,
   type SmtpGuardAttempt,
-} from "../src/lib/email/smtp-guard";
+} from "@backend/lib/email/smtp-guard";
 
 export const DEAD_SMTP_HOST = "127.0.0.1";
 export const DEAD_SMTP_PORT = "1";
 
-/** Tudo o que pode carregar credencial de SMTP (ver `src/lib/email/config.ts`). */
+/** Tudo o que pode carregar credencial de SMTP (ver `Back_end/src/lib/email/config.ts`). */
 export const SMTP_CREDENTIAL_KEYS = [
   "SMTP_USER",
   "SMTP_PASS",
@@ -163,7 +163,7 @@ export function assertNoSmtpGuardAttempts(where: string): void {
   throw new Error(
     `[smtp-guard] ${where} tentou alcançar o SMTP ${attempts.length}x ` +
       `(${targets.join(", ")}). Nada saiu: a trava barrou. Mocke ` +
-      `"@/lib/email/sender" (e registre de novo com vi.doMock depois de ` +
+      `"@backend/lib/email/sender" (e registre de novo com vi.doMock depois de ` +
       `vi.resetModules), ou injete um transporte falso com createEmailSender.`,
   );
 }

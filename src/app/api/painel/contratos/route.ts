@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { listContracts, createContract } from "@/lib/contratos/repository";
-import { createContractSchema } from "@/lib/contratos/validation";
-import type { ContractStatus } from "@/lib/contratos/types";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import {
+  listContracts,
+  createContract,
+} from "@backend/lib/contratos/repository";
+import { createContractSchema } from "@backend/lib/contratos/validation";
+import type { ContractStatus } from "@backend/lib/contratos/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

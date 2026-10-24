@@ -3,22 +3,22 @@ import { NextRequest } from "next/server";
 
 // As regras (tenant, só IA, teto, hash) têm suíte com Postgres real em
 // `usuarios/api-keys.integration.test.ts`; aqui só a FIAÇÃO das rotas.
-vi.mock("@/lib/usuarios/tenant-scope", () => ({
+vi.mock("@backend/lib/usuarios/tenant-scope", () => ({
   requireOwnerScope: vi.fn(),
 }));
-vi.mock("@/lib/usuarios/api-keys", () => ({
+vi.mock("@backend/lib/usuarios/api-keys", () => ({
   createAgentApiKey: vi.fn(),
   listAgentApiKeys: vi.fn(),
   revokeAgentApiKey: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api";
-import { requireOwnerScope } from "@/lib/usuarios/tenant-scope";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireOwnerScope } from "@backend/lib/usuarios/tenant-scope";
 import {
   createAgentApiKey,
   listAgentApiKeys,
   revokeAgentApiKey,
-} from "@/lib/usuarios/api-keys";
+} from "@backend/lib/usuarios/api-keys";
 import { GET, POST } from "./route";
 import { DELETE } from "./[keyId]/route";
 

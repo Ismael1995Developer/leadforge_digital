@@ -1,6 +1,6 @@
 /**
  * Testes de INTEGRAÇÃO contra o Postgres real de desenvolvimento — mesma
- * exceção deliberada de src/lib/contratos/repository.sign.integration.test.ts
+ * exceção deliberada de Back_end/src/lib/contratos/repository.sign.integration.test.ts
  * (cuja infra de mocks/helpers este arquivo reaproveita): faturamento real
  * não dá pra provar com mock de Prisma.
  *
@@ -26,16 +26,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/spaces/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/spaces/server")>();
+vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/spaces/server")>();
   return {
     ...actual,
     getActiveSpaceId: vi.fn(),
     getActiveSpace: vi.fn(),
   };
 });
-vi.mock("@/lib/email/sender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/email/sender")>();
+vi.mock("@backend/lib/email/sender", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/email/sender")>();
   return {
     ...actual,
     sendEmail: vi
@@ -48,9 +50,9 @@ vi.mock("@/lib/email/sender", async (importOriginal) => {
 // dança doMock/resetModules/reimport (que reseta também os mocks acima) só
 // pra alternar entre "falha" e "comportamento real".
 let failLineType: "SETUP" | "RECURRING_FEE" | null = null;
-vi.mock("@/lib/financeiro/repository", async (importOriginal) => {
+vi.mock("@backend/lib/financeiro/repository", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/lib/financeiro/repository")>();
+    await importOriginal<typeof import("@backend/lib/financeiro/repository")>();
   return {
     ...actual,
     createInvoice: vi.fn(
@@ -73,16 +75,16 @@ vi.mock("@/lib/financeiro/repository", async (importOriginal) => {
 });
 
 import { auth } from "@/auth";
-import { getActiveSpaceId, getActiveSpace } from "@/lib/spaces/server";
-import { prisma } from "@/lib/prisma";
+import { getActiveSpaceId, getActiveSpace } from "@backend/lib/spaces/server";
+import { prisma } from "@backend/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import type { SpaceId } from "@/lib/spaces/config";
-import type { ProposalItem } from "@/lib/propostas/types";
+import type { SpaceId } from "@backend/lib/spaces/config";
+import type { ProposalItem } from "@backend/lib/propostas/types";
 import {
   createContract,
   markSentByShareToken,
   signContractByShareToken,
-} from "@/lib/contratos/repository";
+} from "@backend/lib/contratos/repository";
 import { POST } from "./route";
 
 const TENANT_ID = "leadforge";

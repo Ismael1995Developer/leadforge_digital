@@ -8,7 +8,7 @@
 > "Escopo multi-tenant desta fase"). Nada de multi-tenant, SaaS, 2D ou 2E.
 >
 > **Este documento não repete regras.** Validação: `docs/politica-de-validacao.md`.
-> Aprovação e escalonamento: `src/lib/tickets/approval-mode.ts`,
+> Aprovação e escalonamento: `Back_end/src/lib/tickets/approval-mode.ts`,
 > `escalation.ts` e `docs/tickets-escalonamento-ativacao.md`. Operação de
 > projetos: `docs/architecture/myfamily-project-operation.md`.
 
@@ -66,22 +66,22 @@ Busca feita no código antes de propor qualquer peça nova.
 
 | Peça                                                                   | Onde                                                   | Uso na 2C                                                                                                             |
 | ---------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `isExecutionAllowed` / `executionBlockReason`                          | `src/lib/tickets/triage.ts`                            | **Única** definição de "liberado". É a condição de entrada na fila. Não se cria uma segunda.                          |
-| `decideApprovalNeed`, `resolveApprovalMode`                            | `src/lib/tickets/approval-mode.ts`                     | Inalterados. A fila só lê o resultado (`triageState`, `billingKind`).                                                 |
-| `BusinessWindow`, `isWithinBusinessHours`, `approvalDeadline`          | `src/lib/tickets/approval-deadline.ts`                 | O tipo da janela e a semântica de "hora útil". O cálculo do aprovador continua igual.                                 |
-| `CompanyInfo`, `src/lib/empresa/*` (repository, types, validation, `EmpresaSettings.tsx`) | linha única por tenant, sem espaço, dados de contato/legais já editáveis | **Reaproveitado como base do horário de funcionamento** (correção arquitetural) — estende o MESMO registro com `businessDays/Start/End`, `timezone`, em vez de um segundo cadastro. UI nova é ADJACENTE à existente, não dentro dela: guard muda para `requireTicketsOwner` (a rota atual usa `requireTenantAdmin`, sem checar tenant-alvo — ver risco em seção 8). |
-| `PricingSettings` (`ticketTriageSlaHours`, `ticketOpenExposureLimitCents`) | `database/schema.prisma`, `src/lib/precifica`            | SLA de triagem e limite financeiro (2B, inalterados). **Não recebe campo novo da 2C** (D21, decidido): metas de fila/capacidade vão para `TicketQueueSettings`, tabela nova e exclusiva de Tickets. |
-| `triageSlaView`                                                        | `src/lib/tickets/triage.ts`                            | Modelo do relógio visual. Continua servindo a triagem; o relógio de início segue o mesmo formato.                     |
+| `isExecutionAllowed` / `executionBlockReason`                          | `Back_end/src/lib/tickets/triage.ts`                            | **Única** definição de "liberado". É a condição de entrada na fila. Não se cria uma segunda.                          |
+| `decideApprovalNeed`, `resolveApprovalMode`                            | `Back_end/src/lib/tickets/approval-mode.ts`                     | Inalterados. A fila só lê o resultado (`triageState`, `billingKind`).                                                 |
+| `BusinessWindow`, `isWithinBusinessHours`, `approvalDeadline`          | `Back_end/src/lib/tickets/approval-deadline.ts`                 | O tipo da janela e a semântica de "hora útil". O cálculo do aprovador continua igual.                                 |
+| `CompanyInfo`, `Back_end/src/lib/empresa/*` (repository, types, validation, `EmpresaSettings.tsx`) | linha única por tenant, sem espaço, dados de contato/legais já editáveis | **Reaproveitado como base do horário de funcionamento** (correção arquitetural) — estende o MESMO registro com `businessDays/Start/End`, `timezone`, em vez de um segundo cadastro. UI nova é ADJACENTE à existente, não dentro dela: guard muda para `requireTicketsOwner` (a rota atual usa `requireTenantAdmin`, sem checar tenant-alvo — ver risco em seção 8). |
+| `PricingSettings` (`ticketTriageSlaHours`, `ticketOpenExposureLimitCents`) | `database/schema.prisma`, `Back_end/src/lib/precifica`            | SLA de triagem e limite financeiro (2B, inalterados). **Não recebe campo novo da 2C** (D21, decidido): metas de fila/capacidade vão para `TicketQueueSettings`, tabela nova e exclusiva de Tickets. |
+| `triageSlaView`                                                        | `Back_end/src/lib/tickets/triage.ts`                            | Modelo do relógio visual. Continua servindo a triagem; o relógio de início segue o mesmo formato.                     |
 | `Task.startedAt`                                                       | `schema.prisma` (model `Task`)                         | Marco de **início do atendimento**: gravado uma vez, ao sair da coluna inicial, e protegido pela trava de execução.   |
 | `Task.completedAt`, `Task.trackedSeconds`                              | idem                                                   | Fim da execução e consumo real para a previsão. Horas continuam vindo da Task, nunca de campo no Ticket.              |
 | `priority`, `priorityRequested`, `workImpact`                          | `Ticket`                                               | As três entradas de prioridade pedidas.                                                                               |
-| `notifyTicketTeamSafe`, `createNotificationsIdempotent`                | `src/lib/tickets/notifications.ts`, `lib/notificacoes` | Alertas de SLA no sino, com `dedupKey` único no banco.                                                                |
-| `TicketEmailDelivery` + `TicketEmailAttempt` e a reserva por CAS       | `src/lib/tickets/opening-email.ts`                     | Envio único e registrado dos avisos ao solicitante. O motor é extraído do aviso de abertura, não copiado.             |
-| `esc()` e o layout dos e-mails                                         | `src/lib/tickets/email.ts`                             | Templates novos no mesmo arquivo.                                                                                     |
+| `notifyTicketTeamSafe`, `createNotificationsIdempotent`                | `Back_end/src/lib/tickets/notifications.ts`, `lib/notificacoes` | Alertas de SLA no sino, com `dedupKey` único no banco.                                                                |
+| `TicketEmailDelivery` + `TicketEmailAttempt` e a reserva por CAS       | `Back_end/src/lib/tickets/opening-email.ts`                     | Envio único e registrado dos avisos ao solicitante. O motor é extraído do aviso de abertura, não copiado.             |
+| `esc()` e o layout dos e-mails                                         | `Back_end/src/lib/tickets/email.ts`                             | Templates novos no mesmo arquivo.                                                                                     |
 | Padrão de cron (`x-cron-secret`, `dryRun`, orçamento de 45 s, `partial`) | `api/cron/tickets-aprovacao-escalonamento`           | A varredura da 2C segue o mesmo desenho, com workflow n8n versionado desativado.                                      |
-| Cálculo da Páscoa (`pascoa`)                                           | `src/lib/calendario-editorial/datas-comemorativas.ts`  | Base dos feriados móveis. Passa a ser exportada; não se escreve outro algoritmo.                                      |
-| `requireTicketsUser/Admin/Owner`, `TICKETS_TENANT_ID`                  | `src/lib/tickets/scope.ts`                             | Todos os guards da 2C.                                                                                                |
-| `logTicketEvent`                                                       | `src/lib/tickets/repository.ts`                        | Trilha das entradas, reclassificações e exceções de calendário.                                                       |
+| Cálculo da Páscoa (`pascoa`)                                           | `Back_end/src/lib/calendario-editorial/datas-comemorativas.ts`  | Base dos feriados móveis. Passa a ser exportada; não se escreve outro algoritmo.                                      |
+| `requireTicketsUser/Admin/Owner`, `TICKETS_TENANT_ID`                  | `Back_end/src/lib/tickets/scope.ts`                             | Todos os guards da 2C.                                                                                                |
+| `logTicketEvent`                                                       | `Back_end/src/lib/tickets/repository.ts`                        | Trilha das entradas, reclassificações e exceções de calendário.                                                       |
 
 **Examinados e descartados (por que não servem):**
 
@@ -93,13 +93,13 @@ Busca feita no código antes de propor qualquer peça nova.
 | `WaInboxSettings.businessHours`              | Horário do WhatsApp, outro domínio.                                                                                                                       |
 | `SlaProfile` (Precifica)                     | Perfil **comercial**, com adicional de preço. Usá-lo aqui criaria regra comercial.                                                                        |
 | `Task.slaHours`                              | Campo informativo, sem cálculo nem calendário.                                                                                                            |
-| `isWithinBusinessHours` do WhatsApp          | Duplicata que já existe (`src/lib/whatsapp/inbox/repository.ts`), sem feriado. Não é tocada.                                                              |
+| `isWithinBusinessHours` do WhatsApp          | Duplicata que já existe (`Back_end/src/lib/whatsapp/inbox/repository.ts`), sem feriado. Não é tocada.                                                              |
 
 ## 2. Achados que afetam a 2C
 
 | #   | Achado                                                                                                                                                                                                                                                                              | Efeito na 2C                                                              |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| B1  | **Defeito.** `assertTicketExecutionAllowed` (`src/lib/tarefas/repository.ts`, ~l. 218) não seleciona `deferredUntil`. Em `executionBlockReason`, `DEFERRED` sem data sempre trava. Resultado: adiado faturável fica bloqueado para sempre no Kanban e no cronômetro. Os testes unitários passam a data; a integração não cobre. | Etapa 0: teste que reproduz + correção.                                   |
+| B1  | **Defeito.** `assertTicketExecutionAllowed` (`Back_end/src/lib/tarefas/repository.ts`, ~l. 218) não seleciona `deferredUntil`. Em `executionBlockReason`, `DEFERRED` sem data sempre trava. Resultado: adiado faturável fica bloqueado para sempre no Kanban e no cronômetro. Os testes unitários passam a data; a integração não cobre. | Etapa 0: teste que reproduz + correção.                                   |
 | B2  | "Hora útil" = minuto dentro da janela (`approval-deadline.test.ts`: "48h úteis = quase 5 dias"). O comentário do módulo diz o contrário ("48h de sexta 16h caem na terça") e está errado. Vale só para o escalonamento da aprovação (2B) — a 2C não herda esse contador: D1 decidiu dias úteis (seção 0/9.1), justamente para não repetir essa ambiguidade. | Documentação (etapa 11), sem relação com D1. As 48h úteis do escalonamento continuam intocadas. |
 | B3  | `triageDueAt` é calculado em **horas corridas** (`triage.ts`, `triageDueAt`).                                                                                                                                                                                                       | D3: a 2C não altera (preserva a 2B).                                      |
 | B4  | `PATCH /api/painel/tickets/[id]` usa `requireTicketsUser`: colaborador altera `priority` e `status`. A mudança de `status` também não passa pela trava de execução.                                                                                                                  | D9 (decidido). A 2C nunca usa `Ticket.status` como marco de início.       |
@@ -422,22 +422,22 @@ altera `triageState`, cobrança, exposição, tokens ou escalonamento.
 
 | Arquivo                                                         | Tipo       | Conteúdo                                                                                                                               |
 | --------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/tickets/business-calendar.ts` (+ `.test.ts`)           | novo, puro | feriados nacionais, fusão com exceções, `addBusinessMinutes`, `addBusinessDays`, `businessMinutesBetween`, `nextBusinessInstant`. Reusa `BusinessWindow`; agnóstico de onde a janela vem. |
-| `src/lib/tickets/queue.ts` (+ `.test.ts`)                       | novo, puro | instante de entrada, "está na fila", chave de ordenação, classe, prazo, reclassificação, estados do relógio, previsão                 |
-| `src/lib/tickets/queue-entry.ts`                                | novo       | `enterQueueIfEligible(tx, ticket, now)`, usada dentro das transações existentes. Arquivo próprio para não criar ciclo com `repository.ts` |
-| `src/lib/empresa/repository.ts`                                 | **estendido, ETAPA 3 FEITA** | `getBusinessHours()` / `updateBusinessHours()` lendo/gravando os campos novos do MESMO `CompanyInfo`; CRUD de `CompanyCalendarException` (remoção física). Dono do dado — não duplica o que `getCompanyInfo` já faz. |
-| `src/lib/empresa/types.ts`, `validation.ts` (+ `validation.test.ts`) | estendidos, ETAPA 3 FEITA | `BusinessHoursDTO`, `CalendarExceptionDTO`, schema de horário e de exceção (motivo obrigatório, `OPEN` com início < fim, fuso IANA via `isValidIanaTimezone`, data real via round-trip UTC). |
-| `src/lib/tickets/calendar-repository.ts`                        | novo, ETAPA 3 FEITA | Adaptador FINO do lado Tickets: chama `src/lib/empresa/repository.ts`, converte para `BusinessWindow`/`CalendarException[]` que `business-calendar.ts` consome. Não guarda dado próprio. |
-| `src/lib/tickets/queue-settings.ts`                             | novo, ETAPA 3 FEITA (não previsto no `4.1` original — `TicketQueueSettings` ganhou arquivo próprio em vez de entrar em `empresa/repository.ts`, por ser dado de Tickets, não de empresa) | `getTicketQueueSettings()`, `updateTicketQueueSettings()`, `toSlaTargets()` (converte para o formato que `queue.ts` consome). Schema em `src/lib/tickets/validation.ts` (`updateTicketQueueSettingsSchema`), mesmo arquivo central de Zod do módulo. |
-| `src/lib/tickets/queue-repository.ts`                           | novo, **etapa 6** (não é este arquivo — `listTicketQueue` continua pendente) | `listTicketQueue(space)` e o bloco de SLA do detalhe (Tasks em lote, sem N+1)                                                          |
-| `src/lib/tickets/queue-sweep.ts` (+ integração)                 | novo       | varredura: avisos pendentes e alertas                                                                                                  |
-| `src/lib/tickets/ticket-email-delivery.ts`                      | extraído   | reserva/tentativa/desfecho genéricos, tirados de `opening-email.ts`, que passa a usá-los                                              |
-| `src/lib/tickets/triage.ts`                                     | alterado   | `executionBlockReason` aceita `now` opcional (padrão continua `Date.now()`)                                                            |
-| `src/lib/tarefas/repository.ts`                                 | alterado   | B1: selecionar `deferredUntil` na trava                                                                                                |
-| `src/lib/tickets/repository.ts`, `project-link-repository.ts`   | alterados  | chamam `enterQueueIfEligible` na triagem, na decisão e no vínculo; `updateTicket` separa a alteração de prioridade                    |
-| `src/lib/tickets/email.ts`, `notifications.ts`, `types.ts`, `validation.ts` | alterados | templates, 2 eventos de sino, DTOs, schema de prioridade com motivo                                                     |
-| `src/lib/comercial/eventos.ts`                                  | alterado   | tipos de trilha: `ticket.queue_entered`, `ticket.priority_changed`, `empresa.calendar_exception`                                       |
-| `src/lib/calendario-editorial/datas-comemorativas.ts`           | alterado   | `export` em `pascoa`                                                                                                                   |
+| `Back_end/src/lib/tickets/business-calendar.ts` (+ `.test.ts`)           | novo, puro | feriados nacionais, fusão com exceções, `addBusinessMinutes`, `addBusinessDays`, `businessMinutesBetween`, `nextBusinessInstant`. Reusa `BusinessWindow`; agnóstico de onde a janela vem. |
+| `Back_end/src/lib/tickets/queue.ts` (+ `.test.ts`)                       | novo, puro | instante de entrada, "está na fila", chave de ordenação, classe, prazo, reclassificação, estados do relógio, previsão                 |
+| `Back_end/src/lib/tickets/queue-entry.ts`                                | novo       | `enterQueueIfEligible(tx, ticket, now)`, usada dentro das transações existentes. Arquivo próprio para não criar ciclo com `repository.ts` |
+| `Back_end/src/lib/empresa/repository.ts`                                 | **estendido, ETAPA 3 FEITA** | `getBusinessHours()` / `updateBusinessHours()` lendo/gravando os campos novos do MESMO `CompanyInfo`; CRUD de `CompanyCalendarException` (remoção física). Dono do dado — não duplica o que `getCompanyInfo` já faz. |
+| `Back_end/src/lib/empresa/types.ts`, `validation.ts` (+ `validation.test.ts`) | estendidos, ETAPA 3 FEITA | `BusinessHoursDTO`, `CalendarExceptionDTO`, schema de horário e de exceção (motivo obrigatório, `OPEN` com início < fim, fuso IANA via `isValidIanaTimezone`, data real via round-trip UTC). |
+| `Back_end/src/lib/tickets/calendar-repository.ts`                        | novo, ETAPA 3 FEITA | Adaptador FINO do lado Tickets: chama `Back_end/src/lib/empresa/repository.ts`, converte para `BusinessWindow`/`CalendarException[]` que `business-calendar.ts` consome. Não guarda dado próprio. |
+| `Back_end/src/lib/tickets/queue-settings.ts`                             | novo, ETAPA 3 FEITA (não previsto no `4.1` original — `TicketQueueSettings` ganhou arquivo próprio em vez de entrar em `empresa/repository.ts`, por ser dado de Tickets, não de empresa) | `getTicketQueueSettings()`, `updateTicketQueueSettings()`, `toSlaTargets()` (converte para o formato que `queue.ts` consome). Schema em `Back_end/src/lib/tickets/validation.ts` (`updateTicketQueueSettingsSchema`), mesmo arquivo central de Zod do módulo. |
+| `Back_end/src/lib/tickets/queue-repository.ts`                           | novo, **etapa 6** (não é este arquivo — `listTicketQueue` continua pendente) | `listTicketQueue(space)` e o bloco de SLA do detalhe (Tasks em lote, sem N+1)                                                          |
+| `Back_end/src/lib/tickets/queue-sweep.ts` (+ integração)                 | novo       | varredura: avisos pendentes e alertas                                                                                                  |
+| `Back_end/src/lib/tickets/ticket-email-delivery.ts`                      | extraído   | reserva/tentativa/desfecho genéricos, tirados de `opening-email.ts`, que passa a usá-los                                              |
+| `Back_end/src/lib/tickets/triage.ts`                                     | alterado   | `executionBlockReason` aceita `now` opcional (padrão continua `Date.now()`)                                                            |
+| `Back_end/src/lib/tarefas/repository.ts`                                 | alterado   | B1: selecionar `deferredUntil` na trava                                                                                                |
+| `Back_end/src/lib/tickets/repository.ts`, `project-link-repository.ts`   | alterados  | chamam `enterQueueIfEligible` na triagem, na decisão e no vínculo; `updateTicket` separa a alteração de prioridade                    |
+| `Back_end/src/lib/tickets/email.ts`, `notifications.ts`, `types.ts`, `validation.ts` | alterados | templates, 2 eventos de sino, DTOs, schema de prioridade com motivo                                                     |
+| `Back_end/src/lib/comercial/eventos.ts`                                  | alterado   | tipos de trilha: `ticket.queue_entered`, `ticket.priority_changed`, `empresa.calendar_exception`                                       |
+| `Back_end/src/lib/calendario-editorial/datas-comemorativas.ts`           | alterado   | `export` em `pascoa`                                                                                                                   |
 | `api/painel/tickets/fila` (GET)                                 | nova rota, **etapa 6** | fila do espaço ativo. `requireTicketsUser`.                                                                                            |
 | `api/painel/tickets/sla` (GET/PUT)                              | nova rota, ETAPA 3 FEITA | metas de SLA e capacidade (`TicketQueueSettings`). `requireTicketsOwner`.                                                              |
 | `api/painel/configuracoes/empresa/horario-funcionamento` (GET/PUT) | nova rota, ETAPA 3 FEITA | janela de funcionamento (`CompanyInfo`). `requireTicketsOwner` — rota PRÓPRIA, não estende o PATCH atual de `/empresa` (guard mais fraco lá, ver seção 8). |
@@ -455,7 +455,7 @@ altera `triageState`, cobrança, exposição, tokens ou escalonamento.
 triagem ─┐                      (mesma transação, mesmos locks de hoje)
 decisão ─┼─► enterQueueIfEligible ─► queueEnteredAt, slaClass, slaStartDueAt,
 vínculo ─┘   (UPDATE … WHERE queueEnteredAt IS NULL)   slaStartTargetMinutes
-                     │ lê horário de funcionamento via src/lib/empresa
+                     │ lê horário de funcionamento via Back_end/src/lib/empresa
                      │ commit
                      └─► aviso QUEUE_ENTERED (se entrada ≤ agora), best-effort
 
@@ -482,7 +482,7 @@ cron */30 ─► queue-sweep ─► QUEUE_ENTERED dos adiados que chegaram à da
 | Cadência × limiar                 | Ciclo de 30 min < limiar "em risco" (25% de 1 dia útil ≈ 2,5 h na janela padrão): o alerta chega antes do estouro.                                                                                                     |
 | Adiado                            | A entrada futura é gravada na decisão, com o prazo calculado a partir de `deferredUntil`. O cron só envia o aviso quando a data chega.                                                                                  |
 | Regras financeiras                | Nenhum passo da 2C escreve `triageState`, `billingKind`, `billable`, exposição, tokens ou `requiresClientApproval`. Os testes da etapa 4 conferem esses campos antes e depois.                                          |
-| Dois calendários (B9)             | O horário da empresa (2C) e a janela do aprovador (2B) são lidos por caminhos de código totalmente separados (`src/lib/empresa/*` vs `TicketApproverConfig`) — não há como um alterar o outro por engano, nem por import cruzado. |
+| Dois calendários (B9)             | O horário da empresa (2C) e a janela do aprovador (2B) são lidos por caminhos de código totalmente separados (`Back_end/src/lib/empresa/*` vs `TicketApproverConfig`) — não há como um alterar o outro por engano, nem por import cruzado. |
 
 ## 6. Etapas de implementação
 
@@ -511,8 +511,8 @@ Paralelizáveis: 0, 1 e 10 podem começar já (nada os bloqueia); 2 e 3 depois d
 
 ### Etapa 0 — Adiado liberado na data (B1)
 
-- **Arquivos:** `src/lib/tarefas/repository.ts` (`select` da trava) e um teste
-  de integração novo em `src/lib/tarefas/`.
+- **Arquivos:** `Back_end/src/lib/tarefas/repository.ts` (`select` da trava) e um teste
+  de integração novo em `Back_end/src/lib/tarefas/`.
 - **Testes (o que falha antes vem primeiro):** chamado `DEFERRED` faturável com
   data passada → mover a Task para fora de `TODO` passa, e iniciar o cronômetro
   passa; data futura → 409 com "adiado"; coberto por projeto → passa.
@@ -582,9 +582,9 @@ fazem sentido junto do código que os escreve (etapa 4); adicioná-los agora
 seria coluna morta. Como tratar `CalendarSearchExhaustedError` dentro das
 transações da etapa 4 ficou documentado (não decidido) logo abaixo.
 
-- **Arquivos:** `schema.prisma` + migration (seção 7); `src/lib/empresa/repository.ts`
+- **Arquivos:** `schema.prisma` + migration (seção 7); `Back_end/src/lib/empresa/repository.ts`
   (+ `types.ts`, `validation.ts`) estendido com horário e exceções;
-  `src/lib/tickets/calendar-repository.ts` (adaptador fino); rotas
+  `Back_end/src/lib/tickets/calendar-repository.ts` (adaptador fino); rotas
   `configuracoes/empresa/horario-funcionamento` (+ `/excecoes`) e
   `tickets/sla`; a prévia da triagem passa `TICKETS_TENANT_ID` (F2, resíduo 1
   — sem relação com esta mudança, mas na mesma etapa por proximidade de
@@ -774,7 +774,7 @@ ação dedicada com motivo obrigatório; o salvar geral não envia `priority`.
 > **O que vale hoje:** quando o chamado já tem `slaStartDueAt` VÁLIDO e a
 > reclassificação para URGENT não consegue calcular o novo prazo
 > (`CalendarSearchExhaustedError`), `reclassifyQueueEntry`
-> (`src/lib/tickets/queue-entry.ts`) lança `ConflictError` → **HTTP 409**. A
+> (`Back_end/src/lib/tickets/queue-entry.ts`) lança `ConflictError` → **HTTP 409**. A
 > operação inteira é rejeitada: `priority`, `slaClass`, `slaStartDueAt`,
 > `slaStartTargetMinutes` e `queueEnteredAt` ficam intocados, nenhuma trilha
 > é gravada, e o rollback do Postgres desfaz também `status`, notas e assunto
@@ -1202,7 +1202,7 @@ resposta certa onde não havia resposta. A tela continua cortando em
 **Correção 2 — SMTP lento não cala mais os alertas de SLA.** As fases de
 e-mail rodavam antes dos alertas e dividiam o mesmo orçamento. O transporte
 tolera ~23 s por mensagem (`connectionTimeout`/`greetingTimeout` de 8 s +
-`socketTimeout` de 15 s, `src/lib/email/sender.ts`): **duas** mensagens presas
+`socketTimeout` de 15 s, `Back_end/src/lib/email/sender.ts`): **duas** mensagens presas
 consumiam os 45 s do ciclo, e os alertas — a proteção contra chamado
 esquecido — não saíam nenhuma vez, ciclo após ciclo, justamente quando o
 sistema já estava degradado.
@@ -1231,7 +1231,7 @@ código foi tocada. Ver o item 3 do "Ajuste entre etapas 4 e 5", acima.
 | `docs/architecture/tickets-portal.md` | "Fora do escopo" ganhou o que a 2C deliberadamente não faz, e a nota de que previsão nunca é promessa |
 | `docs/tickets-fila-sla-ativacao.md` | **novo** — ativação da varredura, no formato do documento de escalonamento, com a conferência de configuração que só esta varredura exige e o aviso do `wouldNotifyBreached` alto no primeiro `dryRun` |
 | `docs/n8n/README.md` | aponta para o documento de ativação e registra a ordem das fases |
-| `src/lib/tickets/approval-deadline.ts` | **B2 corrigido**: o comentário dizia que 48h úteis de sexta 16h caem na terça. Erra — são 4,8 dias de expediente, e caem na sexta seguinte, como o próprio teste do módulo prova. Só o comentário mudou; o cálculo da 2B está intocado |
+| `Back_end/src/lib/tickets/approval-deadline.ts` | **B2 corrigido**: o comentário dizia que 48h úteis de sexta 16h caem na terça. Erra — são 4,8 dias de expediente, e caem na sexta seguinte, como o próprio teste do módulo prova. Só o comentário mudou; o cálculo da 2B está intocado |
 | `docs/tickets-continuidade-2d-2e.md` | **novo** — handoff: invariantes que a 2D não deve quebrar, bloqueios de publicação, 11 pendências funcionais com custo e decisão que falta, dívidas de observação e o checklist de revisão visual do proprietário. **Não define o escopo da 2D/2E** |
 
 **Revisão de migrations:** as três da 2C (`ticket_company_calendar`,

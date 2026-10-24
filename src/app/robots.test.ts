@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import robots, { ROBOS_DE_IA } from "./robots";
-import { SITE_URL } from "@/lib/site";
+import { SITE_URL } from "@backend/lib/site";
 
 const PRIVADOS = [
   "/api/",

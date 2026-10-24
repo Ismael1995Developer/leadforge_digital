@@ -5,26 +5,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/tenant/ownership", () => ({
+vi.mock("@backend/lib/tenant/ownership", () => ({
   requireTenantAdmin: vi.fn(),
 }));
-vi.mock("@/lib/spaces/server", () => ({
+vi.mock("@backend/lib/spaces/server", () => ({
   getActiveSpaceId: vi.fn(),
 }));
-vi.mock("@/lib/email/functional-recipients", () => ({
+vi.mock("@backend/lib/email/functional-recipients", () => ({
   listClientFunctionalRecipientsForClient: vi.fn(),
   upsertClientFunctionalRecipient: vi.fn(),
   clearClientFunctionalRecipient: vi.fn(),
 }));
 
-import { ForbiddenError } from "@/lib/api";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
-import { getActiveSpaceId } from "@/lib/spaces/server";
+import { ForbiddenError } from "@backend/lib/api";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import {
   clearClientFunctionalRecipient,
   listClientFunctionalRecipientsForClient,
   upsertClientFunctionalRecipient,
-} from "@/lib/email/functional-recipients";
+} from "@backend/lib/email/functional-recipients";
 import { DELETE, GET, PUT } from "./route";
 
 const admin = {

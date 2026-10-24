@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JWT } from "next-auth/jwt";
 import { authConfig } from "./auth.config";
-import { SHORT_SESSION_MS } from "@/lib/monitoramento/revocation";
+import { SHORT_SESSION_MS } from "@backend/lib/monitoramento/revocation";
 
 const jwt = authConfig.callbacks!.jwt!;
 type JwtParams = Parameters<typeof jwt>[0];

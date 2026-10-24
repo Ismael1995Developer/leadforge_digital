@@ -40,9 +40,9 @@
  */
 import crypto from "crypto";
 import { pathToFileURL } from "url";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { SPACE_IDS, isSpaceId } from "@/lib/spaces/config";
+import { SPACE_IDS, isSpaceId } from "@backend/lib/spaces/config";
 
 export type RepairMode = "check" | "apply";
 

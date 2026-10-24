@@ -3,9 +3,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { deleteProjectDependency } from "@/lib/planejamentos/planning-lifecycle-repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { deleteProjectDependency } from "@backend/lib/planejamentos/planning-lifecycle-repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

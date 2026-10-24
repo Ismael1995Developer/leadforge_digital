@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { Comercial } from "@/components/panel/comercial/Comercial";
-import { getActiveSpace } from "@/lib/spaces/server";
+import { Comercial } from "@frontend/components/panel/comercial/Comercial";
+import { getActiveSpace } from "@backend/lib/spaces/server";
 
 export const dynamic = "force-dynamic";
 

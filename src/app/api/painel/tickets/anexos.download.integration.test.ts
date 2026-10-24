@@ -27,8 +27,8 @@ vi.mock("next/headers", () => ({
 }));
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { saveUpload } from "@/lib/uploads/storage";
+import { prisma } from "@backend/lib/prisma";
+import { saveUpload } from "@backend/lib/uploads/storage";
 import { GET as baixar } from "./[id]/anexos/[attachmentId]/download/route";
 
 const TENANT = "leadforge";

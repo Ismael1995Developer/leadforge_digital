@@ -6,9 +6,9 @@
  * busca em andamento. Arquivar (reversível) continua em `.../archive`.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { deleteProspectSearch } from "@/lib/prospect/scrape/repository";
+import { requireAdmin } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { deleteProspectSearch } from "@backend/lib/prospect/scrape/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

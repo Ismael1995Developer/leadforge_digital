@@ -14,7 +14,7 @@ Toda feature desta lista se apoia em um (ou mais) destes mecanismos — é isso 
 feature construída pensando na LeadForge Digital já funciona pra Ultratech Sistemas, MyFamily ou
 Particular sem duplicar código:
 
-1. **`SpaceConfig`** (`src/lib/spaces/config.ts`) — cada espaço (hoje: `marketing` = LeadForge
+1. **`SpaceConfig`** (`Back_end/src/lib/spaces/config.ts`) — cada espaço (hoje: `marketing` = LeadForge
    Digital, `solar` = Ultratech Sistemas, `myfamily` = MyFamily, `particular` = Particular) liga/
    desliga módulos por flag booleana (`showClients`, `showFinance`, `showCrm`, `showCommercial`,
    `showProjects`, `showCampaigns`, `showTickets`, `showMeetings`, `showJourney`, `showFiles`,
@@ -107,7 +107,7 @@ Particular sem duplicar código:
 | Feature | O que faz | Módulo | Reutilização |
 |---|---|---|---|
 | **Automações (N8N)** | Lista workflows do N8N, status da última execução, dispara webhooks | `lib/automacoes` + `lib/n8n` | Config via tela em Configurações (API key criptografada) ou env legado — nenhum negócio específico |
-| **Crons agendados (agendador interno)** | As 19 rotas de `api/cron/*` disparadas pelo próprio servidor nos horários de `src/lib/agendador/jobs.ts` (`INTERNAL_SCHEDULER=on`), no lugar do n8n | `src/app/api/cron/*`, `src/lib/agendador` | Protegidos por `CRON_SECRET` compartilhado; cada um já itera todos os espaços elegíveis; trava por ocorrência em `ScheduledJobRun` |
+| **Crons agendados (agendador interno)** | As 19 rotas de `api/cron/*` disparadas pelo próprio servidor nos horários de `Back_end/src/lib/agendador/jobs.ts` (`INTERNAL_SCHEDULER=on`), no lugar do n8n | `src/app/api/cron/*`, `Back_end/src/lib/agendador` | Protegidos por `CRON_SECRET` compartilhado; cada um já itera todos os espaços elegíveis; trava por ocorrência em `ScheduledJobRun` |
 | **Intake público** | 3 formulários externos do site Ultratech (projeto solar, assinatura de plano, leads de serviço elétrico) — cada um cria Client/Project sem sessão | `lib/intake` | Mesmo guard `x-intake-secret` nos 3; padrão pronto pra um 4º formulário de outro site |
 
 ## Infraestrutura / Configuração (sem conceito de espaço)

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/pagamentos", () => ({
+vi.mock("@backend/lib/pagamentos", () => ({
   gateway: {
     getPayment: vi.fn(),
     createPayment: vi.fn(),
@@ -12,13 +12,13 @@ vi.mock("@/lib/pagamentos", () => ({
   verifyMercadoPagoWebhook: vi.fn(),
   mpWebhookSecret: vi.fn(),
 }));
-vi.mock("@/lib/cobranca", () => ({
+vi.mock("@backend/lib/cobranca", () => ({
   settleInvoiceFromApprovedPayment: vi.fn(),
 }));
-vi.mock("@/lib/sitePackages/checkout", () => ({
+vi.mock("@backend/lib/sitePackages/checkout", () => ({
   settleSitePackagePurchaseFromApprovedPayment: vi.fn(),
 }));
-vi.mock("@/lib/observability/logger", () => ({
+vi.mock("@backend/lib/observability/logger", () => ({
   logCritical: vi.fn(),
 }));
 
@@ -28,10 +28,10 @@ import {
   updatePaymentByExternalId,
   verifyMercadoPagoWebhook,
   mpWebhookSecret,
-} from "@/lib/pagamentos";
-import { settleInvoiceFromApprovedPayment } from "@/lib/cobranca";
-import { settleSitePackagePurchaseFromApprovedPayment } from "@/lib/sitePackages/checkout";
-import { logCritical } from "@/lib/observability/logger";
+} from "@backend/lib/pagamentos";
+import { settleInvoiceFromApprovedPayment } from "@backend/lib/cobranca";
+import { settleSitePackagePurchaseFromApprovedPayment } from "@backend/lib/sitePackages/checkout";
+import { logCritical } from "@backend/lib/observability/logger";
 import { POST } from "./route";
 
 const getPaymentMock = gateway.getPayment as unknown as ReturnType<

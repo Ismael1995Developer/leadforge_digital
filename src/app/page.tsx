@@ -1,24 +1,24 @@
 import type { Metadata } from "next";
-import HeaderHome from "../components/layout/HeaderHome";
-import { Footer } from "../components/layout/Footer";
-import { HeroSection } from "../components/sections/HeroSection";
-import { ServicosSection } from "../components/sections/ServicosSection";
-import { Publico } from "../components/sections/Publico";
-import { WhatsAppIaSection } from "../components/sections/WhatsAppIaSection";
-import { BioGeneratorSection } from "../components/sections/BioGeneratorSection";
-import { MarketingSection } from "../components/sections/MarketingSection";
-import { DesenvolvimentoSection } from "../components/sections/DesenvolvimentoSection";
-import { BeyondWebsiteSection } from "../components/sections/BeyondWebsiteSection";
-import { Pacotes } from "../components/sections/Pacotes";
-import { ProcessSection } from "../components/sections/ProcessSection";
-import { Projects } from "../components/sections/Projects";
-import { FAQ } from "../components/sections/FAQ";
-import { Contact } from "../components/sections/Contact";
-import { WhatsAppFloat } from "../components/shared/WhatsAppFloat";
-import { NewsletterPopup } from "../components/shared/NewsletterPopup";
-import { listPublicSitePackages } from "@/lib/sitePackages/repository";
-import { buildHomeItems, produtosDaHome } from "@/content/produtos";
-import { ProdutosHome } from "@/components/sections/ProdutosHome";
+import HeaderHome from "@website/components/layout/HeaderHome";
+import { Footer } from "@website/components/layout/Footer";
+import { HeroSection } from "@website/components/sections/HeroSection";
+import { ServicosSection } from "@website/components/sections/ServicosSection";
+import { Publico } from "@website/components/sections/Publico";
+import { WhatsAppIaSection } from "@website/components/sections/WhatsAppIaSection";
+import { BioGeneratorSection } from "@website/components/sections/BioGeneratorSection";
+import { MarketingSection } from "@website/components/sections/MarketingSection";
+import { DesenvolvimentoSection } from "@website/components/sections/DesenvolvimentoSection";
+import { BeyondWebsiteSection } from "@website/components/sections/BeyondWebsiteSection";
+import { Pacotes } from "@website/components/sections/Pacotes";
+import { ProcessSection } from "@website/components/sections/ProcessSection";
+import { Projects } from "@website/components/sections/Projects";
+import { FAQ } from "@website/components/sections/FAQ";
+import { Contact } from "@website/components/sections/Contact";
+import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
+import { NewsletterPopup } from "@website/components/shared/NewsletterPopup";
+import { listPublicSitePackages } from "@backend/lib/sitePackages/repository";
+import { buildHomeItems, produtosDaHome } from "@website/content/produtos";
+import { ProdutosHome } from "@website/components/sections/ProdutosHome";
 
 // <Pacotes /> lê os pacotes (Presença/Crescimento/Operação Digital) do banco
 // (editáveis em Comercial > Combos Site) — a página precisa ser dinâmica pra

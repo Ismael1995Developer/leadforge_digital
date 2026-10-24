@@ -12,7 +12,7 @@
 import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@backend/lib/prisma";
 import {
   aplicarClienteDedicado,
   levantarChamadosSemCliente,

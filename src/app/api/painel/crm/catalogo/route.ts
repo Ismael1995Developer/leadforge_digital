@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth-guard";
-import { handleApiError } from "@/lib/api";
-import { getActiveSpaceId } from "@/lib/spaces/server";
-import { getCurrentTenantId } from "@/lib/tenant/context";
+import { requireAuth } from "@backend/lib/auth-guard";
+import { handleApiError } from "@backend/lib/api";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import {
   listCatalogItems,
   createCatalogItem,
-} from "@/lib/crm/catalog/repository";
-import { createCatalogItemSchema } from "@/lib/crm/catalog/validation";
+} from "@backend/lib/crm/catalog/repository";
+import { createCatalogItemSchema } from "@backend/lib/crm/catalog/validation";
 import {
   CRM_CATALOG_KINDS,
   type CrmCatalogKind,
-} from "@/lib/crm/catalog/types";
-import { requireTenantAdmin } from "@/lib/tenant/ownership";
+} from "@backend/lib/crm/catalog/types";
+import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

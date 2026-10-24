@@ -197,13 +197,9 @@ describe("Back_end não conhece interface", () => {
     "Back_end/src/lib/api.ts",
     // ponto ÚNICO de sessão/header/cookie do runtime (ver request-context.ts)
     "Back_end/src/lib/auth/request-context.ts",
-    "Back_end/src/lib/machine-auth.ts",
-    "Back_end/src/lib/security/n8n-auth.ts",
-    "Back_end/src/lib/security/prospect-worker-auth.ts",
     "Back_end/src/lib/seo.ts",
     "Back_end/src/lib/site.ts",
     "Back_end/src/lib/spaces/actions.ts",
-    "Back_end/src/lib/telegram/webhook.ts",
     "Back_end/src/lib/tracking/cookieConsent.ts",
     "Back_end/src/lib/tracking/metaCapi.ts",
     "Back_end/src/lib/whatsapp/guard.ts",

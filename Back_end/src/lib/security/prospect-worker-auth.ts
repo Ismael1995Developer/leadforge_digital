@@ -14,7 +14,6 @@
  */
 
 import crypto from "node:crypto";
-import type { NextRequest } from "next/server";
 import { UnauthorizedError, ServiceUnavailableError } from "@backend/lib/api";
 
 /** Nome do header, em minúsculas. `Headers.get` já é case-insensitive. */
@@ -43,7 +42,7 @@ function timingSafeEqualUtf8(a: string, b: string): boolean {
 
 /** Verifica a credencial sem lançar. O motivo é interno — não exponha na resposta. */
 export function verifyProspectWorkerKey(
-  req: NextRequest,
+  req: Request,
 ): ProspectWorkerAuthResult {
   const expected = process.env.LEADFORGE_PROSPECT_WORKER_KEY;
   if (!expected) return { authorized: false, reason: "SERVER_NOT_CONFIGURED" };
@@ -58,7 +57,7 @@ export function verifyProspectWorkerKey(
 }
 
 /** Mesma verificação, no idioma de erros de @backend/lib/api (401 / 503). */
-export function requireProspectWorkerAuth(req: NextRequest): void {
+export function requireProspectWorkerAuth(req: Request): void {
   const result = verifyProspectWorkerKey(req);
   if (result.authorized) return;
 

@@ -18,7 +18,6 @@
  */
 
 import crypto from "node:crypto";
-import type { NextRequest } from "next/server";
 import { UnauthorizedError, ServiceUnavailableError } from "@backend/lib/api";
 
 /** Nome do header, em minúsculas. `Headers.get` já é case-insensitive. */
@@ -46,7 +45,7 @@ function timingSafeEqualUtf8(a: string, b: string): boolean {
 }
 
 /** Verifica a credencial sem lançar. O motivo é interno — não exponha na resposta. */
-export function verifyN8nApiKey(req: NextRequest): N8nAuthResult {
+export function verifyN8nApiKey(req: Request): N8nAuthResult {
   const expected = process.env.LEADFORGE_N8N_API_KEY;
   if (!expected) return { authorized: false, reason: "SERVER_NOT_CONFIGURED" };
 
@@ -60,7 +59,7 @@ export function verifyN8nApiKey(req: NextRequest): N8nAuthResult {
 }
 
 /** Mesma verificação, no idioma de erros de @backend/lib/api (401 / 503). */
-export function requireN8nApiKey(req: NextRequest): void {
+export function requireN8nApiKey(req: Request): void {
   const result = verifyN8nApiKey(req);
   if (result.authorized) return;
 

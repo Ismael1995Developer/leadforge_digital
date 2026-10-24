@@ -36,8 +36,17 @@ export {
   TooManyRequestsError,
 };
 
+/** Resposta de erro sem dependência de framework (status + corpo JSON). */
+export interface HttpErrorResponse {
+  status: number;
+  body: { error: string; issues?: unknown };
+}
+
 /**
  * Mapeia exceções conhecidas para respostas HTTP; o resto vira 500.
+ *
+ * Neutro de framework: o Next embrulha em `NextResponse` (`handleApiError`) e
+ * o backend NestJS usa o mesmo mapeamento — um formato de resposta só.
  *
  * Erro NÃO mapeado (branch 500) é registrado no log técnico central
  * (`TechnicalLogEvent`, via `logError`) — erro de negócio esperado (Zod ou
@@ -46,12 +55,14 @@ export {
  * o `try/catch` aqui é defesa adicional para garantir que a resposta 500
  * original sai mesmo que essa garantia falhe no futuro.
  */
-export async function handleApiError(error: unknown): Promise<NextResponse> {
+export async function toHttpErrorResponse(
+  error: unknown,
+): Promise<HttpErrorResponse> {
   if (error instanceof ZodError) {
-    return NextResponse.json(
-      { error: "Dados inválidos.", issues: error.issues },
-      { status: 400 },
-    );
+    return {
+      status: 400,
+      body: { error: "Dados inválidos.", issues: error.issues },
+    };
   }
 
   if (
@@ -63,10 +74,7 @@ export async function handleApiError(error: unknown): Promise<NextResponse> {
     error instanceof ServiceUnavailableError ||
     error instanceof TooManyRequestsError
   ) {
-    return NextResponse.json(
-      { error: error.message },
-      { status: error.status },
-    );
+    return { status: error.status, body: { error: error.message } };
   }
 
   const isError = error instanceof Error;
@@ -84,10 +92,13 @@ export async function handleApiError(error: unknown): Promise<NextResponse> {
     // erro original não pode ser derrubada por causa disso.
   }
 
-  return NextResponse.json(
-    { error: "Erro interno do servidor." },
-    { status: 500 },
-  );
+  return { status: 500, body: { error: "Erro interno do servidor." } };
+}
+
+/** Versão para route handlers do Next — mesmo mapeamento, mesma resposta. */
+export async function handleApiError(error: unknown): Promise<NextResponse> {
+  const { status, body } = await toHttpErrorResponse(error);
+  return NextResponse.json(body, { status });
 }
 
 /**

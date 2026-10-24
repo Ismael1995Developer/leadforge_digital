@@ -24,7 +24,6 @@
  */
 
 import crypto from "node:crypto";
-import type { NextRequest } from "next/server";
 import { ServiceUnavailableError, UnauthorizedError } from "@backend/lib/api";
 import { logWarn } from "@backend/lib/observability/logger";
 import { isValidWebhookSecret } from "./config";
@@ -58,7 +57,7 @@ function timingSafeEqualUtf8(a: string, b: string): boolean {
  * Sem segredo configurado — ou com um que o Telegram recusaria no registro —
  * 503: desligado, não quebrado. Header ausente ou errado: 401 genérico.
  */
-export function requireTelegramWebhookSecret(req: NextRequest): void {
+export function requireTelegramWebhookSecret(req: Request): void {
   const expected = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
   if (!expected || !isValidWebhookSecret(expected)) {
     throw new ServiceUnavailableError(

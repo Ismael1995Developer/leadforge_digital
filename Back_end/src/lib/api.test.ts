@@ -15,6 +15,8 @@ import {
   ConflictError,
   BadRequestError,
   ServiceUnavailableError,
+  TooManyRequestsError,
+  toHttpErrorResponse,
 } from "./api";
 
 const logErrorMock = logError as unknown as ReturnType<typeof vi.fn>;
@@ -141,5 +143,40 @@ describe("getClientIp — IP do cliente atrás do Cloudflare", () => {
 
   it("sem cabeçalho nenhum → unknown", () => {
     expect(getClientIp(req({}))).toBe("unknown");
+  });
+});
+
+describe("toHttpErrorResponse — o mesmo mapeamento sem framework", () => {
+  // O backend NestJS usa a forma neutra; o Next, a embrulhada. Para cada tipo
+  // de erro, as duas têm de devolver o MESMO status e o MESMO corpo.
+  const casos: [string, () => unknown][] = [
+    ["ZodError", () => z.object({ nome: z.string() }).safeParse({}).error],
+    ["NotFoundError", () => new NotFoundError("Cliente não encontrado.")],
+    ["UnauthorizedError", () => new UnauthorizedError()],
+    ["ForbiddenError", () => new ForbiddenError("Sem acesso.")],
+    ["ConflictError", () => new ConflictError("Já existe.")],
+    ["BadRequestError", () => new BadRequestError("Pedido inválido.")],
+    ["ServiceUnavailableError", () => new ServiceUnavailableError("Fora.")],
+    ["TooManyRequestsError", () => new TooManyRequestsError("Devagar.")],
+    ["erro inesperado", () => new Error("detalhe interno que não pode vazar")],
+    ["valor não-Error", () => "string lançada"],
+  ];
+
+  it.each(casos)(
+    "%s: status e corpo idênticos aos do handleApiError",
+    async (_, criar) => {
+      const neutro = await toHttpErrorResponse(criar());
+      const next = await handleApiError(criar());
+      expect(neutro.status).toBe(next.status);
+      expect(neutro.body).toEqual(await next.json());
+    },
+  );
+
+  it("erro inesperado não vaza a mensagem interna no corpo", async () => {
+    const r = await toHttpErrorResponse(new Error("senha=abc no stack"));
+    expect(r).toEqual({
+      status: 500,
+      body: { error: "Erro interno do servidor." },
+    });
   });
 });

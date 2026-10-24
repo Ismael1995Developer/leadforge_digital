@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 
-// O gateway (gateway/) é um pacote Node/CommonJS totalmente separado, com seu
+// O gateway (Back_end/gateway/) é um pacote Node/CommonJS totalmente separado, com seu
 // próprio vitest.config.ts e devDependency de vitest (mesmo padrão de exclusão
 // já aplicado no tsconfig/eslint/prettier da raiz) — sem isto, `npm test` na
 // raiz também recolhia (e rodava de novo) os testes do gateway.
@@ -11,8 +11,15 @@ export default defineConfig({
     // resolve isso sozinho (webpack/turbopack), mas o vitest não lê tsconfig
     // paths por padrão. Sem isto, qualquer arquivo testado que importe via
     // "@/..." falha com "Cannot find package" só no test runner.
+    // @backend, @frontend e @website espelham os aliases de área do tsconfig
+    // (docs/arquitetura-pastas.md); só o alvo muda quando os arquivos migrarem.
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@backend": fileURLToPath(new URL("./src/lib", import.meta.url)),
+      "@frontend": fileURLToPath(new URL("./src/components", import.meta.url)),
+      "@website": fileURLToPath(
+        new URL("./src/components/sections", import.meta.url),
+      ),
     },
   },
   // tsconfig.json usa "jsx": "preserve" (o SWC do Next faz a transformação
@@ -30,7 +37,7 @@ export default defineConfig({
     // (ver vitest.smtp-real.config.ts).
     exclude: [
       ...configDefaults.exclude,
-      "gateway/**",
+      "Back_end/gateway/**",
       "e2e/**",
       "**/*.smtp-real.test.ts",
     ],

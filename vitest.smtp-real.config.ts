@@ -20,6 +20,11 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@backend": fileURLToPath(new URL("./src/lib", import.meta.url)),
+      "@frontend": fileURLToPath(new URL("./src/components", import.meta.url)),
+      "@website": fileURLToPath(
+        new URL("./src/components/sections", import.meta.url),
+      ),
     },
   },
   test: {

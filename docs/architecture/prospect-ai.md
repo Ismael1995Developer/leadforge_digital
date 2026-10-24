@@ -225,7 +225,7 @@ sistema já integra com o n8n de verdade (`src/lib/n8n/`).
 **Estado real do módulo (correção deste documento):** ao contrário do que a
 seção acima descreve ("sem UI, sem persistência, sem fila"), a fila
 (`ProspectScrapeJob`/`ProspectScrapeJobEvent`), o worker Python
-(`workers/google-maps-scraper/`), 11 rotas internas/painel e a UI
+(`Back_end/workers/google-maps-scraper/`), 11 rotas internas/painel e a UI
 ("Prospecção Google Maps") já estavam implementados e em uso antes desta
 rodada — a fonte de coleta de produção é o scraper Python
 (`GOOGLE_MAPS_SCRAPER`), não o `GooglePlacesConnector` (que segue existindo,
@@ -327,7 +327,7 @@ cross-job; UI de regras de score; `GooglePlacesConnector` em produção.
   cache populado. Corrigido com `ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`
   (caminho fixo, `chmod 755`, nunca 777) — instalação e runtime agora
   sempre apontam pro mesmo lugar. Smoke test novo
-  (`workers/google-maps-scraper/tests/docker_smoke_test.sh` +
+  (`Back_end/workers/google-maps-scraper/tests/docker_smoke_test.sh` +
   `docker_smoke_check.py`) builda a imagem de verdade, confirma usuário
   não-root e lança o Chromium — **comprovadamente pega essa exata
   regressão** (testado contra o Dockerfile antigo, reproduziu o erro real

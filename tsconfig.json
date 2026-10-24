@@ -19,9 +19,17 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@backend/*": ["./src/lib/*"],
+      "@frontend/*": ["./src/components/*"],
+      "@website/*": ["./src/components/sections/*"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "src/app/_dev", "gateway"]
+  "exclude": [
+    "node_modules",
+    "src/app/_dev",
+    "Back_end/gateway",
+    "Back_end/workers"
+  ]
 }

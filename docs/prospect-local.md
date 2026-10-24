@@ -66,7 +66,7 @@ Para comprovar que a imagem do worker roda sem root e consegue abrir o
 Chromium instalado:
 
 ```powershell
-bash workers/google-maps-scraper/tests/docker_smoke_test.sh
+bash Back_end/workers/google-maps-scraper/tests/docker_smoke_test.sh
 ```
 
 ## Limpeza total local

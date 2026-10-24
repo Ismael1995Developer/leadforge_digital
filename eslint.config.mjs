@@ -21,10 +21,10 @@ const eslintConfig = [
       // Sandbox de testes — não vai para produção (ver src/app/_dev/README.md)
       "src/app/_dev/**",
       // Serviço wpp-gateway: projeto Node separado, com tsconfig/lint próprios.
-      "gateway/**",
+      "Back_end/gateway/**",
       // Worker de prospecção: projeto Python separado — o .venv local carrega
       // JS vendorizado (driver Node do Playwright) que não é nosso código.
-      "workers/**",
+      "Back_end/workers/**",
     ],
   },
   {

@@ -15,7 +15,7 @@
  * um sufixo "é banco de desenvolvimento" não é o mesmo que "é seguro
  * apagar o que uma suíte de teste criar nele por engano".
  *
- * Convenção de nomes de banco deste repo (ver `docker/docker-compose.yml`,
+ * Convenção de nomes de banco deste repo (ver `infra/docker/docker-compose.yml`,
  * `docker-compose.dev.yml`, `.github/workflows/ci.yml`):
  *   - produção:         "leadforge"       (nome NU, sem sufixo) — BLOQUEADO
  *   - dev local:         "leadforge_dev"  — tem dado real — BLOQUEADO

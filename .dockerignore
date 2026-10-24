@@ -15,8 +15,8 @@ uploads
 
 # Segredos e overrides locais nunca entram no contexto/imagem Docker.
 .env*
-gateway/.env*
-workers/**/.env*
+Back_end/gateway/.env*
+Back_end/workers/**/.env*
 
 # O modelo público de configuração continua disponível para documentação.
 !env.example

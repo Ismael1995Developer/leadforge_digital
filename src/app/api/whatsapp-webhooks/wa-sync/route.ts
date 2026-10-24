@@ -7,7 +7,7 @@
  *
  * Grava no Postgres (ver src/lib/whatsapp/sync/repository.ts) — o espelho
  * durável que substitui o limite de 100 msgs/conversa do cache local do
- * gateway (gateway/src/store.ts). Também alimenta a camada de atendimento
+ * gateway (Back_end/gateway/src/store.ts). Também alimenta a camada de atendimento
  * (fila/status/ausência — ver src/lib/whatsapp/inbox/repository.ts), já que
  * este webhook é o único ponto por onde toda mensagem/chat passa.
  *

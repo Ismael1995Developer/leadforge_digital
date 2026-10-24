@@ -18,10 +18,10 @@ documento) está na seção "E1b e o congelamento de escopo".
 
 ## E0 — Inventário
 
-Arquivo: `scripts/sql/tickets-multitenant-e0.sql` (11 consultas, `Q01`–`Q11`).
+Arquivo: `database/sql/tickets-multitenant-e0.sql` (11 consultas, `Q01`–`Q11`).
 
 ```text
-psql "<conexão do banco a inventariar>" -v ON_ERROR_STOP=1 -f scripts/sql/tickets-multitenant-e0.sql
+psql "<conexão do banco a inventariar>" -v ON_ERROR_STOP=1 -f database/sql/tickets-multitenant-e0.sql
 ```
 
 **Garantias.** A transação é `BEGIN TRANSACTION READ ONLY … ROLLBACK`: o Postgres
@@ -63,7 +63,7 @@ cenário montado (legado, revogado, dois tenants, sem dono, chamado órfão).
 6. **Existe ou existirá um segundo tenant real?** Se sim, quando. Isso decide a
    urgência da F11 abaixo.
 7. **Alguém cria usuário fora do painel** (script, SQL manual, seed em produção)?
-   Só o painel e `prisma/seed.ts` criam usuário no código.
+   Só o painel e `database/seed.ts` criam usuário no código.
 8. **Decisão do M1** (papel `member` e vínculo ativo — ver mais abaixo).
 
 ## E1 — `createUser` cria o vínculo, na mesma transação
@@ -102,7 +102,7 @@ contexto dele, provado como ativo.
 | --- | --- |
 | `src/lib/usuarios/repository.tenant.integration.test.ts` (10) | Vínculo no tenant certo e em nenhum outro; papel sempre `member`; conta desligada com vínculo ativo; **rollback real** (tenant inexistente e tenant vazio: o usuário não sobra); e-mail repetido é 409 e vínculo **revogado continua revogado**; legado intocado. |
 | `src/app/api/painel/usuarios/tenant.integration.test.ts` (18) | Dono de A cria em A e dono de B em B; `tenantId`, `membership` e `tenantRole` no corpo são ignorados; cookie de tenant é ignorado para quem não é Master; token que afirma tenant sem vínculo → 403; sem sessão 401, colaborador e admin não-dono 403; vínculo revogado → 403 e nada é reativado; **Master alternando A → B → A**, com cookie de tenant inativo, sem vínculo (legado) e com tenant do contexto inativo. |
-| `scripts/sql/*.test.ts` e `*.integration.test.ts` | O SQL do E0 e a proposta do M1, como descrito acima. |
+| `database/sql/*.test.ts` e `*.integration.test.ts` | O SQL do E0 e a proposta do M1, como descrito acima. |
 
 **Os testes sabem falhar** (mutação, com o código restaurado em seguida): sem a
 transação, falham exatamente os 3 testes transacionais; com papel `owner`, 3;
@@ -143,7 +143,7 @@ padrão e negando só as operações sensíveis sobre ele.
 
 ### Outros pontos, menores
 
-- **Seed cria admin sem vínculo** (`prisma/seed.ts:19`): um ambiente novo nasce
+- **Seed cria admin sem vínculo** (`database/seed.ts:19`): um ambiente novo nasce
   sem dono de conta, e o único caminho de usuário fora do painel continua
   gerando legado. Anterior ao E1; decidir se o seed também vincula (só se não
   existir linha, para não restaurar revogado).
@@ -162,7 +162,7 @@ padrão e negando só as operações sensíveis sobre ele.
 
 ## M1 — backfill a decidir
 
-Arquivo: `scripts/sql/tickets-multitenant-m1-backfill.proposta.sql`. **Não é
+Arquivo: `database/sql/tickets-multitenant-m1-backfill.proposta.sql`. **Não é
 migration e não foi aplicado.** Cria um vínculo para cada usuário **sem nenhuma
 linha de vínculo** (a lista de Q03), no tenant informado.
 
@@ -185,7 +185,7 @@ linha de vínculo** (a lista de Q03), no tenant informado.
 
 **Para virar migration:** respostas do E0 (itens 3 a 5 e 8) → substituir o
 tenant → rodar o ensaio em uma **cópia** do banco → arquivo em
-`prisma/migrations/` → `Q03` deve dar 0 depois.
+`database/migrations/` → `Q03` deve dar 0 depois.
 
 ## Preparação para a E2
 
@@ -233,7 +233,7 @@ O que foi feito, no mínimo para esse escopo — o que é garantido e onde está
 | Guards dos Tickets e o dono como constante do servidor | `src/lib/tickets/scope.ts`; uma linha em cada rota de `api/painel/tickets/**` e `relatorios/tickets` |
 | Portal e trilha sem depender da sessão do visitante; link de aprovação só do dono | `src/lib/tickets/repository.ts` (4 pontos), `project-link-repository.ts` |
 | Gestão de usuários (F11) | `src/lib/usuarios/tenant-scope.ts`, `repository.ts`, rotas `api/painel/usuarios/**` |
-| Admin inicial com vínculo na mesma transação | `prisma/seed-admin.ts`, `prisma/seed.ts` |
+| Admin inicial com vínculo na mesma transação | `database/seed-admin.ts`, `database/seed.ts` |
 | `DEFAULT_TENANT_ID` vazio falha; único leitor | `src/lib/tenant/default.ts`, `src/auth.ts` |
 
 **Legado.** Conta sem nenhuma linha de vínculo é preservada: opera os Tickets, aparece

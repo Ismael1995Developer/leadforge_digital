@@ -38,7 +38,7 @@ services:
   website-local:
     build:
       context: .
-      dockerfile: docker/Dockerfile
+      dockerfile: infra/docker/Dockerfile
     env_file:
       - .env.prospect.local
     environment:
@@ -49,7 +49,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
-      - ./docker/entrypoint.local.sh:/app/entrypoint.local.sh:ro
+      - ./infra/docker/entrypoint.local.sh:/app/entrypoint.local.sh:ro
       - prospect_uploads:/app/uploads
     depends_on:
       postgres-local:
@@ -65,7 +65,7 @@ services:
 
   prospect-worker-local:
     build:
-      context: ./workers/google-maps-scraper
+      context: ./Back_end/workers/google-maps-scraper
     environment:
       PROSPECT_WORKER_KEY: ${PROSPECT_WORKER_KEY}
       LEADFORGE_API_BASE_URL: http://website-local:3000

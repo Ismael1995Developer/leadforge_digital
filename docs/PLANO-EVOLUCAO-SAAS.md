@@ -163,10 +163,10 @@ pedido explícito.
 
 | Etapa | O que é | Situação |
 |---|---|---|
-| E0 | Inventário de identidade e tenants (SQL somente leitura, `scripts/sql/tickets-multitenant-e0.sql`) | Escrito e testado em banco de teste. **Não executar em produção nesta fase.** |
+| E0 | Inventário de identidade e tenants (SQL somente leitura, `database/sql/tickets-multitenant-e0.sql`) | Escrito e testado em banco de teste. **Não executar em produção nesta fase.** |
 | E1 | `createUser` cria o vínculo na mesma transação | ✅ Feito |
 | E1b | Segurança da gestão de usuários (F11) e do seed | ✅ Feito, no escopo da decisão |
-| M1 | Backfill de vínculos dos usuários legados (`scripts/sql/tickets-multitenant-m1-backfill.proposta.sql`) | Proposta em ensaio (`ROLLBACK`). **Não aplicar.** |
+| M1 | Backfill de vínculos dos usuários legados (`database/sql/tickets-multitenant-m1-backfill.proposta.sql`) | Proposta em ensaio (`ROLLBACK`). **Não aplicar.** |
 | E2–E9 | Portas de tenant, portal por proprietário configurável, painel, triagem/vínculo, trilha e canal de e-mail, trava de regressão, remoção do default do schema | Adiadas |
 | E10 | Gate final | Adiado |
 

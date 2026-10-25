@@ -13,27 +13,17 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { requireSessionAuth } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import {
-  isNotificationCategoryKey,
   listNotificationPreferences,
+  notificationPreferenceBodySchema,
   setNotificationPreference,
 } from "@backend/lib/notificacoes/preferences";
 import { resolveNotificationTenantId } from "@backend/lib/notificacoes/tenant";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const bodySchema = z
-  .object({
-    type: z
-      .string()
-      .refine(isNotificationCategoryKey, "Tipo de notificação desconhecido."),
-    enabled: z.boolean(),
-  })
-  .strict();
 
 export async function GET() {
   try {
@@ -50,7 +40,9 @@ export async function PUT(req: NextRequest) {
   try {
     const user = await requireSessionAuth();
     const tenantId = await resolveNotificationTenantId(user);
-    const body = bodySchema.parse(await req.json().catch(() => null));
+    const body = notificationPreferenceBodySchema.parse(
+      await req.json().catch(() => null),
+    );
     await setNotificationPreference(tenantId, user.id, body.type, body.enabled);
     const preferences = await listNotificationPreferences(tenantId, user.id);
     return NextResponse.json({ preferences });

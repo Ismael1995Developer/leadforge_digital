@@ -37,6 +37,7 @@ export default defineConfig({
       ...configDefaults.exclude,
       "Back_end/gateway/**",
       "e2e/**",
+      ".worktrees/**",
       "**/*.smtp-real.test.ts",
     ],
     // Proteção fail-closed contra teste de integração rodando num banco

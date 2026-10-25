@@ -15,6 +15,7 @@
  * corpo de uma requisição: quem chama (a rota) os tira da sessão.
  */
 
+import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import { BadRequestError } from "@backend/lib/api-errors";
 
@@ -77,6 +78,16 @@ export function isNotificationCategoryKey(
 ): value is NotificationCategoryKey {
   return typeof value === "string" && BY_KEY.has(value);
 }
+
+/** Corpo do PUT de preferências — Next e NestJS compartilham o mesmo schema. */
+export const notificationPreferenceBodySchema = z
+  .object({
+    type: z
+      .string()
+      .refine(isNotificationCategoryKey, "Tipo de notificação desconhecido."),
+    enabled: z.boolean(),
+  })
+  .strict();
 
 /** Categoria de um `Notification.type`, ou `null` se não é configurável (ex.: `system.critical`). */
 export function categoryOfNotificationType(

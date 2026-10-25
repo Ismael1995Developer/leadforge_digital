@@ -37,6 +37,8 @@
     "Front_End/src/app/_dev",
     "Front_End/.next",
     "Back_end/gateway",
-    "Back_end/workers"
+    "Back_end/workers",
+    ".worktrees",
+    ".backups"
   ]
 }

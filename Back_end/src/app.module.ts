@@ -12,12 +12,14 @@ import {
   type NestModule,
 } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { AuthGuard } from "./platform/auth.guard";
 import { HealthController } from "./platform/health.controller";
 import { HttpErrorFilter } from "./platform/http-error.filter";
 import { requestContextMiddleware } from "./platform/request-context.middleware";
 
 @Module({
+  imports: [NotificacoesModule],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -27,6 +27,10 @@ const eslintConfig = [
       // Worker de prospecção: projeto Python separado — o .venv local carrega
       // JS vendorizado (driver Node do Playwright) que não é nosso código.
       "Back_end/workers/**",
+      // Worktrees locais (cópias do repo — Vitest já ignora).
+      ".worktrees/**",
+      // Dumps/snapshots locais — nunca no gate.
+      ".backups/**",
     ],
   },
   {

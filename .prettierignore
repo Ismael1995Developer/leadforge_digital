@@ -4,6 +4,12 @@ node_modules/
 out/
 coverage/
 
+# Worktrees locais (cópias do repo — Vitest já ignora; ver vitest.config.ts)
+.worktrees/
+
+# Dumps/snapshots locais de banco e código — nunca no gate
+.backups/
+
 # Configurações locais de ferramentas e editor
 .claude/
 .vscode/

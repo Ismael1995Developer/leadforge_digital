@@ -37,7 +37,8 @@ Nenhum deles é repetido aqui.
 
 Em toda tarefa de desenvolvimento, correção, refatoração, revisão ou auditoria,
 aplique a Skill
-[`leadforge-engineering`](.agents/skills/leadforge-engineering/SKILL.md).
+`leadforge-engineering` (arquivo local `.agents/skills/leadforge-engineering/SKILL.md`,
+fora do Git — ver `.gitignore`).
 Leia seu `SKILL.md` antes de alterar código, mesmo que ela não apareça no seletor
 de Skills. Ela organiza a aplicação dos documentos acima, sem substituí-los.
 Não releia instruções que já estejam disponíveis no contexto da sessão.

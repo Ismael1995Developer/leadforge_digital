@@ -25,7 +25,6 @@ import type { SpaceId } from "@backend/lib/spaces/config";
 import { sendEmail } from "@backend/lib/email/sender";
 import { logError, logWarn } from "@backend/lib/observability/logger";
 import {
-  buildActivityMissingDedupKey,
   buildActivityMissingEvent,
   TASK_ACTIVITY_MISSING_EVENT,
   upsertActivityMonitorSettings,
@@ -101,7 +100,7 @@ async function ausencia(
       title: "Sem atividade registrada",
       message: `Você está em sua jornada e está há ${event.minutesIdle} minutos sem uma tarefa em andamento.`,
       metadata: { minutesIdle: event.minutesIdle, idleSince: event.idleSince },
-      dedupKey: buildActivityMissingDedupKey(event),
+      dedupKey: `${event.type}:${event.userId}:${event.space}:${event.idleSince}`,
       createdAt,
     },
   });

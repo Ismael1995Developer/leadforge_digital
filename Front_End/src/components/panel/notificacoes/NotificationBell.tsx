@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, BellRing, Check, CheckCheck, X } from "lucide-react";
+import {
+  Bell,
+  BellRing,
+  Check,
+  CheckCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { cn } from "@/utils/utils";
 import {
   createSeenTracker,
@@ -14,6 +21,7 @@ import {
   type SeenTracker,
 } from "@backend/lib/notificacoes/browserNotifications";
 import { navigateTo } from "@backend/lib/notificacoes/navigation";
+import { NotificationPreferencesDialog } from "./NotificationPreferencesDialog";
 
 interface NotificationItem {
   id: string;
@@ -87,6 +95,7 @@ function formatTime(iso: string): string {
  */
 export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -343,6 +352,10 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
         )}
       </button>
 
+      {prefsOpen && (
+        <NotificationPreferencesDialog onClose={() => setPrefsOpen(false)} />
+      )}
+
       {open && (
         // `left-0` (não `right-0`): o botão fica perto da borda ESQUERDA da
         // sidebar — ancorar pela direita empurraria o dropdown pra fora da
@@ -363,6 +376,21 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setPrefsOpen(true);
+            }}
+            className="flex w-full items-center gap-1.5 border-b border-white/5 px-3 py-2 text-left text-[11px] font-medium text-navy-100/60 transition-colors hover:bg-white/[0.03] hover:text-white"
+          >
+            <SlidersHorizontal
+              className="h-3.5 w-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            Preferências de notificações
+          </button>
 
           {/* Regra 6 do briefing: estado simples, sem modal — some sozinho
               se o navegador não suportar a API (unsupported). */}

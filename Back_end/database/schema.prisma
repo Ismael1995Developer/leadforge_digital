@@ -71,6 +71,7 @@ model User {
   tenantMemberships   TenantMembership[]
   activeTimerSessions TaskActiveSession[]
   activityAlerts      UserActivityAlert[]
+  notificationPreferences UserNotificationPreference[]
   presenceSessions    UserPresenceSession[]
   accessEvents        UserAccessEvent[]
   notifications       Notification[]
@@ -278,6 +279,26 @@ model ActivityMonitorSettings {
 // `idleSince` é carimbada na 1ª detecção e NUNCA sobrescrita enquanto a
 // linha existir (mesmo princípio de Task.startedAt) — é o que ancora
 // `minutesIdle` de forma estável entre execuções do cron.
+/// Preferência do sino POR USUÁRIO (FIX.11). Guarda só o OVERRIDE explícito
+/// (`enabled` diferente do default do código): sem linha = vale o default de
+/// `lib/notificacoes/preferences.ts`. `type` é a categoria (allowlist em
+/// código), não o `Notification.type` cru. Não confundir com
+/// `User.emailNotifications` (canal e-mail) nem com `system.critical`, que
+/// nunca é preferência.
+model UserNotificationPreference {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  type      String
+  enabled   Boolean
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId, type])
+}
+
 model UserActivityAlert {
   id         String    @id @default(cuid())
   tenantId   String    @default("leadforge")

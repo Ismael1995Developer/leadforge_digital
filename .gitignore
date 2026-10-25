@@ -80,7 +80,11 @@ next-env.d.ts
 /src/app/dev/package.json.lock.lock.lock.lock
 /src/app/dev/package.json.lock.lock.lock.lock.lock
 # Claude Code — overrides locais (não commitar)
-.claude/settings.local.json
+# Config local de agente e editor: cada máquina tem a sua (não vai ao GitHub).
+# Regras do projeto para agentes ficam em CLAUDE.md, AGENTS.md e .agents/.
+/.claude/
+/.vscode/
+/.idea/
 .mcp.json
 
 # Uploads locais (volume em produção)

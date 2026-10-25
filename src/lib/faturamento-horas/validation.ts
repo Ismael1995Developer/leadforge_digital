@@ -22,6 +22,24 @@ export const billingRunInputSchema = z.object({
   endDate: localDate,
 });
 
+/** Várias competências (fechamentos FINALIZED) numa mesma fatura. */
+export const invoiceBillingRunsSchema = z
+  .object({
+    runIds: z.array(id).min(1).max(24),
+    dueDate: localDate,
+  })
+  .strict();
+
+/** Acúmulo de competências pendentes: cliente e (opcional) data-limite. */
+export const accumulateSchema = z
+  .object({
+    clientId: id,
+    /** Obrigatória: o acúmulo nunca varre "desde sempre". */
+    fromDate: localDate,
+    beforeDate: z.preprocess(emptyToUndef, localDate.optional()),
+  })
+  .strict();
+
 export const cancelBillingRunSchema = z.object({
   reason: z.preprocess(emptyToUndef, z.string().trim().max(500).optional()),
 });

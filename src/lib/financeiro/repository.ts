@@ -402,6 +402,32 @@ function changesMoneyFacts(
   );
 }
 
+const RECEIPTS_BLOCK_MESSAGE = (verb: string) =>
+  `Este lançamento tem recebimentos registrados e não pode ser ${verb}: o valor recebido fica no histórico. Trate administrativamente (estorno do pagamento) antes.`;
+
+/**
+ * Lançamento com recebimento individual (M9) não volta a PENDING nem é
+ * adiado: isso zeraria o pago e deixaria os recebimentos contradizendo a
+ * fatura. Nada é apagado nem alterado aqui.
+ */
+async function assertNoReceipts(invoiceId: string, verb: string) {
+  const count = await prisma.invoiceReceipt.count({ where: { invoiceId } });
+  if (count > 0) throw new ConflictError(RECEIPTS_BLOCK_MESSAGE(verb));
+}
+
+/** Fatura de origem de uma consolidação não é excluída (a reversão a restaura). */
+async function assertNotConsolidated(invoiceId: string) {
+  const row = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    select: { consolidatedIntoId: true },
+  });
+  if (row?.consolidatedIntoId) {
+    throw new ConflictError(
+      "Esta fatura foi consolidada em outra e não pode ser excluída — reverta a consolidação se for o caso.",
+    );
+  }
+}
+
 export async function updateInvoice(
   id: string,
   input: InvoiceUpdateInput,
@@ -432,6 +458,11 @@ export async function updateInvoice(
     throw new BadRequestError(
       "Lançamento cancelado não muda valor, tipo, cliente, vencimento, recorrência nem pagamento — o cancelamento preserva o que estava lá.",
     );
+  }
+  // PAID → PENDING com recebimentos registrados deixaria o livro (M9)
+  // contradizendo a fatura.
+  if (existing.status === "PAID" && nextStatus === "PENDING") {
+    await assertNoReceipts(existing.id, "reaberto");
   }
   const cancelling =
     nextStatus === "CANCELLED" && existing.status !== "CANCELLED";
@@ -574,26 +605,48 @@ export async function markPaid(
   // `paidAmount` nulo = pago integral, como todo o histórico.
   const recordAmount =
     payment.paidAmount !== undefined || existing.paidAmount !== null;
-  const claim = await prisma.invoice.updateMany({
-    where: {
-      id,
-      tenantId,
-      space: existing.space,
-      status: "PENDING",
-      paymentId: null,
-      deletedAt: null,
-      // Dois pagamentos ao mesmo tempo (duplo clique, duas abas): só grava
-      // quem leu o mesmo valor pago — o outro não soma em cima.
-      paidAmount: existing.paidAmount,
-    },
-    data: {
-      paidAt,
-      ...(recordAmount ? { paidAmount: step.paidAmount } : {}),
-      ...(payment.paymentMethod
-        ? { paymentMethod: payment.paymentMethod }
-        : {}),
-      ...(step.settles ? { status: "PAID" as const } : {}),
-    },
+  // Claim + recebimento individual na MESMA transação (M9): ou o valor da
+  // fatura e o registro da parcela entram juntos, ou nenhum dos dois.
+  const receiptCents = Math.round(
+    (step.paidAmount - (existing.paidAmount ?? 0)) * 100,
+  );
+  const claim = await prisma.$transaction(async (tx) => {
+    const c = await tx.invoice.updateMany({
+      where: {
+        id,
+        tenantId,
+        space: existing.space,
+        status: "PENDING",
+        paymentId: null,
+        deletedAt: null,
+        // Dois pagamentos ao mesmo tempo (duplo clique, duas abas): só grava
+        // quem leu o mesmo valor pago — o outro não soma em cima.
+        paidAmount: existing.paidAmount,
+      },
+      data: {
+        paidAt,
+        ...(recordAmount ? { paidAmount: step.paidAmount } : {}),
+        ...(payment.paymentMethod
+          ? { paymentMethod: payment.paymentMethod }
+          : {}),
+        ...(step.settles ? { status: "PAID" as const } : {}),
+      },
+    });
+    if (c.count === 1) {
+      await tx.invoiceReceipt.create({
+        data: {
+          tenantId,
+          space: existing.space,
+          invoiceId: id,
+          amountCents: receiptCents,
+          paidAt,
+          method: payment.paymentMethod ?? null,
+          source: "MANUAL",
+          createdById: userId ?? null,
+        },
+      });
+    }
+    return c;
   });
 
   if (claim.count !== 1) {
@@ -692,6 +745,7 @@ export async function postponeInvoice(
   // Adiar volta a fatura para PENDING — numa de fechamento cancelada, isso
   // a reativaria.
   assertBillingRunInvoiceEditable(existing, { status: "PENDING" });
+  await assertNoReceipts(existing.id, "adiar");
   // Série do ciclo de vida (4C.1): adiar zera `recurringSpawned` e geraria a
   // próxima fatura duas vezes.
   assertLifecycleSeriesPostponable(existing);
@@ -733,6 +787,7 @@ export async function softDeleteInvoice(
   const existing = await getInvoice(id, scope);
   if (!existing) throw new NotFoundError("Lançamento não encontrado");
   assertBillingRunInvoiceRemovable(existing);
+  await assertNotConsolidated(existing.id);
   // Série do ciclo de vida (4C.2): excluir deixaria a anterior "já gerou a
   // próxima" sem sucessora e a série morreria em silêncio — cancela-se.
   assertLifecycleSeriesRemovable(existing);

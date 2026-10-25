@@ -25,6 +25,7 @@ import {
   BILLING_KIND_LABEL,
 } from "@/lib/faturamento-horas/labels";
 import { MONTHLY_INVOICE_DUE_DAYS } from "@/lib/faturamento-horas/period";
+import { ConsolidationPanel } from "./ConsolidationPanel";
 import { dayKeyInZone } from "@/lib/usuarios/classify-hours";
 import type {
   BillingPreviewDTO,
@@ -460,6 +461,7 @@ function Fechamentos({
       </div>
 
       {clientId && <ProjectBillingModels clientId={clientId} flash={flash} />}
+      {clientId && <ConsolidationPanel clientId={clientId} flash={flash} />}
 
       {preview && (
         <div className="rounded-xl border border-orange-400/30 bg-orange-500/[0.04] p-4">

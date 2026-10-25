@@ -204,6 +204,48 @@ não é finalizado por baixo dele. Se finalizar ou lançar falhar (ex.: cliente
 bloqueado por inadimplência), o fechamento fica como está — rascunho ou "A
 faturar" nos cards — e a falha vai para o log (`monthly-auto-invoice`).
 
+## Fatura de várias competências (M4) e acúmulo
+
+- Cada competência continua com o **seu** fechamento e as suas linhas. Uma
+  fatura pode cobrir vários fechamentos FINALIZED do mesmo cliente
+  (`invoiceBillingRuns`, `POST .../cobranca-consolidada`): `Invoice.billingRunId`
+  (único) aponta o fechamento mais antigo — a âncora — e cada fechamento
+  aponta a fatura em `BillingRun.invoiceId` (índice comum desde a M4).
+- Recusa: cliente diferente, status ≠ FINALIZED, fechamento em outra fatura,
+  períodos sobrepostos, total zero ou acima do limite, mais de 24 competências.
+  Repetir o mesmo conjunto devolve a mesma fatura.
+- **Estorno é da fatura inteira**: cancela a fatura e todos os fechamentos
+  dela, juntos, e libera as fontes. Fatura paga ou com pagamento em andamento
+  (`pending`/`in_process`/`authorized`/`in_mediation`) não estorna.
+- **Acúmulo** (`accumulate.ts`, `GET|POST .../acumular`): competências com valor
+  faturável ainda não faturado, de qualquer data, viram um DRAFT por mês.
+  Nunca finaliza nem cobra; não toca DRAFT em revisão; não reacumula o que já
+  foi faturado; não incorpora fatura emitida e não paga.
+- Extrato da fatura: `loadInvoiceStatement` — um bloco por competência,
+  subtotais e total conferido contra o valor da fatura; mesma confidencialidade.
+
+## Pagamentos: conciliação e recebimentos
+
+- `pagamentos/reconcile.ts`: classificação única do status do gateway;
+  reconsulta de pagamento sem desfecho com as MESMAS funções do webhook;
+  **desligada** (`PAYMENT_RECONCILIATION_ENABLED`). Estorno/chargeback de fatura
+  paga gera alerta e entra em "a conciliar" — nunca desfaz a baixa.
+- Fatura com recebimento parcial nunca é quitada sozinha pelo gateway integral
+  (`invoice_partially_paid`): fica em "a conciliar", com o `Payment` preservado.
+- `InvoiceReceipt` (M9): uma linha por recebimento (manual ou gateway), só
+  inserção, lida por `GET /api/painel/financeiro/[id]/recebimentos` com o mesmo
+  RBAC da fatura. A trilha genérica continua sem valores. Sem backfill.
+
+## Consolidação aprovada de faturas em aberto (M7/M8)
+
+- Proposta → aprovação → emissão, ações separadas, só administrador humano por
+  sessão (chave de agente recusada). Aprovar e emitir REVALIDAM o estado
+  financeiro (`fingerprint`); mudou → `EXPIRED`.
+- Emissão atômica atrás de `INVOICE_CONSOLIDATION_ENABLED`: fatura nova + origens
+  CANCELLED com `consolidatedIntoId` + fechamentos reapontados + proposta
+  EXECUTED. Falha em qualquer gravação desfaz tudo.
+- Fatura com pagamento parcial é **inelegível** (decisão técnica pendente).
+
 ## Fuso
 
 O período é escolhido em datas locais (fuso de `CompanyInfo.timezone`) e vira

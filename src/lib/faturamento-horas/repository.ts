@@ -53,7 +53,7 @@ import {
   resolveBillingPeriod,
   type BillingPeriod,
 } from "./period";
-import { buildLineDrafts, summarizeLines } from "./pricing";
+import { buildLineDrafts, MAX_DB_INT, summarizeLines } from "./pricing";
 import type {
   BillingLineDraft,
   BillingPreviewDTO,
@@ -607,9 +607,14 @@ export async function finalizeBillingRun(
  * INVOICED é o ESTORNO: único caminho para desfazer a fatura de um
  * fechamento (a edição comum de Invoice recusa cancelar/excluir — ver
  * `financeiro/billing-run-invoice.ts`). Exige motivo e só vale enquanto a
- * fatura não foi paga nem tem pagamento pendente no gateway (esse se cancela
- * antes, em Cobranças). Fatura e fechamento são cancelados na MESMA
+ * fatura não foi paga nem tem pagamento em andamento no gateway (esse se
+ * cancela antes, em Cobranças). Fatura e fechamento são cancelados na MESMA
  * transação; o registro da fatura fica, CANCELLED, como histórico.
+ *
+ * Fatura de VÁRIAS competências: o estorno é da fatura inteira. Todos os
+ * fechamentos dela são cancelados juntos (cada um com sua trilha), e todas as
+ * fontes voltam a ficar livres — nunca sobra competência presa a uma fatura
+ * cancelada.
  */
 export async function cancelBillingRun(
   scope: HourlyBillingScope,
@@ -619,156 +624,285 @@ export async function cancelBillingRun(
 ): Promise<BillingRunDTO> {
   const head = await loadRun(prisma, scope, id);
   const trimmed = reason?.trim() || null;
-  const { run, from, invoiceChange } = await prisma.$transaction(async (tx) => {
-    await lockClient(tx, scope, head.clientId);
-    const current = await loadRun(tx, scope, id);
-    if (current.status === "CANCELLED") {
-      return { run: current, from: null, invoiceChange: null };
-    }
-    if (current.status !== "DRAFT" && !trimmed) {
-      throw new BadRequestError(
-        current.status === "INVOICED"
-          ? "Informe o motivo para estornar um fechamento já cobrado."
-          : "Informe o motivo para cancelar um fechamento finalizado.",
-      );
-    }
-    const invoice = await tx.invoice.findUnique({
-      where: { billingRunId: id },
-      select: { id: true, status: true, paymentId: true, deletedAt: true },
-    });
-    let invoiceChange: { id: string; from: string } | null = null;
-    if (invoice && current.status !== "INVOICED") {
-      throw new ConflictError(
-        "Este fechamento já tem cobrança gerada — atualize a tela.",
-      );
-    }
-    if (invoice) {
-      if (invoice.status === "PAID" || invoice.paymentId) {
-        throw new ConflictError(
-          "A fatura deste fechamento já foi paga — estorno de pagamento é tratamento administrativo, fora do sistema.",
+  const { run, from, invoiceChange, cancelledIds } = await prisma.$transaction(
+    async (tx) => {
+      await lockClient(tx, scope, head.clientId);
+      const current = await loadRun(tx, scope, id);
+      if (current.status === "CANCELLED") {
+        return {
+          run: current,
+          from: null,
+          invoiceChange: null,
+          cancelledIds: [] as string[],
+        };
+      }
+      if (current.status !== "DRAFT" && !trimmed) {
+        throw new BadRequestError(
+          current.status === "INVOICED"
+            ? "Informe o motivo para estornar um fechamento já cobrado."
+            : "Informe o motivo para cancelar um fechamento finalizado.",
         );
       }
-      const pendingPayment = await tx.payment.findFirst({
-        where: {
-          reference: `invoice:${invoice.id}`,
-          status: { in: [...IN_FLIGHT_PAYMENT_STATUSES] },
-        },
-        select: { id: true },
-      });
-      if (pendingPayment) {
+      // A fatura vem do vínculo do fechamento (`invoiceId`) e, nas antigas,
+      // da âncora (`Invoice.billingRunId`).
+      const invoiceSelect = {
+        id: true,
+        status: true,
+        paymentId: true,
+        deletedAt: true,
+        paidAmount: true,
+      } as const;
+      const invoice = current.invoiceId
+        ? await tx.invoice.findUnique({
+            where: { id: current.invoiceId },
+            select: invoiceSelect,
+          })
+        : await tx.invoice.findUnique({
+            where: { billingRunId: id },
+            select: invoiceSelect,
+          });
+      let invoiceChange: { id: string; from: string } | null = null;
+      if (invoice && current.status !== "INVOICED") {
         throw new ConflictError(
-          "Há um pagamento pendente no gateway para esta fatura — cancele-o em Cobranças antes de estornar.",
+          "Este fechamento já tem cobrança gerada — atualize a tela.",
         );
       }
-      if (invoice.status === "PENDING" && !invoice.deletedAt) {
-        // Mesmo claim condicional do settlement: se o webhook quitar a
-        // fatura no meio, este update não casa e o estorno é recusado.
-        const claim = await tx.invoice.updateMany({
-          where: {
-            id: invoice.id,
-            status: "PENDING",
-            paymentId: null,
-            deletedAt: null,
-          },
-          data: { status: "CANCELLED" },
-        });
-        if (claim.count !== 1) {
-          throw new ConflictError("A fatura mudou — atualize a tela.");
+      if (invoice) {
+        if (invoice.status === "PAID" || invoice.paymentId) {
+          throw new ConflictError(
+            "A fatura deste fechamento já foi paga — estorno de pagamento é tratamento administrativo, fora do sistema.",
+          );
         }
-        invoiceChange = { id: invoice.id, from: "PENDING" };
-      }
-    }
-    const now = new Date();
-    const result = await tx.billingRun.updateMany({
-      where: { id, status: current.status },
-      data: {
-        status: "CANCELLED",
-        cancelledAt: now,
-        cancelledById: actor.id,
-        cancelReason: trimmed,
-      },
-    });
-    if (result.count === 0)
-      throw new ConflictError("O fechamento mudou — atualize a tela.");
-    await tx.billingLine.updateMany({
-      where: { billingRunId: id, releasedAt: null },
-      data: { releasedAt: now },
-    });
-    return {
-      run: await loadRun(tx, scope, id),
-      from: current.status,
-      invoiceChange,
-    };
-  }, TX_OPTIONS);
-  if (from) {
-    await audit(scope, actor, "BILLING_RUN_CANCELLED", id, [
-      { field: "status", from, to: "CANCELLED" },
-      { field: "cancelReason", from: null, to: trimmed },
-      ...(invoiceChange
-        ? [
-            {
-              field: "invoiceStatus",
-              from: invoiceChange.from,
-              to: "CANCELLED",
+        // Recebimento parcial já registrado: cancelar a fatura faria o valor
+        // recebido sumir dos relatórios (cancelada vale zero) enquanto os
+        // recebimentos continuam gravados. Isso é tratamento administrativo.
+        const received = await tx.invoiceReceipt.count({
+          where: { invoiceId: invoice.id },
+        });
+        if (Number(invoice.paidAmount ?? 0) > 0 || received > 0) {
+          throw new ConflictError(
+            "Esta fatura já recebeu pagamento (parcial) — estorno de valor recebido é tratamento administrativo, fora do sistema.",
+          );
+        }
+        const pendingPayment = await tx.payment.findFirst({
+          where: {
+            reference: `invoice:${invoice.id}`,
+            status: { in: [...IN_FLIGHT_PAYMENT_STATUSES] },
+          },
+          select: { id: true },
+        });
+        if (pendingPayment) {
+          throw new ConflictError(
+            "Há um pagamento pendente no gateway para esta fatura — cancele-o em Cobranças antes de estornar.",
+          );
+        }
+        if (invoice.status === "PENDING" && !invoice.deletedAt) {
+          // Mesmo claim condicional do settlement: se o webhook quitar a
+          // fatura no meio, este update não casa e o estorno é recusado.
+          const claim = await tx.invoice.updateMany({
+            where: {
+              id: invoice.id,
+              status: "PENDING",
+              paymentId: null,
+              deletedAt: null,
             },
-          ]
-        : []),
-    ]);
+            data: { status: "CANCELLED" },
+          });
+          if (claim.count !== 1) {
+            throw new ConflictError("A fatura mudou — atualize a tela.");
+          }
+          invoiceChange = { id: invoice.id, from: "PENDING" };
+        }
+      }
+
+      // Todos os fechamentos da mesma fatura caem juntos.
+      const group = invoice
+        ? await tx.billingRun.findMany({
+            where: {
+              tenantId: scope.tenantId,
+              space: scope.space,
+              invoiceId: invoice.id,
+              status: "INVOICED",
+            },
+            select: { id: true },
+          })
+        : [];
+      const targetIds = [...new Set([current.id, ...group.map((g) => g.id)])];
+      const now = new Date();
+      for (const targetId of targetIds) {
+        const result = await tx.billingRun.updateMany({
+          where: {
+            id: targetId,
+            status: targetId === current.id ? current.status : "INVOICED",
+          },
+          data: {
+            status: "CANCELLED",
+            cancelledAt: now,
+            cancelledById: actor.id,
+            cancelReason: trimmed,
+          },
+        });
+        if (result.count === 0) {
+          throw new ConflictError("O fechamento mudou — atualize a tela.");
+        }
+      }
+      await tx.billingLine.updateMany({
+        where: { billingRunId: { in: targetIds }, releasedAt: null },
+        data: { releasedAt: now },
+      });
+      return {
+        run: await loadRun(tx, scope, id),
+        from: current.status,
+        invoiceChange,
+        cancelledIds: targetIds,
+      };
+    },
+    TX_OPTIONS,
+  );
+  if (from) {
+    for (const runId of cancelledIds) {
+      await audit(scope, actor, "BILLING_RUN_CANCELLED", runId, [
+        {
+          field: "status",
+          from: runId === id ? from : "INVOICED",
+          to: "CANCELLED",
+        },
+        { field: "cancelReason", from: null, to: trimmed },
+        ...(invoiceChange && runId === id
+          ? [
+              {
+                field: "invoiceStatus",
+                from: invoiceChange.from,
+                to: "CANCELLED",
+              },
+            ]
+          : []),
+      ]);
+    }
   }
   return runToDTO(run);
 }
 
+/** Teto de competências numa mesma fatura (proteção contra erro de seleção). */
+export const MAX_RUNS_PER_INVOICE = 24;
+
+export interface InvoicedRuns {
+  invoiceId: string;
+  runs: BillingRunDTO[];
+  /** false = repetição: a fatura já existia com este mesmo conjunto. */
+  created: boolean;
+}
+
 /**
- * Gera a Invoice (conta a receber) de um fechamento FINALIZED. Nunca envia
- * e-mail nem cobra no gateway: só cria o lançamento PENDING em Cobranças,
- * onde o fluxo normal (link de pagamento, lembretes em horário comercial)
- * assume. Idempotente: `Invoice.billingRunId` é único, então replay e duplo
- * clique reconciliam para a MESMA fatura.
+ * Gera UMA Invoice (conta a receber) para um ou vários fechamentos
+ * FINALIZED do MESMO cliente. Nunca envia e-mail nem cobra no gateway: só
+ * cria o lançamento PENDING em Cobranças, onde o fluxo normal assume.
+ *
+ * Modelo "fechamento-âncora": a fatura aponta (`Invoice.billingRunId`, único)
+ * para o fechamento MAIS ANTIGO — preserva a idempotência e a trava de edição
+ * que já existiam — e cada fechamento aponta a fatura (`BillingRun.invoiceId`,
+ * índice comum desde a M4). Cada competência continua com seu fechamento e
+ * suas linhas; a soma é o valor da fatura, em centavos inteiros.
+ *
+ * Recusa: cliente diferente, status ≠ FINALIZED, fechamento já em outra
+ * fatura, períodos sobrepostos, total zero ou acima do limite. Repetição com
+ * o mesmo conjunto devolve a mesma fatura; conjunto diferente com a mesma
+ * âncora é conflito (nunca altera a fatura existente).
  */
-export async function invoiceBillingRun(
+export async function invoiceBillingRuns(
   scope: HourlyBillingScope,
-  id: string,
+  ids: string[],
   actor: BillingActor,
   input: { dueDate: string },
-): Promise<BillingRunDTO> {
-  const head = await loadRun(prisma, scope, id);
-  if (head.status === "INVOICED") return runToDTO(head);
+): Promise<InvoicedRuns> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) {
+    throw new BadRequestError("Selecione ao menos um fechamento.");
+  }
+  if (unique.length > MAX_RUNS_PER_INVOICE) {
+    throw new BadRequestError(
+      `No máximo ${MAX_RUNS_PER_INVOICE} competências por fatura.`,
+    );
+  }
+  const heads = await Promise.all(
+    unique.map((id) => loadRun(prisma, scope, id)),
+  );
+  const clientId = heads[0].clientId;
+  if (heads.some((h) => h.clientId !== clientId)) {
+    throw new BadRequestError(
+      "Todos os fechamentos da fatura precisam ser do mesmo cliente.",
+    );
+  }
 
-  // Sob a trava do Client: um cancelamento concorrente espera, e não sobra
-  // fatura de fechamento cancelado. `createInvoice` grava por fora da
-  // transação; se a transação cair depois, a próxima tentativa reconcilia
-  // pela fatura já existente (billingRunId único).
-  const { run, invoiceId, changed } = await prisma.$transaction(async (tx) => {
-    await lockClient(tx, scope, head.clientId);
-    const current = await loadRun(tx, scope, id);
-    if (current.status === "INVOICED") {
-      return { run: current, invoiceId: current.invoiceId, changed: false };
+  const outcome = await prisma.$transaction(async (tx) => {
+    await lockClient(tx, scope, clientId);
+    const runs = (
+      await Promise.all(unique.map((id) => loadRun(tx, scope, id)))
+    ).sort((a, b) => a.periodStart.getTime() - b.periodStart.getTime());
+
+    // Repetição: todos já na MESMA fatura.
+    const sameInvoice = runs[0].invoiceId;
+    if (
+      sameInvoice &&
+      runs.every((r) => r.status === "INVOICED" && r.invoiceId === sameInvoice)
+    ) {
+      return { runs, invoiceId: sameInvoice, created: false };
     }
-    if (current.status !== "FINALIZED")
-      throw statusConflict(current.status, "cobrar");
-    if (current.totalAmountCents <= 0) {
-      throw new BadRequestError(
-        "Fechamento sem valor a cobrar não gera cobrança.",
-      );
+    for (const r of runs) {
+      if (r.status !== "FINALIZED") throw statusConflict(r.status, "cobrar");
+      if (r.invoiceId) {
+        throw new ConflictError(
+          "Um dos fechamentos já pertence a uma fatura — atualize a tela.",
+        );
+      }
+      if (r.totalAmountCents <= 0) {
+        throw new BadRequestError(
+          "Fechamento sem valor a cobrar não gera cobrança.",
+        );
+      }
+    }
+    for (let i = 1; i < runs.length; i++) {
+      if (runs[i].periodStart < runs[i - 1].periodEnd) {
+        throw new BadRequestError(
+          "Os períodos dos fechamentos se sobrepõem — uma mesma competência não entra duas vezes.",
+        );
+      }
+    }
+    const totalCents = runs.reduce((s, r) => s + r.totalAmountCents, 0);
+    if (!Number.isSafeInteger(totalCents) || totalCents > MAX_DB_INT) {
+      throw new BadRequestError("Total da fatura acima do limite suportado.");
     }
 
-    let invoice = await prisma.invoice.findUnique({
-      where: { billingRunId: current.id },
-      select: { id: true },
-    });
-    if (!invoice) {
-      await assertClientNotBlocked(current.clientId);
+    const anchor = runs[0];
+    let invoice: { id: string; amount: unknown } | null =
+      await prisma.invoice.findUnique({
+        where: { billingRunId: anchor.id },
+        select: { id: true, amount: true },
+      });
+    if (invoice) {
+      // Reconciliação de uma tentativa anterior que criou a fatura mas não
+      // concluiu os vínculos: só vale se for exatamente o mesmo total.
+      if (Math.round(Number(invoice.amount) * 100) !== totalCents) {
+        throw new ConflictError(
+          "Já existe uma fatura para a competência âncora com outro valor — revise antes de cobrar.",
+        );
+      }
+    } else {
+      await assertClientNotBlocked(clientId);
       try {
         invoice = await createInvoice(
           {
             type: "RECEIVABLE",
-            description: invoiceDescription(current),
-            amount: current.totalAmountCents / 100,
+            description: invoiceDescription(runs),
+            amount: totalCents / 100,
             dueDate: input.dueDate,
-            clientId: current.clientId,
+            clientId,
             category: "Serviços por hora",
-            notes: `Gerada a partir do fechamento por horas ${current.id}.`,
-            billingRunId: current.id,
+            notes:
+              runs.length === 1
+                ? `Gerada a partir do fechamento por horas ${anchor.id}.`
+                : `Gerada a partir de ${runs.length} fechamentos por horas (âncora ${anchor.id}).`,
+            billingRunId: anchor.id,
           },
           actor.id ?? undefined,
           scope.space as SpaceId,
@@ -777,45 +911,71 @@ export async function invoiceBillingRun(
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
         invoice = await prisma.invoice.findUnique({
-          where: { billingRunId: current.id },
-          select: { id: true },
+          where: { billingRunId: anchor.id },
+          select: { id: true, amount: true },
         });
         if (!invoice) throw err;
       }
     }
 
-    await tx.billingRun.update({
-      where: { id: current.id },
+    const now = new Date();
+    const claimed = await tx.billingRun.updateMany({
+      where: {
+        id: { in: runs.map((r) => r.id) },
+        tenantId: scope.tenantId,
+        space: scope.space,
+        status: "FINALIZED",
+        invoiceId: null,
+      },
       data: {
         status: "INVOICED",
         invoiceId: invoice.id,
-        invoicedAt: new Date(),
+        invoicedAt: now,
         invoicedById: actor.id,
       },
     });
-    return {
-      run: await loadRun(tx, scope, id),
-      invoiceId: invoice.id,
-      changed: true,
-    };
+    if (claimed.count !== runs.length) {
+      throw new ConflictError("Os fechamentos mudaram — atualize a tela.");
+    }
+    return { runs, invoiceId: invoice.id, created: true };
   }, TX_OPTIONS);
 
-  if (changed) {
-    await audit(scope, actor, "BILLING_RUN_INVOICED", id, [
-      { field: "status", from: "FINALIZED", to: "INVOICED" },
-      { field: "invoiceId", from: null, to: invoiceId },
-    ]);
+  if (outcome.created) {
+    for (const r of outcome.runs) {
+      await audit(scope, actor, "BILLING_RUN_INVOICED", r.id, [
+        { field: "status", from: "FINALIZED", to: "INVOICED" },
+        { field: "invoiceId", from: null, to: outcome.invoiceId },
+      ]);
+    }
   }
-  return runToDTO(run);
+  const fresh = await Promise.all(
+    outcome.runs.map((r) => loadRun(prisma, scope, r.id)),
+  );
+  return {
+    invoiceId: outcome.invoiceId,
+    runs: fresh.map((r) => runToDTO(r)),
+    created: outcome.created,
+  };
 }
 
-function invoiceDescription(run: RunWithClient): string {
+/** Um fechamento = uma fatura (caso comum); delega ao caso geral. */
+export async function invoiceBillingRun(
+  scope: HourlyBillingScope,
+  id: string,
+  actor: BillingActor,
+  input: { dueDate: string },
+): Promise<BillingRunDTO> {
+  const result = await invoiceBillingRuns(scope, [id], actor, input);
+  return result.runs[0];
+}
+
+function invoiceDescription(runs: RunWithClient[]): string {
   const br = (iso: string) =>
     `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-  return `Horas ${br(run.periodStartDate)} a ${br(run.periodEndDate)} — ${run.client.companyName}`.slice(
-    0,
-    200,
-  );
+  const periods = runs
+    .map((r) => `${br(r.periodStartDate)} a ${br(r.periodEndDate)}`)
+    .join("; ");
+  return `Horas ${periods} — ${runs[0].client.companyName}`.slice(0, 200);
 }
 
 // ---------------------------------------------------------------------------

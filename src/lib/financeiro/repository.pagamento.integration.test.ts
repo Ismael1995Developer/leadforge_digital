@@ -164,11 +164,13 @@ describe("Pago com data, valor e forma", () => {
     expect(pago.paidAt).not.toBeNull();
   });
 
-  it("voltar um pago para pendente pela edição desfaz a baixa", async () => {
+  it("voltar um pago para pendente pela edição desfaz a baixa (histórico sem recebimento individual)", async () => {
     const inv = await lancar({ description: "Desfazer", amount: 100 });
     await markPaid(inv.id, ESCOPO, DONO.id, {
       payment: { paidAmount: 100, paymentMethod: "boleto" },
     });
+    // Baixa anterior à M9: sem linha em InvoiceReceipt.
+    await prisma.invoiceReceipt.deleteMany({ where: { invoiceId: inv.id } });
     const reaberto = await updateInvoice(
       inv.id,
       { status: "PENDING" },
@@ -179,6 +181,24 @@ describe("Pago com data, valor e forma", () => {
     expect(reaberto.paidAmount).toBeNull();
     expect(reaberto.paidAt).toBeNull();
     expect(reaberto.paymentMethod).toBeNull();
+  });
+
+  it("com recebimento individual registrado, voltar para pendente é recusado e o valor recebido fica", async () => {
+    const inv = await lancar({ description: "Com recebimento", amount: 100 });
+    await markPaid(inv.id, ESCOPO, DONO.id, {
+      payment: { paidAmount: 100, paymentMethod: "boleto" },
+    });
+    await expect(
+      updateInvoice(inv.id, { status: "PENDING" }, ESCOPO, DONO),
+    ).rejects.toThrow(/recebimentos registrados/);
+    const row = await prisma.invoice.findUniqueOrThrow({
+      where: { id: inv.id },
+    });
+    expect(row.status).toBe("PAID");
+    expect(Number(row.paidAmount)).toBe(100);
+    expect(
+      await prisma.invoiceReceipt.count({ where: { invoiceId: inv.id } }),
+    ).toBe(1);
   });
 });
 

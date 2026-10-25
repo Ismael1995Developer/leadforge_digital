@@ -1524,9 +1524,12 @@ model BillingRun {
   fixedFeesAmountCents Int @default(0)
   totalAmountCents     Int @default(0)
 
-  /// Fatura gerada a partir deste fechamento (soft FK). `Invoice.billingRunId`
-  /// `@unique` é quem garante 1 fatura por fechamento.
-  invoiceId String? @unique
+  /// Fatura gerada a partir deste fechamento (soft FK). Várias competências
+  /// podem compartilhar a mesma fatura (M4): a fatura aponta o fechamento
+  /// MAIS ANTIGO em `Invoice.billingRunId` (único) e cada fechamento aponta
+  /// a fatura aqui. Uma linha nunca entra em dois fechamentos ativos (índice
+  /// parcial de BillingLine), então nunca fica em duas faturas.
+  invoiceId String?
 
   createdById   String?
   finalizedAt   DateTime?
@@ -1545,6 +1548,7 @@ model BillingRun {
 
   @@index([tenantId, space, clientId, periodStart])
   @@index([tenantId, space, status])
+  @@index([invoiceId])
 }
 
 model BillingLine {
@@ -3040,6 +3044,10 @@ model Invoice {
   // sem @relation). `@unique` é a trava de idempotência: um fechamento vira
   // no máximo uma fatura, mesmo com duplo clique ou duas abas.
   billingRunId       String?             @unique
+  /// Dívida transferida para outra fatura por uma consolidação aprovada (M8).
+  /// Preenchido => esta fatura deixou de ser exigível (fica CANCELLED como
+  /// histórico); a nova fatura é a única cobrança viva da dívida.
+  consolidatedIntoId String?
   // Fase 9-PR2 (Client Activation/Conversion): true SOMENTE nas linhas que
   // compõem a obrigação inicial da venda — setada apenas na criação, pelas
   // duas chamadas de createInvoice dentro de syncProposalInvoiceUnlocked
@@ -3075,9 +3083,11 @@ model Invoice {
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?
 
-  client Client? @relation(fields: [clientId], references: [id])
+  client   Client?         @relation(fields: [clientId], references: [id])
+  receipts InvoiceReceipt[]
 
   @@index([tenantId, space, type, status])
+  @@index([consolidatedIntoId])
   @@index([recurringGroupId])
   // Achar o que falta revisar sem varrer a tabela inteira.
   @@index([tenantId, confidential])
@@ -3085,6 +3095,83 @@ model Invoice {
 
 /// Por que um lançamento é confidencial — para auditoria e para a tela
 /// explicar a restrição em vez de apenas esconder.
+/// Proposta de consolidação de faturas emitidas e não pagas (M7).
+enum InvoiceConsolidationStatus {
+  PENDING_APPROVAL // proposta gravada, aguardando decisão humana
+  APPROVED // aprovada; ainda não emitida
+  REJECTED // recusada — nenhuma fatura foi alterada
+  EXPIRED // valores ou estado financeiro mudaram: precisa nova proposta
+  EXECUTED // fatura consolidada emitida
+}
+
+/// Consolidação de várias faturas EXIGÍVEIS do mesmo cliente em UMA nova
+/// fatura (M7). Aprovar e emitir são ações separadas; nada é alterado antes
+/// da emissão. `snapshot` guarda os valores e vínculos de cada fatura de
+/// origem; `fingerprint` é o estado financeiro no momento da proposta —
+/// qualquer mudança expira a aprovação. No máximo UMA proposta aberta
+/// (PENDING_APPROVAL/APPROVED) por cliente: índice parcial só na migration.
+model InvoiceConsolidation {
+  id               String                     @id @default(cuid())
+  tenantId         String
+  space            String
+  clientId         String
+  status           InvoiceConsolidationStatus @default(PENDING_APPROVAL)
+  sourceInvoiceIds String[]
+  snapshot         Json
+  fingerprint      String
+  totalCents       Int
+  dueDate          DateTime
+
+  createdById    String?
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionReason String?
+  executedById   String?
+  executedAt     DateTime?
+  /// Fatura consolidada gerada (única por proposta).
+  resultInvoiceId String?   @unique
+  revertedAt      DateTime?
+  revertedById    String?
+  revertReason    String?
+  expiredAt       DateTime?
+  expiredReason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, space, clientId, status])
+}
+
+/// Origem de um recebimento de fatura.
+enum InvoiceReceiptSource {
+  MANUAL // baixa registrada por uma pessoa (ou agente com concessão)
+  GATEWAY // Payment aprovado do Mercado Pago
+}
+
+/// Recebimento INDIVIDUAL de uma fatura (M9). Só inserção: o histórico nunca
+/// é editado nem apagado. `Invoice.paidAmount` segue sendo o acumulado; a
+/// soma dos recebimentos de uma fatura criada depois da M9 bate com ele.
+/// Faturas anteriores não têm linhas aqui (sem backfill inventado). Valores
+/// só por RBAC financeiro — nunca na trilha genérica.
+model InvoiceReceipt {
+  id          String               @id @default(cuid())
+  tenantId    String
+  space       String
+  invoiceId   String
+  amountCents Int
+  paidAt      DateTime
+  method      String?
+  source      InvoiceReceiptSource
+  /// Payment do gateway que originou o recebimento (único: replay não duplica).
+  paymentId   String?              @unique
+  createdById String?
+  createdAt   DateTime             @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space, invoiceId])
+}
+
 enum ConfidentialReason {
   PAYROLL // salário, pró-labore, encargos sobre folha
   THIRD_PARTY // prestador pessoa física

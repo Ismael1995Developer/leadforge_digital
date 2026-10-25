@@ -640,6 +640,7 @@ export async function settleInvoiceFromApprovedPayment(
       proposalId: true,
       dueDate: true,
       space: true,
+      paidAmount: true,
     },
   });
   if (!inv) {
@@ -654,36 +655,44 @@ export async function settleInvoiceFromApprovedPayment(
 
   const expectedAmount = Number(inv.amount);
   const expectedProviderReference = mercadoPagoExternalReference(reference);
+  // Recebimento parcial já registrado: o gateway cobrou o valor INTEGRAL
+  // (link anterior ao parcial). Quitar automaticamente contaria a parte
+  // recebida duas vezes — fica para conciliação humana, sem descartar o
+  // Payment (aparece em "Pagamentos a conciliar").
+  const alreadyPartiallyPaid =
+    inv.status === "PENDING" && Number(inv.paidAmount ?? 0) > 0;
   const invalidReason =
     inv.deletedAt || inv.type !== "RECEIVABLE"
       ? "invoice_not_payable"
-      : providerResult.status !== "approved" || payment.status !== "approved"
-        ? "payment_not_approved"
-        : payment.provider !== "mercadopago" ||
-            !payment.externalId ||
-            providerResult.externalId !== payment.externalId
-          ? "payment_identity_mismatch"
-          : !expectedProviderReference ||
-              providerResult.reference !== expectedProviderReference
-            ? "provider_reference_mismatch"
-            : payment.tenantId !== inv.tenantId || payment.space !== inv.space
-              ? "invoice_scope_mismatch"
-              : moneyCents(payment.amount) !== moneyCents(expectedAmount) ||
-                  providerResult.amount == null ||
-                  providerResult.paidAmount == null ||
-                  moneyCents(providerResult.amount) !==
-                    moneyCents(expectedAmount) ||
-                  moneyCents(providerResult.paidAmount) !==
-                    moneyCents(expectedAmount)
-                ? "payment_amount_mismatch"
-                : payment.currency !== "BRL" ||
-                    providerResult.currency !== "BRL"
-                  ? "payment_currency_mismatch"
-                  : payment.method &&
-                      providerResult.method &&
-                      payment.method !== providerResult.method
-                    ? "payment_method_mismatch"
-                    : null;
+      : alreadyPartiallyPaid
+        ? "invoice_partially_paid"
+        : providerResult.status !== "approved" || payment.status !== "approved"
+          ? "payment_not_approved"
+          : payment.provider !== "mercadopago" ||
+              !payment.externalId ||
+              providerResult.externalId !== payment.externalId
+            ? "payment_identity_mismatch"
+            : !expectedProviderReference ||
+                providerResult.reference !== expectedProviderReference
+              ? "provider_reference_mismatch"
+              : payment.tenantId !== inv.tenantId || payment.space !== inv.space
+                ? "invoice_scope_mismatch"
+                : moneyCents(payment.amount) !== moneyCents(expectedAmount) ||
+                    providerResult.amount == null ||
+                    providerResult.paidAmount == null ||
+                    moneyCents(providerResult.amount) !==
+                      moneyCents(expectedAmount) ||
+                    moneyCents(providerResult.paidAmount) !==
+                      moneyCents(expectedAmount)
+                  ? "payment_amount_mismatch"
+                  : payment.currency !== "BRL" ||
+                      providerResult.currency !== "BRL"
+                    ? "payment_currency_mismatch"
+                    : payment.method &&
+                        providerResult.method &&
+                        payment.method !== providerResult.method
+                      ? "payment_method_mismatch"
+                      : null;
 
   if (invalidReason) {
     await logRejectedInvoiceSettlement({
@@ -774,11 +783,34 @@ export async function settleInvoiceFromApprovedPayment(
   const paidAt = new Date();
   let claimed = false;
   try {
-    const update = await prisma.invoice.updateMany({
-      where: { id: inv.id, status: "PENDING", paymentId: null },
-      data: { status: "PAID", paidAt, paymentId: payment.id },
+    // Baixa + recebimento individual (M9) na mesma transação.
+    claimed = await prisma.$transaction(async (tx) => {
+      const update = await tx.invoice.updateMany({
+        // `paidAmount: null`: um recebimento parcial que entrou depois da
+        // leitura impede a baixa integral automática (nunca conta duas vezes).
+        where: {
+          id: inv.id,
+          status: "PENDING",
+          paymentId: null,
+          paidAmount: null,
+        },
+        data: { status: "PAID", paidAt, paymentId: payment.id },
+      });
+      if (update.count !== 1) return false;
+      await tx.invoiceReceipt.create({
+        data: {
+          tenantId: inv.tenantId,
+          space: inv.space,
+          invoiceId: inv.id,
+          amountCents: moneyCents(expectedAmount) ?? 0,
+          paidAt,
+          method: payment.method ?? null,
+          source: "GATEWAY",
+          paymentId: payment.id,
+        },
+      });
+      return true;
     });
-    claimed = update.count === 1;
   } catch {
     await logRejectedInvoiceSettlement({
       reason: "payment_claim_conflict",

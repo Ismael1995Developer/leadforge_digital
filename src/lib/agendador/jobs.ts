@@ -39,6 +39,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Fim do teste e atrasos se medem em dias; de hora em hora basta. O
   // pagamento não espera esta rotina: recalcula na hora (afterInvoiceSettled).
   { key: "ciclo-vida", schedule: { every: 60 } },
+  // Conciliação de pagamentos de fatura: a rota só age com
+  // PAYMENT_RECONCILIATION_ENABLED=true (desligada por padrão).
+  { key: "pagamentos-conciliacao", schedule: { every: 60 } },
   // Diárias.
   { key: "retencao", schedule: { daily: "02:00" } },
   { key: "financeiro-recorrentes", schedule: { daily: "03:00" } },

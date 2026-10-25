@@ -46,6 +46,13 @@ export const AUDIT_TYPES = [
   "BILLING_RUN_FINALIZED",
   "BILLING_RUN_CANCELLED",
   "BILLING_RUN_INVOICED",
+  // Consolidação de faturas (aprovada por humano; nunca automática)
+  "INVOICE_CONSOLIDATION_PROPOSED",
+  "INVOICE_CONSOLIDATION_APPROVED",
+  "INVOICE_CONSOLIDATION_REJECTED",
+  "INVOICE_CONSOLIDATION_EXPIRED",
+  "INVOICE_CONSOLIDATION_EXECUTED",
+  "INVOICE_CONSOLIDATION_REVERTED",
   // Lançamentos do Financeiro (lib/financeiro) — sem valor no `changes`: a
   // trilha é lida por quem pode não ver remuneração.
   "INVOICE_CREATED",
@@ -117,6 +124,12 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   BILLING_RUN_FINALIZED: "Fechamento por horas finalizado",
   BILLING_RUN_CANCELLED: "Fechamento por horas cancelado",
   BILLING_RUN_INVOICED: "Cobrança gerada a partir do fechamento",
+  INVOICE_CONSOLIDATION_PROPOSED: "Consolidação de faturas proposta",
+  INVOICE_CONSOLIDATION_APPROVED: "Consolidação de faturas aprovada",
+  INVOICE_CONSOLIDATION_REJECTED: "Consolidação de faturas recusada",
+  INVOICE_CONSOLIDATION_EXPIRED: "Consolidação de faturas expirada",
+  INVOICE_CONSOLIDATION_EXECUTED: "Faturas consolidadas",
+  INVOICE_CONSOLIDATION_REVERTED: "Consolidação de faturas revertida",
   INVOICE_CREATED: "Lançamento criado",
   INVOICE_UPDATED: "Lançamento alterado",
   INVOICE_PAID: "Pagamento de lançamento registrado",

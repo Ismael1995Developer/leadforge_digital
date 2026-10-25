@@ -9,7 +9,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { findInternalTermLeaks } from "./internal-terms";
-import { BadRequestError } from "@/lib/api-errors";
+import {
+  buildConsolidatedStatement,
+  renderConsolidatedStatementHtml,
+  type ConsolidatedStatement,
+} from "./statement";
+import { BadRequestError, NotFoundError } from "@/lib/api-errors";
 import { isRateActiveAt } from "@/lib/jornada/finance/repository";
 import { valuateEntry } from "@/lib/jornada/finance/valuation";
 import { getSpace } from "@/lib/spaces/config";
@@ -179,9 +184,11 @@ export async function loadBillingRunFinance(
 ): Promise<RunFinanceDTO> {
   const lines =
     run.status === "CANCELLED" ? [] : run.lines.filter((l) => !l.released);
+  // A fatura do fechamento: pelo vínculo (`invoiceId`, M4 — fatura de várias
+  // competências) e, nas antigas, pela âncora (`Invoice.billingRunId`).
   const invoiceRow = await prisma.invoice.findFirst({
     where: {
-      billingRunId: run.id,
+      ...(run.invoiceId ? { id: run.invoiceId } : { billingRunId: run.id }),
       tenantId: scope.tenantId,
       space: scope.space,
       deletedAt: null,
@@ -194,6 +201,14 @@ export async function loadBillingRunFinance(
       paidAt: true,
     },
   });
+  // Fatura de várias competências: o valor desta competência é o do próprio
+  // fechamento (o total da fatura é a soma de todas).
+  const sharedInvoice =
+    invoiceRow && run.invoiceId
+      ? (await prisma.billingRun.count({
+          where: { invoiceId: invoiceRow.id },
+        })) > 1
+      : false;
   const costs = scope.canSeeCost
     ? await laborCostByEntry(
         scope,
@@ -221,10 +236,74 @@ export async function loadBillingRunFinance(
       ? {
           id: invoiceRow.id,
           status: invoiceRow.status,
-          amountCents: toCents(invoiceRow.amount),
+          amountCents: sharedInvoice
+            ? run.totalAmountCents
+            : toCents(invoiceRow.amount),
           dueDate: invoiceRow.dueDate.toISOString(),
           paidAt: invoiceRow.paidAt?.toISOString() ?? null,
         }
       : null,
   });
+}
+
+export interface InvoiceStatementResult {
+  invoiceId: string;
+  runIds: string[];
+  statement: ConsolidatedStatement;
+  html: string;
+  internalTermHits: string[];
+}
+
+/**
+ * Relatório da fatura de várias competências: um bloco por fechamento, na
+ * ordem do período, e o total geral conferido contra o valor da fatura.
+ * Mesmas regras de confidencialidade do extrato individual.
+ */
+export async function loadInvoiceStatement(
+  scope: HourlyBillingScope,
+  invoiceId: string,
+  mode: StatementMode,
+): Promise<InvoiceStatementResult> {
+  const invoice = await prisma.invoice.findFirst({
+    where: {
+      id: invoiceId,
+      tenantId: scope.tenantId,
+      space: scope.space,
+      deletedAt: null,
+    },
+    select: { id: true, amount: true },
+  });
+  if (!invoice) throw new NotFoundError("Fatura não encontrada.");
+  const runs = await prisma.billingRun.findMany({
+    where: {
+      invoiceId: invoice.id,
+      tenantId: scope.tenantId,
+      space: scope.space,
+      status: "INVOICED",
+    },
+    orderBy: { periodStart: "asc" },
+    select: { id: true },
+  });
+  if (!runs.length) {
+    throw new NotFoundError("Fatura sem fechamentos por horas.");
+  }
+  const loaded = [];
+  for (const r of runs) {
+    loaded.push(await loadClientStatement(scope, r.id, mode));
+  }
+  const statement = buildConsolidatedStatement(
+    loaded.map((l) => l.statement),
+    toCents(invoice.amount),
+  );
+  const html = renderConsolidatedStatementHtml(statement, {
+    brandName: getSpace(scope.space).name,
+    greetingName: loaded[0].run.clientName,
+  });
+  return {
+    invoiceId: invoice.id,
+    runIds: runs.map((r) => r.id),
+    statement,
+    html,
+    internalTermHits: [...new Set(loaded.flatMap((l) => l.internalTermHits))],
+  };
 }

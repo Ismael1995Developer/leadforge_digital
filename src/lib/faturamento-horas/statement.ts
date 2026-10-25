@@ -388,3 +388,67 @@ ${empty}${section("Projetos", s.projects)}${section("Chamados", s.tickets)}${cov
     "Relatório informativo dos serviços do período. A cobrança, quando houver, é enviada separadamente.",
   );
 }
+
+// ------------------------------------------------- fatura de várias competências
+
+/**
+ * Relatório de UMA fatura que cobre várias competências: cada competência
+ * mantém o próprio bloco (atividades, horas, taxa e subtotal) e há um total
+ * geral. A fonte é a MESMA de cada extrato individual — nada é recalculado —
+ * e a política de confidencialidade é a mesma: só o que o extrato permite.
+ */
+export interface ConsolidatedStatement {
+  clientName: string;
+  periodLabel: string;
+  parts: ClientStatement[];
+  totalCents: number;
+  /** Inconsistências críticas (soma dos blocos × total esperado). */
+  issues: string[];
+}
+
+export function buildConsolidatedStatement(
+  parts: ClientStatement[],
+  expectedTotalCents: number,
+): ConsolidatedStatement {
+  const totalCents = parts.reduce((s, p) => s + p.summary.totalCents, 0);
+  const issues = parts.flatMap((p) => p.issues);
+  if (totalCents !== expectedTotalCents) {
+    issues.push("A soma das competências não bate com o total da fatura.");
+  }
+  return {
+    clientName: parts[0]?.clientName ?? "",
+    periodLabel: parts.map((p) => p.periodLabel).join(" + "),
+    parts,
+    totalCents,
+    issues,
+  };
+}
+
+export function renderConsolidatedStatementHtml(
+  c: ConsolidatedStatement,
+  layout: StatementLayout,
+): string {
+  const greeting = layout.greetingName
+    ? `<p style="margin:0 0 12px;">Olá, ${escapeHtml(layout.greetingName)}.</p>`
+    : "";
+  const blocks = c.parts
+    .map(
+      (
+        p,
+      ) => `<h2 style="font-size:16px;color:#0B1F66;margin:28px 0 4px;border-bottom:2px solid #0B1F66;padding-bottom:4px;">Competência: ${escapeHtml(p.periodLabel)}</h2>
+${section("Projetos", p.projects)}${section("Chamados", p.tickets)}${coveredSection(p.covered)}
+<table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px;"><tr><td style="padding:10px;font-weight:bold;">Subtotal — ${escapeHtml(p.periodLabel)}</td><td style="padding:10px;text-align:right;font-weight:bold;white-space:nowrap;">${fmtStatementMoney(p.summary.totalCents)}</td></tr></table>`,
+    )
+    .join("");
+  const inner = `${greeting}
+<p style="margin:0 0 4px;">Segue o resumo dos serviços realizados nas competências abaixo, cobradas em uma única fatura.</p>
+<p style="margin:0 0 16px;color:#374151;"><strong>Cliente:</strong> ${escapeHtml(c.clientName)}<br/><strong>Competências:</strong> ${escapeHtml(c.periodLabel)}</p>
+${blocks}
+<table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;margin-top:24px;"><tr><td style="padding:12px 10px;font-weight:bold;">Total da fatura</td><td style="padding:12px 10px;text-align:right;font-weight:bold;font-size:16px;white-space:nowrap;">${fmtStatementMoney(c.totalCents)}</td></tr></table>`;
+  return emailShell(
+    `<p style="margin:6px 0 0;font-size:13px;opacity:.85;">${escapeHtml(layout.brandName)} · ${escapeHtml(c.periodLabel)}</p>`,
+    "Relatório de competências",
+    inner,
+    "Relatório informativo dos serviços do período. A cobrança, quando houver, é enviada separadamente.",
+  );
+}

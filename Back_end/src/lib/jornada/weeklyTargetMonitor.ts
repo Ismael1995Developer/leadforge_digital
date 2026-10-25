@@ -29,6 +29,10 @@ import {
 import { usersWithSpaceAccess } from "@backend/lib/tarefas/activity-monitor";
 import { logWarn, logError } from "@backend/lib/observability/logger";
 import { createNotification } from "@backend/lib/notificacoes/repository";
+import {
+  isNotificationEnabled,
+  loadNotificationPreferences,
+} from "@backend/lib/notificacoes/preferences";
 import { fmtDuration } from "@backend/lib/tarefas/time";
 import {
   computeWeekBoundsInZone,
@@ -37,6 +41,9 @@ import {
 } from "./weeklyTarget";
 
 const TENANT_ID = "leadforge";
+
+/** Categoria de preferência de todos os eventos `weekly_target.*`. */
+const WEEKLY_TARGET_CATEGORY = "weekly_target" as const;
 
 export const WEEKLY_TARGET_NO_HOURS_TODAY_EVENT =
   "weekly_target.no_hours_today" as const;
@@ -128,8 +135,17 @@ export async function evaluateUserWeeklyTarget(
   userId: string,
   space: SpaceId,
   now: Date,
+  /** Preferência "Metas semanais", já resolvida em lote pela varredura. */
+  opts: { enabled?: boolean } = {},
 ): Promise<WeeklyTargetMonitorOutcome> {
   const notified: string[] = [];
+
+  // Desligada pelo usuário: nada é calculado nem criado.
+  const enabled =
+    opts.enabled ??
+    (await isNotificationEnabled(TENANT_ID, userId, WEEKLY_TARGET_CATEGORY));
+  if (!enabled) return { userId, space, notified };
+
   const schedule = await getSchedule(userId, space);
 
   // Sem meta configurada: nada neste módulo se aplica (Fase 9.2 é
@@ -304,8 +320,18 @@ export async function runWeeklyTargetMonitorSweep(
   for (const space of SPACE_IDS) {
     try {
       const users = await usersWithSpaceAccess(space);
+      // Preferências do lote em UMA consulta (sem N+1 por usuário).
+      const prefs = await loadNotificationPreferences(
+        TENANT_ID,
+        users.map((u) => u.id),
+        [WEEKLY_TARGET_CATEGORY],
+      );
       const settled = await Promise.allSettled(
-        users.map((u) => evaluateUserWeeklyTarget(u.id, space, now)),
+        users.map((u) =>
+          evaluateUserWeeklyTarget(u.id, space, now, {
+            enabled: prefs.get(u.id)?.get(WEEKLY_TARGET_CATEGORY) ?? true,
+          }),
+        ),
       );
 
       for (let i = 0; i < settled.length; i++) {

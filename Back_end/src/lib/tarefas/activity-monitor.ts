@@ -27,7 +27,7 @@
 
 import { prisma } from "@backend/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { SPACE_IDS, type SpaceId } from "@backend/lib/spaces/config";
+import { SPACE_IDS, getSpace, type SpaceId } from "@backend/lib/spaces/config";
 import { getSchedule } from "@backend/lib/usuarios/repository";
 import {
   evaluateScheduleWindow,
@@ -35,6 +35,10 @@ import {
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn, logError } from "@backend/lib/observability/logger";
 import { createNotification } from "@backend/lib/notificacoes/repository";
+import {
+  isNotificationEnabled,
+  loadNotificationPreferences,
+} from "@backend/lib/notificacoes/preferences";
 
 const TENANT_ID = "leadforge";
 
@@ -102,6 +106,15 @@ export async function upsertActivityMonitorSettings(
 
 export const TASK_ACTIVITY_MISSING_EVENT = "task.activity_missing" as const;
 
+/**
+ * Janela de silêncio do aviso de ausência: depois de avisar um usuário, nenhum
+ * outro aviso para ele nas 4 horas seguintes — mesmo que o alerta seja limpo
+ * (pausa, cronômetro, fim do expediente) e a ausência recomece, ou que outro
+ * espaço entre em condição. Medida em tempo absoluto (milissegundos), então
+ * independe de fuso do servidor e de horário de verão.
+ */
+export const ACTIVITY_MISSING_SILENCE_MS = 4 * 60 * 60 * 1000;
+
 /** Contexto MÍNIMO do evento — só IDs/números, sem nome/e-mail/telefone. */
 export interface TaskActivityMissingEvent {
   type: typeof TASK_ACTIVITY_MISSING_EVENT;
@@ -131,47 +144,164 @@ export function buildActivityMissingEvent(
 }
 
 /**
- * Chave de idempotência determinística da ocorrência — a MESMA ausência
- * (mesmo usuário+Space+instante de início) nunca gera duas notificações,
- * garantido pelo índice único `tenantId+dedupKey` no banco (ver schema),
- * não só por esta função. `idleSince` (não `now`) é o que torna a chave
- * estável entre a 1ª tentativa e um retry — `now` muda a cada varredura,
- * `idleSince` não (é gravado uma vez e nunca sobrescrito enquanto a linha
- * de `UserActivityAlert` existir).
+ * Chave de idempotência do aviso: POR USUÁRIO e por balde de 4 h — nunca por
+ * espaço. Era `tipo:user:space:idleSince`: um admin com acesso a quatro espaços
+ * gerava quatro avisos iguais, e cada episódio novo gerava outro. Quem faz a
+ * chave valer é o índice único `tenantId+dedupKey` do banco. Dois avisos do
+ * mesmo usuário com ≥ 4 h de distância sempre caem em baldes diferentes, então
+ * a chave nunca bloqueia um aviso que a janela de silêncio já liberou.
  */
-export function buildActivityMissingDedupKey(
-  event: TaskActivityMissingEvent,
+export function buildActivityMissingWindowKey(
+  userId: string,
+  now: Date,
 ): string {
-  return `${event.type}:${event.userId}:${event.space}:${event.idleSince}`;
+  const bucket = Math.floor(now.getTime() / ACTIVITY_MISSING_SILENCE_MS);
+  return `${TASK_ACTIVITY_MISSING_EVENT}:${userId}:${bucket}`;
 }
 
+/** Um espaço em ausência que ainda não foi avisado. */
+export interface DueIdleSpace {
+  space: SpaceId;
+  idleSince: Date;
+  minutesIdle: number;
+}
+
+function spaceNamesPt(spaces: SpaceId[]): string {
+  const names = spaces.map((s) => getSpace(s).name);
+  return names.length <= 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
+}
+
+/** Texto do aviso (sem dado pessoal): agrega os espaços quando são vários. */
+export function buildActivityMissingMessage(due: DueIdleSpace[]): string {
+  const minutes = Math.max(...due.map((d) => d.minutesIdle));
+  const base = `Você está em sua jornada e está há ${minutes} minutos sem uma tarefa em andamento`;
+  return due.length <= 1
+    ? `${base}.`
+    : `${base} nos espaços: ${spaceNamesPt(due.map((d) => d.space))}.`;
+}
+
+export type ActivityEmitOutcome =
+  | "CREATED"
+  | "SILENCED"
+  | "DISABLED"
+  | "FAILED";
+
 /**
- * Ponto único de despacho do evento — hoje cria a notificação interna
- * persistente (canais externos de verdade ficam pra próxima fase). Recebe
- * `tx` (cliente de transação) porque o caller (`evaluateUserActivity`)
- * precisa que "notificação criada" e "UserActivityAlert.remindedAt marcado"
- * sejam tudo-ou-nada: PODE lançar (P2002 de dedupKey duplicado, erro de
- * banco etc.) de propósito — se lançar, a transação inteira desfaz e
- * `remindedAt` NÃO fica marcado, pra próxima varredura tentar de novo (nunca
- * perder o alerta por causa de uma falha ao persistir).
+ * Cria NO MÁXIMO um aviso de ausência para o usuário, somando todos os
+ * espaços em `due`. Ordem das barreiras:
+ *  1. preferência — desligada, NADA é criado (nem para esconder depois);
+ *  2. lock por usuário (advisory, dentro da transação): dois workers não
+ *     passam juntos pelo passo 3;
+ *  3. silêncio de 4 h: já houve aviso deste tipo para o usuário → não cria e
+ *     NÃO marca `remindedAt` (a condição segue pendente e, passada a janela,
+ *     avisa uma vez);
+ *  4. criação + `remindedAt` de TODOS os espaços na MESMA transação — nunca
+ *     "lembrado" sem notificação persistida. A unique da `dedupKey` é a rede
+ *     de segurança do banco.
+ * `enabled` vem em lote da varredura (sem N+1); ausente, é consultado.
  */
-export async function emitActivityMissingEvent(
-  tx: Prisma.TransactionClient,
-  event: TaskActivityMissingEvent,
-): Promise<void> {
-  await createNotification(tx, {
-    space: event.space,
-    userId: event.userId,
-    type: event.type,
-    title: "Sem atividade registrada",
-    message: `Você está em sua jornada e está há ${event.minutesIdle} minutos sem uma tarefa em andamento.`,
-    // `idleSince` fica em metadata (além do dedupKey) pra Fase 13 (escalada
-    // por e-mail) poder checar, no momento do envio, se o `UserActivityAlert`
-    // ainda é ESTE mesmo episódio de ausência (ver lib/notificacoes/emailDelivery.ts)
-    // sem precisar reinterpretar a string do dedupKey.
-    metadata: { minutesIdle: event.minutesIdle, idleSince: event.idleSince },
-    dedupKey: buildActivityMissingDedupKey(event),
-  });
+export async function emitActivityMissing(
+  userId: string,
+  due: DueIdleSpace[],
+  now: Date,
+  opts: { enabled?: boolean } = {},
+): Promise<ActivityEmitOutcome> {
+  if (due.length === 0) return "SILENCED";
+  const enabled =
+    opts.enabled ??
+    (await isNotificationEnabled(
+      TENANT_ID,
+      userId,
+      TASK_ACTIVITY_MISSING_EVENT,
+    ));
+  if (!enabled) return "DISABLED";
+
+  const ordered = [...due].sort(
+    (a, b) => SPACE_IDS.indexOf(a.space) - SPACE_IDS.indexOf(b.space),
+  );
+  const primary = ordered[0];
+  const since = new Date(now.getTime() - ACTIVITY_MISSING_SILENCE_MS);
+
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${TASK_ACTIVITY_MISSING_EVENT}:${TENANT_ID}:${userId}`})::bigint)`;
+
+        const recent = await tx.notification.findFirst({
+          where: {
+            tenantId: TENANT_ID,
+            userId,
+            type: TASK_ACTIVITY_MISSING_EVENT,
+            createdAt: { gt: since },
+          },
+          select: { id: true },
+        });
+        if (recent) return "SILENCED" as const;
+
+        await createNotification(tx, {
+          tenantId: TENANT_ID,
+          space: primary.space,
+          userId,
+          type: TASK_ACTIVITY_MISSING_EVENT,
+          title: "Sem atividade registrada",
+          message: buildActivityMissingMessage(ordered),
+          // `idleSince` é o do espaço principal (o de `Notification.space`); a
+          // escalada por e-mail confere se aquele episódio ainda é o mesmo.
+          metadata: {
+            minutesIdle: Math.max(...ordered.map((d) => d.minutesIdle)),
+            idleSince: primary.idleSince.toISOString(),
+            spaces: ordered.map((d) => d.space),
+          },
+          dedupKey: buildActivityMissingWindowKey(userId, now),
+          createdAt: now,
+        });
+        for (const d of ordered) {
+          await tx.userActivityAlert.upsert({
+            where: {
+              tenantId_userId_space: {
+                tenantId: TENANT_ID,
+                userId,
+                space: d.space,
+              },
+            },
+            create: {
+              tenantId: TENANT_ID,
+              userId,
+              space: d.space,
+              idleSince: d.idleSince,
+              remindedAt: now,
+            },
+            update: { remindedAt: now },
+          });
+        }
+        return "CREATED" as const;
+      },
+      { timeout: 15_000 },
+    );
+  } catch (err) {
+    // P2002 na dedupKey = outro worker criou o aviso desta janela: o banco
+    // fez a idempotência. Não é falha.
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      return "SILENCED";
+    }
+    // Qualquer outra falha impede a entrega de verdade: ERROR, e `remindedAt`
+    // continua sem marcar — a próxima varredura tenta de novo.
+    await logError({
+      scope: "tarefas",
+      action: "notification-dispatch",
+      message:
+        "Falha ao persistir notificação de ausência — remindedAt não marcado, próxima varredura tenta de novo.",
+      space: primary.space,
+      userId,
+      error: err,
+    });
+    return "FAILED";
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -198,26 +328,29 @@ async function clearActivityAlert(
   });
 }
 
+export type SpaceIdleState =
+  | { status: "ACTIVE" }
+  | { status: "REMINDED" }
+  | ({ status: "DUE" } & DueIdleSpace);
+
 /**
- * Avalia UM colaborador em UM Space. Nunca lança por regra de negócio — só
- * por falha técnica real (erro de banco), que o caller isola via
- * Promise.allSettled (Regra 5: falha de 1 usuário não pode interromper os
- * demais). Exportada (não só usada internamente por runActivityMonitorSweep)
- * pra ser testável direto, sem precisar varrer todo o dataset compartilhado
- * do Postgres de dev — a mesma função que o cron usa por usuário.
+ * Detecta, para UM usuário em UM espaço, se há ausência a avisar. Só mexe no
+ * estado do espaço (`UserActivityAlert`: 1ª detecção, limpeza ao voltar a
+ * trabalhar) — NÃO cria notificação: quem avisa é `emitActivityMissing`, uma
+ * vez por usuário somando os espaços. Nunca lança por regra de negócio.
  */
-export async function evaluateUserActivity(
+export async function detectSpaceIdle(
   userId: string,
   space: SpaceId,
   toleranceMinutes: number,
   now: Date,
-): Promise<ActivityStatus> {
+): Promise<SpaceIdleState> {
   const schedule = await getSchedule(userId, space);
   const window = evaluateScheduleWindow(now, toScheduleSnapshot(schedule));
   if (!window.withinWindow) {
     // Fora da jornada, break ou dia não útil — nunca é ausência (Regra 3).
     await clearActivityAlert(userId, space);
-    return "ACTIVE";
+    return { status: "ACTIVE" };
   }
 
   // Sessão HUMAN ativa em QUALQUER Space (exclusividade HUMAN já é global
@@ -230,16 +363,15 @@ export async function evaluateUserActivity(
   });
   if (activeHuman) {
     await clearActivityAlert(userId, space);
-    return "ACTIVE";
+    return { status: "ACTIVE" };
   }
 
   const existing = await prisma.userActivityAlert.findUnique({
     where: { tenantId_userId_space: { tenantId: TENANT_ID, userId, space } },
   });
 
-  // Já lembrado numa varredura anterior — anti-spam: confirma o estado, não
-  // dispara evento de novo (Regra 4).
-  if (existing?.remindedAt) return "REMINDED";
+  // Já avisado neste episódio — anti-spam: confirma o estado (Regra 4).
+  if (existing?.remindedAt) return { status: "REMINDED" };
 
   const idleSince = existing?.idleSince ?? now;
   const minutesIdle = Math.floor(
@@ -255,55 +387,29 @@ export async function evaluateUserActivity(
         data: { tenantId: TENANT_ID, userId, space, idleSince: now },
       });
     }
-    return "ACTIVE";
+    return { status: "ACTIVE" };
   }
 
-  // Tolerância excedida agora (1ª vez): cria a notificação e marca REMINDED
-  // na MESMA transação — se a notificação falhar, tudo desfaz (remindedAt
-  // não fica marcado) e a próxima varredura tenta de novo.
-  const event = buildActivityMissingEvent(userId, space, idleSince, now);
-  try {
-    await prisma.$transaction(async (tx) => {
-      await emitActivityMissingEvent(tx, event);
-      await tx.userActivityAlert.upsert({
-        where: {
-          tenantId_userId_space: { tenantId: TENANT_ID, userId, space },
-        },
-        create: {
-          tenantId: TENANT_ID,
-          userId,
-          space,
-          idleSince: now,
-          remindedAt: now,
-        },
-        update: { remindedAt: now },
-      });
-    });
-  } catch (err) {
-    // P2002 no dedupKey = outra varredura concorrente já criou a MESMA
-    // notificação (mesmo userId+space+idleSince) e já deve ter marcado
-    // remindedAt — não é falha de entrega, é a idempotência funcionando.
-    // Nada a registrar; o estado já está correto.
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      return "REMINDED";
-    }
+  return { status: "DUE", space, idleSince, minutesIdle };
+}
 
-    // Qualquer outra falha É impedimento real de entrega (Regra 9): ERROR,
-    // e `remindedAt` continua sem marcar — a próxima varredura tenta de novo.
-    await logError({
-      scope: "tarefas",
-      action: "notification-dispatch",
-      message:
-        "Falha ao persistir notificação de ausência — remindedAt não marcado, próxima varredura tenta de novo.",
-      space,
-      userId,
-      error: err,
-    });
-    return "IDLE";
-  }
+/**
+ * Avalia UM colaborador em UM Space e, havendo ausência a avisar, avisa (com
+ * as mesmas barreiras de `emitActivityMissing`). Mantida para testes e uso
+ * pontual; a varredura usa `detectSpaceIdle` por espaço e AVISA UMA VEZ por
+ * usuário. `IDLE` = há ausência pendente (avisada agora ou retida por
+ * preferência/silêncio).
+ */
+export async function evaluateUserActivity(
+  userId: string,
+  space: SpaceId,
+  toleranceMinutes: number,
+  now: Date,
+): Promise<ActivityStatus> {
+  const state = await detectSpaceIdle(userId, space, toleranceMinutes, now);
+  if (state.status === "ACTIVE") return "ACTIVE";
+  if (state.status === "REMINDED") return "REMINDED";
+  await emitActivityMissing(userId, [state], now);
   return "IDLE";
 }
 
@@ -329,10 +435,10 @@ export async function usersWithSpaceAccess(
 
 /**
  * Varre todos os Spaces/colaboradores. Isolamento em duas camadas (Regra 5):
- * falha ao processar o LOTE inteiro de um Space (ex.: settings/listagem de
- * usuários indisponível) é WARN-recuperável e não impede os outros Spaces;
- * falha isolada de 1 usuário dentro de um Space (Promise.allSettled) não
- * impede os demais usuários do mesmo Space.
+ * falha ao processar o LOTE inteiro de um Space é recuperável e não impede os
+ * outros; falha isolada de 1 usuário (Promise.allSettled) não impede os
+ * demais. A DETECÇÃO é por usuário × espaço; o AVISO é um por usuário, com as
+ * preferências carregadas em lote (uma consulta para toda a varredura).
  */
 export async function runActivityMonitorSweep(
   now: Date = new Date(),
@@ -344,6 +450,7 @@ export async function runActivityMonitorSweep(
     reminded: 0,
     errors: [],
   };
+  const dueByUser = new Map<string, DueIdleSpace[]>();
 
   for (const space of SPACE_IDS) {
     try {
@@ -351,18 +458,26 @@ export async function runActivityMonitorSweep(
       const users = await usersWithSpaceAccess(space);
 
       const settled = await Promise.allSettled(
-        users.map((u) =>
-          evaluateUserActivity(u.id, space, toleranceMinutes, now),
-        ),
+        users.map((u) => detectSpaceIdle(u.id, space, toleranceMinutes, now)),
       );
 
       for (let i = 0; i < settled.length; i++) {
         const outcome = settled[i];
         result.checked++;
         if (outcome.status === "fulfilled") {
-          if (outcome.value === "ACTIVE") result.active++;
-          else if (outcome.value === "IDLE") result.idle++;
-          else result.reminded++;
+          const state = outcome.value;
+          if (state.status === "ACTIVE") result.active++;
+          else if (state.status === "REMINDED") result.reminded++;
+          else {
+            result.idle++;
+            const list = dueByUser.get(users[i].id) ?? [];
+            list.push({
+              space: state.space,
+              idleSince: state.idleSince,
+              minutesIdle: state.minutesIdle,
+            });
+            dueByUser.set(users[i].id, list);
+          }
         } else {
           const userId = users[i].id;
           result.errors.push(`usuário ${userId} (${space}): ${outcome.reason}`);
@@ -380,9 +495,8 @@ export async function runActivityMonitorSweep(
         }
       }
     } catch (err) {
-      // ERROR: o LOTE inteiro do espaço falhou (settings ou listagem de
-      // usuários indisponíveis) — nenhum usuário deste Space foi avaliado,
-      // mas os outros Spaces seguem normalmente.
+      // ERROR: o LOTE inteiro do espaço falhou — nenhum usuário deste Space
+      // foi avaliado, mas os outros Spaces seguem normalmente.
       result.errors.push(
         `espaço ${space}: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -396,5 +510,22 @@ export async function runActivityMonitorSweep(
     }
   }
 
+  if (dueByUser.size === 0) return result;
+
+  // Preferências de TODOS os usuários com ausência pendente, em uma consulta.
+  const prefs = await loadNotificationPreferences(
+    TENANT_ID,
+    [...dueByUser.keys()],
+    [TASK_ACTIVITY_MISSING_EVENT],
+  );
+  for (const [userId, due] of dueByUser) {
+    const enabled =
+      prefs.get(userId)?.get(TASK_ACTIVITY_MISSING_EVENT) ?? false;
+    try {
+      await emitActivityMissing(userId, due, now, { enabled });
+    } catch (err) {
+      result.errors.push(`usuário ${userId}: ${err}`);
+    }
+  }
   return result;
 }

@@ -72,4 +72,6 @@ export interface CreateNotificationInput {
   /** Chave determinística de idempotência — garantida no banco (índice único
    *  `tenantId+dedupKey`), não só checada em código. */
   dedupKey?: string | null;
+  /** Só para relógio injetado (varredura com `now` explícito, testes); ausente = agora do banco. */
+  createdAt?: Date;
 }

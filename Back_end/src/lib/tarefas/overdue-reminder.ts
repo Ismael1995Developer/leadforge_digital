@@ -36,6 +36,10 @@ import {
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn, logError, logInfo } from "@backend/lib/observability/logger";
 import { createNotification } from "@backend/lib/notificacoes/repository";
+import {
+  isNotificationEnabled,
+  loadNotificationPreferences,
+} from "@backend/lib/notificacoes/preferences";
 
 const TENANT_ID = "leadforge";
 
@@ -76,13 +80,16 @@ type OverdueTask = {
 export type OverdueOutcome =
   | "NOTIFIED"
   | "ALREADY_NOTIFIED"
-  | "SKIPPED_NO_ASSIGNEE";
+  | "SKIPPED_NO_ASSIGNEE"
+  | "SKIPPED_DISABLED";
 
 export interface OverdueReminderResult {
   checked: number;
   notified: number;
   alreadyNotifiedToday: number;
   skippedNoAssignee: number;
+  /** Responsável que desligou "Tarefas atrasadas": nada é criado. */
+  skippedDisabled: number;
   errors: string[];
 }
 
@@ -96,8 +103,20 @@ export interface OverdueReminderResult {
 export async function evaluateOverdueTask(
   task: OverdueTask,
   today: Date,
+  /** Preferência do responsável, já resolvida em lote pela varredura. */
+  opts: { enabled?: boolean } = {},
 ): Promise<OverdueOutcome> {
   if (!task.assigneeId || !task.dueDate) return "SKIPPED_NO_ASSIGNEE";
+
+  // Desligada pelo responsável: o produtor NÃO cria (nem para esconder depois).
+  const enabled =
+    opts.enabled ??
+    (await isNotificationEnabled(
+      TENANT_ID,
+      task.assigneeId,
+      TASK_OVERDUE_EVENT,
+    ));
+  if (!enabled) return "SKIPPED_DISABLED";
 
   const late = daysLate(task.dueDate, today);
   try {
@@ -146,6 +165,7 @@ export async function runOverdueTaskReminderSweep(
     notified: 0,
     alreadyNotifiedToday: 0,
     skippedNoAssignee: 0,
+    skippedDisabled: 0,
     errors: [],
   };
 
@@ -173,8 +193,22 @@ export async function runOverdueTaskReminderSweep(
         },
       });
 
+      // Preferências dos responsáveis em UMA consulta (sem N+1 por tarefa).
+      const assigneeIds = tasks
+        .map((t) => t.assigneeId)
+        .filter((id): id is string => id !== null);
+      const prefs = await loadNotificationPreferences(TENANT_ID, assigneeIds, [
+        TASK_OVERDUE_EVENT,
+      ]);
+
       const settled = await Promise.allSettled(
-        tasks.map((t) => evaluateOverdueTask(t, today)),
+        tasks.map((t) =>
+          evaluateOverdueTask(t, today, {
+            enabled: t.assigneeId
+              ? (prefs.get(t.assigneeId)?.get(TASK_OVERDUE_EVENT) ?? true)
+              : undefined,
+          }),
+        ),
       );
 
       for (let i = 0; i < settled.length; i++) {
@@ -184,6 +218,8 @@ export async function runOverdueTaskReminderSweep(
           if (outcome.value === "NOTIFIED") result.notified++;
           else if (outcome.value === "ALREADY_NOTIFIED")
             result.alreadyNotifiedToday++;
+          else if (outcome.value === "SKIPPED_DISABLED")
+            result.skippedDisabled++;
           else result.skippedNoAssignee++;
         } else {
           const taskId = tasks[i].id;

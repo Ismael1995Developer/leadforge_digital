@@ -29,7 +29,6 @@ import { sendEmail } from "@/lib/email/sender";
 import { runEmailEscalationSweep, MAX_EMAIL_ATTEMPTS } from "./emailDispatch";
 import {
   buildActivityMissingEvent,
-  buildActivityMissingDedupKey,
   upsertActivityMonitorSettings,
   TASK_ACTIVITY_MISSING_EVENT,
 } from "@/lib/tarefas/activity-monitor";
@@ -97,7 +96,7 @@ async function createTestNotification(params: {
       title: "Sem atividade registrada",
       message: `Você está em sua jornada e está há ${event.minutesIdle} minutos sem uma tarefa em andamento.`,
       metadata: { minutesIdle: event.minutesIdle, idleSince: event.idleSince },
-      dedupKey: buildActivityMissingDedupKey(event),
+      dedupKey: `${event.type}:${event.userId}:${event.space}:${event.idleSince}`,
       createdAt: params.createdAt,
     },
   });

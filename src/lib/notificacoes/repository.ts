@@ -80,6 +80,7 @@ export async function createNotification(
       entityId: input.entityId ?? null,
       metadata: (input.metadata ?? undefined) as Prisma.InputJsonValue,
       dedupKey: input.dedupKey ?? null,
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     },
   });
 }

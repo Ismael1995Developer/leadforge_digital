@@ -42,6 +42,7 @@ import {
   upsertActivityMonitorSettings,
   usersWithSpaceAccess,
   DEFAULT_TOLERANCE_MINUTES,
+  buildActivityMissingWindowKey,
 } from "./activity-monitor";
 
 const TENANT_ID = "leadforge";
@@ -64,6 +65,8 @@ const SUNDAY = (hh: number, mm: number) => spInstant(hh, mm, -1); // 2026-03-01
 async function createTestUser(
   spaces: SpaceId[] = [SPACE],
   kind: "HUMAN" | "AI" = "HUMAN",
+  /** O default de produção é OFF; estes testes exercitam o aviso LIGADO. */
+  wantsAlert = true,
 ) {
   const user = await prisma.user.create({
     data: {
@@ -77,6 +80,16 @@ async function createTestUser(
     },
   });
   createdUserIds.push(user.id);
+  if (wantsAlert) {
+    await prisma.userNotificationPreference.create({
+      data: {
+        tenantId: TENANT_ID,
+        userId: user.id,
+        type: "task.activity_missing",
+        enabled: true,
+      },
+    });
+  }
   return user;
 }
 
@@ -505,10 +518,10 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
     expect(n.metadata).toEqual({
       minutesIdle: 16,
       idleSince: t0.toISOString(),
+      spaces: [SPACE],
     });
-    expect(n.dedupKey).toBe(
-      `task.activity_missing:${user.id}:${SPACE}:${t0.toISOString()}`,
-    );
+    // Chave POR USUÁRIO e janela de 4 h — nunca por espaço.
+    expect(n.dedupKey).toBe(buildActivityMissingWindowKey(user.id, t1));
   });
 
   it("varredura repetida (REMINDED) não cria uma segunda Notification — nunca spam", async () => {
@@ -578,7 +591,7 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
     const notifications = await getNotifications(user.id, SPACE);
     expect(notifications).toHaveLength(1); // não perdeu nem duplicou o alerta
     expect(notifications[0].dedupKey).toBe(
-      `task.activity_missing:${user.id}:${SPACE}:${t0.toISOString()}`,
+      buildActivityMissingWindowKey(user.id, t2),
     );
   });
 });

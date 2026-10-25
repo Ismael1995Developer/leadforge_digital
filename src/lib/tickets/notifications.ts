@@ -22,6 +22,7 @@
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError } from "@/lib/api-errors";
 import { createNotificationsIdempotent } from "@/lib/notificacoes/repository";
+import { filterUsersWithNotificationEnabled } from "@/lib/notificacoes/preferences";
 import { logWarn } from "@/lib/observability/logger";
 import { displayProtocol } from "./protocol";
 import { assertTicketsAccess, TICKETS_TENANT_ID } from "./scope";
@@ -267,9 +268,16 @@ export async function notifyTicketTeam(
   });
   if (!ticket) return { recipients: 0, created: 0 };
 
-  const equipe = (
+  const candidatos = (
     await resolveTicketTeam(ticket.tenantId, ticket.space)
   ).filter((id) => id !== options.excludeUserId);
+  // Quem desligou "Alertas de chamados e SLA" não recebe: o aviso nem é
+  // criado (uma consulta para a equipe toda).
+  const equipe = await filterUsersWithNotificationEnabled(
+    ticket.tenantId,
+    candidatos,
+    "ticket",
+  );
   if (equipe.length === 0) return { recipients: 0, created: 0 };
 
   const os = displayProtocol(ticket);

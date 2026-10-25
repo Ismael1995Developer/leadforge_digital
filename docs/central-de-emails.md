@@ -3,7 +3,7 @@
 Mapa da fundação até a Etapa 17 (projetos, financeiro ampliado, legados,
 templates e biblioteca visual). Complementa `docs/architecture.md`
 (linha SMTP / `Back_end/src/lib/email`). Não substitui o README legado
-(`Back_end/src/lib/email/README.md` / `doc/CONFIGURACAO_EMAIL.md`).
+(`Back_end/src/lib/email/README.md` / `docs/CONFIGURACAO_EMAIL.md`).
 
 ## Arquitetura
 

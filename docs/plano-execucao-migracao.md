@@ -5,10 +5,10 @@ Next.js + Astro (futuro), PostgreSQL/Prisma, gateway WhatsApp e workers Python
 preservados. Sem microsserviços e sem separação de repositórios.
 
 **Última atualização:** 2026-10-25  
-**Branch ativa:** `feat/pr-5-1-nest-notificacoes` @ `93a41fd5`  
-**PR ativo:** [#459](https://github.com/Ismael1995Developer/leadforge_digital/pull/459)  
-**Fase em curso:** PR 5.1 — validação e merge  
-**Próximo passo:** gate completo + smoke Nest → merge #459 → PR 6.1 checklist-templates
+**Branch ativa:** `feat/pr-6-1-nest-checklist-templates`  
+**PR ativo:** (abrir após gate)  
+**Fase em curso:** PR 6.1 — checklist-templates Nest  
+**Próximo passo:** `make check` → push/PR → merge → PR 6.2 templates
 
 ---
 
@@ -30,8 +30,8 @@ preservados. Sem microsserviços e sem separação de repositórios.
 | --- | --- | --- |
 | 0–4 | Pastas, fronteiras, RequestContext, HTTP neutro, Nest esqueleto (#450), desvio (#451) | Concluída |
 | 5.0 | Preferências de notificação (FIX.11, #458) | Concluída |
-| 5.1 | Piloto Nest — Notificações (#459) | Em validação |
-| 6 | Baixo risco: checklist-templates → templates → marca → logos-clientes | Pendente |
+| 5.1 | Piloto Nest — Notificações (#459 → `d825b44e`) | **Concluída** |
+| 6 | Baixo risco: checklist-templates → templates → marca → logos-clientes | Em curso (6.1) |
 | 7 | Operacional (tarefas, jornada, usuários, …) | Pendente |
 | 8 | Comercial (crm, propostas, contratos, …) | Pendente |
 | 9 | Alto risco (financeiro, whatsapp, tickets, webhooks, …) | Pendente |
@@ -42,43 +42,44 @@ preservados. Sem microsserviços e sem separação de repositórios.
 
 ### Fase 6 — ordem dos PRs
 
-| PR | Prefixo |
-| --- | --- |
-| 6.1 | `/api/painel/checklist-templates` |
-| 6.2 | `/api/painel/templates` |
-| 6.3 | `/api/painel/marca` |
-| 6.4 | `/api/painel/logos-clientes` |
+| PR | Prefixo | Status |
+| --- | --- | --- |
+| 6.1 | `/api/painel/checklist-templates` | Em validação |
+| 6.2 | `/api/painel/templates` | Pendente |
+| 6.3 | `/api/painel/marca` | Pendente |
+| 6.4 | `/api/painel/logos-clientes` | Pendente |
 
 ---
 
-## Evidências — PR 5.1
+## Evidências — PR 5.1 (concluído)
 
-- Commit: `93a41fd5` — controllers Nest + contrato HTTP + Zod compartilhado
-- Diff vs main: 7 arquivos (+473/−12)
-- CI do PR (run `40210771015`): FAILURE em
-  `propostas/repository.current-proposal.integration.test.ts:1060` (concorrência,
-  fora do escopo). Main no base `13972e1e` passou.
-- Testes locais nesta sessão: _em andamento_
-
-### Critérios de aceite 5.1
-
-- [ ] Contrato HTTP Next↔Nest verde
-- [ ] SMTP fail-closed verde
-- [ ] `make check` verde
-- [ ] Smoke local com desvio Nest
-- [ ] CI verde ou flake documentado + gate local verde
-- [ ] Merge #459
+- Merge: [#459](https://github.com/Ismael1995Developer/leadforge_digital/pull/459) → `d825b44e`
+- SMTP fail-closed: 45 passed
+- Contrato Nest: 9 passed
+- `make check` local: exit 0
+- Smoke: Nest `/health` + `/health/ready` ok; rotas notificações sem auth → 401
+- CI do PR: success (run `40235199917`)
+- Extra no mesmo PR: ignore de `.worktrees/` e `.backups/` no gate local
 
 ### Rollback 5.1
 
-Sem `API_NEST_PREFIXOS` o Next reserva atende. Não remover rotas Next neste PR.
+Sem `API_NEST_PREFIXOS` o Next reserva atende.
+
+---
+
+## Evidências — PR 6.1 (em curso)
+
+- Controllers Nest + módulo + registro em `AppModule`
+- Contrato HTTP: 4 passed (auth 401, lista built-ins, CRUD, validação 400)
+- SMTP: 45 passed
+- Gate completo: `make check` exit 0
 
 ---
 
 ## Riscos e pendências abertas
 
-1. Flake de concorrência em propostas no CI do PR (fora do escopo 5.1) — uma
-   reexecução; se persistir e passar isolado, registrar como flake.
+1. Flake histórico de concorrência em propostas no CI (fora do escopo Nest) —
+   monitorar; não reescrever propostas nos PRs de migração.
 2. Desvio Nest em produção exige rebuild com env; deploy continua manual e
    **não autorizado** neste plano sem pedido explícito.
 
@@ -86,7 +87,8 @@ Sem `API_NEST_PREFIXOS` o Next reserva atende. Não remover rotas Next neste PR.
 
 ## Diário de sessão
 
-### 2026-10-25 — início da execução autônoma
+### 2026-10-25 — PR 5.1 fechado; início 6.1
 
-- Plano consolidado aprovado; artefato criado neste arquivo.
-- Início: SMTP → contrato notificações → `make check` → smoke → merge #459.
+- Plano gravado; ignores worktrees/backups; gate verde; smoke Nest; CI verde;
+  merge #459.
+- Branch `feat/pr-6-1-nest-checklist-templates` com controller/contrato.

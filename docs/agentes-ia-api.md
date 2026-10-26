@@ -93,7 +93,48 @@ Fora do alcance da chave, mesmo com concessão (403 "Esta rota do Financeiro
 não aceita chave de API"): cobrança por e-mail/link, gerar recorrentes, adiar,
 fechamento por horas, distribuição de lucro e dashboard financeiro.
 
-## 4. Respostas de erro
+## 4. Tarefas e cronômetro (bot)
+
+Com a chave de API o agente usa as mesmas rotas de tarefas do painel. O
+servidor força o executor **AI** no cronômetro (mesmo que o corpo peça
+`HUMAN`). Espaço no header `X-LeadForge-Space` quando o agente tiver mais de
+um.
+
+| Ação | Requisição |
+| --- | --- |
+| Listar tarefas | `GET /api/painel/tarefas?status=&q=&page=` |
+| Ler uma | `GET /api/painel/tarefas/{id}` |
+| Iniciar cronômetro | `POST /api/painel/tarefas/{id}/timer/start` — corpo opcional `{}` |
+| Parar cronômetro | `POST /api/painel/tarefas/{id}/timer/stop` |
+| Timers ativos do espaço | `GET /api/painel/tarefas/timers/ativos` |
+| Concluir tarefa | `PATCH /api/painel/tarefas/{id}` — `{ "status": "DONE" }` |
+
+- Sessão de IA: qualquer colaborador/agente do espaço pode parar um timer AI;
+  timer HUMAN só o dono (ou admin) encerra.
+- Tarefa ligada a chamado (ticket) pode exigir `completionReport` no
+  `PATCH` de conclusão — se a API responder 400 pedindo o relatório, reenvie
+  com `{ "status": "DONE", "completionReport": "o que foi feito" }`.
+- Exemplo — iniciar, trabalhar e concluir:
+
+```bash
+curl -X POST https://leadforgedigital.com.br/api/painel/tarefas/$TASK_ID/timer/start \
+  -H "Authorization: Bearer $LEADFORGE_API_KEY" \
+  -H "X-LeadForge-Space: marketing" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+
+curl -X POST https://leadforgedigital.com.br/api/painel/tarefas/$TASK_ID/timer/stop \
+  -H "Authorization: Bearer $LEADFORGE_API_KEY" \
+  -H "X-LeadForge-Space: marketing"
+
+curl -X PATCH https://leadforgedigital.com.br/api/painel/tarefas/$TASK_ID \
+  -H "Authorization: Bearer $LEADFORGE_API_KEY" \
+  -H "X-LeadForge-Space: marketing" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"DONE","completionReport":"Implementado e validado."}'
+```
+
+## 5. Respostas de erro
 
 | Status | Quando |
 | --- | --- |
@@ -104,7 +145,7 @@ fechamento por horas, distribuição de lucro e dashboard financeiro.
 | 409 | Pagamento repetido ou concorrente (ver `expectedPaidAmount`). |
 | 429 | Mais de 300 requisições por minuto com a mesma chave. Espere os segundos indicados. |
 
-## 5. O que a chave nunca faz
+## 6. O que a chave nunca faz
 
 - Entrar no painel (`/dashboard`) — o painel é só com login.
 - Administrar: usuários, permissões, configurações, Master.
@@ -112,7 +153,7 @@ fechamento por horas, distribuição de lucro e dashboard financeiro.
 - Ver ou gerar outras chaves, ou conceder acesso ao Financeiro.
 - Excluir lançamento financeiro.
 
-## 6. Rotação e incidente
+## 7. Rotação e incidente
 
 - **Rotação:** gere a chave nova, troque no agente, revogue a antiga.
 - **Vazou?** Revogue na hora (vale na próxima requisição) e gere outra. A

@@ -12,6 +12,12 @@ import type { SpaceId } from "@backend/lib/spaces/config";
 import { saveUpload, deleteUpload } from "@backend/lib/uploads/storage";
 import { findOrCreateClientIdentity } from "./identity";
 import {
+  clientImportIdentityKeys,
+  type ClientImportResult,
+  type ClientImportRow,
+} from "./import";
+import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
+import {
   toClientDTO,
   type ClientDTO,
   type ClientListFilters,
@@ -183,6 +189,108 @@ export async function createClient(
     },
   });
   return toClientDTO(c);
+}
+
+/**
+ * Importa clientes em massa. Pula linha se CPF/CNPJ, e-mail ou telefone
+ * (WhatsApp/`phone`) já existir no espaço — ou se repetir na própria planilha.
+ * Não atualiza cadastro existente.
+ */
+export async function importClients(
+  rows: ClientImportRow[],
+  userId?: string,
+): Promise<ClientImportResult> {
+  const space = await getActiveSpaceId();
+  let created = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+  const seenDocs = new Set<string>();
+  const seenEmails = new Set<string>();
+  const seenPhones = new Set<string>();
+
+  for (const row of rows) {
+    const keys = clientImportIdentityKeys(row.data);
+    let skipReason: string | null = null;
+
+    if (keys.docDigits) {
+      if (seenDocs.has(keys.docDigits)) {
+        skipReason = "CPF/CNPJ duplicado na planilha";
+      } else {
+        const masked = maskCpfCnpj(keys.docDigits, row.data.personType);
+        const existing = await prisma.client.findFirst({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+            cpfCnpj: masked,
+          },
+          select: { id: true },
+        });
+        if (existing) skipReason = "CPF/CNPJ já cadastrado";
+      }
+    }
+
+    if (!skipReason && keys.email) {
+      if (seenEmails.has(keys.email)) {
+        skipReason = "E-mail duplicado na planilha";
+      } else {
+        const existing = await prisma.client.findFirst({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+            email: { equals: keys.email, mode: "insensitive" },
+          },
+          select: { id: true },
+        });
+        if (existing) skipReason = "E-mail já cadastrado";
+      }
+    }
+
+    if (!skipReason && keys.phoneDigits) {
+      if (seenPhones.has(keys.phoneDigits)) {
+        skipReason = "Telefone duplicado na planilha";
+      } else {
+        const masked = maskPhone(keys.phoneDigits);
+        const existing = await prisma.client.findFirst({
+          where: {
+            tenantId: TENANT_ID,
+            space,
+            deletedAt: null,
+            OR: [
+              { whatsapp: masked },
+              { phone: masked },
+              { whatsapp: { contains: keys.phoneDigits } },
+              { phone: { contains: keys.phoneDigits } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (existing) skipReason = "Telefone já cadastrado";
+      }
+    }
+
+    if (skipReason) {
+      skipped += 1;
+      errors.push(`Linha ${row.line}: ${skipReason} — ignorada.`);
+      continue;
+    }
+
+    try {
+      await createClient(row.data, userId);
+      created += 1;
+      if (keys.docDigits) seenDocs.add(keys.docDigits);
+      if (keys.email) seenEmails.add(keys.email);
+      if (keys.phoneDigits) seenPhones.add(keys.phoneDigits);
+    } catch (err) {
+      skipped += 1;
+      const message =
+        err instanceof Error ? err.message : "Falha ao criar cliente";
+      errors.push(`Linha ${row.line}: ${message}`);
+    }
+  }
+
+  return { parsed: rows.length, created, skipped, errors };
 }
 
 export interface PublicClientInput {

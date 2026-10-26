@@ -17,6 +17,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   Patch,
@@ -44,8 +45,14 @@ import {
 } from "@backend/lib/clientes/comercial";
 import { CLIENT_COMERCIAL_SECTIONS } from "@backend/lib/clientes/comercial.types";
 import {
+  CLIENT_IMPORT_TEMPLATE,
+  CLIENT_IMPORT_TEMPLATE_FILENAME,
+  parseClientImportBuffer,
+} from "@backend/lib/clientes/import";
+import {
   createClient,
   getClient,
+  importClients,
   listClientOptions,
   listClientOptionsSearch,
   listClients,
@@ -94,6 +101,7 @@ const VALID_STATUS: ClientStatus[] = [
 // A lib valida tipo e tamanho (JPG/PNG/WEBP, máx. 5MB → 400 amigável); o teto
 // do multer só protege a memória e fica acima disso para a lib responder.
 const CASE_IMAGE_UPLOAD_LIMIT = 10 * 1024 * 1024;
+const CLIENT_IMPORT_UPLOAD_LIMIT = 2 * 1024 * 1024;
 
 const bloqueioSchema = z.object({ blocked: z.boolean() });
 
@@ -144,6 +152,63 @@ export class ClientesController {
     const parsed = createClientSchema.parse(body);
     const client = await createClient(parsed, user.id);
     return { client };
+  }
+
+  @Get("import/template")
+  @Header("Content-Type", "text/csv; charset=utf-8")
+  @Header(
+    "Content-Disposition",
+    `attachment; filename="${CLIENT_IMPORT_TEMPLATE_FILENAME}"`,
+  )
+  async modeloImportacao() {
+    await usuarioAutenticado();
+    return new StreamableFile(Buffer.from(CLIENT_IMPORT_TEMPLATE, "utf8"));
+  }
+
+  @Post("import")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: CLIENT_IMPORT_UPLOAD_LIMIT },
+    }),
+  )
+  async importar(@UploadedFile() file: ArquivoUpload | undefined) {
+    const user = await usuarioAutenticado();
+    if (!file?.buffer?.length) {
+      throw new BadRequestError(
+        "Envie um arquivo CSV, Excel (.xlsx) ou XML com os clientes.",
+      );
+    }
+    const rows = parseClientImportBuffer(
+      file.buffer,
+      file.originalname || "clientes.csv",
+    );
+    const validRows = [];
+    const errors: string[] = [];
+    for (const row of rows) {
+      const parsed = createClientSchema.safeParse(row.data);
+      if (parsed.success) {
+        validRows.push({ line: row.line, data: parsed.data });
+      } else {
+        errors.push(
+          `Linha ${row.line}: ${parsed.error.issues
+            .map((issue) => issue.message)
+            .join(", ")}`,
+        );
+      }
+    }
+    if (validRows.length === 0) {
+      throw new BadRequestError(
+        errors[0] ?? "Nenhum cliente válido encontrado na planilha.",
+      );
+    }
+    const result = await importClients(validRows, user.id);
+    return {
+      result: {
+        ...result,
+        skipped: result.skipped + errors.length,
+        errors: [...errors, ...result.errors],
+      },
+    };
   }
 
   // ── Cliente por id (sub-recursos de um segmento) ───────────────────

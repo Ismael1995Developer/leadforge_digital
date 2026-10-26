@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templates.module";
+import { MarcaModule } from "./marca/marca.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { TemplatesModule } from "./templates/templates.module";
 import { AuthGuard } from "./platform/auth.guard";
@@ -21,7 +22,12 @@ import { HttpErrorFilter } from "./platform/http-error.filter";
 import { requestContextMiddleware } from "./platform/request-context.middleware";
 
 @Module({
-  imports: [NotificacoesModule, ChecklistTemplatesModule, TemplatesModule],
+  imports: [
+    NotificacoesModule,
+    ChecklistTemplatesModule,
+    TemplatesModule,
+    MarcaModule,
+  ],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -29,7 +29,11 @@ vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
 
 import { prisma } from "@backend/lib/prisma";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
-import { dayKeyInZone } from "@backend/lib/usuarios/classify-hours";
+import {
+  dayKeyInZone,
+  zonedDate,
+  zonedTimeToUtc,
+} from "@backend/lib/usuarios/classify-hours";
 import { DEFAULT_TIMEZONE } from "@backend/lib/usuarios/schedule";
 import { getJornada } from "./repository";
 
@@ -524,15 +528,27 @@ describe("getJornada — meta semanal (Fase 9.2)", () => {
     const user = await createTestUser("Colaboradora com Meta");
     await createScheduleWithTarget(user.id, SPACE, 44 * 60);
 
-    const startedAt = new Date(Date.now() - 30 * 60 * 1000);
-    const endedAt = new Date(Date.now() - 29 * 60 * 1000); // 60s
+    // Âncora no meio do dia LOCAL (12:00 BRT), não em "agora − 30min":
+    // perto da virada UTC/BRT o instante relativo cruzava o dia (e, em
+    // casos raros, a borda da semana) e o CI #464 falhou com
+    // workedWeekMinutes === 0. Meio-dia local fica sempre no dia e na
+    // semana corrente do fuso da WorkSchedule.
+    const { year, month, day } = zonedDate(new Date(), DEFAULT_TIMEZONE);
+    const startedAt = zonedTimeToUtc(
+      year,
+      month,
+      day,
+      12 * 60,
+      DEFAULT_TIMEZONE,
+    );
+    const endedAt = new Date(startedAt.getTime() + 5 * 60 * 1000); // 5 min
     await prisma.taskTimeEntry.create({
       data: {
         tenantId: TENANT_ID,
         space: SPACE,
         taskId: task.id,
         executor: "HUMAN",
-        seconds: 60,
+        seconds: 5 * 60,
         startedAt,
         endedAt,
         performedById: user.id,
@@ -541,19 +557,10 @@ describe("getJornada — meta semanal (Fase 9.2)", () => {
     });
 
     const today = todayStr();
-    // `startedAt` é "agora - 30min": perto da virada BRT (00h-00h29), isso é
-    // ONTEM local, não hoje — pedir só [hoje,hoje] faria o corte por dia de
-    // `inRangeEntries` descartar a entry (ela não sumiria de
-    // `weeklyTargetMinutes`/`workedWeekMinutes`, que somam a SEMANA inteira
-    // via `getWeeklyTargetProgressBatch`, mas sumiria de `byUser`, que só
-    // lista quem tem entry DENTRO do período pedido). Âncora o `from` no dia
-    // real da entry (== hoje, exceto nesses ~30min após meia-noite) — mesma
-    // lógica de `todayStrIn` no topo do arquivo, aplicada aqui.
-    const entryDay = dayKeyInZone(startedAt, DEFAULT_TIMEZONE);
-    const result = await getJornada(entryDay, today, user.id);
+    const result = await getJornada(today, today, user.id);
 
     expect(result.weeklyTargetMinutes).toBe(2640);
-    expect(result.workedWeekMinutes).toBeGreaterThanOrEqual(1);
+    expect(result.workedWeekMinutes).toBeGreaterThanOrEqual(5);
     expect(result.remainingMinutes).toBe(2640 - result.workedWeekMinutes);
     expect(result.completionPercent).toBe(
       Math.round((result.workedWeekMinutes / 2640) * 100),

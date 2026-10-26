@@ -13,8 +13,10 @@ on:
   workflow_dispatch:
   push:
     branches: ["main"]
-  pull_request:
-    branches: ["main"]
+  # Sem `pull_request`: o comentário do topo é a regra — `make check` local
+  # barra o merge; este workflow confirma uma vez em main. Rodar de novo no
+  # PR dobrava minutos de Actions e foi o que esgotou o teto de billing
+  # (jobs #468/#469 nem subiram: "spending limit needs to be increased").
 
 # Cancela execução antiga da mesma branch quando chega um push novo.
 concurrency:

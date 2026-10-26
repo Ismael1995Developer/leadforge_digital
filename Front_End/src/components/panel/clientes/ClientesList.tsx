@@ -9,6 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
+  Download,
+  UploadCloud,
+  Loader2,
 } from "lucide-react";
 import { Modal } from "@frontend/components/panel/Modal";
 import { ClienteForm } from "./ClienteForm";
@@ -40,6 +43,10 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
   const [status, setStatus] = useState<ClientStatus | "">("");
   const [page, setPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const fetchClients = useCallback(async () => {
     if (firstLoad.current) {
@@ -82,23 +89,100 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
     { label: CLIENT_STATUS_LABELS.PAUSED, value: stats.paused, key: "paused" },
   ];
 
+  const downloadTemplate = () => {
+    window.location.assign("/api/painel/clientes/import/template");
+  };
+
+  const importSheet = async (file: File) => {
+    setImporting(true);
+    setImportMessage(null);
+    setImportError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/painel/clientes/import", {
+        method: "POST",
+        body: form,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Falha ao importar planilha");
+      const result = json.result;
+      setImportMessage(
+        `Importados: ${result.created} novo(s), ${result.skipped} ignorado(s) (duplicidade ou inválidos).`,
+      );
+      if (result.errors?.length) {
+        setImportError(result.errors.slice(0, 3).join(" | "));
+      }
+      await fetchClients();
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : "Falha ao importar planilha",
+      );
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = "";
+    }
+  };
+
   return (
     <PanelPage>
       {/* Cabeçalho */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <Users className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">Clientes</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          Novo cliente
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={downloadTemplate}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <Download className="h-4 w-4" />
+            Baixar modelo
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            disabled={importing}
+            className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white disabled:opacity-50"
+          >
+            {importing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <UploadCloud className="h-4 w-4" />
+            )}
+            {importing ? "Importando..." : "Importar planilha"}
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".csv,.xlsx,.xls,.xml,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/xml,text/xml"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void importSheet(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            Novo cliente
+          </button>
+        </div>
       </div>
+
+      {(importMessage || importError) && (
+        <div className="mb-4 space-y-1 text-sm">
+          {importMessage && (
+            <p className="text-emerald-300/90">{importMessage}</p>
+          )}
+          {importError && <p className="text-orange-300/90">{importError}</p>}
+        </div>
+      )}
 
       {/* Stats */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-5">

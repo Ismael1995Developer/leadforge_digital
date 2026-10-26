@@ -1,8 +1,8 @@
 # Plano de execução — migração arquitetural LeadForge
 
 **Última atualização:** 2026-10-26  
-**Branch:** `feat/pr-8-1-nest-onboarding`  
-**Próximo:** PR 8.1 onboarding → depois crm, clientes, propostas…
+**Branch:** `feat/pr-8-2-nest-modelos-contrato`  
+**Próximo após 8.2:** crm → clientes → propostas → contratos…
 
 ## Concluído (merged)
 
@@ -14,14 +14,15 @@
 | CI | corta PR duplicado + flake meta semanal | 470 |
 | — | timers ativos no espaço inteiro | 474 |
 | — | ticket IN_QUEUE / Em atendimento no Play | 475 |
+| 8.1 | onboarding | 476 |
 
 ## Em curso
 
-8.1 onboarding (menor superfície da Fase 8)
+8.2 modelos-contrato (baixo risco; crm em seguida)
 
 ## Pendente (ordem)
 
-Fase 8: onboarding → crm → clientes → propostas → contratos → planejamentos → projetos → precifica…  
+Fase 8: modelos-contrato → crm → clientes → propostas → contratos → planejamentos → projetos → precifica…  
 Fase 9: financeiro, pagamentos, whatsapp, tickets, prospect, webhooks/crons  
 Fase W: Website Astro (após 9)  
 Fase 10: Docker/CI Nest  
@@ -30,6 +31,6 @@ Validação final
 
 ## Retomada
 
-Último merge Nest: #473 (observabilidade). Fase 7 fechada.  
+Último merge Nest: #476 (onboarding).  
 Desvio: `API_NEST_URL` + `API_NEST_PREFIXOS`. Sem deploy automático.  
-CI GitHub Actions: billing/spending limit pode bloquear runners — gate local com `make check`.
+CI/CD GitHub: billing/spending limit pode bloquear runners — gate local.

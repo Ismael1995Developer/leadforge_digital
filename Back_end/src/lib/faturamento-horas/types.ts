@@ -61,9 +61,9 @@ export type ExclusionReason =
   /** Chamado ainda sem decisão de faturamento (billingKind = PENDING). */
   | "TICKET_UNDECIDED"
   /**
-   * Chamado faturável que ainda não foi encerrado (OPEN, IN_PROGRESS,
-   * WAITING, RESOLVED): só `CLOSED` + faturável gera cobrança, e a
-   * competência é o mês do encerramento. Visível, nunca some.
+   * Chamado faturável que ainda não foi encerrado (OPEN, IN_QUEUE,
+   * IN_PROGRESS, WAITING, RESOLVED): só `CLOSED` + faturável gera cobrança,
+   * e a competência é o mês do encerramento. Visível, nunca some.
    */
   | "TICKET_NOT_CLOSED"
   /**

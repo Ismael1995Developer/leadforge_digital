@@ -888,7 +888,9 @@ export async function convertTicketToProject(input: {
     const claimed = await tx.ticket.updateMany({
       where: {
         id: ticket.id,
-        status: { in: ["OPEN", "IN_PROGRESS", "WAITING", "RESOLVED"] },
+        status: {
+          in: ["OPEN", "IN_QUEUE", "IN_PROGRESS", "WAITING", "RESOLVED"],
+        },
       },
       data: {
         status: "CLOSED",

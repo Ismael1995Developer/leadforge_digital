@@ -398,6 +398,7 @@ describe("entrada na fila pela triagem", () => {
     expect(decisao.outcome).toBe("APPLIED");
     const row = await lerChamado(ticket.id);
     expect(row.triageState).toBe("APPROVED");
+    expect(row.status).toBe("IN_QUEUE");
     expect(row.queueEnteredAt?.getTime()).toBe(row.clientDecisionAt?.getTime());
   });
 

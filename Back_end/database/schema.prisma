@@ -4016,8 +4016,9 @@ enum TicketApprovalSupersededReason {
 }
 
 enum TicketStatus {
-  OPEN // aberto, aguardando triagem
-  IN_PROGRESS // em atendimento
+  OPEN // aberto — pré-liberação (triagem pendente ou aguardando aprovação)
+  IN_QUEUE // em andamento — execução liberada (READY/APPROVED), ainda sem atendimento
+  IN_PROGRESS // em atendimento — cronômetro HUMAN já rodou
   WAITING // aguardando solicitante/terceiro
   RESOLVED // resolvido (aguardando confirmação/fechamento)
   CLOSED // fechado

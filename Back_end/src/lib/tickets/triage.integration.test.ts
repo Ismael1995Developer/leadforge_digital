@@ -250,6 +250,7 @@ describe("valor/hora — sem configuração, triagem faturável não conclui", (
     });
 
     expect(r.ticket.triageState).toBe("READY");
+    expect(r.ticket.status).toBe("IN_QUEUE");
     expect(r.ticket.hourlyRateCentsSnapshot).toBeNull();
     expect(r.ticket.estimatedAmountCents).toBeNull();
   });
@@ -524,6 +525,7 @@ describe("decisão de aprovação", () => {
     });
 
     expect(r.ticket.triageState).toBe("AWAITING_CLIENT_APPROVAL");
+    expect(r.ticket.status).toBe("OPEN");
     expect(r.ticket.requiresClientApproval).toBe(true);
     expect(r.approvalToken).toBeTruthy();
     expect(r.ticket.exposureLimitCentsSnapshot).toBe(10000);
@@ -541,6 +543,7 @@ describe("decisão de aprovação", () => {
     });
 
     expect(r.ticket.triageState).toBe("READY");
+    expect(r.ticket.status).toBe("IN_QUEUE");
     expect(r.approvalToken).toBeNull();
   });
 
@@ -836,7 +839,8 @@ describe("bloqueio de execução da Task do chamado", () => {
       decision: "APPROVED",
     });
 
-    // Aprovar só remove o bloqueio: nem timer aberto, nem status mudado.
+    // Aprovar libera execução e promove o chamado para Em andamento — sem
+    // abrir timer nem mover a Task sozinha.
     await expect(
       prisma.taskActiveSession.count({
         where: { taskId: ticket.taskId as string },
@@ -846,6 +850,10 @@ describe("bloqueio de execução da Task do chamado", () => {
       where: { id: ticket.taskId as string },
     });
     expect(task.status).toBe(getSpace(SPACE).board.defaultStatus);
+    const approved = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(approved.status).toBe("IN_QUEUE");
 
     const session = await startTimerSession(
       ticket.taskId as string,
@@ -854,6 +862,10 @@ describe("bloqueio de execução da Task do chamado", () => {
       SPACE,
     );
     expect(session.taskId).toBe(ticket.taskId);
+    const afterPlay = await prisma.ticket.findUniqueOrThrow({
+      where: { id: ticket.id },
+    });
+    expect(afterPlay.status).toBe("IN_PROGRESS");
   });
 
   it("Task COMUM (sem chamado) nunca é afetada", async () => {

@@ -40,7 +40,7 @@ import {
 } from "./queue-entry";
 import { betaReserveForProject, toTicketDTO } from "./repository";
 import { findProjectsAcceptingCorrection } from "./portal-projects";
-import type { TicketDTO } from "./types";
+import { patchStatusWhenExecutionReleased, type TicketDTO } from "./types";
 
 export interface EligibleProjectDTO {
   id: string;
@@ -299,9 +299,14 @@ export async function decideTicketProjectLink(
       // solicitante respondeu nesse meio-tempo, a resposta é preservada.
       // Recusa NÃO vira READY — `triageState` é o registro do que ele
       // respondeu; quem deixa de travar é a regra de execução.
+      const statusPatch = patchStatusWhenExecutionReleased(ticket.status);
       await tx.ticket.updateMany({
         where: { id: ticket.id, triageState: "AWAITING_CLIENT_APPROVAL" },
-        data: { triageState: "READY", requiresClientApproval: false },
+        data: {
+          triageState: "READY",
+          requiresClientApproval: false,
+          ...(statusPatch ?? {}),
+        },
       });
     }
 

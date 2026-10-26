@@ -22,6 +22,7 @@ import { MarcaModule } from "./marca/marca.module";
 import { MeuDiaModule } from "./meu-dia/meu-dia.module";
 import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
+import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
 import { PapeisModule } from "./papeis/papeis.module";
 import { ReunioesModule } from "./reunioes/reunioes.module";
 import { TarefasModule } from "./tarefas/tarefas.module";
@@ -47,6 +48,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     JornadaModule,
     MeuDiaModule,
     TarefasModule,
+    ObservabilidadeModule,
   ],
   controllers: [HealthController],
   providers: [

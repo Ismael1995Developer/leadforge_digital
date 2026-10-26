@@ -23,9 +23,9 @@ beforeEach(() => {
 });
 
 describe("GET /api/painel/tarefas/timers/ativos", () => {
-  it("consulta as sessões do usuário autenticado (nunca um id vindo de fora)", async () => {
+  it("lista sessões do espaço (sem filtrar por userId do cliente)", async () => {
     await GET();
-    expect(listMock).toHaveBeenCalledWith("user-1");
+    expect(listMock).toHaveBeenCalledWith();
   });
 
   it("devolve a lista de sessões no envelope esperado", async () => {
@@ -36,6 +36,8 @@ describe("GET /api/painel/tarefas/timers/ativos", () => {
         executor: "HUMAN",
         startedAt: "2026-08-19T12:00:00.000Z",
         baseSeconds: 30,
+        userId: "user-2",
+        userName: "Colega",
       },
     ]);
 
@@ -44,6 +46,7 @@ describe("GET /api/painel/tarefas/timers/ativos", () => {
 
     expect(body.sessions).toHaveLength(1);
     expect(body.sessions[0].taskId).toBe("task-1");
+    expect(body.sessions[0].userId).toBe("user-2");
   });
 
   it("sem sessão autenticada → erro tratado, não chama o repositório", async () => {

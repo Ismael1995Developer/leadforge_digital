@@ -35,7 +35,7 @@ export default async function PanelLayout({
   const spaceOptions = SPACE_OPTIONS.filter((o) => allowedIds.includes(o.id));
 
   return (
-    <TaskTimerProvider schedule={schedule}>
+    <TaskTimerProvider schedule={schedule} currentUserId={user.id}>
       <WhatsAppProvider
         isAdmin={isAdmin}
         currentUserId={user.id}

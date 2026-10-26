@@ -240,6 +240,9 @@ export interface ActiveTimerSessionDTO {
   /** ISO 8601 — sempre o relógio do servidor no Start. */
   startedAt: string;
   baseSeconds: number;
+  /** Quem abriu a sessão (humano ou quem disparou IA/sistema). */
+  userId: string;
+  userName: string;
 }
 
 /** Item de checklist (persistido em Task.checklist como JSON). */

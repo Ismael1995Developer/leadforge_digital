@@ -198,10 +198,13 @@ describe("Nest precifica — validação Zod (mesmo formato do Next)", () => {
 
   it("POST /simular inválido (autenticado) → 400", async () => {
     const { cookie } = await pessoa({ owner: false });
+    // `{}` passa no Zod (todos os campos são opcionais) e cai na regra de
+    // negócio "sem custo/hora" — não é o contrato de validação. Mandamos um
+    // enum inválido para forçar o 400 de parse.
     const r = await request(app.getHttpServer())
       .post(`${BASE}/simular`)
       .set("Cookie", cookie)
-      .send({});
+      .send({ selectedTier: "invalido" });
     expect(r.status).toBe(400);
     expect(r.body.error).toBe("Dados inválidos.");
   });

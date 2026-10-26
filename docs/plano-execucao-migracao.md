@@ -3,25 +3,36 @@
 Roteiro vivo entre sessões.
 
 **Última atualização:** 2026-10-25  
-**Branch ativa:** `feat/pr-6-4-nest-logos-clientes`  
-**Fase em curso:** PR 6.4 — logos-clientes Nest (fecha Fase 6)  
-**Próximo passo após merge:** Fase 7 — primeiro domínio operacional (`tarefas` ou `meu-dia`)
+**Branch ativa:** `feat/pr-7-1-nest-papeis`  
+**Fase em curso:** PR 7.1 — papeis Nest (início Fase 7)  
+**Próximo após 7.1:** `equipe` → `arquivos` → `acessos` → `monitoramento` → `reunioes` → `jornada`/`meu-dia` → `tarefas`
 
-## Status
+## Concluído
 
-| Item | Status |
+| PR | Merge |
 | --- | --- |
-| 5.1 Notificações (#459) | Concluída |
-| 6.1 checklist-templates (#460) | Concluída |
-| 6.2 templates (#461) | Concluída |
-| 6.3 marca (#462) | Concluída |
-| 6.4 logos-clientes | Em validação |
-| 7 Operacional | Pendente |
+| 5.1 Notificações | #459 |
+| 6.1 checklist-templates | #460 |
+| 6.2 templates | #461 |
+| 6.3 marca | #462 |
+| 6.4 logos-clientes | #463 (fecha Fase 6) |
+
+## Em curso / pendente
+
+| Fase | Status |
+| --- | --- |
+| 7.1 papeis | Em validação |
+| 7 restante | Pendente |
 | 8 Comercial | Pendente |
 | 9 Alto risco | Pendente |
-| W Astro / 10 Infra / 11 Remoção | Pendente |
+| W Astro | Pendente (após Fase 9) |
+| 10 Infra Docker/CI Nest | Pendente |
+| 11 Remoção rotas Next reserva | Pendente |
+| Validação final | Pendente |
 
 ## Retomada
 
-Último merge de Fase 6: #462 (`marca`). Commit local 6.4 em andamento.
-Desvio Nest (opt-in): somar prefixos em `API_NEST_PREFIXOS` separados por vírgula.
+1. Merge # de 7.1 quando CI verde.
+2. Continuar Fase 7 um domínio por PR (ordem acima).
+3. Não iniciar W/10/11 antes de Fechar 7–9.
+4. Desvio opt-in: `API_NEST_URL` + `API_NEST_PREFIXOS` (vírgula). Sem deploy automático.

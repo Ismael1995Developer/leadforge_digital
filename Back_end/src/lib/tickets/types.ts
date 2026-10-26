@@ -54,6 +54,7 @@ export const TRIAGE_STATE_LABELS: Record<TicketTriageState, string> = {
 
 export const TICKET_STATUSES: TicketStatus[] = [
   "OPEN",
+  "IN_QUEUE",
   "IN_PROGRESS",
   "WAITING",
   "RESOLVED",
@@ -63,6 +64,7 @@ export const TICKET_STATUSES: TicketStatus[] = [
 
 export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   OPEN: "Aberto",
+  IN_QUEUE: "Em andamento",
   IN_PROGRESS: "Em atendimento",
   WAITING: "Aguardando",
   // 2D: RESOLVED é "execução concluída, aguardando o solicitante"; CLOSED só
@@ -75,9 +77,27 @@ export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
 /** Status que tiram o chamado da fila ativa. */
 export const TICKET_INACTIVE_STATUSES: TicketStatus[] = ["CLOSED", "CANCELLED"];
 
+/**
+ * Quando a execução fica liberada (`READY` / `APPROVED`), o status técnico
+ * sai de Aberto para Em andamento. Não regride se já estiver em atendimento
+ * ou depois.
+ */
+export function patchStatusWhenExecutionReleased(
+  current: TicketStatus,
+): { status: "IN_QUEUE" } | null {
+  return current === "OPEN" ? { status: "IN_QUEUE" } : null;
+}
+
+/** Status técnicos que o Play HUMAN promove para Em atendimento. */
+export const TICKET_STATUSES_BEFORE_ATTENDANCE: TicketStatus[] = [
+  "OPEN",
+  "IN_QUEUE",
+];
+
 /** Classes Tailwind do "pill" de status (badge). */
 export const TICKET_STATUS_STYLES: Record<TicketStatus, string> = {
   OPEN: "bg-sky-500/15 text-sky-300",
+  IN_QUEUE: "bg-cyan-500/15 text-cyan-300",
   IN_PROGRESS: "bg-amber-500/15 text-amber-300",
   WAITING: "bg-violet-500/15 text-violet-300",
   RESOLVED: "bg-emerald-500/15 text-emerald-300",
@@ -268,7 +288,7 @@ export interface TicketListFilters {
 export interface TicketStats {
   total: number;
   open: number; // OPEN
-  active: number; // OPEN + IN_PROGRESS + WAITING
+  active: number; // OPEN + IN_QUEUE + IN_PROGRESS + WAITING
   resolved: number; // RESOLVED + CLOSED
 }
 

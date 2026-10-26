@@ -340,7 +340,11 @@ export async function getHelpdeskOverview(
     const n = g._count._all;
     tickets.created += n;
     if (g.status === "OPEN") tickets.open += n;
-    else if (g.status === "IN_PROGRESS" || g.status === "WAITING")
+    else if (
+      g.status === "IN_QUEUE" ||
+      g.status === "IN_PROGRESS" ||
+      g.status === "WAITING"
+    )
       tickets.inProgress += n;
     else if (g.status === "RESOLVED") tickets.resolved += n;
     else if (g.status === "CLOSED") tickets.closed += n;

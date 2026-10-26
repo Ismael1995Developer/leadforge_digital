@@ -90,13 +90,14 @@ import {
   requestsProjectLink,
   type BetaReserve,
 } from "./project-link";
-import type {
-  TicketCreatedDTO,
-  TicketDetailDTO,
-  TicketDTO,
-  TicketListFilters,
-  TicketStats,
-  TicketTaskSummaryDTO,
+import {
+  patchStatusWhenExecutionReleased,
+  type TicketCreatedDTO,
+  type TicketDetailDTO,
+  type TicketDTO,
+  type TicketListFilters,
+  type TicketStats,
+  type TicketTaskSummaryDTO,
 } from "./types";
 import type { PublicTicketInput, UpdateTicketInput } from "./validation";
 import {
@@ -1002,6 +1003,13 @@ export async function triageTicket(
     }
 
     const now = new Date();
+    const nextTriageState = triageOutcomeFor(need);
+    // Execução liberada na própria triagem (READY): sai de Aberto → Em
+    // andamento. AWAITING_CLIENT_APPROVAL permanece OPEN até o aval.
+    const statusPatch =
+      nextTriageState === "READY"
+        ? patchStatusWhenExecutionReleased(ticket.status)
+        : null;
     const updated = await tx.ticket.update({
       where: { id },
       data: {
@@ -1025,9 +1033,10 @@ export async function triageTicket(
         // cancela retroativamente": nada aqui é recalculado depois.
         approvalModeAtTriage: approvalMode,
         complementaryHoursRequired,
-        triageState: triageOutcomeFor(need),
+        triageState: nextTriageState,
         triagedAt: now,
         triagedById: actorId ?? null,
+        ...(statusPatch ?? {}),
         ...(input.internalNotes !== undefined
           ? { internalNotes: input.internalNotes }
           : {}),
@@ -1118,8 +1127,9 @@ export type ApplyClientDecisionResult =
  * — gravar e depois consumir — deixaria o link vivo depois de uma decisão já
  * aplicada.
  *
- * Aprovar apenas LIBERA a execução: não inicia timer nem move a Task para
- * IN_PROGRESS. Quem executa decide quando começar.
+ * Aprovar libera a execução e promove Aberto → Em andamento (`IN_QUEUE`).
+ * Não inicia timer nem move a Task para IN_PROGRESS — quem executa decide
+ * quando começar (Play do cronômetro).
  */
 export async function applyClientDecision(
   input: ApplyClientDecisionInput,
@@ -1149,6 +1159,10 @@ export async function applyClientDecision(
       return { outcome: "ALREADY_USED" };
     }
 
+    const statusPatch =
+      decisao.decision === "APPROVED"
+        ? patchStatusWhenExecutionReleased(ticket.status)
+        : null;
     const updated = await tx.ticket.update({
       where: { id: ticket.id },
       data: {
@@ -1159,6 +1173,7 @@ export async function applyClientDecision(
         decisionReason: decisao.reason,
         deferredUntil: decisao.deferredUntil,
         decidedByApproverEmail: lookup.approverEmail,
+        ...(statusPatch ?? {}),
       },
     });
 
@@ -1736,7 +1751,8 @@ export async function getTicketStats(): Promise<TicketStats> {
   const count = (s: string) =>
     rows.find((r) => r.status === s)?._count._all ?? 0;
   const open = count("OPEN");
-  const active = open + count("IN_PROGRESS") + count("WAITING");
+  const active =
+    open + count("IN_QUEUE") + count("IN_PROGRESS") + count("WAITING");
   const resolved = count("RESOLVED") + count("CLOSED");
   const total = rows.reduce((sum, r) => sum + r._count._all, 0);
   return { total, open, active, resolved };

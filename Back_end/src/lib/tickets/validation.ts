@@ -26,6 +26,7 @@ const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 const workImpactEnum = z.enum(["BLOCKED", "LIMITED", "CAN_WAIT"]);
 const statusEnum = z.enum([
   "OPEN",
+  "IN_QUEUE",
   "IN_PROGRESS",
   "WAITING",
   "RESOLVED",

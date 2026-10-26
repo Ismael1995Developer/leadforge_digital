@@ -39,6 +39,7 @@ import {
   type ScheduleSnapshot,
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn } from "@backend/lib/observability/logger";
+import { TICKET_STATUSES_BEFORE_ATTENDANCE } from "@backend/lib/tickets/types";
 import {
   maybeAdvanceProjectPlanToReview,
   acquireProjectPlanLock,
@@ -2481,7 +2482,13 @@ export async function startTimerSession(
 
   const task = await prisma.task.findFirst({
     where: { id: taskId, tenantId, space, deletedAt: null },
-    select: { id: true, trackedSeconds: true },
+    select: {
+      id: true,
+      trackedSeconds: true,
+      status: true,
+      startedAt: true,
+      ticketId: true,
+    },
   });
   if (!task) throw new NotFoundError("Tarefa não encontrada");
 
@@ -2545,6 +2552,17 @@ export async function startTimerSession(
         },
       });
 
+      // Play HUMAN = início do atendimento: tarefa → Em Andamento; chamado
+      // vinculado OPEN/IN_QUEUE → Em atendimento. IA/sistema não promovem.
+      if (executor === "HUMAN") {
+        await promoteStatusesOnHumanTimerStart(tx, {
+          task,
+          tenantId,
+          space,
+          at: startedAt,
+        });
+      }
+
       return {
         taskId,
         executor,
@@ -2555,6 +2573,50 @@ export async function startTimerSession(
     },
     { timeout: 15_000 },
   );
+}
+
+/**
+ * Play HUMAN: promove a Task para IN_PROGRESS (se ainda não estiver
+ * concluída/cancelada) e o Ticket vinculado de OPEN/IN_QUEUE para
+ * IN_PROGRESS. Idempotente — sessão já existente retorna antes desta chamada.
+ */
+async function promoteStatusesOnHumanTimerStart(
+  tx: Prisma.TransactionClient,
+  args: {
+    task: {
+      id: string;
+      status: string;
+      startedAt: Date | null;
+      ticketId: string | null;
+    };
+    tenantId: string;
+    space: SpaceId;
+    at: Date;
+  },
+): Promise<void> {
+  const { task, tenantId, space, at } = args;
+  const terminal = task.status === "DONE" || task.status === "CANCELLED";
+  if (!terminal && task.status !== "IN_PROGRESS") {
+    await tx.task.update({
+      where: { id: task.id },
+      data: {
+        status: "IN_PROGRESS",
+        ...(task.startedAt ? {} : { startedAt: at }),
+      },
+    });
+  }
+
+  if (!task.ticketId) return;
+  await tx.ticket.updateMany({
+    where: {
+      id: task.ticketId,
+      tenantId,
+      space,
+      deletedAt: null,
+      status: { in: [...TICKET_STATUSES_BEFORE_ATTENDANCE] },
+    },
+    data: { status: "IN_PROGRESS" },
+  });
 }
 
 export interface StopTimerResult {

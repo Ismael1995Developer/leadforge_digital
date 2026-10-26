@@ -326,3 +326,50 @@ describe("guarda de execução — autorização financeira pendente NÃO é ign
     }
   });
 });
+
+describe("Play HUMAN promove chamado e tarefa para atendimento", () => {
+  it("READY + IN_QUEUE → ticket IN_PROGRESS e task IN_PROGRESS", async () => {
+    const user = await createTestUser();
+    const { ticket, taskId } = await createTicketWithTask({
+      triageState: "READY",
+      billingKind: "NON_BILLABLE_OTHER",
+    });
+    await prisma.ticket.update({
+      where: { id: ticket.id },
+      data: { status: "IN_QUEUE" },
+    });
+    await resetTaskState(taskId);
+
+    await startTimerSession(taskId, user.id, "HUMAN", SPACE);
+
+    const [taskRow, ticketRow] = await Promise.all([
+      prisma.task.findUniqueOrThrow({ where: { id: taskId } }),
+      prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } }),
+    ]);
+    expect(taskRow.status).toBe("IN_PROGRESS");
+    expect(taskRow.startedAt).not.toBeNull();
+    expect(ticketRow.status).toBe("IN_PROGRESS");
+  });
+
+  it("AI não promove status do ticket nem da tarefa", async () => {
+    const user = await createTestUser();
+    const { ticket, taskId } = await createTicketWithTask({
+      triageState: "READY",
+      billingKind: "NON_BILLABLE_OTHER",
+    });
+    await prisma.ticket.update({
+      where: { id: ticket.id },
+      data: { status: "IN_QUEUE" },
+    });
+    await resetTaskState(taskId);
+
+    await startTimerSession(taskId, user.id, "AI", SPACE);
+
+    const [taskRow, ticketRow] = await Promise.all([
+      prisma.task.findUniqueOrThrow({ where: { id: taskId } }),
+      prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } }),
+    ]);
+    expect(taskRow.status).toBe(DEFAULT_STATUS);
+    expect(ticketRow.status).toBe("IN_QUEUE");
+  });
+});

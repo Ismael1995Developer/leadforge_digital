@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templates.module";
+import { EquipeModule } from "./equipe/equipe.module";
 import { LogosClientesModule } from "./logos-clientes/logos-clientes.module";
 import { MarcaModule } from "./marca/marca.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
@@ -31,6 +32,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     MarcaModule,
     LogosClientesModule,
     PapeisModule,
+    EquipeModule,
   ],
   controllers: [HealthController],
   providers: [

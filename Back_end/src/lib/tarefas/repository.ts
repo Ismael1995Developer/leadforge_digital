@@ -2657,22 +2657,34 @@ export async function stopTimerSession(
 }
 
 /**
- * Sessões ativas do usuário no espaço atual — consumida na abertura/reload do
- * painel pra reconstruir o cronômetro visual sem depender de localStorage
- * (fechar a aba ou trocar de dispositivo não perde mais o timer).
+ * Sessões ativas do espaço atual (tenant+space) — dock e recuperação.
+ *
+ * Inclui HUMAN de qualquer colaborador e AI/SYSTEM/MONITORING disparados por
+ * qualquer um: o painel precisa ver o que está rodando na LeadForge, não só
+ * o timer da própria sessão. Parar HUMAN de terceiros continua proibido em
+ * `stopTimerSession`; AI/SYSTEM/MONITORING qualquer um do espaço já podia
+ * (e pode) encerrar.
  */
 export async function listActiveSessions(
-  userId: string,
   spaceOverride?: SpaceId,
 ): Promise<ActiveTimerSessionDTO[]> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   const tenantId = await getCurrentTenantId();
 
   const sessions = await prisma.taskActiveSession.findMany({
-    where: { tenantId, space, userId },
+    where: { tenantId, space },
     include: { task: { select: { title: true, trackedSeconds: true } } },
     orderBy: { startedAt: "asc" },
   });
+
+  const userIds = [...new Set(sessions.map((s) => s.userId))];
+  const users = userIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const nameById = new Map(users.map((u) => [u.id, u.name]));
 
   return sessions.map((s) => ({
     taskId: s.taskId,
@@ -2680,6 +2692,8 @@ export async function listActiveSessions(
     executor: s.executor,
     startedAt: s.startedAt.toISOString(),
     baseSeconds: s.task.trackedSeconds,
+    userId: s.userId,
+    userName: nameById.get(s.userId) ?? "Usuário",
   }));
 }
 

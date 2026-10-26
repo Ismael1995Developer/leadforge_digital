@@ -21,7 +21,7 @@ import type { WorkScheduleDTO } from "@backend/lib/usuarios/types";
  * servidor de novo), calcula a duração, vira `TaskTimeEntry` e incrementa
  * `Task.trackedSeconds` — tudo numa transação. Fechar a aba, recarregar ou
  * trocar de dispositivo não apaga mais o timer em andamento: na montagem,
- * este provider busca as sessões ativas do usuário e reconstrói o estado.
+ * este provider busca as sessões ativas do espaço e reconstrói o estado.
  *
  * Várias atividades ainda podem rodar ao mesmo tempo (você + IA + sistema),
  * uma por tarefa — só `executor: HUMAN` é exclusivo por usuário (o backend
@@ -41,6 +41,8 @@ interface ActiveTimer {
   startedAt: number;
   /** `Task.trackedSeconds` confirmado pelo servidor no Start/recuperação. */
   baseSeconds: number;
+  userId: string;
+  userName: string;
 }
 
 type TimerMap = Record<string, ActiveTimer>;
@@ -52,6 +54,10 @@ export interface RunningTimer {
   startedAt: number;
   /** Segundos ao vivo: base (confirmada pelo servidor) + decorrido. */
   seconds: number;
+  userId: string;
+  userName: string;
+  /** HUMAN de outra pessoa: só visualização — Stop continua proibido no backend. */
+  canStop: boolean;
 }
 
 interface TaskTimerContextValue {
@@ -106,6 +112,15 @@ interface ActiveSessionResponse {
   executor: Executor;
   startedAt: string;
   baseSeconds: number;
+  userId: string;
+  userName: string;
+}
+
+function sessionCanStop(
+  session: Pick<ActiveSessionResponse, "executor" | "userId">,
+  currentUserId: string,
+): boolean {
+  return session.executor !== "HUMAN" || session.userId === currentUserId;
 }
 
 interface StartResponse {
@@ -188,13 +203,18 @@ async function requestStop(taskId: string): Promise<StopResponse | null> {
 export function TaskTimerProvider({
   children,
   schedule = null,
+  currentUserId,
 }: {
   children: React.ReactNode;
   schedule?: WorkScheduleDTO | null;
+  /** Usuário logado — para marcar `canStop` e filtrar `stopAll`. */
+  currentUserId: string;
 }) {
   const [map, setMap] = useState<TimerMap>({});
   const [now, setNow] = useState(() => Date.now());
   const mapRef = useRef<TimerMap>({});
+  const currentUserIdRef = useRef(currentUserId);
+  currentUserIdRef.current = currentUserId;
 
   // Total acumulado conhecido por tarefa (segundos confirmados pelo
   // servidor). Mantido em memória para o tempo "somar" na hora ao
@@ -231,7 +251,7 @@ export function TaskTimerProvider({
     setMap(next);
   }, []);
 
-  // Recuperação: busca as sessões ativas do usuário no servidor assim que o
+  // Recuperação: busca as sessões ativas do espaço no servidor assim que o
   // provider monta (abrir/recarregar o painel) — fechar a aba ou trocar de
   // dispositivo não perde mais o timer, porque a fonte da verdade nunca foi
   // o browser.
@@ -248,6 +268,8 @@ export function TaskTimerProvider({
           executor: s.executor,
           startedAt: new Date(s.startedAt).getTime(),
           baseSeconds: s.baseSeconds,
+          userId: s.userId,
+          userName: s.userName,
         };
       }
       mapRef.current = next;
@@ -273,82 +295,78 @@ export function TaskTimerProvider({
     return () => clearInterval(id);
   }, [hasActive]);
 
-  // Re-sincronização periódica com o servidor: o backend pode fechar uma
-  // sessão sozinho (auto-pausa por jornada — cruzou um break ou o fim do
-  // expediente, ver runTimerAutoPauseSweep) sem avisar este cliente. Sem
-  // isso, o relógio visual continuaria contando uma sessão que já não existe
-  // mais no servidor até um F5 manual. Só roda enquanto há timer local
-  // ativo; o servidor é sempre a fonte da verdade (mesmo padrão da busca
-  // inicial acima), inclusive quando a lista vier vazia — aí é a própria
-  // reconciliação parando o relógio.
+  // Re-sincronização periódica (sempre): lista do espaço inteiro — colega/IA
+  // que inicia ou para aparece sem F5; auto-pausa no backend também some.
+  // Servidor é a fonte da verdade, inclusive lista vazia.
   //
   // `sessions === null` (falha de rede/HTTP) preserva o estado local e
-  // tenta de novo no próximo ciclo — nunca trata uma falha transitória como
-  // "nenhuma sessão ativa" (isso apagaria timers de verdade da tela mesmo
-  // rodando no servidor). Uma tarefa que estava no mapa e sumiu da resposta
-  // (auto-pausa) teve sua sessão fechada — busca o `trackedSeconds` atualizado
-  // dela pra `totalOf` não continuar mostrando o total de antes da pausa.
+  // tenta de novo no próximo ciclo. Tarefa que sumiu (auto-pausa / stop
+  // remoto) busca `trackedSeconds` atualizado pra `totalOf`.
   useEffect(() => {
-    if (!hasActive) return;
     let cancelled = false;
-    const id = setInterval(() => {
-      void (async () => {
-        const sessions = await fetchActiveSessions();
-        if (cancelled || !sessions) return;
+    const reconcile = async () => {
+      const sessions = await fetchActiveSessions();
+      if (cancelled || !sessions) return;
 
-        const previousTaskIds = Object.keys(mapRef.current);
-        const next: TimerMap = {};
-        for (const s of sessions) {
-          next[s.taskId] = {
-            taskId: s.taskId,
-            title: s.taskTitle,
-            executor: s.executor,
-            startedAt: new Date(s.startedAt).getTime(),
-            baseSeconds: s.baseSeconds,
-          };
-        }
-        sync(next);
+      const previousTaskIds = Object.keys(mapRef.current);
+      const next: TimerMap = {};
+      for (const s of sessions) {
+        next[s.taskId] = {
+          taskId: s.taskId,
+          title: s.taskTitle,
+          executor: s.executor,
+          startedAt: new Date(s.startedAt).getTime(),
+          baseSeconds: s.baseSeconds,
+          userId: s.userId,
+          userName: s.userName,
+        };
+      }
+      sync(next);
 
-        const nextTotals = { ...totalsRef.current };
-        let totalsChanged = false;
-        for (const s of sessions) {
-          nextTotals[s.taskId] = s.baseSeconds;
-          totalsChanged = true;
-        }
+      const nextTotals = { ...totalsRef.current };
+      let totalsChanged = false;
+      for (const s of sessions) {
+        nextTotals[s.taskId] = s.baseSeconds;
+        totalsChanged = true;
+      }
 
-        const closedElsewhere = previousTaskIds.filter((id) => !next[id]);
-        if (closedElsewhere.length > 0) {
-          const updated = await Promise.all(
-            closedElsewhere.map(async (taskId) => ({
-              taskId,
-              total: await fetchTaskTrackedSeconds(taskId),
-            })),
-          );
-          if (!cancelled) {
-            for (const u of updated) {
-              if (u.total != null) {
-                nextTotals[u.taskId] = u.total;
-                totalsChanged = true;
-              }
+      const closedElsewhere = previousTaskIds.filter((id) => !next[id]);
+      if (closedElsewhere.length > 0) {
+        const updated = await Promise.all(
+          closedElsewhere.map(async (taskId) => ({
+            taskId,
+            total: await fetchTaskTrackedSeconds(taskId),
+          })),
+        );
+        if (!cancelled) {
+          for (const u of updated) {
+            if (u.total != null) {
+              nextTotals[u.taskId] = u.total;
+              totalsChanged = true;
             }
           }
         }
+      }
 
-        if (totalsChanged && !cancelled) {
-          totalsRef.current = nextTotals;
-          setTotals(nextTotals);
-        }
-      })();
+      if (totalsChanged && !cancelled) {
+        totalsRef.current = nextTotals;
+        setTotals(nextTotals);
+      }
+    };
+    const id = setInterval(() => {
+      void reconcile();
     }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [hasActive, sync]);
+  }, [sync]);
 
   const stop = useCallback(
     async (taskId: string): Promise<void> => {
-      if (!mapRef.current[taskId]) return;
+      const active = mapRef.current[taskId];
+      if (!active) return;
+      if (!sessionCanStop(active, currentUserIdRef.current)) return;
       const next = { ...mapRef.current };
       delete next[taskId];
       sync(next);
@@ -359,11 +377,15 @@ export function TaskTimerProvider({
   );
 
   const stopAll = useCallback(async (): Promise<void> => {
-    const taskIds = Object.keys(mapRef.current);
-    if (taskIds.length === 0) return;
-    sync({});
+    const mine = Object.values(mapRef.current).filter((t) =>
+      sessionCanStop(t, currentUserIdRef.current),
+    );
+    if (mine.length === 0) return;
+    const next = { ...mapRef.current };
+    for (const t of mine) delete next[t.taskId];
+    sync(next);
     const results = await Promise.all(
-      taskIds.map(async (taskId) => {
+      mine.map(async ({ taskId }) => {
         const res = await requestStop(taskId);
         return res ? { taskId, total: res.trackedSeconds } : null;
       }),
@@ -396,6 +418,8 @@ export function TaskTimerProvider({
           executor: res.executor,
           startedAt: new Date(res.startedAt).getTime(),
           baseSeconds: res.baseSeconds,
+          userId: currentUserIdRef.current,
+          userName: "Você",
         };
         sync(next);
         setTotal(taskId, res.baseSeconds);
@@ -424,9 +448,12 @@ export function TaskTimerProvider({
         executor: t.executor,
         startedAt: t.startedAt,
         seconds: t.baseSeconds + Math.floor((now - t.startedAt) / 1000),
+        userId: t.userId,
+        userName: t.userName,
+        canStop: sessionCanStop(t, currentUserId),
       }))
       .sort((a, b) => b.startedAt - a.startedAt);
-  }, [map, now]);
+  }, [map, now, currentUserId]);
 
   const isRunning = useCallback(
     (taskId: string) => Boolean(map[taskId]),

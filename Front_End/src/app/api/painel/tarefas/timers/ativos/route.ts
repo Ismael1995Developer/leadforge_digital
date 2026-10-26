@@ -8,14 +8,14 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/painel/tarefas/timers/ativos — sessões de cronômetro ativas do
- * usuário logado no espaço atual. Consumida na abertura/reload do painel pra
- * reconstruir o cronômetro visual (fechar a aba ou trocar de dispositivo não
- * perde mais o timer em andamento).
+ * espaço atual (qualquer colaborador + IA/sistema). Consumida no dock e na
+ * recuperação ao abrir/recarregar o painel. HUMAN de terceiros aparece, mas
+ * só o dono encerra (regra em `stopTimerSession`).
  */
 export async function GET() {
   try {
-    const user = await requireAuth();
-    const sessions = await listActiveSessions(user.id);
+    await requireAuth();
+    const sessions = await listActiveSessions();
     return NextResponse.json({ sessions });
   } catch (error) {
     return handleApiError(error);

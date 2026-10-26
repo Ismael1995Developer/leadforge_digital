@@ -126,8 +126,8 @@ export class TarefasController {
 
   @Get("timers/ativos")
   async timersAtivos() {
-    const user = await this.usuarioAutenticado();
-    return { sessions: await listActiveSessions(user.id) };
+    await this.usuarioAutenticado();
+    return { sessions: await listActiveSessions() };
   }
 
   @Post(":id/timer/start")

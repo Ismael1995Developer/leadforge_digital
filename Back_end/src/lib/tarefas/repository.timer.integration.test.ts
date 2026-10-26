@@ -383,7 +383,7 @@ describe("listActiveSessions — recuperação ao abrir/recarregar (Fase 8.2)", 
     const task = await createTestTask(SPACE, "Tarefa recuperável");
     await startTimerSession(task.id, user.id, "AI", SPACE);
 
-    const sessions = await listActiveSessions(user.id, SPACE);
+    const sessions = await listActiveSessions(SPACE);
 
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toMatchObject({
@@ -391,18 +391,27 @@ describe("listActiveSessions — recuperação ao abrir/recarregar (Fase 8.2)", 
       taskTitle: "Tarefa recuperável",
       executor: "AI",
       baseSeconds: 0,
+      userId: user.id,
     });
     expect(typeof sessions[0].startedAt).toBe("string");
+    expect(sessions[0].userName).toBeTruthy();
   });
 
-  it("só devolve sessões do usuário — não vaza timer de outro colaborador", async () => {
+  it("devolve timers de qualquer colaborador (e IA) no mesmo espaço", async () => {
     const userA = await createTestUser();
     const userB = await createTestUser();
     const taskA = await createTestTask();
+    const taskB = await createTestTask();
     await startTimerSession(taskA.id, userA.id, "HUMAN", SPACE);
+    await startTimerSession(taskB.id, userB.id, "AI", SPACE);
 
-    const sessionsB = await listActiveSessions(userB.id, SPACE);
-    expect(sessionsB).toHaveLength(0);
+    const sessions = await listActiveSessions(SPACE);
+    expect(sessions).toHaveLength(2);
+    expect(sessions.map((s) => s.taskId).sort()).toEqual(
+      [taskA.id, taskB.id].sort(),
+    );
+    expect(sessions.find((s) => s.taskId === taskA.id)?.userId).toBe(userA.id);
+    expect(sessions.find((s) => s.taskId === taskB.id)?.executor).toBe("AI");
   });
 
   it("7c. só devolve sessões do Space consultado", async () => {
@@ -410,7 +419,7 @@ describe("listActiveSessions — recuperação ao abrir/recarregar (Fase 8.2)", 
     const task = await createTestTask(SPACE);
     await startTimerSession(task.id, user.id, "HUMAN", SPACE);
 
-    const otherSpaceSessions = await listActiveSessions(user.id, OTHER_SPACE);
+    const otherSpaceSessions = await listActiveSessions(OTHER_SPACE);
     expect(otherSpaceSessions).toHaveLength(0);
   });
 });

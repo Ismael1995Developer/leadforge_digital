@@ -13,9 +13,9 @@ import { fmtClock } from "@backend/lib/tarefas/time";
 import { EXECUTOR_META } from "./executors";
 
 /**
- * Dock flutuante com TODOS os cronômetros em andamento — visível em qualquer
- * tela do painel. Como várias atividades podem rodar ao mesmo tempo (você + IA
- * + sistema), aqui dá pra acompanhar e parar cada uma sem voltar ao card.
+ * Dock flutuante com TODOS os cronômetros do espaço — seu HUMAN, de colegas
+ * e IA/sistema. HUMAN de terceiros só aparece (sem Stop); AI/SYSTEM você pode
+ * encerrar. "Parar os meus" só afeta o que `canStop` permite.
  */
 export function ActiveTimersDock() {
   const { timers, stop, stopAll, offReason } = useTaskTimer();
@@ -74,32 +74,45 @@ export function ActiveTimersDock() {
                       <p className="truncate text-xs font-medium text-white">
                         {t.title}
                       </p>
+                      <p className="truncate text-[10px] text-navy-100/50">
+                        {t.userName}
+                        {t.executor !== "HUMAN" ? ` · ${m.label}` : ""}
+                      </p>
                       <p className="font-mono text-[11px] tabular-nums text-emerald-300">
                         {fmtClock(t.seconds)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void stop(t.taskId)}
-                      className="shrink-0 rounded-md p-1.5 text-navy-100/50 transition-colors hover:bg-red-500/10 hover:text-red-300"
-                      title="Parar e salvar"
-                      aria-label="Parar cronômetro"
-                    >
-                      <Square className="h-3.5 w-3.5" />
-                    </button>
+                    {t.canStop ? (
+                      <button
+                        type="button"
+                        onClick={() => void stop(t.taskId)}
+                        className="shrink-0 rounded-md p-1.5 text-navy-100/50 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                        title="Parar e salvar"
+                        aria-label="Parar cronômetro"
+                      >
+                        <Square className="h-3.5 w-3.5" />
+                      </button>
+                    ) : (
+                      <span
+                        className="shrink-0 px-1 text-[10px] text-navy-100/35"
+                        title="Cronômetro de outro colaborador"
+                      >
+                        outro
+                      </span>
+                    )}
                   </li>
                 );
               })}
             </ul>
 
-            {timers.length > 1 && (
+            {timers.filter((t) => t.canStop).length > 1 && (
               <button
                 type="button"
                 onClick={() => void stopAll()}
                 className="flex w-full items-center justify-center gap-1.5 border-t border-white/10 px-3 py-2 text-xs font-medium text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
               >
                 <StopCircle className="h-3.5 w-3.5" />
-                Parar todos
+                Parar os meus
               </button>
             )}
           </>

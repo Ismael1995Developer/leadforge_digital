@@ -18,6 +18,7 @@ import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templa
 import { EquipeModule } from "./equipe/equipe.module";
 import { LogosClientesModule } from "./logos-clientes/logos-clientes.module";
 import { MarcaModule } from "./marca/marca.module";
+import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { PapeisModule } from "./papeis/papeis.module";
 import { TemplatesModule } from "./templates/templates.module";
@@ -37,6 +38,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     EquipeModule,
     ArquivosModule,
     AcessosModule,
+    MonitoramentoModule,
   ],
   controllers: [HealthController],
   providers: [

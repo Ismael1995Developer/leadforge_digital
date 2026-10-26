@@ -21,6 +21,7 @@ import { MarcaModule } from "./marca/marca.module";
 import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { PapeisModule } from "./papeis/papeis.module";
+import { ReunioesModule } from "./reunioes/reunioes.module";
 import { TemplatesModule } from "./templates/templates.module";
 import { AuthGuard } from "./platform/auth.guard";
 import { HealthController } from "./platform/health.controller";
@@ -39,6 +40,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     ArquivosModule,
     AcessosModule,
     MonitoramentoModule,
+    ReunioesModule,
   ],
   controllers: [HealthController],
   providers: [

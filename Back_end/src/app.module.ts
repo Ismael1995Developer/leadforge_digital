@@ -16,8 +16,10 @@ import { AcessosModule } from "./acessos/acessos.module";
 import { ArquivosModule } from "./arquivos/arquivos.module";
 import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templates.module";
 import { EquipeModule } from "./equipe/equipe.module";
+import { JornadaModule } from "./jornada/jornada.module";
 import { LogosClientesModule } from "./logos-clientes/logos-clientes.module";
 import { MarcaModule } from "./marca/marca.module";
+import { MeuDiaModule } from "./meu-dia/meu-dia.module";
 import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { PapeisModule } from "./papeis/papeis.module";
@@ -41,6 +43,8 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     AcessosModule,
     MonitoramentoModule,
     ReunioesModule,
+    JornadaModule,
+    MeuDiaModule,
   ],
   controllers: [HealthController],
   providers: [

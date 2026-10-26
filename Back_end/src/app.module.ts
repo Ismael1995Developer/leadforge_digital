@@ -20,6 +20,7 @@ import { JornadaModule } from "./jornada/jornada.module";
 import { LogosClientesModule } from "./logos-clientes/logos-clientes.module";
 import { MarcaModule } from "./marca/marca.module";
 import { MeuDiaModule } from "./meu-dia/meu-dia.module";
+import { ModelosContratoModule } from "./modelos-contrato/modelos-contrato.module";
 import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
@@ -51,6 +52,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     TarefasModule,
     ObservabilidadeModule,
     OnboardingModule,
+    ModelosContratoModule,
   ],
   controllers: [HealthController],
   providers: [

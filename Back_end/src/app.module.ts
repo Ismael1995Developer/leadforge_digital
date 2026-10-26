@@ -24,6 +24,7 @@ import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { PapeisModule } from "./papeis/papeis.module";
 import { ReunioesModule } from "./reunioes/reunioes.module";
+import { TarefasModule } from "./tarefas/tarefas.module";
 import { TemplatesModule } from "./templates/templates.module";
 import { AuthGuard } from "./platform/auth.guard";
 import { HealthController } from "./platform/health.controller";
@@ -45,6 +46,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     ReunioesModule,
     JornadaModule,
     MeuDiaModule,
+    TarefasModule,
   ],
   controllers: [HealthController],
   providers: [

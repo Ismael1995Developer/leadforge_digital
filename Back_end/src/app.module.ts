@@ -15,6 +15,9 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { AcessosModule } from "./acessos/acessos.module";
 import { ArquivosModule } from "./arquivos/arquivos.module";
 import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templates.module";
+import { ClientesModule } from "./clientes/clientes.module";
+import { ContratosModule } from "./contratos/contratos.module";
+import { CrmModule } from "./crm/crm.module";
 import { EquipeModule } from "./equipe/equipe.module";
 import { JornadaModule } from "./jornada/jornada.module";
 import { LogosClientesModule } from "./logos-clientes/logos-clientes.module";
@@ -26,6 +29,10 @@ import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
 import { OnboardingModule } from "./onboarding/onboarding.module";
 import { PapeisModule } from "./papeis/papeis.module";
+import { PlanejamentosModule } from "./planejamentos/planejamentos.module";
+import { PrecificaModule } from "./precifica/precifica.module";
+import { ProjetosModule } from "./projetos/projetos.module";
+import { PropostasModule } from "./propostas/propostas.module";
 import { ReunioesModule } from "./reunioes/reunioes.module";
 import { TarefasModule } from "./tarefas/tarefas.module";
 import { TemplatesModule } from "./templates/templates.module";
@@ -53,6 +60,13 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     ObservabilidadeModule,
     OnboardingModule,
     ModelosContratoModule,
+    ContratosModule,
+    ProjetosModule,
+    PropostasModule,
+    PrecificaModule,
+    ClientesModule,
+    CrmModule,
+    PlanejamentosModule,
   ],
   controllers: [HealthController],
   providers: [

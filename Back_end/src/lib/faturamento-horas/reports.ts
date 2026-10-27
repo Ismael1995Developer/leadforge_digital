@@ -755,6 +755,11 @@ export interface HourlyDashboardCards {
   nonBillableSeconds: number;
   /** Horas que não entram em cobrança (sem classificação, sem taxa…). */
   excludedSeconds: number;
+  /**
+   * Sessões em chamado faturável ainda aberto (`TICKET_NOT_CLOSED`) — projetado
+   * para metas de horas; nunca entra no realizado.
+   */
+  awaitingCloseSeconds: number;
   toBillAmountCents: number;
   finalizedAmountCents: number;
   billedAmountCents: number;
@@ -809,6 +814,9 @@ export async function getHourlyDashboardCards(
     billableSeconds: hours.billableSeconds,
     nonBillableSeconds: hours.nonBillableSeconds,
     excludedSeconds: hours.excludedSeconds,
+    awaitingCloseSeconds: hours.excluded
+      .filter((e) => e.reason === "TICKET_NOT_CLOSED")
+      .reduce((acc, e) => acc + e.seconds, 0),
     toBillAmountCents: finance.toBillAmountCents,
     finalizedAmountCents: finance.finalizedAmountCents,
     billedAmountCents: finance.billedAmountCents,

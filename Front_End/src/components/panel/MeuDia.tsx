@@ -27,6 +27,8 @@ import type {
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { ALL_STAGE_LABELS } from "@backend/lib/projetos/config";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import type { GoalOverviewItem } from "@backend/lib/goals/overview";
+import { GoalsToday } from "./metas/GoalsToday";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -206,10 +208,13 @@ function RadarSection({
 export function MeuDia({
   userName,
   space,
+  goals,
   embedded = false,
 }: {
   userName: string;
   space: SpaceConfig;
+  /** Metas do mês já filtradas pelo servidor. */
+  goals?: GoalOverviewItem[];
   /** Sem cabeçalho/padding de página próprio — usado dentro do Dashboard
    *  unificado, que já controla título de seção e espaçamento. */
   embedded?: boolean;
@@ -311,6 +316,11 @@ export function MeuDia({
               />
             )}
           </div>
+          {goals && goals.length > 0 && (
+            <div className="mt-4">
+              <GoalsToday goals={goals} />
+            </div>
+          )}
           {data?.radar && (
             <div className="mt-4">
               <RadarSection

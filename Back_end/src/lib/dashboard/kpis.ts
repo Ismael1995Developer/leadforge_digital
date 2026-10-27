@@ -25,6 +25,7 @@ import { endOfToday, type DashboardKpiRange } from "./dateRange";
 import { todayDateOnlyUtc } from "@backend/lib/usuarios/classify-hours";
 import { DEFAULT_TIMEZONE } from "@backend/lib/usuarios/schedule";
 import { summarizeTaskStatuses } from "@backend/lib/relatorios/calc";
+import { countProposalsFirstSentInRange } from "@backend/lib/comercial/proposals-sent";
 
 export type { DashboardRangePreset, DashboardKpiRange } from "./dateRange";
 export { resolveDashboardRange } from "./dateRange";
@@ -297,65 +298,17 @@ export async function computeProposalsSentInRange(params: {
   scopeFilter: Prisma.DealWhereInput;
 }): Promise<number> {
   const { space, range, filters, scopeFilter } = params;
-
-  // Primeiro envio de cada proposta, sem filtro de período ainda — o filtro
-  // é sobre a data do PRIMEIRO evento, nunca sobre "algum evento no período".
-  const firstSent = await prisma.commercialFlowEvent.groupBy({
-    by: ["proposalId"],
-    where: {
-      tenantId: TENANT_ID,
-      space,
-      type: "proposal.sent",
-      proposalId: { not: null },
-    },
-    _min: { createdAt: true },
-  });
-
-  const proposalIds = firstSent
-    .filter((row) => {
-      const first = row._min.createdAt;
-      return first != null && first >= range.start && first < range.end;
-    })
-    .map((row) => row.proposalId)
-    .filter((id): id is string => Boolean(id));
-
-  if (proposalIds.length === 0) return 0;
-
-  // Soft delete da proposta sempre respeitado. O dealId usado pro filtro de
-  // CRM é o ATUAL (lido da Proposal agora), não o que estava no evento — o
-  // vínculo com o CRM pode ter sido feito depois do primeiro envio.
-  const proposals = await prisma.proposal.findMany({
-    where: {
-      id: { in: proposalIds },
-      tenantId: TENANT_ID,
-      space,
-      deletedAt: null,
-    },
-    select: { id: true, dealId: true },
-  });
-
   const hasCrmFilter = Boolean(
     filters.assigneeId || filters.source || filters.pipelineId,
   );
-  if (!hasCrmFilter) return proposals.length;
-
-  // Filtro de CRM ativo: só conta proposta cujo Deal atual bate no filtro —
-  // sem deal vinculado, não há como atribuir a proposta ao vendedor/origem/
-  // pipeline pedido, então ela não entra (não ignora o filtro em silêncio).
-  const dealIds = proposals
-    .map((p) => p.dealId)
-    .filter((id): id is string => Boolean(id));
-  const matchingDeals = dealIds.length
-    ? await prisma.deal.findMany({
-        where: { id: { in: dealIds }, ...scopeFilter },
-        select: { id: true },
-      })
-    : [];
-  const matchingDealIds = new Set(matchingDeals.map((d) => d.id));
-  return proposals.filter((p) => p.dealId && matchingDealIds.has(p.dealId))
-    .length;
+  return countProposalsFirstSentInRange({
+    tenantId: TENANT_ID,
+    space,
+    start: range.start,
+    end: range.end,
+    dealWhere: hasCrmFilter ? scopeFilter : undefined,
+  });
 }
-
 export async function getCommercialDashboardKpis(
   filters: DashboardKpiFilters,
 ): Promise<DashboardCommercialKpis> {

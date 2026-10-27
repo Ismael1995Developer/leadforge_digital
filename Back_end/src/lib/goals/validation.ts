@@ -1,0 +1,88 @@
+/**
+ * Validação de borda das metas (GOALS.2). Todo corpo é `.strict()`: campo
+ * desconhecido — `tenantId`, `space`, `createdById`, `closedAt`,
+ * `realizedAtClose`… — é recusado com 400, nunca ignorado em silêncio.
+ * Tenant e espaço saem SEMPRE do servidor (`requireGoalsAdmin`).
+ */
+
+import { GoalMetric } from "@prisma/client";
+import { z } from "zod";
+
+export const GOAL_YEAR_MIN = 2000;
+export const GOAL_YEAR_MAX = 2100;
+/** Teto do `INTEGER` do Postgres (unidade-base: centavos, minutos, unidades). */
+export const GOAL_TARGET_MAX = 2_147_483_647;
+export const GOAL_REASON_MAX = 500;
+
+const year = z
+  .number({ error: "Ano precisa ser número." })
+  .int("Ano inválido.")
+  .min(GOAL_YEAR_MIN, "Ano inválido.")
+  .max(GOAL_YEAR_MAX, "Ano inválido.");
+
+const annualTarget = z
+  .number({ error: "Meta precisa ser número." })
+  .int(
+    "A meta é um inteiro na unidade da métrica (centavos, minutos, unidades).",
+  )
+  .min(0, "A meta não pode ser negativa.")
+  .max(GOAL_TARGET_MAX, "Meta grande demais.");
+
+const version = z
+  .number({ error: "Versão precisa ser número." })
+  .int("Versão inválida.")
+  .min(1, "Versão inválida.");
+
+const reason = z
+  .string({ error: "Motivo precisa ser texto." })
+  .trim()
+  .max(GOAL_REASON_MAX, `Motivo com no máximo ${GOAL_REASON_MAX} caracteres.`)
+  // Vazio depois do trim = sem motivo. `optional` por fora mantém a chave
+  // opcional no tipo de saída.
+  .transform((value) => (value ? value : undefined))
+  .optional();
+
+export const goalCreateSchema = z
+  .object({
+    year,
+    metric: z.enum(GoalMetric, { error: "Métrica inválida." }),
+    annualTarget,
+    // Só UNIFORM até a sazonalidade manual (GOALS.9).
+    distribution: z
+      .literal("UNIFORM", {
+        error: "Distribuição manual ainda não está disponível.",
+      })
+      .optional(),
+    reason,
+  })
+  .strict();
+
+/** Só a meta anual muda nesta etapa; ano, métrica e espaço nunca mudam. */
+export const goalUpdateSchema = z
+  .object({ version, annualTarget, reason })
+  .strict();
+
+export const goalArchiveSchema = z.object({ version, reason }).strict();
+
+export const goalListQuerySchema = z
+  .object({
+    year: z.coerce
+      .number()
+      .int()
+      .min(GOAL_YEAR_MIN)
+      .max(GOAL_YEAR_MAX)
+      .optional(),
+    includeArchived: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
+
+/** Prévia do progresso: só o mês a ver; a métrica vem sempre da meta gravada. */
+export const goalProgressQuerySchema = z
+  .object({
+    month: z.coerce.number().int().min(1).max(12).optional(),
+  })
+  .strict();
+
+export type GoalCreateInput = z.infer<typeof goalCreateSchema>;
+export type GoalUpdateInput = z.infer<typeof goalUpdateSchema>;
+export type GoalArchiveInput = z.infer<typeof goalArchiveSchema>;

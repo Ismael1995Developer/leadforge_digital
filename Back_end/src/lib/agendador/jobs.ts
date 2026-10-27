@@ -57,6 +57,8 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   },
   { key: "precos-recalculo", schedule: { monthly: { day: 1, at: "05:00" } } },
   { key: "fechamento-horas", schedule: { monthly: { day: 1, at: "06:00" } } },
+  // Metas (GOALS.7): congela GoalMonth do mês anterior (snapshot).
+  { key: "metas-fechamento", schedule: { monthly: { day: 1, at: "05:00" } } },
   // Apuração do custo Bolten (4D.2): depois do fechamento de horas, antes do
   // expediente; a competência anterior só fecha com o mês já virado.
   { key: "bolten-apuracao", schedule: { monthly: { day: 1, at: "07:00" } } },

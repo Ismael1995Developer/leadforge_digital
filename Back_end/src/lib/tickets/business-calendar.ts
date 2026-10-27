@@ -199,7 +199,7 @@ function toInstant(
 }
 
 /** `dateKey` deslocada em `days` dias corridos — aritmética de calendário pura (âncora em UTC só como container de y/m/d, nunca misturada com instante real). */
-function shiftDateKey(dateKey: string, days: number): string {
+export function shiftDateKey(dateKey: string, days: number): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   const shifted = new Date(Date.UTC(y, m - 1, d + days));
   return dateKeyOf(
@@ -210,7 +210,7 @@ function shiftDateKey(dateKey: string, days: number): string {
 }
 
 /** Dia da semana de uma `dateKey`, sem depender de fuso (calendário puro). */
-function weekdayOfDateKey(dateKey: string): number {
+export function weekdayOfDateKey(dateKey: string): number {
   const [y, m, d] = dateKey.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
@@ -258,6 +258,75 @@ function resolveDay(
     startMinutes: hmToMinutes(window.businessStart),
     endMinutes: hmToMinutes(window.businessEnd),
   };
+}
+
+/** O instante está dentro do expediente (janela, feriado e exceção já combinados)? */
+// ---------------------------------------------------------------------------
+// Contagem de DIAS úteis (Metas — GOALS.1, `docs/metas.md`)
+// ---------------------------------------------------------------------------
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function assertDateKey(dateKey: string): void {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  if (
+    !DATE_KEY_RE.test(dateKey) ||
+    probe.getUTCFullYear() !== y ||
+    probe.getUTCMonth() !== m - 1 ||
+    probe.getUTCDate() !== d
+  ) {
+    throw new RangeError(`Data inválida (use AAAA-MM-DD): ${dateKey}`);
+  }
+}
+
+/**
+ * O dia LOCAL `dateKey` conta como dia útil? Mesma precedência do motor
+ * (exceção > feriado nacional > regra da semana): `OPEN` abre fim de semana
+ * ou feriado, `CLOSED` fecha dia de semana. Só o DIA importa, nunca a hora.
+ * Sem nenhum dia útil configurado, todo dia conta — mesmo fallback de
+ * `addBusinessDays` (dias corridos), não uma falha.
+ */
+export function isBusinessDay(
+  dateKey: string,
+  window: BusinessWindow,
+  exceptions: readonly CalendarException[] = [],
+): boolean {
+  assertDateKey(dateKey);
+  if (window.businessDays.length === 0) return true;
+  return resolveDay(dateKey, window, indexExceptions(exceptions)).open;
+}
+
+/**
+ * Dias úteis de `fromKey` a `toKey`, os DOIS inclusivos, em ordem — chaves
+ * "AAAA-MM-DD" do calendário local da janela. Aritmética de calendário pura:
+ * não lê relógio nem fuso do processo (quem chama resolve "que dia é hoje"
+ * no fuso da empresa). Intervalo invertido devolve vazio; mais de
+ * `MAX_DAY_STEPS` dias lança `RangeError` — nunca laço sem teto.
+ */
+export function businessDayKeysBetween(
+  fromKey: string,
+  toKey: string,
+  window: BusinessWindow,
+  exceptions: readonly CalendarException[] = [],
+): string[] {
+  assertDateKey(fromKey);
+  assertDateKey(toKey);
+  if (toKey < fromKey) return [];
+  const exceptionsByDate = indexExceptions(exceptions);
+  const keys: string[] = [];
+  let cursorKey = fromKey;
+  for (let step = 0; step < MAX_DAY_STEPS; step++) {
+    const open =
+      window.businessDays.length === 0 ||
+      resolveDay(cursorKey, window, exceptionsByDate).open;
+    if (open) keys.push(cursorKey);
+    if (cursorKey === toKey) return keys;
+    cursorKey = shiftDateKey(cursorKey, 1);
+  }
+  throw new RangeError(
+    `businessDayKeysBetween: intervalo ${fromKey}..${toKey} maior que ${MAX_DAY_STEPS} dias.`,
+  );
 }
 
 /** O instante está dentro do expediente (janela, feriado e exceção já combinados)? */

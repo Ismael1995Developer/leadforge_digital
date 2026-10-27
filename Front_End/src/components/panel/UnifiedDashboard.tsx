@@ -12,6 +12,8 @@ import { FinanceDashboard } from "./financeiro/FinanceDashboard";
 import { PrecificaDashboard } from "./precifica/PrecificaDashboard";
 import { ComercialDashboardKpis } from "./dashboard/ComercialDashboardKpis";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { GoalsMonthSection } from "./metas/GoalsMonthSection";
+import { useGoalsOverview } from "./metas/useGoalsOverview";
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -38,6 +40,8 @@ export function UnifiedDashboard({
 }) {
   const { accountIds } = useWhatsApp();
   const hasWhatsApp = accountIds.includes(space.id as SpaceId);
+  // Uma requisição só alimenta o Meu Dia e a seção de metas.
+  const goals = useGoalsOverview();
 
   return (
     <PanelPage className="space-y-10">
@@ -53,8 +57,15 @@ export function UnifiedDashboard({
 
       <section>
         <SectionTitle>Resumo do dia</SectionTitle>
-        <MeuDia space={space} userName={userName} embedded />
+        <MeuDia
+          space={space}
+          userName={userName}
+          goals={goals?.goals}
+          embedded
+        />
       </section>
+
+      <GoalsMonthSection overview={goals} />
 
       {space.showCrm && (
         <section>

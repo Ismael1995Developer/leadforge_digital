@@ -71,6 +71,10 @@ export const AUDIT_TYPES = [
   // Provider Framework (lib/provedores): operador confirma/resolve a operação.
   "PROVIDER_OPERATION_CONFIRMED",
   "PROVIDER_OPERATION_RESOLVED",
+  // Metas (lib/goals): a trilha autoritativa é GoalRevision; isto é o espelho.
+  "GOAL_CREATED",
+  "GOAL_UPDATED",
+  "GOAL_ARCHIVED",
 ] as const;
 
 export type AuditType = (typeof AUDIT_TYPES)[number];
@@ -137,6 +141,9 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   PROVIDER_OPERATION_CONFIRMED: "Operação em provider confirmada",
   PROVIDER_OPERATION_RESOLVED:
     "Operação em provider com resultado incerto resolvida",
+  GOAL_CREATED: "Meta criada",
+  GOAL_UPDATED: "Meta alterada",
+  GOAL_ARCHIVED: "Meta arquivada",
 };
 
 /**
@@ -224,6 +231,8 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "recurring",
     "clientId",
   ],
+  // Sem annualTarget: meta em R$ só com canReadFinance (D8).
+  Goal: ["year", "metric", "distribution", "archivedAt", "version"],
 };
 
 /**

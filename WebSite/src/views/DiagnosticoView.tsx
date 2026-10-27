@@ -17,7 +17,6 @@ const TITLE = "Diagnóstico Digital Gratuito — Analise seu Site em Segundos";
 const DESCRIPTION =
   "Análise gratuita e instantânea da presença digital do seu site: segurança (HTTPS), velocidade, SEO, adaptação ao celular e canais de contato. Receba uma nota de 0 a 100 e o que melhorar — sem instalar nada.";
 
-
 const ANALISA = [
   {
     icon: ShieldCheck,

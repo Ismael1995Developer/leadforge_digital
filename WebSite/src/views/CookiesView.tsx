@@ -6,7 +6,6 @@ import { EMPRESA, absoluteUrl } from "@backend/lib/site";
 
 const PAGE_PATH = "/politicas/cookies";
 
-
 export function CookiesView() {
   return (
     <div className="min-h-screen bg-white dark:bg-zinc-900">

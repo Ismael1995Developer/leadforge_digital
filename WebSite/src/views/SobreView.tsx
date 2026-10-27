@@ -38,7 +38,6 @@ const PAGE_PATH = "/sobre";
 const DESCRICAO =
   "Conheça a LeadForge Digital: missão, visão e valores de quem une marketing digital, CRM e automação comercial para o crescimento de pequenas empresas.";
 
-
 /**
  * Só aponta para a organização sitewide (`organizacaoSchema`, no layout) —
  * nenhum dado institucional novo: histórico, números, clientes e prêmios

@@ -19,7 +19,16 @@ type Props = AnchorHTMLAttributes<HTMLAnchorElement> & {
 };
 
 const Link = forwardRef<HTMLAnchorElement, Props>(function Link(
-  { href, children, replace: _r, scroll: _s, prefetch: _p, locale: _l, onClick, ...rest },
+  {
+    href,
+    children,
+    replace: _r,
+    scroll: _s,
+    prefetch: _p,
+    locale: _l,
+    onClick,
+    ...rest
+  },
   ref,
 ) {
   return (

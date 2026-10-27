@@ -16,7 +16,6 @@ import {
 
 const PAGE_PATH = "/servicos/wordpress";
 
-
 const INCLUI = [
   "Site institucional, blog ou loja WooCommerce em WordPress",
   "Layout responsivo e otimização de velocidade",

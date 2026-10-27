@@ -10,7 +10,6 @@ import { EMPRESA } from "@backend/lib/site";
 
 const PAGE_PATH = "/portfolio";
 
-
 export function PortfolioView() {
   return (
     <>

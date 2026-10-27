@@ -17,7 +17,6 @@ import {
 
 const PAGE_PATH = "/servicos";
 
-
 /** Serviços com página própria — mesma lista das páginas regionais. */
 const SERVICOS = SERVICOS_COM_PAGINA;
 

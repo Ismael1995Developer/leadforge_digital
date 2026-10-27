@@ -38,6 +38,14 @@
     "Front_End/.next",
     "Back_end/gateway",
     "Back_end/workers",
+    "WebSite/src/pages",
+    "WebSite/src/layouts",
+    "WebSite/src/views",
+    "WebSite/src/shims",
+    "WebSite/src/content.config.ts",
+    "WebSite/src/env.d.ts",
+    "WebSite/dist",
+    "WebSite/.astro",
     ".worktrees",
     ".backups"
   ]

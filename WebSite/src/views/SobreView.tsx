@@ -23,9 +23,9 @@ import { Footer } from "@website/components/layout/Footer";
 import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { LeadCtaButton } from "@website/components/shared/LeadCtaButton";
-import { Container } from "@frontend/components/ui/Container";
-import { Section } from "@frontend/components/ui/Section";
-import { ScrollReveal } from "@frontend/components/ui/ScrollReveal";
+import { Container } from "@website/components/ui/Container";
+import { Section } from "@website/components/ui/Section";
+import { ScrollReveal } from "@website/components/ui/ScrollReveal";
 import {
   EMPRESA,
   SCHEMA_IDS,

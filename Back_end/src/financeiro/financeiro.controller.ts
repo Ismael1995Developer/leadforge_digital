@@ -1,0 +1,269 @@
+/**
+ * NestJS do domínio financeiro — lançamentos, pagamento, adiamento, cobrança,
+ * recorrentes e distribuição de lucro (Fase 9).
+ *
+ * Controller fino sobre `lib/financeiro/*`, `lib/cobranca`, `lib/vinculos`.
+ * Rotas Next em `api/painel/financeiro/**` ficam como reserva.
+ * `API_NEST_PREFIXOS=/api/painel/financeiro` ativa o Nest.
+ *
+ * Ordem das rotas: estáticas (`recorrentes`, `distribuicao-lucro`) ANTES de `:id`.
+ */
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
+import { z } from "zod";
+import { BadRequestError, NotFoundError } from "@backend/lib/api";
+import { assertClientNotBlocked } from "@backend/lib/clientes/blocking";
+import {
+  createInvoice,
+  generateRecurringInvoices,
+  getCashBalance,
+  getDistributableProfit,
+  getFinanceStats,
+  getInvoice,
+  getRealizedProfit,
+  listInvoices,
+  markPaid,
+  postponeInvoice,
+  recordInvoiceCreated,
+  softDeleteInvoice,
+  updateInvoice,
+} from "@backend/lib/financeiro/repository";
+import {
+  requireFinance,
+  financeScope,
+  canDeleteInvoice,
+  assertCanDeleteInvoice,
+} from "@backend/lib/financeiro/authz";
+import {
+  createInvoiceSchema,
+  payInvoiceSchema,
+  updateInvoiceSchema,
+} from "@backend/lib/financeiro/validation";
+import { sendChargeEmail, getOrCreateChargeLink } from "@backend/lib/cobranca";
+import type { InvoiceType, InvoiceStatus } from "@backend/lib/financeiro/types";
+import {
+  generatePartnerPayouts,
+  listTenantPartners,
+  type PayoutBase,
+} from "@backend/lib/vinculos/repository";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
+
+type Query_ = Record<string, unknown>;
+
+function texto(v: unknown): string | undefined {
+  return typeof v === "string" ? v : undefined;
+}
+
+const TYPES: InvoiceType[] = ["RECEIVABLE", "PAYABLE"];
+const STATUSES: InvoiceStatus[] = ["PENDING", "PAID", "CANCELLED"];
+
+const postDistSchema = z.object({
+  base: z.enum(["month", "accumulated"]).default("month"),
+});
+
+function prevMonth(): { year: number; month: number } {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
+}
+
+@Controller("api/painel/financeiro")
+export class FinanceiroController {
+  // ── Coleção ────────────────────────────────────────────────────────
+
+  @Get()
+  async listar(@Query() query: Query_) {
+    const access = await requireFinance("read", { apiKey: true });
+    const q = texto(query.q)?.trim() || undefined;
+    const typeParam = texto(query.type);
+    const type = TYPES.includes(typeParam as InvoiceType)
+      ? (typeParam as InvoiceType)
+      : undefined;
+    const statusParam = texto(query.status);
+    const status = STATUSES.includes(statusParam as InvoiceStatus)
+      ? (statusParam as InvoiceStatus)
+      : undefined;
+    const overdueOnly = texto(query.overdue) === "1";
+    const category = texto(query.category)?.trim() || undefined;
+    const monthParam = texto(query.month);
+    const month =
+      monthParam && /^(0[1-9]|1[0-2])$/.test(monthParam)
+        ? monthParam
+        : undefined;
+    const yearParam = texto(query.year);
+    const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : undefined;
+
+    const escopo = financeScope(access);
+    const [invoices, stats] = await Promise.all([
+      listInvoices({ q, type, status, category, overdueOnly }, escopo),
+      getFinanceStats({ category, month, year }, escopo),
+    ]);
+    return {
+      invoices,
+      stats,
+      canDelete: canDeleteInvoice(access),
+    };
+  }
+
+  @Post()
+  @HttpCode(201)
+  async criar(@Body() body: unknown) {
+    const access = await requireFinance("write", { apiKey: true });
+    const parsed = createInvoiceSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestError("Dados inválidos.");
+    }
+    if (parsed.data.type !== "PAYABLE") {
+      await assertClientNotBlocked(parsed.data.clientId ?? null);
+    }
+    const invoice = await createInvoice(
+      parsed.data,
+      access.user.id,
+      undefined,
+      access.tenantId,
+    );
+    await recordInvoiceCreated(invoice, {
+      id: access.user.id,
+      name: access.user.name,
+    });
+    return { invoice };
+  }
+
+  // ── Estáticas: ANTES de :id ────────────────────────────────────────
+
+  @Post("recorrentes")
+  @HttpCode(200)
+  async recorrentes() {
+    const access = await requireFinance("write");
+    const created = await generateRecurringInvoices(access.user.id);
+    return { created };
+  }
+
+  @Get("distribuicao-lucro")
+  async lerDistribuicaoLucro() {
+    const access = await requireFinance("sensitive");
+    const tenantId = access.tenantId;
+    const space = await getActiveSpaceId();
+    const { year, month } = prevMonth();
+
+    const [lucroMes, lucroAcumulado, saldoCaixa, roles] = await Promise.all([
+      getRealizedProfit({ space, month, year, tenantId }),
+      getDistributableProfit(space, tenantId),
+      getCashBalance(space, tenantId),
+      listTenantPartners(space, tenantId),
+    ]);
+
+    const socios = roles
+      .map((r) => ({
+        nome: r.user?.name ?? "Sócio",
+        percent: r.profitSharePercent ? Number(r.profitSharePercent) : 0,
+      }))
+      .filter((s) => s.percent > 0);
+
+    return { lucroMes, lucroAcumulado, saldoCaixa, socios, year, month };
+  }
+
+  @Post("distribuicao-lucro")
+  @HttpCode(200)
+  async distribuirLucro(@Body() body: unknown) {
+    const { tenantId } = await requireFinance("sensitive");
+    const space = await getActiveSpaceId();
+    const { base } = postDistSchema.parse(body ?? {});
+
+    const payoutBase: PayoutBase =
+      base === "accumulated"
+        ? { mode: "accumulated" }
+        : { mode: "month", ...prevMonth() };
+
+    const created = await generatePartnerPayouts(space, payoutBase, tenantId);
+    return { created, base };
+  }
+
+  // ── Lançamento por :id ─────────────────────────────────────────────
+
+  @Get(":id")
+  async ler(@Param("id") id: string) {
+    const access = await requireFinance("read", { apiKey: true });
+    const invoice = await getInvoice(id, financeScope(access));
+    if (!invoice) throw new NotFoundError("Lançamento não encontrado");
+    return { invoice };
+  }
+
+  @Patch(":id")
+  async atualizar(@Param("id") id: string, @Body() body: unknown) {
+    const access = await requireFinance("write", { apiKey: true });
+    const parsed = updateInvoiceSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestError("Dados inválidos.");
+    }
+    const invoice = await updateInvoice(id, parsed.data, financeScope(access), {
+      id: access.user.id,
+      name: access.user.name,
+    });
+    return { invoice };
+  }
+
+  @Delete(":id")
+  async apagar(@Param("id") id: string) {
+    const access = await requireFinance("write");
+    assertCanDeleteInvoice(access);
+    await softDeleteInvoice(id, financeScope(access), {
+      id: access.user.id,
+      name: access.user.name,
+    });
+    return { ok: true };
+  }
+
+  @Post(":id/pagar")
+  @HttpCode(200)
+  async pagar(@Param("id") id: string, @Body() body: unknown) {
+    const access = await requireFinance("write", { apiKey: true });
+    const parsed = payInvoiceSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw new BadRequestError("Dados inválidos.");
+    }
+    const invoice = await markPaid(id, financeScope(access), access.user.id, {
+      payment: parsed.data,
+      actorName: access.user.name,
+    });
+    return { invoice };
+  }
+
+  @Post(":id/adiar")
+  @HttpCode(200)
+  async adiar(@Param("id") id: string) {
+    const access = await requireFinance("write");
+    const invoice = await postponeInvoice(id, financeScope(access));
+    return { invoice };
+  }
+
+  @Post(":id/cobranca")
+  @HttpCode(200)
+  async cobranca(
+    @Param("id") id: string,
+    @Query("send") sendParam: string | undefined,
+    @Body() body: unknown,
+  ) {
+    await requireFinance("write");
+    const bodyObj = (body ?? {}) as Record<string, unknown>;
+    const linkOnly = sendParam === "0" || bodyObj.send === false;
+
+    if (linkOnly) {
+      const link = await getOrCreateChargeLink(id);
+      return { link, sent: false };
+    }
+
+    const { link, sentTo } = await sendChargeEmail(id);
+    return { link, sentTo, sent: true };
+  }
+}

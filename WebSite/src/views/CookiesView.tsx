@@ -1,7 +1,7 @@
-import { Container } from "@frontend/components/ui/Container";
+import { Container } from "@website/components/ui/Container";
 import HeaderHome from "@website/components/layout/HeaderHome";
 import { Footer } from "@website/components/layout/Footer";
-import { Section } from "@frontend/components/ui/Section";
+import { Section } from "@website/components/ui/Section";
 import { EMPRESA, absoluteUrl } from "@backend/lib/site";
 
 const PAGE_PATH = "/politicas/cookies";

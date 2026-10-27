@@ -3,8 +3,8 @@ import { Footer } from "@website/components/layout/Footer";
 import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { FaqSection } from "@website/components/shared/FaqSection";
-import { Container } from "@frontend/components/ui/Container";
-import { Section } from "@frontend/components/ui/Section";
+import { Container } from "@website/components/ui/Container";
+import { Section } from "@website/components/ui/Section";
 import { ServiceSalesTemplate } from "@website/components/templates/ServiceSalesTemplate";
 import { Contact } from "@website/components/sections/Contact";
 import {

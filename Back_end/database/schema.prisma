@@ -2303,6 +2303,93 @@ model SalesGoal {
   @@index([tenantId, space, period])
 }
 
+
+// ---------- METAS E PROJEÇÕES (GOALS.2 — docs/metas.md) ----------
+// Meta ANUAL de um indicador do espaço. As 12 metas mensais ORIGINAIS
+// ficam em GoalMonth; GoalRevision é a trilha append-only.
+enum GoalMetric {
+  REVENUE_RECEIVED
+  SALES_COUNT
+  NEW_LEADS
+  PROPOSALS_SENT
+  HOURS_BILLABLE
+  BILLABLE_VALUE
+}
+
+enum GoalDistribution {
+  UNIFORM
+  MANUAL
+}
+
+enum GoalRevisionKind {
+  CREATED
+  TARGET_CHANGED
+  DISTRIBUTION_CHANGED
+  ARCHIVED
+}
+
+model Goal {
+  id           String           @id @default(cuid())
+  // Sem @default: tenant e espaço sempre explícitos, vindos do servidor.
+  tenantId     String
+  space        String
+  year         Int
+  metric       GoalMetric
+  annualTarget Int
+  distribution GoalDistribution @default(UNIFORM)
+  // Trava otimista: toda escrita exige a versão lida e a incrementa.
+  version      Int              @default(1)
+  archivedAt   DateTime?
+  createdById  String? // soft-FK — a trilha sobrevive à exclusão do usuário
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  months    GoalMonth[]
+  revisions GoalRevision[]
+
+  // Uma meta por métrica e ano no espaço — inclusive arquivada (arquivar é
+  // definitivo para aquele ano). Nenhuma coluna nula na chave.
+  @@unique([tenantId, space, year, metric])
+  @@index([tenantId, space, archivedAt])
+}
+
+model GoalMonth {
+  id              String    @id @default(cuid())
+  goalId          String
+  month           Int // 1..12
+  weightBps       Int // Σ dos 12 = 10000
+  // META ORIGINAL do mês (Σ dos 12 = annualTarget). Mês travado (fechado ou
+  // já terminado) nunca é redistribuído.
+  target          Int
+  // Congelados no fechamento do mês (job do GOALS.7) — nulos até lá.
+  requiredTarget  Int?
+  realizedAtClose Int?
+  closedAt        DateTime?
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Restrict)
+
+  @@unique([goalId, month])
+}
+
+model GoalRevision {
+  id          String           @id @default(cuid())
+  tenantId    String
+  space       String
+  goalId      String
+  changedById String? // soft-FK
+  changedAt   DateTime         @default(now())
+  kind        GoalRevisionKind
+  // Só campos conhecidos, montados no servidor (`lib/goals/plan.ts`) — nunca
+  // o corpo da requisição.
+  changes     Json
+  reason      String?
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Restrict)
+
+  @@index([goalId, changedAt])
+  @@index([tenantId, space, changedAt])
+}
+
 // ---------- CRM: CONTATOS (LeadForge OS — CRM Fase 1) ----------
 // Pessoa de contato, separada da empresa (Client). Um Client pode ter vários
 // CrmContact; um CrmContact pode existir sem empresa vinculada (lead pessoa

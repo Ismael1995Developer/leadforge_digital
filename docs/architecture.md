@@ -422,6 +422,7 @@ até ser removida.
 
 | Domínio | Módulo | Papel |
 | --- | --- | --- |
+| **Metas** | `Back_end/src/lib/goals` | metas anuais do espaço, progresso, fechamento e funil reverso |
 | **CRM** | `Back_end/src/lib/crm` | funil de negócios (`Deal`) com pipelines e etapas configuráveis, Kanban com DnD, contatos, metas, catálogo |
 | **Propostas** | `Back_end/src/lib/propostas` | gerador de proposta com itens congelados, versionamento, link público, aceite auditado (IP/UA/versão), aprovação de margem |
 | **Contratos** | `Back_end/src/lib/contratos` | gerado a partir da proposta aceita: template + cláusulas por serviço, assinatura auditada, prazo, renovação, ativação de serviços e tarefas |

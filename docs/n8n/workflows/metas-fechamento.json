@@ -1,0 +1,64 @@
+{
+  "name": "LeadForge OS - Metas Fechamento Mensal",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 5 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "b2b2b2b2-0001-4000-8000-000000000001",
+      "name": "Agendamento mensal (dia 1, 05:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://leadforgedigital.com.br/api/cron/metas-fechamento",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-cron-secret",
+              "value": "SUBSTITUA_PELO_CRON_SECRET"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 55000
+        }
+      },
+      "id": "b2b2b2b2-0001-4000-8000-000000000002",
+      "name": "Chamar /api/cron/metas-fechamento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    }
+  ],
+  "connections": {
+    "Agendamento mensal (dia 1, 05:00)": {
+      "main": [
+        [
+          {
+            "node": "Chamar /api/cron/metas-fechamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "id": "leadforge-cron-metas-fechamento"
+}

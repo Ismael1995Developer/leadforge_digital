@@ -41,6 +41,8 @@ import type {
   RunFinanceCategory,
   RunFinanceDTO,
 } from "@backend/lib/faturamento-horas/run-finance";
+import { HoursGoalsStrip } from "@frontend/components/panel/metas/HoursGoalsStrip";
+import { useGoalsOverview } from "@frontend/components/panel/metas/useGoalsOverview";
 
 const API = "/api/painel/financeiro/faturamento-horas";
 
@@ -113,6 +115,7 @@ export function FaturamentoHorasView() {
     null,
   );
   const [clients, setClients] = useState<ClientOption[]>([]);
+  const goalsOverview = useGoalsOverview();
 
   const flash = useCallback((text: string, error = false) => {
     setMsg({ text, error });
@@ -191,6 +194,12 @@ export function FaturamentoHorasView() {
 
   return (
     <div className="space-y-5">
+      {goalsOverview && (
+        <HoursGoalsStrip
+          goals={goalsOverview.goals}
+          awaitingCloseSeconds={cards?.awaitingCloseSeconds}
+        />
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card label="Horas no mês" value={hours(cards?.totalSeconds)} />
         <Card

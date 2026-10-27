@@ -55,6 +55,8 @@ import { ActivityTemplatesSettings } from "./ActivityTemplatesSettings";
 import { CrmPipelinesSettings } from "./CrmPipelinesSettings";
 import { CrmCatalogSettings } from "./CrmCatalogSettings";
 import { CrmGoalsSettings } from "./CrmGoalsSettings";
+import { GoalsSettings } from "./metas/GoalsSettings";
+import { availableGoalMetrics } from "@backend/lib/goals/metrics-meta";
 import { ProjectTemplatesSettings } from "./ProjectTemplatesSettings";
 import { EmailTesteSettings } from "./EmailTesteSettings";
 import { EmailsSettings } from "./EmailsSettings";
@@ -294,6 +296,16 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
         "Meta de receita e/ou negócios ganhos por mês — do time inteiro ou por vendedor. Acompanhamento em CRM › Visão geral.",
       visible: space.showCrm,
       render: () => <CrmGoalsSettings />,
+    },
+    {
+      key: "metas",
+      icon: Target,
+      iconColor: "text-orange-300",
+      title: "Metas",
+      description:
+        "Defina objetivos anuais e acompanhe o ritmo necessário para atingir as metas do espaço.",
+      visible: availableGoalMetrics(space).length > 0,
+      render: () => <GoalsSettings />,
     },
     {
       key: "modelo-execucao",

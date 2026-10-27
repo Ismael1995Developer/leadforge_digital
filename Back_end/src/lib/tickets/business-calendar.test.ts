@@ -11,8 +11,10 @@ import { describe, expect, it } from "vitest";
 import {
   addBusinessDays,
   addBusinessMinutes,
+  businessDayKeysBetween,
   businessMinutesBetween,
   CalendarSearchExhaustedError,
+  isBusinessDay,
   isBusinessMoment,
   isNationalHoliday,
   nextBusinessInstant,
@@ -522,5 +524,99 @@ describe("teto de busca esgotado — falha explícita, nunca um prazo parcial", 
     expect(() =>
       businessMinutesBetween(from, depois, DEFAULT_WINDOW, exceptions),
     ).not.toThrow();
+  });
+});
+
+describe("businessDayKeysBetween / isBusinessDay — contagem de DIAS (Metas)", () => {
+  it("novembro/2026 tem 19 dias úteis: Finados (seg 02) e Consciência Negra (sex 20) saem; o dia 15 cai no domingo", () => {
+    const keys = businessDayKeysBetween(
+      "2026-11-01",
+      "2026-11-30",
+      DEFAULT_WINDOW,
+    );
+    expect(keys).toHaveLength(19);
+    expect(keys).not.toContain("2026-11-02");
+    expect(keys).not.toContain("2026-11-20");
+    expect(keys[0]).toBe("2026-11-03");
+    expect(keys[keys.length - 1]).toBe("2026-11-30");
+  });
+
+  it("abril/2026 tem 20 dias úteis: Sexta-feira Santa (03) e Tiradentes (21) saem", () => {
+    const keys = businessDayKeysBetween(
+      "2026-04-01",
+      "2026-04-30",
+      DEFAULT_WINDOW,
+    );
+    expect(keys).toHaveLength(20);
+    expect(isBusinessDay("2026-04-03", DEFAULT_WINDOW)).toBe(false);
+    expect(isBusinessDay("2026-04-21", DEFAULT_WINDOW)).toBe(false);
+    expect(isBusinessDay("2026-04-02", DEFAULT_WINDOW)).toBe(true);
+  });
+
+  it("exceção OPEN conta o sábado; CLOSED tira o dia de semana", () => {
+    const exceptions: CalendarException[] = [
+      { date: "2026-11-07", kind: "OPEN", start: "09:00", end: "13:00" },
+      { date: "2026-11-24", kind: "CLOSED" },
+    ];
+    const keys = businessDayKeysBetween(
+      "2026-11-01",
+      "2026-11-30",
+      DEFAULT_WINDOW,
+      exceptions,
+    );
+    expect(keys).toHaveLength(19);
+    expect(keys).toContain("2026-11-07");
+    expect(keys).not.toContain("2026-11-24");
+    expect(isBusinessDay("2026-11-07", DEFAULT_WINDOW, exceptions)).toBe(true);
+    expect(isBusinessDay("2026-11-24", DEFAULT_WINDOW, exceptions)).toBe(false);
+  });
+
+  it("exceção OPEN tem precedência sobre feriado nacional", () => {
+    expect(
+      isBusinessDay("2026-11-02", DEFAULT_WINDOW, [
+        { date: "2026-11-02", kind: "OPEN" },
+      ]),
+    ).toBe(true);
+  });
+
+  it("intervalo de um dia só, inclusivo nas duas pontas", () => {
+    expect(
+      businessDayKeysBetween("2026-11-03", "2026-11-03", DEFAULT_WINDOW),
+    ).toEqual(["2026-11-03"]);
+    expect(
+      businessDayKeysBetween("2026-11-01", "2026-11-01", DEFAULT_WINDOW),
+    ).toEqual([]);
+  });
+
+  it("sem dias configurados, todo dia conta (mesmo fallback de addBusinessDays)", () => {
+    const sem: BusinessWindow = { ...DEFAULT_WINDOW, businessDays: [] };
+    expect(
+      businessDayKeysBetween("2026-11-01", "2026-11-30", sem),
+    ).toHaveLength(30);
+    expect(isBusinessDay("2026-11-02", sem)).toBe(true);
+  });
+
+  it("intervalo invertido devolve vazio; ano bissexto inteiro cabe; mais de 366 dias lança", () => {
+    expect(
+      businessDayKeysBetween("2026-11-30", "2026-11-01", DEFAULT_WINDOW),
+    ).toEqual([]);
+    const todos: BusinessWindow = {
+      ...DEFAULT_WINDOW,
+      businessDays: [0, 1, 2, 3, 4, 5, 6],
+    };
+    // 2028 é bissexto: 366 dias, menos os 10 feriados nacionais.
+    expect(
+      businessDayKeysBetween("2028-01-01", "2028-12-31", todos),
+    ).toHaveLength(356);
+    expect(() =>
+      businessDayKeysBetween("2026-01-01", "2027-01-02", DEFAULT_WINDOW),
+    ).toThrow(RangeError);
+  });
+
+  it("data inválida lança em vez de contar errado", () => {
+    expect(() =>
+      businessDayKeysBetween("2026-02-30", "2026-03-10", DEFAULT_WINDOW),
+    ).toThrow(RangeError);
+    expect(() => isBusinessDay("26-11-03", DEFAULT_WINDOW)).toThrow(RangeError);
   });
 });

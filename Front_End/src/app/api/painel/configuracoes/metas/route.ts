@@ -1,0 +1,63 @@
+import { NextRequest, NextResponse } from "next/server";
+import { handleApiError } from "@backend/lib/api";
+import { requireGoalsAdmin } from "@backend/lib/goals/access";
+import {
+  availableGoalMetrics,
+  GOAL_METRIC_META,
+} from "@backend/lib/goals/metrics-meta";
+import { createGoal, listGoals } from "@backend/lib/goals/repository";
+import {
+  goalCreateSchema,
+  goalListQuerySchema,
+} from "@backend/lib/goals/validation";
+import { getSpace } from "@backend/lib/spaces/config";
+import { zonedDate } from "@backend/lib/usuarios/classify-hours";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/painel/configuracoes/metas?year=AAAA&includeArchived=true (dono/Master).
+ * Além das metas, devolve as métricas que o espaço oferece (pelos módulos
+ * dele) e o ano corrente no fuso da empresa — a tela não decide nenhum dos dois.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const { scope, timezone } = await requireGoalsAdmin();
+    const query = goalListQuerySchema.parse(
+      Object.fromEntries(req.nextUrl.searchParams),
+    );
+    const goals = await listGoals(scope, {
+      year: query.year,
+      includeArchived: query.includeArchived === "true",
+    });
+    const metrics = availableGoalMetrics(getSpace(scope.space)).map(
+      (metric) => ({
+        metric,
+        label: GOAL_METRIC_META[metric].label,
+        unit: GOAL_METRIC_META[metric].unit,
+        dayType: GOAL_METRIC_META[metric].dayType,
+      }),
+    );
+    return NextResponse.json({
+      goals,
+      metrics,
+      currentYear: zonedDate(new Date(), timezone).year,
+      timeZone: timezone,
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+/** POST — cria a meta anual com as 12 metas mensais e a revisão CREATED. */
+export async function POST(req: NextRequest) {
+  try {
+    const { scope, actorId, timezone } = await requireGoalsAdmin();
+    const input = goalCreateSchema.parse(await req.json().catch(() => null));
+    const goal = await createGoal(scope, input, { actorId, timezone });
+    return NextResponse.json({ goal }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

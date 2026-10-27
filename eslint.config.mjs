@@ -31,6 +31,16 @@ const eslintConfig = [
       ".worktrees/**",
       // Dumps/snapshots locais — nunca no gate.
       ".backups/**",
+      // Site Astro: shims Next, islands e páginas — lint pelo build:site; regras
+      // @next/* não se aplicam aqui. Content/components @website seguem no gate.
+      "WebSite/dist/**",
+      "WebSite/.astro/**",
+      "WebSite/src/pages/**",
+      "WebSite/src/layouts/**",
+      "WebSite/src/views/**",
+      "WebSite/src/shims/**",
+      "WebSite/src/content.config.ts",
+      "WebSite/src/env.d.ts",
     ],
   },
   {

@@ -1,8 +1,8 @@
 # Plano de execução — migração arquitetural LeadForge
 
 **Última atualização:** 2026-10-26  
-**Branch:** `feat/fase-8-nest-restante`  
-**Estratégia:** um PR por fase completa (menos CI) — 8.1/8.2 já na main; resto da Fase 8 neste branch.
+**Branch:** `feat/fase-9-nest`  
+**Estratégia:** um PR por fase completa (menos CI) — Fase 8 na main; Fase 9 neste branch.
 
 ## Concluído na main
 
@@ -12,14 +12,14 @@
 | — | timers espaço + ticket IN_QUEUE | 474–475 |
 | 8.1 | onboarding | 476 |
 | 8.2 | modelos-contrato | 477 |
+| 8.3 | resto Fase 8 (crm…precifica) | 478 |
 
-## Neste branch (resto Fase 8)
+## Neste branch (Fase 9)
 
-crm, clientes, propostas, contratos, planejamentos, projetos, precifica — Nest thin controllers; Next reserva.
+financeiro, pagamentos, whatsapp, tickets, prospect, webhooks/crons — Nest thin controllers; Next reserva.
 
 ## Pendente depois do merge
 
-Fase 9: financeiro, pagamentos, whatsapp, tickets, prospect, webhooks/crons  
 Fase W → 10 → 11 → validação final  
 
 Desvio: `API_NEST_URL` + `API_NEST_PREFIXOS` (lista de prefixos do painel).

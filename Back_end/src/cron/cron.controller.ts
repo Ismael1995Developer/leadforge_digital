@@ -1,0 +1,587 @@
+/**
+ * NestJS das rotinas cron (Fase 9).
+ *
+ * Controllers finos sobre as 25 rotinas já existentes em `@backend/lib/...`.
+ * Rotas Next em `api/cron/**` ficam como reserva.
+ *
+ * Todas públicas — quem chama é o agendador (N8N), não um usuário logado.
+ * Guard: segredo compartilhado (`x-cron-secret` = CRON_SECRET) verificado
+ * pelo helper `requireCronSecret` antes de qualquer lógica de negócio.
+ */
+
+import { Controller, Headers, HttpCode, Post, Query } from "@nestjs/common";
+import {
+  ServiceUnavailableError,
+  UnauthorizedError,
+} from "@backend/lib/api-errors";
+import { BILLING_SPACES, runBillingCycle } from "@backend/lib/cobranca";
+import { closePreviousCompetence } from "@backend/lib/external-addons/bolten-cost-accrual-repository";
+import { sweepAbandonedCheckouts } from "@backend/lib/checkout/abandonment";
+import {
+  runCustomerLifecycleCycle,
+  type LifecycleCycleResult,
+} from "@backend/lib/ciclo-vida/repository";
+import { runExpirationSweep } from "@backend/lib/comercial/expiracao";
+import {
+  reconcileAcceptedProposals,
+  reconcilePaidInitialCharges,
+  reconcileMissingKickoffTasks,
+  listActiveTenantIds,
+} from "@backend/lib/comercial/reconciliacao";
+import {
+  listContractsDueForRenewal,
+  renewContract,
+} from "@backend/lib/contratos/repository";
+import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
+import { generatePartnerPayouts } from "@backend/lib/vinculos/repository";
+import { SPACE_IDS, getSpace } from "@backend/lib/spaces/config";
+import { systemFinanceTenantId } from "@backend/lib/financeiro/tenant";
+import { runEmailBusinessHoursSweep } from "@backend/lib/email/business-hours-sweep";
+import { generateMonthlyDrafts } from "@backend/lib/faturamento-horas/repository";
+import { generateRecurringInvoices } from "@backend/lib/financeiro/repository";
+import { sendEditorialReminders } from "@backend/lib/calendario-editorial/reminders";
+import { closePendingGoalMonths } from "@backend/lib/goals/close";
+import { isGoalsAvailableIn } from "@backend/lib/goals/catalog";
+import { getTicketCalendar } from "@backend/lib/tickets/calendar-repository";
+import { runEmailEscalationSweep } from "@backend/lib/notificacoes/emailDispatch";
+import { runTelegramDispatchSweep } from "@backend/lib/notificacoes/telegramDispatch";
+import { dispatchDuePostizJobs } from "@backend/lib/social-publications/postiz-scheduler";
+import { recalculateAllPrices } from "@backend/lib/precifica/versioning";
+import { systemPricingTenantId } from "@backend/lib/precifica/tenant";
+import {
+  EXECUTOR_BUDGET_MS,
+  runProviderExecutor,
+  type ExecutorResult,
+} from "@backend/lib/provedores/executor";
+import { reapStaleScrapeJobs } from "@backend/lib/prospect/scrape/repository";
+import { runRetention } from "@backend/lib/retencao/repository";
+import { runActivityMonitorSweep } from "@backend/lib/tarefas/activity-monitor";
+import { runWeeklyTargetMonitorSweep } from "@backend/lib/jornada/weeklyTargetMonitor";
+import { runTimerAutoPauseSweep } from "@backend/lib/tarefas/repository";
+import { runOverdueTaskReminderSweep } from "@backend/lib/tarefas/overdue-reminder";
+import { runTicketApprovalEscalationSweep } from "@backend/lib/tickets/escalation";
+import { runTicketQueueSweep } from "@backend/lib/tickets/queue-sweep";
+import {
+  GatewayError,
+  gwJson,
+  isSendPausedError,
+} from "@backend/lib/whatsapp/gateway";
+import {
+  advanceDueInstances,
+  cancelFlowInstanceOnPausedSend,
+  rescheduleFailedFlowStep,
+} from "@backend/lib/whatsapp/flows/repository";
+import { logError, logWarn } from "@backend/lib/observability/logger";
+import type { WaMessage } from "@backend/lib/whatsapp/types";
+import { Public } from "../platform/auth.guard";
+
+const RECONCILIATION_BATCH_LIMIT = 50;
+
+@Public()
+@Controller("api/cron")
+export class CronController {
+  /**
+   * Valida `x-cron-secret` contra `CRON_SECRET`.
+   * - Sem CRON_SECRET configurado → 503 (rotina desligada).
+   * - Segredo errado/ausente → 401.
+   */
+  private requireCronSecret(provided: string | undefined): void {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) {
+      throw new ServiceUnavailableError(
+        "Rotina desativada: CRON_SECRET não configurado.",
+      );
+    }
+    if (!provided || provided !== secret) {
+      throw new UnauthorizedError("Não autorizado.");
+    }
+  }
+
+  // ── 1. bolten-apuracao ──────────────────────────────────────────────────
+
+  @Post("bolten-apuracao")
+  @HttpCode(200)
+  async boltenApuracao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const tenantId = systemFinanceTenantId();
+    const results: Record<string, unknown> = {};
+    for (const space of SPACE_IDS) {
+      try {
+        const result = await closePreviousCompetence({ tenantId, space });
+        if (result.lines > 0 || result.skipped) results[space] = result;
+      } catch (error) {
+        results[space] = {
+          error: error instanceof Error ? error.message : "falha",
+        };
+      }
+    }
+    return { ok: true, results };
+  }
+
+  // ── 2. checkout-abandono ────────────────────────────────────────────────
+
+  @Post("checkout-abandono")
+  @HttpCode(200)
+  async checkoutAbandono(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    let evaluated = 0;
+    let abandoned = 0;
+    for (const space of BILLING_SPACES) {
+      const result = await sweepAbandonedCheckouts(space);
+      evaluated += result.evaluated;
+      abandoned += result.abandoned;
+    }
+    return { ok: true, evaluated, abandoned };
+  }
+
+  // ── 3. ciclo-vida ──────────────────────────────────────────────────────
+
+  @Post("ciclo-vida")
+  @HttpCode(200)
+  async cicloVida(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const results: LifecycleCycleResult[] = [];
+    for (const space of BILLING_SPACES) {
+      results.push(await runCustomerLifecycleCycle(space));
+    }
+    const sum = (key: "transitioned" | "charges" | "emails" | "errors") =>
+      results.reduce((total, r) => total + r[key], 0);
+    return {
+      ok: true,
+      transitioned: sum("transitioned"),
+      charges: sum("charges"),
+      emails: sum("emails"),
+      errors: sum("errors"),
+      results,
+    };
+  }
+
+  // ── 4. cobrancas ────────────────────────────────────────────────────────
+
+  @Post("cobrancas")
+  @HttpCode(200)
+  async cobrancas(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const results = [];
+    let charged = 0;
+    let blocked = 0;
+    for (const space of BILLING_SPACES) {
+      const r = await runBillingCycle(space);
+      results.push(r);
+      charged += r.charged;
+      blocked += r.blocked;
+    }
+    return { ok: true, charged, blocked, results };
+  }
+
+  // ── 5. comercial-expiracao ──────────────────────────────────────────────
+
+  @Post("comercial-expiracao")
+  @HttpCode(200)
+  async comercialExpiracao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runExpirationSweep();
+    return { ok: true, ...result };
+  }
+
+  // ── 6. comercial-reconciliacao ──────────────────────────────────────────
+
+  @Post("comercial-reconciliacao")
+  @HttpCode(200)
+  async comercialReconciliacao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const acceptedProposals = { scanned: 0, repaired: 0, noop: 0, failed: 0 };
+    const paidInitialCharges = { scanned: 0, repaired: 0, noop: 0, failed: 0 };
+    const missingKickoffTasks = { scanned: 0, repaired: 0, noop: 0, failed: 0 };
+
+    for (const space of SPACE_IDS) {
+      const proposalsResult = await reconcileAcceptedProposals({
+        space,
+        limit: RECONCILIATION_BATCH_LIMIT,
+      });
+      acceptedProposals.scanned += proposalsResult.scanned;
+      acceptedProposals.repaired += proposalsResult.repaired;
+      acceptedProposals.noop += proposalsResult.noop;
+      acceptedProposals.failed += proposalsResult.failed;
+
+      const invoicesResult = await reconcilePaidInitialCharges({
+        space,
+        limit: RECONCILIATION_BATCH_LIMIT,
+      });
+      paidInitialCharges.scanned += invoicesResult.scanned;
+      paidInitialCharges.repaired += invoicesResult.repaired;
+      paidInitialCharges.noop += invoicesResult.noop;
+      paidInitialCharges.failed += invoicesResult.failed;
+    }
+
+    const activeTenantIds = await listActiveTenantIds();
+    for (const tenantId of activeTenantIds) {
+      for (const space of SPACE_IDS) {
+        const kickoffResult = await reconcileMissingKickoffTasks({
+          tenantId,
+          space,
+          limit: RECONCILIATION_BATCH_LIMIT,
+        });
+        missingKickoffTasks.scanned += kickoffResult.scanned;
+        missingKickoffTasks.repaired += kickoffResult.repaired;
+        missingKickoffTasks.noop += kickoffResult.noop;
+        missingKickoffTasks.failed += kickoffResult.failed;
+      }
+    }
+
+    return {
+      ok: true,
+      acceptedProposals,
+      paidInitialCharges,
+      missingKickoffTasks,
+    };
+  }
+
+  // ── 7. contratos-renovacao ──────────────────────────────────────────────
+
+  @Post("contratos-renovacao")
+  @HttpCode(200)
+  async contratosRenovacao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    let checked = 0;
+    let renewed = 0;
+    let errors = 0;
+    for (const space of SPACE_IDS) {
+      const due = await listContractsDueForRenewal(space);
+      checked += due.length;
+      for (const contract of due) {
+        try {
+          const result = await renewContract(contract.id, space);
+          if (result) renewed++;
+        } catch (err) {
+          errors++;
+          try {
+            await logError({
+              scope: "financeiro",
+              action: "billing-reprocess",
+              error: err,
+              message: `Falha ao renovar o contrato ${contract.id}.`,
+              space,
+              metadata: {
+                contractId: contract.id,
+                proposalId: contract.proposalId ?? undefined,
+                renewalDueDate: contract.endDate,
+              },
+            });
+          } catch {
+            // logError não deveria lançar — contabilizado em errors++.
+          }
+        }
+      }
+    }
+    return { ok: true, checked, renewed, errors };
+  }
+
+  // ── 8. crm-inatividade ─────────────────────────────────────────────────
+
+  @Post("crm-inatividade")
+  @HttpCode(200)
+  async crmInatividade(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runDealIdleSweep();
+    return { ok: true, ...result };
+  }
+
+  // ── 9. distribuicao-socios ──────────────────────────────────────────────
+
+  @Post("distribuicao-socios")
+  @HttpCode(200)
+  async distribuicaoSocios(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const now = new Date();
+    const prevMonthDate = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
+    );
+    const year = prevMonthDate.getUTCFullYear();
+    const month = prevMonthDate.getUTCMonth() + 1;
+
+    let created = 0;
+    for (const space of SPACE_IDS) {
+      if (!getSpace(space).showProfitDistribution) continue;
+      created += await generatePartnerPayouts(
+        space,
+        { mode: "month", year, month },
+        systemFinanceTenantId(),
+      );
+    }
+    return { ok: true, created, year, month };
+  }
+
+  // ── 10. email-horario-comercial ─────────────────────────────────────────
+
+  @Post("email-horario-comercial")
+  @HttpCode(200)
+  async emailHorarioComercial(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runEmailBusinessHoursSweep();
+    return { ok: true, ...result };
+  }
+
+  // ── 11. fechamento-horas ────────────────────────────────────────────────
+
+  @Post("fechamento-horas")
+  @HttpCode(200)
+  async fechamentoHoras(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const tenantId = systemFinanceTenantId();
+    const results = [];
+    for (const space of SPACE_IDS) {
+      results.push(await generateMonthlyDrafts({ tenantId, space }));
+    }
+    return { ok: true, results };
+  }
+
+  // ── 12. financeiro-recorrentes ──────────────────────────────────────────
+
+  @Post("financeiro-recorrentes")
+  @HttpCode(200)
+  async financeiroRecorrentes(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    let created = 0;
+    for (const space of SPACE_IDS) {
+      created += await generateRecurringInvoices(undefined, space);
+    }
+    return { ok: true, created };
+  }
+
+  // ── 13. lembretes-editorial ─────────────────────────────────────────────
+
+  @Post("lembretes-editorial")
+  @HttpCode(200)
+  async lembretesEditorial(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await sendEditorialReminders();
+    return result;
+  }
+
+  // ── 14. metas-fechamento ────────────────────────────────────────────────
+
+  @Post("metas-fechamento")
+  @HttpCode(200)
+  async metasFechamento(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const tenantId = systemFinanceTenantId();
+    const calendar = await getTicketCalendar();
+    const results = [];
+    for (const space of SPACE_IDS) {
+      if (!isGoalsAvailableIn(getSpace(space))) continue;
+      results.push(
+        await closePendingGoalMonths({ tenantId, space }, { calendar }),
+      );
+    }
+    return { ok: true, results };
+  }
+
+  // ── 15. notificacoes-email ──────────────────────────────────────────────
+
+  @Post("notificacoes-email")
+  @HttpCode(200)
+  async notificacoesEmail(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runEmailEscalationSweep();
+    return { ok: true, ...result };
+  }
+
+  // ── 16. notificacoes-telegram ───────────────────────────────────────────
+
+  @Post("notificacoes-telegram")
+  @HttpCode(200)
+  async notificacoesTelegram(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runTelegramDispatchSweep();
+    return { ok: true, ...result };
+  }
+
+  // ── 17. postiz-dispatch ─────────────────────────────────────────────────
+
+  @Post("postiz-dispatch")
+  @HttpCode(200)
+  async postizDispatch(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    return { ok: true, ...(await dispatchDuePostizJobs()) };
+  }
+
+  // ── 18. precos-recalculo ────────────────────────────────────────────────
+
+  @Post("precos-recalculo")
+  @HttpCode(200)
+  async precosRecalculo(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const total = { checked: 0, changed: 0, errors: 0 };
+    const bySpace: Record<
+      string,
+      { checked: number; changed: number; errors: number }
+    > = {};
+    for (const space of SPACE_IDS.filter((s) => s !== "particular")) {
+      const r = await recalculateAllPrices(space, systemPricingTenantId());
+      bySpace[space] = r;
+      total.checked += r.checked;
+      total.changed += r.changed;
+      total.errors += r.errors;
+    }
+    return { ok: true, ...total, bySpace };
+  }
+
+  // ── 19. provedores-operacoes ────────────────────────────────────────────
+
+  @Post("provedores-operacoes")
+  @HttpCode(200)
+  async provedoresOperacoes(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const startedAt = Date.now();
+    const results: ExecutorResult[] = [];
+    for (const space of BILLING_SPACES) {
+      const left = EXECUTOR_BUDGET_MS - (Date.now() - startedAt);
+      if (left <= 0) break;
+      results.push(await runProviderExecutor({ space, budgetMs: left }));
+    }
+    const sum = (
+      key:
+        | "applied"
+        | "retried"
+        | "escalated"
+        | "outcomeUnknown"
+        | "recoveredExpiredLeases"
+        | "verified"
+        | "stale",
+    ) => results.reduce((total, r) => total + r[key], 0);
+
+    return {
+      ok: true,
+      applied: sum("applied"),
+      retried: sum("retried"),
+      escalated: sum("escalated"),
+      outcomeUnknown: sum("outcomeUnknown"),
+      recoveredExpiredLeases: sum("recoveredExpiredLeases"),
+      verified: sum("verified"),
+      stale: sum("stale"),
+      partial: results.length < BILLING_SPACES.length,
+      results,
+    };
+  }
+
+  // ── 20. prospect-scrape-reaper ──────────────────────────────────────────
+
+  @Post("prospect-scrape-reaper")
+  @HttpCode(200)
+  async prospectScrapeReaper(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const reaped = await reapStaleScrapeJobs();
+    return { ok: true, reaped };
+  }
+
+  // ── 21. retencao ────────────────────────────────────────────────────────
+
+  @Post("retencao")
+  @HttpCode(200)
+  async retencao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runRetention();
+    return { ok: true, ...result };
+  }
+
+  // ── 22. tarefas-atividade ───────────────────────────────────────────────
+
+  @Post("tarefas-atividade")
+  @HttpCode(200)
+  async tarefasAtividade(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const activity = await runActivityMonitorSweep();
+    const weeklyTarget = await runWeeklyTargetMonitorSweep();
+    const timerAutoPause = await runTimerAutoPauseSweep();
+    const overdueReminder = await runOverdueTaskReminderSweep();
+    return {
+      ok: true,
+      activity,
+      weeklyTarget,
+      timerAutoPause,
+      overdueReminder,
+    };
+  }
+
+  // ── 23. tickets-aprovacao-escalonamento ─────────────────────────────────
+
+  @Post("tickets-aprovacao-escalonamento")
+  @HttpCode(200)
+  async ticketsAprovacaoEscalonamento(
+    @Headers("x-cron-secret") cronSecret?: string,
+    @Query("dryRun") dryRunParam?: string,
+  ) {
+    this.requireCronSecret(cronSecret);
+    const dryRun = dryRunParam === "1";
+    const result = await runTicketApprovalEscalationSweep({ dryRun });
+    return { ok: true, ...result };
+  }
+
+  // ── 24. tickets-fila-sla ────────────────────────────────────────────────
+
+  @Post("tickets-fila-sla")
+  @HttpCode(200)
+  async ticketsFilaSla(
+    @Headers("x-cron-secret") cronSecret?: string,
+    @Query("dryRun") dryRunParam?: string,
+  ) {
+    this.requireCronSecret(cronSecret);
+    const dryRun = dryRunParam === "1";
+    const result = await runTicketQueueSweep({ dryRun });
+    return { ok: true, ...result };
+  }
+
+  // ── 25. wa-flows ────────────────────────────────────────────────────────
+
+  @Post("wa-flows")
+  @HttpCode(200)
+  async waFlows(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const jobs = await advanceDueInstances();
+    let sent = 0;
+    let failed = 0;
+    let paused = 0;
+    let lastError: string | undefined;
+    for (const job of jobs) {
+      try {
+        await gwJson<{ message: WaMessage }>(`/sessions/${job.account}/send`, {
+          method: "POST",
+          body: JSON.stringify({
+            jid: job.jid,
+            text: job.text,
+            sender: { type: "flow", automationId: job.flowId },
+          }),
+        });
+        sent++;
+      } catch (err) {
+        if (!(err instanceof GatewayError)) throw err;
+        if (isSendPausedError(err)) {
+          await cancelFlowInstanceOnPausedSend(job);
+          paused++;
+          continue;
+        }
+        await rescheduleFailedFlowStep(job);
+        failed++;
+        lastError = err.message;
+      }
+    }
+    if (failed > 0) {
+      await logWarn({
+        scope: "whatsapp.flows",
+        action: "cron-send",
+        message: `${failed} passo(s) de fluxo não enviados — nova tentativa agendada`,
+        metadata: { sent, failed, lastError },
+      });
+    }
+    if (paused > 0) {
+      await logWarn({
+        scope: "whatsapp.flows",
+        action: "cron-send-paused",
+        message: `${paused} fluxo(s) encerrado(s): envio pausado na conta`,
+        metadata: { sent, paused },
+      });
+    }
+    return { ok: true, advanced: jobs.length, sent, failed, paused };
+  }
+}

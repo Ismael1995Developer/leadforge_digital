@@ -18,7 +18,9 @@ import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templa
 import { ClientesModule } from "./clientes/clientes.module";
 import { ContratosModule } from "./contratos/contratos.module";
 import { CrmModule } from "./crm/crm.module";
+import { CronModule } from "./cron/cron.module";
 import { EquipeModule } from "./equipe/equipe.module";
+import { FinanceiroModule } from "./financeiro/financeiro.module";
 import { JornadaModule } from "./jornada/jornada.module";
 import { LogosClientesModule } from "./logos-clientes/logos-clientes.module";
 import { MarcaModule } from "./marca/marca.module";
@@ -28,14 +30,19 @@ import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
 import { OnboardingModule } from "./onboarding/onboarding.module";
+import { PagamentosModule } from "./pagamentos/pagamentos.module";
 import { PapeisModule } from "./papeis/papeis.module";
 import { PlanejamentosModule } from "./planejamentos/planejamentos.module";
 import { PrecificaModule } from "./precifica/precifica.module";
 import { ProjetosModule } from "./projetos/projetos.module";
 import { PropostasModule } from "./propostas/propostas.module";
+import { ProspectModule } from "./prospect/prospect.module";
 import { ReunioesModule } from "./reunioes/reunioes.module";
 import { TarefasModule } from "./tarefas/tarefas.module";
 import { TemplatesModule } from "./templates/templates.module";
+import { TicketsModule } from "./tickets/tickets.module";
+import { WebhooksModule } from "./webhooks/webhooks.module";
+import { WhatsappModule } from "./whatsapp/whatsapp.module";
 import { AuthGuard } from "./platform/auth.guard";
 import { HealthController } from "./platform/health.controller";
 import { HttpErrorFilter } from "./platform/http-error.filter";
@@ -67,6 +74,14 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     ClientesModule,
     CrmModule,
     PlanejamentosModule,
+    // Fase 9
+    FinanceiroModule,
+    PagamentosModule,
+    WhatsappModule,
+    TicketsModule,
+    ProspectModule,
+    WebhooksModule,
+    CronModule,
   ],
   controllers: [HealthController],
   providers: [

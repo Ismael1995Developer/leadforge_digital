@@ -173,7 +173,10 @@ for (const [key, srcRel, astroRel, canonical, title, desc] of pages) {
   }
   let code = stripNext(fs.readFileSync(srcPath, "utf8"));
   const viewName = toViewName(key);
-  code = code.replace(/export default function \w+/, `export function ${viewName}`);
+  code = code.replace(
+    /export default function \w+/,
+    `export function ${viewName}`,
+  );
 
   const needsShell =
     !code.includes("HeaderHome") && canonical.startsWith("/politicas");
@@ -189,7 +192,9 @@ for (const [key, srcRel, astroRel, canonical, title, desc] of pages) {
     const idx = code.lastIndexOf("</>");
     if (idx > 0) {
       code =
-        code.slice(0, idx) + "</main>\n      <Footer />\n    " + code.slice(idx);
+        code.slice(0, idx) +
+        "</main>\n      <Footer />\n    " +
+        code.slice(idx);
     }
   }
 

@@ -21,7 +21,6 @@ import { ServicoLocalLinks } from "@website/components/shared/ServicoLocalLinks"
 
 const PAGE_PATH = "/servicos/desenvolvimento-moderno";
 
-
 /** Entregas do serviço — base do OfferCatalog no JSON-LD. */
 const INCLUI = [
   "Site institucional ou landing page sob medida",

@@ -37,7 +37,10 @@ function strip(src) {
 
 for (const [srcRel, viewName, astroRel, canonical, title, desc] of pages) {
   let code = strip(fs.readFileSync(path.join(root, srcRel), "utf8"));
-  code = code.replace(/export default function \w+/, `export function ${viewName}`);
+  code = code.replace(
+    /export default function \w+/,
+    `export function ${viewName}`,
+  );
   code =
     `import { PoliticasShell } from "@website/views/PoliticasShell";\n` + code;
   code = code.replace(
@@ -48,7 +51,10 @@ for (const [srcRel, viewName, astroRel, canonical, title, desc] of pages) {
   if (idx > 0) {
     code = code.slice(0, idx) + "</PoliticasShell>" + code.slice(idx + 3);
   }
-  fs.writeFileSync(path.join(root, "WebSite/src/views", `${viewName}.tsx`), code);
+  fs.writeFileSync(
+    path.join(root, "WebSite/src/views", `${viewName}.tsx`),
+    code,
+  );
   fs.writeFileSync(
     path.join(root, "WebSite/src/pages", astroRel),
     `---

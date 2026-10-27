@@ -42,13 +42,19 @@ export default defineConfig({
           find: "next/navigation",
           replacement: path.join(shims, "next-navigation.ts"),
         },
-        { find: "next/script", replacement: path.join(shims, "next-script.tsx") },
+        {
+          find: "next/script",
+          replacement: path.join(shims, "next-script.tsx"),
+        },
         {
           find: "next/font/local",
           replacement: path.join(shims, "next-font-local.ts"),
         },
         // Por último: qualquer outro `next` / `next/...` → stub (não o pacote real).
-        { find: /^next(\/.*)?$/, replacement: path.join(shims, "next-stub.ts") },
+        {
+          find: /^next(\/.*)?$/,
+          replacement: path.join(shims, "next-stub.ts"),
+        },
       ],
     },
     ssr: {

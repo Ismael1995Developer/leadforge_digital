@@ -20,7 +20,6 @@ import { ServicoLocalLinks } from "@website/components/shared/ServicoLocalLinks"
 
 const PAGE_PATH = "/servicos/gestor-trafego";
 
-
 /** O que a gestão de tráfego entrega — base do OfferCatalog no JSON-LD. */
 const INCLUI = [
   "Definição de público-alvo e personas",

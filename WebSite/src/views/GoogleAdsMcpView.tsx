@@ -25,7 +25,6 @@ const PAGE_PATH = "/google-ads-mcp";
 // correspondência que o Google cobra na verificação do app.
 const NOME_APP = "LeadForge Digital — Conector MCP para Google Ads";
 
-
 const FERRAMENTAS = [
   {
     icon: Users,

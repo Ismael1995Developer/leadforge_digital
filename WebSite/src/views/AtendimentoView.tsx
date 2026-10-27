@@ -4,17 +4,10 @@ import {
   ESTADOS_ATENDIDOS,
   ONDE_ATENDEMOS,
   estadosPorRegiao,
-  metadataRegional,
   pathCidade,
   pathEstado,
 } from "@website/content/atendimento";
 import { EMPRESA, servicoSchema } from "@backend/lib/site";
-
-export const metadata: Metadata = metadataRegional({
-  titulo: ONDE_ATENDEMOS.titulo,
-  descricao: ONDE_ATENDEMOS.descricao,
-  path: ATENDIMENTO_PATH,
-});
 
 export function AtendimentoView() {
   const schema = servicoSchema({

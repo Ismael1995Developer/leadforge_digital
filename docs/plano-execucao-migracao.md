@@ -1,36 +1,31 @@
 # Plano de execução — migração arquitetural LeadForge
 
-**Última atualização:** 2026-10-26  
-**Branch:** `feat/fase-9-nest`  
-**Estratégia:** um PR por fase completa (menos CI) — Fase 8 na main; Fase 9 neste branch.
+**Última atualização:** 2026-10-27  
+**Branch:** `feat/fase-w-website-astro`  
+**Estratégia:** um PR por fase — Fase 9 na main; Fase W neste branch.
 
 ## Concluído na main
 
 | PR | Domínio | # |
 | --- | --- | --- |
 | 5.1–7.9 | notificacoes → observabilidade | 459–473 |
-| — | timers espaço + ticket IN_QUEUE | 474–475 |
-| 8.1 | onboarding | 476 |
-| 8.2 | modelos-contrato | 477 |
-| 8.3 | resto Fase 8 (crm…precifica) | 478 |
-| — | metas (goals engine) | 481 |
+| 8.1–8.3 | onboarding…precifica | 476–478 |
+| — | metas | 481 |
+| 9 | financeiro, pagamentos, whatsapp, tickets, prospect, webhooks, cron | 482 |
 
-## Neste branch (Fase 9)
+## Neste branch (Fase W — Website Astro)
 
-Nest thin controllers (Next reserva):
+Site público em Astro (`WebSite/`), reusando `@website/*` via `@astrojs/react`.
+`npm run build:site` verde.
 
-| Módulo | Prefixo(s) |
+| Escopo | Destino |
 | --- | --- |
-| FinanceiroModule | `/api/painel/financeiro` |
-| PagamentosModule | `/api/pagamentos` |
-| WhatsappModule | `/api/painel/whatsapp` |
-| TicketsModule | `/api/painel/tickets` |
-| ProspectModule | `/api/painel/prospect` |
-| WebhooksModule | `/api/webhooks`, `/api/whatsapp-webhooks` |
-| CronModule | `/api/cron` |
+| Marketing (home, serviços, sobre, contato, políticas, atendimento, demos) | Astro |
+| CRM WhatsApp IA (corpo async + Prisma) | Next até extrair SSR puro |
+| Token / auth / checkout / chamados / pagamento | Next (reserva até Fase 11) |
 
-Desvio: `API_NEST_URL` + `API_NEST_PREFIXOS` (lista de prefixos do painel).
+Scripts: `npm run dev:site` / `npm run build:site` / `npm run preview:site`.
 
 ## Pendente depois do merge
 
-Fase W → 10 → 11 → validação final
+Fase 10 (Docker/CI Nest) → 11 (remoção rotas Next reserva) → validação final

@@ -1,0 +1,111 @@
+---
+export const prerender = true;
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { AtendimentoRegionalTemplate } from "@website/components/templates/AtendimentoRegionalTemplate";
+import {
+  ATENDIMENTO_PATH,
+  ESTADOS_ATENDIDOS,
+  deNomeCidade,
+  encontrarCidade,
+  pathCidade,
+  pathEstado,
+} from "@website/content/atendimento";
+import { EMPRESA, servicoSchema } from "@backend/lib/site";
+
+export function getStaticPaths() {
+  return ESTADOS_ATENDIDOS.flatMap((estado) =>
+    estado.cidades.map((cidade) => ({
+      params: { uf: estado.uf, cidade: cidade.slug },
+    })),
+  );
+}
+
+const local = encontrarCidade(Astro.params.uf!, Astro.params.cidade!);
+if (!local) {
+  return Astro.redirect("/atendimento");
+}
+const { estado, cidade } = local;
+const path = pathCidade(estado, cidade);
+const deNome = deNomeCidade(cidade);
+const schema = servicoSchema({
+  nome: `Marketing digital, sites e automação para empresas ${deNome}`,
+  descricao: cidade.descricao,
+  path,
+  serviceType:
+    "Criação de sites, gestão de tráfego pago e CRM com IA no WhatsApp",
+  areaServed: [
+    { "@type": "City", name: cidade.nome },
+    { "@type": "State", name: estado.nome },
+  ],
+});
+const vizinhas = estado.cidades.filter((c) => c.slug !== cidade.slug);
+const mesmaRegiao = ESTADOS_ATENDIDOS.filter(
+  (e) => e.regiao === estado.regiao && e.uf !== estado.uf,
+);
+---
+
+<BaseLayout
+  title={cidade.titulo}
+  description={cidade.descricao}
+  canonical={path}
+>
+  <AtendimentoRegionalTemplate
+    client:load
+    trilha={[
+      { nome: "Início", path: "/" },
+      { nome: "Onde atendemos", path: ATENDIMENTO_PATH },
+      { nome: estado.nome, path: pathEstado(estado) },
+      { nome: cidade.nome, path },
+    ]}
+    badge={
+      cidade.base
+        ? `Base da ${EMPRESA.nome} · atendimento a distância`
+        : `Atendimento a distância em ${cidade.nome} (${estado.sigla})`
+    }
+    h1={cidade.h1}
+    intro={cidade.intro}
+    ctaSource={`atendimento_${estado.uf}_${cidade.slug.replace(/-/g, "_")}_hero`}
+    whatsappMensagem={`Olá! Vim pela página de atendimento em ${cidade.nome} (${estado.sigla}) e quero um orçamento.`}
+    contexto={cidade.contexto}
+    tituloServicos={`Como cada serviço ajuda empresas ${deNome}`}
+    aplicacoes={cidade.aplicacoes}
+    localidades={[
+      ...(vizinhas.length > 0
+        ? [
+            {
+              titulo: `Outras cidades atendidas ${estado.deNome}`,
+              itens: vizinhas.map((c) => ({
+                nome: c.nome,
+                path: pathCidade(estado, c),
+                descricao: c.resumo,
+              })),
+            },
+          ]
+        : []),
+      {
+        titulo: `Mais estados da Região ${estado.regiao}`,
+        itens: [
+          {
+            nome: `Todo o estado ${estado.deNome}`,
+            path: pathEstado(estado),
+            descricao: estado.resumo,
+          },
+          ...mesmaRegiao.map((e) => ({
+            nome: e.nome,
+            path: pathEstado(e),
+            descricao: e.resumo,
+          })),
+          {
+            nome: "Todas as regiões atendidas",
+            path: ATENDIMENTO_PATH,
+            descricao: "Estados e capitais de todo o Brasil.",
+          },
+        ],
+      },
+    ]}
+    deLocal={deNome}
+    atendimento={cidade.atendimento}
+    perguntas={cidade.perguntas}
+    schema={schema}
+  />
+</BaseLayout>

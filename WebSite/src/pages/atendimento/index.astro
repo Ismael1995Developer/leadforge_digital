@@ -1,0 +1,7 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { AtendimentoView } from "@website/views/AtendimentoView";
+---
+<BaseLayout title="Atendimento" description="Atendimento LeadForge por região." canonical="/atendimento">
+  <AtendimentoView client:load />
+</BaseLayout>

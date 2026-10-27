@@ -1,0 +1,90 @@
+---
+/**
+ * Layout do site público Astro (Fase W).
+ * Providers e tracking espelham Front_End/src/app/layout.tsx.
+ */
+import "@fontsource/montserrat/300.css";
+import "@fontsource/montserrat/400.css";
+import "@fontsource/montserrat/500.css";
+import "@fontsource/montserrat/600.css";
+import "@fontsource/montserrat/700.css";
+import "@fontsource/montserrat/800.css";
+import "../../../Front_End/src/styles/globals.css";
+import { AppProviders } from "@website/components/shared/AppProviders";
+import { LeadDialogProvider } from "@website/components/shared/LeadDialogProvider";
+import { SitePackageLeadDialogProvider } from "@website/components/shared/SitePackageLeadDialogProvider";
+import { PendingSectionScroll } from "@website/components/shared/SectionLink";
+import { GoogleAnalytics } from "@website/components/tracking/GoogleAnalytics";
+import { MetaPixel } from "@website/components/tracking/MetaPixel";
+import { UmamiAnalytics } from "@website/components/tracking/UmamiAnalytics";
+import { CookieBanner } from "@website/features/cookies/components";
+import {
+  EMPRESA,
+  SITE_URL,
+  SUFIXO_MARCA_TITULO,
+  organizacaoSchema,
+  websiteSchema,
+} from "@backend/lib/site";
+
+interface Props {
+  title?: string;
+  description?: string;
+  canonical?: string;
+  absoluteTitle?: boolean;
+}
+
+const {
+  title,
+  description = "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM e automação para pequenos negócios.",
+  canonical,
+  absoluteTitle = false,
+} = Astro.props;
+
+const pageTitle = absoluteTitle
+  ? title
+  : title
+    ? `${title}${SUFIXO_MARCA_TITULO}`
+    : `LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios em Caxias do Sul`;
+
+const canonicalUrl = canonical
+  ? new URL(canonical, SITE_URL).toString()
+  : undefined;
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content={EMPRESA.nome} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL("/og-image.jpg", SITE_URL).toString()} />
+    {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify([organizacaoSchema, websiteSchema])}
+    />
+  </head>
+  <body class="font-sans antialiased" style="font-family: 'Montserrat', system-ui, sans-serif">
+    <AppProviders client:load>
+      <LeadDialogProvider client:load>
+        <SitePackageLeadDialogProvider client:load>
+          <PendingSectionScroll client:load />
+          <slot />
+          <CookieBanner client:load />
+          <GoogleAnalytics client:load />
+          <MetaPixel client:load />
+          <UmamiAnalytics client:load />
+        </SitePackageLeadDialogProvider>
+      </LeadDialogProvider>
+    </AppProviders>
+  </body>
+</html>

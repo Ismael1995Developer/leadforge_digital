@@ -45,6 +45,12 @@ lido no **build** do Front_End; rollback = imagem anterior. `/api/auth` nunca é
 desviado. Config inválida falha o build (`desviosParaNest` em
 `Front_End/next.config.ts`).
 
+## Site Astro (Fase W)
+
+O site de marketing também sobe em Astro (`WebSite/`: `astro.config.mjs`,
+`src/pages`, `src/views`, shims de `next/*`). Scripts: `npm run dev:site` /
+`build:site`. O painel e as rotas por token continuam no Next até a Fase 11.
+
 ## Aliases
 
 Cada área é importada pelo seu alias; `@/` aponta para `Front_End/src/`.

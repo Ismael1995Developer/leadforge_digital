@@ -8,6 +8,9 @@ module.exports = {
       "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
       "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
       "../WebSite/src/components/**/*.{js,ts,jsx,tsx,mdx}",
+      "../WebSite/src/views/**/*.{js,ts,jsx,tsx,mdx}",
+      "../WebSite/src/pages/**/*.{astro,js,ts,jsx,tsx,mdx}",
+      "../WebSite/src/layouts/**/*.{astro,js,ts,jsx,tsx,mdx}",
       // lib inclui a config de espaços (Back_end/src/lib/spaces/config.ts), onde ficam as
       // classes de cor (accent) de cada espaço — precisam ser escaneadas aqui.
       "../Back_end/src/lib/**/*.{js,ts,jsx,tsx,mdx}",

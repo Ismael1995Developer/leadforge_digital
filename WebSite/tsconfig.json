@@ -1,0 +1,15 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@website/*": ["./src/*"],
+      "@frontend/*": ["../Front_End/src/*"],
+      "@backend/*": ["../Back_end/src/*"],
+      "@/*": ["../Front_End/src/*"]
+    }
+  },
+  "include": ["./**/*", "../Front_End/src/components/ui/**/*"],
+  "exclude": ["dist", "node_modules"]
+}

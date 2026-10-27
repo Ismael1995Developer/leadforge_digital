@@ -1,0 +1,28 @@
+---
+export const prerender = true;
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { ServicoLocalView } from "@website/views/ServicoLocalView";
+import {
+  encontrarPaginaServicoLocal,
+  paginasDoServico,
+} from "@website/content/litoral-norte";
+
+export function getStaticPaths() {
+  return paginasDoServico("dev").map((p) => ({
+    params: { cidade: p.localidade.slug },
+  }));
+}
+
+const pagina = encontrarPaginaServicoLocal("dev", Astro.params.cidade!);
+if (!pagina) {
+  return Astro.redirect("/servicos/desenvolvimento-moderno");
+}
+---
+
+<BaseLayout
+  title={pagina.titulo}
+  description={pagina.descricao}
+  canonical={`/servicos/desenvolvimento-moderno/${pagina.localidade.slug}`}
+>
+  <ServicoLocalView client:load pagina={pagina} />
+</BaseLayout>

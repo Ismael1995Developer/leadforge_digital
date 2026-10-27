@@ -1,0 +1,28 @@
+---
+export const prerender = true;
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { AtendimentoEstadoView } from "@website/views/AtendimentoEstadoView";
+import {
+  ESTADOS_ATENDIDOS,
+  encontrarEstado,
+} from "@website/content/atendimento";
+
+export function getStaticPaths() {
+  return ESTADOS_ATENDIDOS.map((estado) => ({
+    params: { uf: estado.uf },
+  }));
+}
+
+const estado = encontrarEstado(Astro.params.uf!);
+if (!estado) {
+  return Astro.redirect("/atendimento");
+}
+---
+
+<BaseLayout
+  title={estado.titulo}
+  description={estado.descricao}
+  canonical={`/atendimento/${estado.uf}`}
+>
+  <AtendimentoEstadoView client:load estado={estado} />
+</BaseLayout>

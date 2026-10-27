@@ -1,0 +1,20 @@
+---
+/**
+ * Home Astro — shell imediato; pacotes/planos carregam no cliente via API Next
+ * pública (evita puxar Prisma/NextAuth no bundle do site nesta fase).
+ */
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { HomeView } from "@website/views/HomeView";
+import { buildHomeItems, produtosDaHome } from "@website/content/produtos";
+
+const produtoItems = buildHomeItems(produtosDaHome(), []);
+---
+
+<BaseLayout
+  absoluteTitle={true}
+  title="LeadForge Digital — Marketing Digital, Sites e Automação em Caxias do Sul"
+  description="Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM e automação para pequenos negócios da Serra Gaúcha que querem gerar leads e organizar o atendimento."
+  canonical="/"
+>
+  <HomeView client:load sitePackages={[]} produtoItems={produtoItems} />
+</BaseLayout>

@@ -1,0 +1,123 @@
+# Bugs — protocolo de análise e registro
+
+**Leitura obrigatória para qualquer IA ou pessoa** antes de investigar ou
+corrigir um defeito: erro relatado pelo usuário, teste vermelho, CI quebrado,
+comportamento diferente do esperado em produção.
+
+O objetivo é corrigir a **causa**, com um teste que prova a correção, sem
+esconder o problema e sem misturar a correção com outra entrega.
+
+## Regras que não mudam
+
+1. **Reproduzir antes de corrigir.** Sem reprodução, o que existe é uma
+   hipótese, e o registro diz isso. Correção "no escuro" só com aval do dono.
+2. **O teste que reproduz o bug vem junto da correção** (`CLAUDE.md`,
+   "Testes"). Ele falha antes e passa depois, e o relatório mostra os dois.
+3. **Causa raiz, não sintoma.** Tirar o `throw`, engolir o erro, aumentar
+   `testTimeout`, marcar `.skip`, apagar a asserção ou reexecutar até passar
+   **não é correção**.
+4. **Menor correção possível.** Melhoria vista no caminho vira anotação, não
+   linha no diff (`docs/engineering-workflow.md`, etapa 7).
+5. **Dados gravados são preservados.** Se o bug corrompeu registros, o reparo
+   é etapa separada, com script revisado e aprovação do dono. Nunca "limpar" o
+   banco para o teste passar.
+6. **Bug de segurança** segue também o `cybersecurity/padrao-de-seguranca.md`
+   e ganha um `SEC-NNN`. Detalhes sensíveis (como explorar) não vão para
+   issue pública nem para PR.
+
+## Protocolo de análise
+
+### 1. Entender o relato
+
+- O que se esperava, o que aconteceu, onde (tela, rota, cron, webhook), em
+  qual espaço e tenant, desde quando.
+- Em produção, primeiro descarte o cache do navegador: peça `Ctrl+Shift+R` e
+  confira a resposta da API antes de diagnosticar o código.
+
+### 2. Classificar
+
+| Tipo | Como reconhecer |
+| --- | --- |
+| **Regressão** | Funcionava; `git log`/`git bisect` aponta o commit que quebrou |
+| **Defeito antigo** | Nunca funcionou nesse caso; não depende da branch atual |
+| **Intermitente (flake)** | Passa isolado e falha só às vezes ou sob carga; exige prova de que não é regressão |
+| **Ambiente** | Banco de teste parado ou errado, variável faltando, disco cheio, processo travando arquivo; o código está certo |
+| **Dado** | O código está certo e o registro gravado está inconsistente |
+
+O registro só é classificado como "ambiente" com evidência. Erro em massa de
+conexão (`PrismaClientInitializationError`) costuma ser o Postgres de teste
+parado; teste rodando sem `TEST_DATABASE_URL` de um banco `_test`/`_ci` é
+barrado por `test/guard-database.ts`, e esse guard não pode ser contornado.
+
+### 3. Gravidade
+
+| Nível | Critério | Tratamento |
+| --- | --- | --- |
+| **S1, crítico** | Dinheiro errado, dado de cliente exposto, brecha de segurança, perda de dado, produção fora | Para tudo; corrigir antes de qualquer feature |
+| **S2, alto** | Fluxo principal quebrado sem contorno (aceite, cobrança, login, envio) | Próxima entrega |
+| **S3, médio** | Funciona com contorno, ou atinge caso raro | Entra no planejamento |
+| **S4, baixo** | Visual, texto, incômodo | Quando a tela for tocada |
+
+### 4. Isolar a causa
+
+- Rastrear o caminho entrada → guard → validação → regra → persistência →
+  efeitos colaterais → resposta, com `arquivo:linha`.
+- Separar o **fato observado** (log, teste, consulta) da **hipótese**. A
+  hipótese só vira causa quando um teste ou uma reprodução a confirma.
+- Verificar os suspeitos de sempre neste sistema: filtro de `tenantId`/`space`
+  ausente ou com o espaço padrão por omissão; corrida entre duas execuções
+  (duplo clique, webhook repetido); `NOT` sobre coluna nula no Postgres
+  descartando linhas; fuso horário e virada de mês ou de ano; efeito colateral
+  que lança e derruba a ação principal; mock que vaza entre testes.
+
+### 5. Corrigir e provar
+
+1. Escrever o teste que reproduz, vê-lo falhar.
+2. Aplicar a menor correção na camada certa (regra em `Back_end/src/lib`,
+   nunca só na tela).
+3. Rodar o teste focado e os vizinhos; validar no nível de
+   `docs/politica-de-validacao.md`.
+4. Procurar o mesmo defeito em código irmão (`rg` pelo padrão). Encontrou:
+   registrar e decidir com o dono se entra nesta correção.
+
+### 6. Relatar
+
+Usar o formato curto do `docs/engineering-workflow.md` (FEITO, REUTILIZADO,
+ALTERADO, TESTADO, SEGURANÇA, PENDÊNCIAS), acrescentando **causa raiz** e
+**como foi reproduzido**.
+
+## Quando registrar em arquivo
+
+Correção simples, reproduzida e resolvida na mesma entrega dispensa arquivo:
+o commit e o PR bastam. Abra `Bug-NNN-nome-curto.md` quando:
+
+- é S1 ou S2;
+- ficou aberto (não corrigido, só contornado, ou intermitente sem causa);
+- precisou de investigação que alguém vai querer reler;
+- envolve dado corrompido ou reparo em produção.
+
+## Nomenclatura
+
+    Bug-NNN-nome-curto.md
+
+Mesmas regras de `docs/features/README.md`: três dígitos, sequencial, nunca
+reutilizado, nome em kebab-case sem acento. A branch é
+`fix/bug-NNN-nome-curto`, o commit é `fix(<dominio>): Bug-NNN …`. Bug que
+nasce de uma feature cita o plano dela (`Feature-NNN`).
+
+Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
+`Não reproduz`, `Não é bug`, sempre com evidência).
+
+## Índice
+
+| Bug | Nome | Gravidade | Status | Branch / PR |
+| --- | ---- | --------- | ------ | ----------- |
+| [001](Bug-001-env-local-nao-carrega-no-next.md) | `.env` da raiz não carrega no Next local | S3 | Corrigido | `fix/bug-001-env-local-e-mercadopago` |
+| [002](Bug-002-mercadopago-integracao.md) | Mercado Pago: webhook sem notificações, limites da Orders API | S1 / S3 | Em análise | `fix/bug-001-env-local-e-mercadopago` |
+
+## Antes deste padrão
+
+Registros anteriores a 2026-10-27, mantidos com o nome original:
+
+- `docs/flake-envio-proposta-2026-09-17.md`
+- `docs/flake-monitoramento-2026-09-17.md`

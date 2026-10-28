@@ -17,8 +17,9 @@ O sistema já tem muito mais pronto do que parece: dezenas de módulos em
 `Back_end/src/lib/`, no padrão `repository.ts` / `types.ts` / `validation.ts` /
 `status.ts`. O briefing quase sempre pede algo que já existe sob outro nome.
 O mapa dos domínios está em `docs/architecture.md`; o das pastas (Back_end,
-Front_End, WebSite, database, infra, cybersecurity) em
-`docs/arquitetura-pastas.md`.
+Front_End, WebSite, database, infra, cybersecurity) e a stack de cada uma em
+`docs/arquitetura-pastas.md`; o catálogo de componentes e helpers em
+`docs/padroes-de-reuso.md`.
 
 ## Antes de implementar
 
@@ -27,6 +28,46 @@ Front_End, WebSite, database, infra, cybersecurity) em
 - Não crie arquitetura paralela nem biblioteca/helper duplicado.
 - Não instale dependência sem justificar por que nada no projeto resolve.
 - Entenda o fluxo inteiro antes de mexer numa ponta dele.
+
+## Planejar, documentar, depois executar
+
+- **Toda feature nova começa por um plano escrito** em
+  `docs/features/Feature-NNN-nome-curto.md` (modelo em `_TEMPLATE.md`; número
+  sequencial de três dígitos, nunca reutilizado; regras em
+  `docs/features/README.md`). O plano registra a arquitetura escolhida, o que
+  foi reutilizado e as etapas de entrega.
+- Sequência: auditar o código → planejar a melhor arquitetura dentro da que
+  existe → apresentar o plano → **executar só depois da aprovação**, etapa por
+  etapa, atualizando o "Andamento" do plano. Detalhe das etapas:
+  `docs/engineering-workflow.md`.
+- O identificador acompanha o trabalho: branch `feat/feature-NNN-nome-curto`,
+  commits `Feature-NNN.x`.
+
+## Stack e reuso
+
+- **TypeScript em todo código novo.** Next.js no painel (`Front_End`), NestJS
+  na borda da API (`Back_end/src/<dominio>`), regra de negócio em TypeScript
+  puro (`Back_end/src/lib`), Astro + React no site (`WebSite`). Tabela
+  completa por área: `docs/arquitetura-pastas.md` ("Stack por área").
+- **Reutilize por peça com nome, não por cópia.** Interface: `Button`,
+  `Card`, `BentoGrid`, `Badge`, `PanelPage`, `Modal`… de
+  `Front_End/src/components/ui` e `panel/shared` (o site usa os próprios, em
+  `WebSite/src/components/ui`, porque não importa o `Front_End`). Backend: helpers de
+  `Back_end/src/lib/shared`, guards e a forma padrão de domínio. Na segunda
+  vez que a mesma marcação ou regra aparece, ela vira componente ou helper
+  compartilhado. Catálogo e critério de extração: `docs/padroes-de-reuso.md`.
+- Cada área tem um `CLAUDE.md` curto (`Front_End/`, `Back_end/`, `WebSite/`)
+  com o que é específico dela.
+
+## Documentos de análise obrigatória
+
+Qualquer agente de IA (Claude, Codex ou outro) lê o documento antes de agir:
+
+| Situação                                                                                              | Documento                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Feature nova                                                                                          | `docs/features/README.md` e o plano `Feature-NNN`                                                  |
+| Bug, teste vermelho, CI quebrado, comportamento inesperado                                            | `docs/bugs/README.md`: reproduzir, classificar, causa raiz, teste que reproduz, registro `Bug-NNN` |
+| Autenticação, 2FA, senha, sessão, permissão, rota pública, webhook, segredo, dado pessoal ou dinheiro | `cybersecurity/padrao-de-seguranca.md`: regra vigente, lacunas `SEC-NNN` e roteiro de análise      |
 
 ## Escopo da mudança
 
@@ -152,6 +193,10 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 ## Git seguro
 
 - Trabalhe em branch; não commite direto na `main`.
+- **Não use `git worktree`** (decisão do proprietário, 2026-10-27): uma branch
+  por vez na pasta principal. Para trocar de frente, commit WIP ou
+  `git stash push -u -m "<tag>"` antes do `checkout`. As pastas que já existem
+  em `.worktrees/` não são apagadas sem pedido do dono.
 - Commit e push só quando pedido.
 - Revise o que está staged antes de commitar (`git status` depois de um `git add`
   amplo).

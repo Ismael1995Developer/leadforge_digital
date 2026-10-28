@@ -1,0 +1,71 @@
+# Planejamento de features
+
+Toda feature nova começa por um plano escrito aqui, **antes** de qualquer
+linha de código. O plano registra a arquitetura escolhida, o que foi
+reutilizado e as etapas de entrega. Ele é a referência para quem implementa,
+revisa ou faz manutenção depois.
+
+O processo (auditar → planejar → aprovar → executar) está em
+`docs/engineering-workflow.md`. Esta pasta guarda o resultado da etapa de
+planejamento.
+
+> Não confundir com `docs/FEATURES.md`, o **catálogo** do que já está pronto
+> no sistema. Esta pasta guarda o **plano** de cada feature nova.
+
+## Nomenclatura
+
+    Feature-NNN-nome-curto.md
+
+- `NNN`: número sequencial com três dígitos (`001`, `002`, … `120`). Com
+  três dígitos a ordem alfabética continua igual à numérica depois da
+  centésima feature.
+- `nome-curto`: kebab-case, sem acento, de 2 a 5 palavras que identificam a
+  feature (`importacao-clientes`, `cronometro-tarefas-api`).
+- O número é reservado ao criar o arquivo e **nunca é reutilizado**, nem se a
+  feature for cancelada (o status muda para `Cancelada`).
+- Etapas da feature são `001.1`, `001.2`, …, e uma microfase descoberta no
+  meio do caminho é `001.2B` (ver `docs/engineering-workflow.md`, etapa 7).
+
+O mesmo identificador acompanha o trabalho inteiro:
+
+| Onde                | Forma                                                         |
+| ------------------- | ------------------------------------------------------------- |
+| Arquivo do plano    | `docs/features/Feature-007-importacao-clientes.md`            |
+| Branch              | `feat/feature-007-importacao-clientes`                        |
+| Commit / título PR  | `feat(clientes): Feature-007.1 importação por CSV`            |
+| Conversa e prompt   | "Feature-007, etapa 2"                                        |
+
+Correção pequena (`fix/...`) não exige plano. Quando a correção mexe em regra
+financeira, segurança, tenant/espaço ou migration, ela ganha plano como
+qualquer feature.
+
+## Como criar um plano
+
+1. Pegue o próximo número livre no índice abaixo.
+2. Copie `_TEMPLATE.md` para `Feature-NNN-nome-curto.md`.
+3. Preencha depois da auditoria; o plano nasce com status `Planejada`.
+4. Adicione a linha no índice.
+5. Atualize o status e a seção "Andamento" a cada etapa entregue.
+
+Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluída`
+(ou `Pausada` / `Cancelada`, sempre com o motivo no plano).
+
+## Índice
+
+| Feature | Nome | Área | Status | Branch / PR |
+| ------- | ---- | ---- | ------ | ----------- |
+| [001](Feature-001-checkout-pagamento-layout.md) | Layout do checkout de pagamento | WebSite + Front_End | Planejada | — |
+
+## Antes deste padrão
+
+Os planos e registros anteriores a 2026-10-27 seguem nos lugares de origem e
+**não são renomeados** (há links para eles em código, PRs e outros docs):
+
+- `docs/architecture/*.md`: desenho de cada domínio (Bolten, ciclo de vida,
+  provedores, checkout, tickets…);
+- `docs/plano-execucao-migracao.md`: migração Next → NestJS / Astro por fase;
+- `docs/PLANO.md` e `docs/PLANO-EVOLUCAO-SAAS.md`: roadmap;
+- `docs/tickets-*.md`, `docs/financeiro-horas.md` e os outros temas de `docs/`.
+
+Quando uma feature nova continuar um desses temas, o plano novo aponta para o
+documento antigo em vez de copiar o conteúdo dele.

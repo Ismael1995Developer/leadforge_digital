@@ -4,12 +4,14 @@ Decisões que o código sozinho não explica. O "como" está nos comentários de
 `src/lib/goals/*.ts`; aqui ficam as fontes oficiais de cada métrica, o que
 ainda não tem fonte e o porquê das regras.
 
-**Estado (2026-10-26): GOALS.0–4, GOALS.5 (faixa Horas), GOALS.6–8 e GOALS.12
-mínimo.** Fontes definidas, script de cobertura, motor, persistência, adaptadores,
+**Estado (2026-10-28): GOALS.0–4, GOALS.5 (faixa Horas), GOALS.6–8 e GOALS.12
+mínimo + início do ano operacional por espaço e visão trimestre/quadrimestre.**
+Fontes definidas, script de cobertura, motor, persistência, adaptadores,
 Configurações › Metas, Dashboard/Meu Dia, faixa em Financeiro › Horas,
-fechamento mensal (cron + snapshot), visão anual, funil reverso por negócio e
-E2E smoke. `InvoiceReceipt` ainda não está na `main`: receita parcial por data
-continua no fallback `paidAt` (limitação registrada). GOALS.9–11 ficam para v2.
+fechamento mensal (cron + snapshot), visão anual/período, funil reverso por
+negócio e E2E smoke. `InvoiceReceipt` ainda não está na `main`: receita
+parcial por data continua no fallback `paidAt` (limitação registrada).
+GOALS.9–11 ficam para v2.
 
 ## Princípios
 
@@ -43,6 +45,8 @@ continua no fallback `paidAt` (limitação registrada). GOALS.9–11 ficam para 
 | D8 | Métrica em R$ só para quem tem `canReadFinance`. Métrica de contagem pode ser vista por colaborador autorizado no espaço. |
 | D9 | `SalesGoal` não migra agora: continua para meta individual por vendedor. A meta do time migra no GOALS.11. |
 | D10 | Limites de status, projeção a partir do 3º dia útil e amostra mínima do funil (20/5) — ver "Status" abaixo. |
+| D11 | **Início do ano de metas é por espaço** (`SpaceGoalYearConfig.activeFromMonth`, tenant + space + ano civil). Meses anteriores não geram déficit nem contam como não cumpridos. Default ausente = janeiro (comportamento histórico). |
+| D12 | **Trimestre / quadrimestre são só visão** sobre os 12 meses da meta anual — sem alvo editável por período nesta entrega. |
 
 ## Fontes oficiais — primeira onda
 
@@ -228,6 +232,26 @@ Métrica de soma (R$, horas, contagem), nesta ordem:
 - Taxa acima de 100% (venda self-service sem proposta infla proposta → venda)
   é limitada a 100%: o funil nunca pede menos propostas do que vendas.
 
+## Início do ano operacional e visão por período (D11, D12)
+
+- **Tabela** `SpaceGoalYearConfig` (`tenantId` + `space` + `year` únicos):
+  `activeFromMonth` 1–12. Migration `20261028140000_space_goal_year_config`.
+- **API:** `GET/PUT /api/painel/configuracoes/metas/ano-config` (dono/Master).
+  A lista de metas também devolve `yearConfig` do ano corrente (ou `?year=`).
+- **Ao gravar o início:** meses `m < activeFromMonth` ficam `weightBps = 0` e
+  `target = 0`; a anual redistribui só nos meses ativos abertos (travados
+  ativos preservam target). Snapshot de mês inativo já fechado é zerado
+  (`requiredTarget` / `realizedAtClose` = 0) — correção consciente para não
+  poluir o acumulado. Cada meta ativa ganha revisão `ACTIVE_FROM_CHANGED`.
+- **Criação:** `buildInitialMonths(..., activeFromMonth)` lê a config do
+  espaço/ano — meta criada no meio do ano já nasce sem jan–(n−1).
+- **Motor:** `engineWeights` no UNIFORM usa 0/1 conforme `weightBps`;
+  `requiredMonthTarget` e `remainingMonths` ignoram meses com peso 0.
+  Fechamento: mês inativo fecha 0/0.
+- **Visão:** `GET .../metas/[id]/ano?period=year|quarter|quadrimester&index=`
+  e agregação pura `aggregateGoalPeriod` (UI também agrega no cliente).
+  Meses `INACTIVE` = “fora da operação”, não meta perdida.
+
 ## Persistência e administração (GOALS.2)
 
 Migration `20261023120000_goals_persistence` (aditiva). `Goal` é a meta anual
@@ -236,6 +260,7 @@ primeira onda); `GoalMonth` guarda as 12 metas ORIGINAIS (`target`, Σ = anual),
 os pesos (`weightBps`, Σ = 10000) e, no fechamento futuro, `requiredTarget` e
 `realizedAtClose`; `GoalRevision` é a trilha autoritativa, append-only. CHECKs
 de faixa (ano 2000–2100, mês 1–12, valores ≥ 0) vivem só na migration.
+`SpaceGoalYearConfig` (D11) vive na migration `20261028140000_…`.
 
 - **Quem:** `requireTenantAdmin` (dono ou Master, por sessão) — inclusive para
   ler, nesta etapa. Chave de API nunca escreve nem lê meta. Tenant vem do
@@ -344,12 +369,15 @@ de faixa (ano 2000–2100, mês 1–12, valores ≥ 0) vivem só na migration.
 - **A tela só formata.** Metas, 12 meses (`GoalMonth.target`), progresso
   (`/[id]/progresso`) e histórico chegam prontos. A única conta no navegador é
   a PRÉVIA antes de salvar, com o mesmo rateio do servidor
-  (`distributeAnnualTarget`), rotulada "estimativa".
+  (`distributeAnnualTarget`), rotulada "estimativa", e a agregação de período
+  (`aggregateGoalPeriod`) no gráfico anual.
 - **API ajustada para a tela** (sem mudança de cálculo): a lista devolve as
-  métricas do espaço, o ano corrente e o fuso da empresa; o histórico devolve o
-  nome de quem alterou (`changedByName`) — a tela nunca mostra id; o progresso
-  devolve `year.status` (atingida/superada/não atingida) só com o ano encerrado
-  e dezembro visto.
+  métricas do espaço, o ano corrente, o fuso e `yearConfig` (D11); o histórico
+  devolve o nome de quem alterou (`changedByName`) — a tela nunca mostra id; o
+  progresso devolve `year.status` (atingida/superada/não atingida) só com o ano
+  encerrado e dezembro visto.
+- **Início do ano (D11):** select “Metas deste espaço valem a partir de” grava
+  via `PUT .../ano-config` e redistribui metas ativas do ano.
 - **Ano:** padrão o corrente no fuso da empresa; anos com meta mais os dois
   seguintes. Ano encerrado é somente leitura (sem criar, editar nem arquivar).
 - **409 na edição:** a tela relê a meta. Versão mudou → "Esta meta foi alterada

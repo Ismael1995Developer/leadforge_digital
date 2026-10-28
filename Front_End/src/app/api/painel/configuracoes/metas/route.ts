@@ -10,6 +10,7 @@ import {
   goalCreateSchema,
   goalListQuerySchema,
 } from "@backend/lib/goals/validation";
+import { getSpaceGoalYearConfig } from "@backend/lib/goals/year-config";
 import { getSpace } from "@backend/lib/spaces/config";
 import { zonedDate } from "@backend/lib/usuarios/classify-hours";
 
@@ -27,10 +28,15 @@ export async function GET(req: NextRequest) {
     const query = goalListQuerySchema.parse(
       Object.fromEntries(req.nextUrl.searchParams),
     );
-    const goals = await listGoals(scope, {
-      year: query.year,
-      includeArchived: query.includeArchived === "true",
-    });
+    const currentYear = zonedDate(new Date(), timezone).year;
+    const configYear = query.year ?? currentYear;
+    const [goals, yearConfig] = await Promise.all([
+      listGoals(scope, {
+        year: query.year,
+        includeArchived: query.includeArchived === "true",
+      }),
+      getSpaceGoalYearConfig(scope, configYear),
+    ]);
     const metrics = availableGoalMetrics(getSpace(scope.space)).map(
       (metric) => ({
         metric,
@@ -42,8 +48,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       goals,
       metrics,
-      currentYear: zonedDate(new Date(), timezone).year,
+      currentYear,
       timeZone: timezone,
+      yearConfig,
     });
   } catch (error) {
     return handleApiError(error);

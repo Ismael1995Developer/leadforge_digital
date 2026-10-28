@@ -2326,6 +2326,23 @@ enum GoalRevisionKind {
   TARGET_CHANGED
   DISTRIBUTION_CHANGED
   ARCHIVED
+  ACTIVE_FROM_CHANGED
+}
+
+/// Início do ano operacional de metas por espaço (tenant + space + ano civil).
+/// Ausente = activeFromMonth 1 (comportamento histórico: jan–dez).
+model SpaceGoalYearConfig {
+  id              String   @id @default(cuid())
+  tenantId        String
+  space           String
+  year            Int
+  /// 1–12: meses anteriores ficam fora da operação (peso/meta 0, sem déficit).
+  activeFromMonth Int      @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([tenantId, space, year])
+  @@index([tenantId, space])
 }
 
 model Goal {

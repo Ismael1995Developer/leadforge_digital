@@ -95,6 +95,37 @@ export async function closePendingGoalMonths(
     }));
 
     for (const month of pending) {
+      const monthRow = goal.months[month - 1];
+      // Fora do ano operacional: fecha 0/0 sem apurar fonte (não é falha).
+      if (monthRow && monthRow.weightBps === 0) {
+        const updated = await prisma.goalMonth.updateMany({
+          where: { goalId: goal.id, month, closedAt: null },
+          data: {
+            requiredTarget: 0,
+            realizedAtClose: 0,
+            closedAt: now,
+          },
+        });
+        if (updated.count === 0) {
+          skippedAlreadyClosed += 1;
+          continue;
+        }
+        const state = monthStates[month - 1];
+        if (state) {
+          state.closedAt = now;
+          state.realizedAtClose = 0;
+        }
+        closed.push({
+          goalId: goal.id,
+          metric: goal.metric,
+          year: goal.year,
+          month,
+          requiredTarget: 0,
+          realizedAtClose: 0,
+        });
+        continue;
+      }
+
       const facts = monthDayFacts({
         now,
         year: goal.year,

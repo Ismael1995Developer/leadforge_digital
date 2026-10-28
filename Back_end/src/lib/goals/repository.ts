@@ -57,6 +57,7 @@ import type {
   GoalCreateInput,
   GoalUpdateInput,
 } from "./validation";
+import { getSpaceGoalYearConfig } from "./year-config";
 
 export interface GoalReadContext {
   /** Fuso da empresa (`CompanyInfo.timezone`) — decide o mês travado. */
@@ -171,7 +172,12 @@ export async function createGoal(
     );
   }
   const distribution = input.distribution ?? "UNIFORM";
-  const months = buildInitialMonths(input.annualTarget, distribution);
+  const yearConfig = await getSpaceGoalYearConfig(scope, input.year);
+  const months = buildInitialMonths(
+    input.annualTarget,
+    distribution,
+    yearConfig.activeFromMonth,
+  );
 
   let goal: GoalWithMonths;
   try {

@@ -31,7 +31,7 @@ export interface GoalYearMonthDTO {
   originalTarget: number;
   requiredTarget: number;
   realized: number;
-  source: "LIVE" | "SNAPSHOT" | "FUTURE";
+  source: "LIVE" | "SNAPSHOT" | "FUTURE" | "INACTIVE";
   closedAt: string | null;
   /** Só com snapshot: ao vivo agora (divergência). */
   liveRealized: number | null;
@@ -96,6 +96,7 @@ export async function getGoalYearView(
 
   for (let month = 1; month <= 12; month++) {
     const state = goal.months[month - 1];
+    const inactive = state.weightBps === 0;
     const snapshot =
       state.closedAt !== null && state.realizedAtClose !== null
         ? {
@@ -109,7 +110,12 @@ export async function getGoalYearView(
     let requiredTarget: number;
     let liveRealized: number | null = null;
 
-    if (month > lastMonth) {
+    if (inactive) {
+      // Fora do ano operacional: não gera déficit nem conta como falha.
+      source = "INACTIVE";
+      realized = 0;
+      requiredTarget = 0;
+    } else if (month > lastMonth) {
       source = "FUTURE";
       realized = 0;
       requiredTarget = state.target;
@@ -149,16 +155,16 @@ export async function getGoalYearView(
       realized = await realizedMonth(goal.metric, rs, facts, run);
     }
 
-    if (month <= lastMonth) realizedByMonth.push(realized);
+    if (month <= lastMonth) realizedByMonth.push(inactive ? 0 : realized);
 
     cumulativeOriginal += state.target;
-    cumulativeRealized += month <= lastMonth ? realized : 0;
+    cumulativeRealized += month <= lastMonth && !inactive ? realized : 0;
 
     months.push({
       month,
       originalTarget: state.target,
       requiredTarget,
-      realized: month <= lastMonth ? realized : 0,
+      realized: month <= lastMonth && !inactive ? realized : 0,
       source,
       closedAt: state.closedAt,
       liveRealized,

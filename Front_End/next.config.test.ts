@@ -1,5 +1,20 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { desviosParaNest } from "./next.config";
+
+function prefixosCanonicos(): string[] {
+  const arquivo = join(
+    process.cwd(),
+    "Back_end",
+    "infra",
+    "nest-api-prefixos.txt",
+  );
+  return readFileSync(arquivo, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+}
 
 describe("desviosParaNest", () => {
   it("sem variáveis, nada é desviado (comportamento de hoje)", () => {
@@ -54,5 +69,16 @@ describe("desviosParaNest", () => {
         API_NEST_PREFIXOS: "/api/painel/notificacoes",
       }),
     ).toThrow(/http/);
+  });
+
+  it("lista canônica nest-api-prefixos.txt gera rewrites válidos (Fase 10)", () => {
+    const prefixos = prefixosCanonicos();
+    expect(prefixos.length).toBeGreaterThan(10);
+    expect(prefixos).not.toContain("/api/auth");
+    const rewrites = desviosParaNest({
+      API_NEST_URL: "http://api:4000",
+      API_NEST_PREFIXOS: prefixos.join(","),
+    });
+    expect(rewrites).toHaveLength(prefixos.length * 2);
   });
 });

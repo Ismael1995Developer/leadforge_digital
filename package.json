@@ -105,6 +105,7 @@
     "db:seed-concessionarias": "tsx Back_end/database/seed-concessionarias.ts",
     "db:seed-bio-nichos": "tsx Back_end/database/seed-bio-nichos.ts",
     "dev:api": "tsx Back_end/src/main.ts",
+    "start:api": "tsx Back_end/src/main.ts",
     "dev:site": "astro dev --root WebSite",
     "build:site": "astro build --root WebSite",
     "preview:site": "astro preview --root WebSite"

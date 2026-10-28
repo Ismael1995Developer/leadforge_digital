@@ -37,13 +37,14 @@ raiz (o Next não troca de pasta): código que lê arquivo por `process.cwd()` u
 ## Backend NestJS e migração por domínio
 
 O backend NestJS (`Back_end/src/main.ts`, `app.module.ts`, `platform/`) roda
-com `npm run dev:api` e ainda não recebe tráfego de produção (detalhes em
-`Back_end/README.md`). A migração é por prefixo de API: `API_NEST_PREFIXOS`
-(com `API_NEST_URL`) faz o Next desviar aquele prefixo para o NestJS por
-`rewrites`, enquanto a rota do Next fica no repositório como reserva. O desvio é
-lido no **build** do Front_End; rollback = imagem anterior. `/api/auth` nunca é
-desviado. Config inválida falha o build (`desviosParaNest` em
-`Front_End/next.config.ts`).
+com `npm run dev:api` / `start:api`. Em produção (Fase 10) sobe o serviço
+`api` (`Dockerfile.api`, rede `db_internal`). A migração é por prefixo:
+`API_NEST_PREFIXOS` (com `API_NEST_URL`) faz o Next desviar aquele prefixo para
+o NestJS por `rewrites`, enquanto a rota do Next fica no repositório como
+reserva até a Fase 11. Lista canônica: `Back_end/infra/nest-api-prefixos.txt`.
+O desvio é lido no **build** do Front_End; rollback = imagem anterior.
+`/api/auth` nunca é desviado. Config inválida falha o build (`desviosParaNest`
+em `Front_End/next.config.ts`).
 
 ## Site Astro (Fase W)
 

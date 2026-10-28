@@ -1,0 +1,35 @@
+# Prefixos desviados do Next para o NestJS (API_NEST_PREFIXOS).
+# Uma linha por prefixo; linhas vazias e # são ignoradas.
+# Usado no build do Front_End (rewrites) e documentado no compose.
+/api/painel/notificacoes
+/api/painel/checklist-templates
+/api/painel/templates
+/api/painel/marca
+/api/painel/logos-clientes
+/api/painel/papeis
+/api/painel/equipe
+/api/painel/arquivos
+/api/painel/acessos
+/api/painel/monitoramento
+/api/painel/reunioes
+/api/painel/jornada
+/api/painel/meu-dia
+/api/painel/tarefas
+/api/painel/observabilidade
+/api/painel/onboarding
+/api/painel/modelos-contrato
+/api/painel/contratos
+/api/painel/projetos
+/api/painel/propostas
+/api/painel/precifica
+/api/painel/clientes
+/api/painel/crm
+/api/painel/planejamentos
+/api/painel/financeiro
+/api/painel/whatsapp
+/api/painel/tickets
+/api/painel/prospect
+/api/pagamentos
+/api/webhooks
+/api/whatsapp-webhooks
+/api/cron

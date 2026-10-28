@@ -19,6 +19,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      api:
+        condition: service_healthy
     # O NPM faz o proxy do domínio público para esta porta. 4003 -> 3000 (Next).
     ports:
       - "4003:3000"
@@ -48,6 +50,44 @@ services:
       start_period: 30s
     networks:
       - npm_default
+      - db_internal
+
+  # Backend NestJS (Fase 10). Só rede interna — o Next desvia prefixos
+  # (API_NEST_URL=http://api:4000 + API_NEST_PREFIXOS no build da imagem website).
+  # Migrations continuam no entrypoint do website.
+  api:
+    image: ${API_IMAGE_NAME:-ismaelcodedev/leadforge-api}:${API_IMAGE_TAG:-latest}
+    container_name: leadforge_api
+    restart: unless-stopped
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - NEST_PORT=4000
+      - NEST_HOST=0.0.0.0
+      - UPLOAD_DIR=/app/uploads
+      - LOG_DIR=/app/logs
+      - WPP_GATEWAY_URL=http://wpp-gateway:8080
+    volumes:
+      - leadforge_uploads:/app/uploads
+      - leadforge_logs:/app/logs
+    mem_limit: 384m
+    cpus: "0.50"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:4000/health >/dev/null || exit 1",
+        ]
+      interval: 60s
+      timeout: 3s
+      retries: 2
+      start_period: 40s
+    networks:
       - db_internal
 
   postgres:

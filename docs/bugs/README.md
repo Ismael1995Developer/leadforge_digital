@@ -113,7 +113,8 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | Bug | Nome | Gravidade | Status | Branch / PR |
 | --- | ---- | --------- | ------ | ----------- |
 | [001](Bug-001-env-local-nao-carrega-no-next.md) | `.env` da raiz não carrega no Next local | S3 | Corrigido | `fix/bug-001-env-local-e-mercadopago` |
-| [002](Bug-002-mercadopago-integracao.md) | Mercado Pago: webhook sem notificações, limites da Orders API | S1 / S3 | Em análise | `fix/bug-001-env-local-e-mercadopago` |
+| [002](Bug-002-mercadopago-integracao.md) | Mercado Pago: webhook sem notificações, limites da Orders API | S1 / S3 | Em análise | #490 |
+| [003](Bug-003-checkout-erro-nao-critico-derruba-formulario.md) | Erro não crítico do Brick apagava o formulário (boleto) | S1 | Corrigido | #490 |
 
 ## Antes deste padrão
 

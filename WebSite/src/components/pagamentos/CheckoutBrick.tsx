@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { initMercadoPago, Payment } from "@mercadopago/sdk-react";
 import { Loader2, ShieldCheck, Zap } from "lucide-react";
+import { mensagemParaPagador } from "./mensagem-pagador";
 
 export interface CheckoutResult {
   ok: boolean;
@@ -186,13 +187,11 @@ async function createPayment(body: CreatePaymentBody): Promise<CheckoutResult> {
   if (!res.ok) {
     // O backend agora manda o motivo real do Mercado Pago em `detail` (ver
     // /api/pagamentos/criar). Loga o corpo inteiro no console (visível no
-    // devtools, sem expor jargão técnico pro cliente) e usa o `detail` na
-    // mensagem quando houver — ajuda a diagnosticar recusas sem depender do
-    // log do servidor.
+    // devtools, sem expor jargão técnico pro cliente) e mostra ao pagador a
+    // tradução do motivo (`mensagemParaPagador`) — o código cru do MP só fica
+    // no console, pra diagnosticar recusas sem depender do log do servidor.
     console.error("[pagamentos/criar] resposta de erro:", json);
-    throw new Error(
-      json?.detail || json?.error || "Falha ao processar pagamento.",
-    );
+    throw new Error(mensagemParaPagador(json ?? {}));
   }
   return json;
 }
@@ -423,9 +422,23 @@ export function CheckoutBrick({
             },
           }}
           onSubmit={handleSubmit}
-          onError={() => {
-            console.error("[CheckoutBrick] erro no formulário do Mercado Pago");
-            onResult?.({ ok: false, error: "Erro ao carregar o formulário." });
+          onError={(error) => {
+            // O Brick chama onError para TODO erro, inclusive os não críticos
+            // (validação de campo, consulta de bandeira/parcelas), que ele
+            // mesmo mostra no formulário. Trocar o formulário pela tela de erro
+            // nesses casos impedia pagar com cartão. Só o crítico derruba.
+            // `type`/`cause` são códigos do MP, sem dado do pagador.
+            console.error(
+              "[CheckoutBrick] erro do Mercado Pago:",
+              error?.type,
+              error?.cause,
+            );
+            if (error?.type === "critical") {
+              onResult?.({
+                ok: false,
+                error: "Erro ao carregar o formulário.",
+              });
+            }
           }}
         />
       )}

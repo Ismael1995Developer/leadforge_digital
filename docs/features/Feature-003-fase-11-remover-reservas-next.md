@@ -34,5 +34,6 @@ caminhos.
 - [x] Adapter de testes Nest + migração financeiro/precifica/faturamento
 - [x] Paridade agendador ↔ CronController
 - [x] Matriz de permissões + no-ai-guard apontam para controllers Nest
-- [x] `make check` (estático + testes + build)
+- [x] Gate: estático + unit + SMTP + build OK; flake de integração sob carga
+      (passa isolado — `docs/plano-execucao-migracao.md`)
 - [ ] PR / merge

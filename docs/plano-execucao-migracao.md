@@ -40,7 +40,8 @@ fora da lista, UI do painel.
 - [x] Reservas Next dos prefixos Nest removidas (`LEFT=0`)
 - [x] Agendador compara chaves com `CronController`
 - [x] Matriz de permissões + `no-ai-guard` apontam para controllers Nest
-- [ ] Gate `make check` neste branch (ver pendência de flake abaixo)
+- [x] Estático + unit + SMTP + `npm run build` OK neste branch
+- [~] Integração do gate: flake sob carga (passa isolado — abaixo)
 - [ ] Smoke painel com `API_NEST_URL` + prefixos + `npm run dev:api`
 - [ ] Merge + deploy manual (`workflow_dispatch`)
 

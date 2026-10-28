@@ -163,6 +163,8 @@ export interface FinanceStats {
   categoriasSeparadas: SeparateCategoryTotals[];
   /** Tudo o que foi pago no período, inclusive as categorias separadas. */
   totalPago: number;
+  /** Tudo o que falta pagar no período, inclusive as categorias separadas. */
+  totalAPagar: number;
 }
 
 /**

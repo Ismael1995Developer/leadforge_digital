@@ -346,23 +346,43 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       value: stats?.emAtrasoTotal ?? 0,
       accent: "text-red-300",
     },
-    {
-      label: "Saldo previsto",
-      value: stats?.saldoPrevisto ?? 0,
-      accent:
-        (stats?.saldoPrevisto ?? 0) >= 0 ? "text-emerald-300" : "text-red-300",
-    },
-    // Mesmo motivo do lucro acumulado: sem permissão o saldo de caixa vem
-    // nulo, e um zero inventado seria pior que a ausência do cartão.
-    ...(stats && stats.saldoCaixa !== null
+    // Financeiro Pessoal (o espaço com Dívida e Investimentos): no lugar do
+    // saldo previsto, o que falta pagar somando tudo; o saldo de caixa fica no
+    // dashboard do espaço (pedido do dono, 2026-10-28). Empresas não mudam.
+    ...(separadas.length
       ? [
           {
-            label: "Saldo de caixa",
-            value: stats.saldoCaixa,
-            accent: stats.saldoCaixa >= 0 ? "text-emerald-300" : "text-red-300",
+            label:
+              monthFilter && yearFilter
+                ? "Falta pagar no mês"
+                : "Falta pagar no período",
+            value: stats?.totalAPagar ?? 0,
+            accent: "text-amber-300",
+            detail: "Inclui dívidas e investimentos",
           },
         ]
-      : []),
+      : [
+          {
+            label: "Saldo previsto",
+            value: stats?.saldoPrevisto ?? 0,
+            accent:
+              (stats?.saldoPrevisto ?? 0) >= 0
+                ? "text-emerald-300"
+                : "text-red-300",
+          },
+          // Mesmo motivo do lucro acumulado: sem permissão o saldo de caixa
+          // vem nulo, e um zero inventado seria pior que a ausência do cartão.
+          ...(stats && stats.saldoCaixa !== null
+            ? [
+                {
+                  label: "Saldo de caixa",
+                  value: stats.saldoCaixa,
+                  accent:
+                    stats.saldoCaixa >= 0 ? "text-emerald-300" : "text-red-300",
+                },
+              ]
+            : []),
+        ]),
     ...separateKpis,
   ];
 

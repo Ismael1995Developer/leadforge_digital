@@ -7,6 +7,7 @@ import {
   TrendingDown,
   PiggyBank,
   LineChart,
+  Wallet,
 } from "lucide-react";
 import { Kpi, Distribution } from "@frontend/components/panel/Dashboard";
 import type { PersonalFinanceDashboard } from "@backend/lib/financeiro/dashboard";
@@ -54,7 +55,11 @@ export function FinanceDashboard({
       )}
 
       {/* KPIs */}
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div
+        className={`mb-4 grid grid-cols-2 gap-3 ${
+          data?.saldoCaixa != null ? "lg:grid-cols-5" : "lg:grid-cols-4"
+        }`}
+      >
         <Kpi
           icon={TrendingUp}
           label="Receita do mês"
@@ -79,6 +84,16 @@ export function FinanceDashboard({
           value={loading ? "—" : brl.format(data?.saldoInvestimentos ?? 0)}
           accent="text-violet-300"
         />
+        {/* Sem permissão de ver remuneração o saldo vem nulo: o cartão some
+            em vez de mostrar um zero falso. */}
+        {data?.saldoCaixa != null && (
+          <Kpi
+            icon={Wallet}
+            label="Saldo de caixa"
+            value={brl.format(data.saldoCaixa)}
+            accent={data.saldoCaixa >= 0 ? "text-emerald-300" : "text-red-300"}
+          />
+        )}
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-2">

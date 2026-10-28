@@ -227,6 +227,11 @@ export async function getFinanceStats(
     totalPago: roundCents(
       categoriasSeparadas.reduce((s, c) => s + c.pago, geral.PAYABLE.paid),
     ),
+    // Espelho de `totalPago`: o que ainda falta pagar no período, somando as
+    // categorias separadas (Dívida e Investimentos) ao a pagar comum.
+    totalAPagar: roundCents(
+      categoriasSeparadas.reduce((s, c) => s + c.aPagar, aPagarV),
+    ),
   };
 }
 

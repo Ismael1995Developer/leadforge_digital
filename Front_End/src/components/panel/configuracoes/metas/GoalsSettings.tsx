@@ -47,11 +47,18 @@ import {
  * permissão é do servidor (dono/Master); esconder o card é só UX.
  */
 
+interface YearConfigDTO {
+  year: number;
+  activeFromMonth: number;
+  persisted: boolean;
+}
+
 interface ListPayload {
   goals: GoalDTO[];
   metrics: MetricOption[];
   currentYear: number;
   timeZone: string;
+  yearConfig?: YearConfigDTO;
 }
 
 type ProgressState =
@@ -138,29 +145,34 @@ function MonthsGrid({
       className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6"
     >
       {goal.months.map((m) => {
-        const current = !m.locked && m.month === currentMonth;
-        const stateLabel = m.locked
-          ? m.closedAt
-            ? "Fechado"
-            : "Encerrado"
-          : current
-            ? "Atual"
-            : "Futuro";
+        const inactive = m.weightBps === 0;
+        const current = !m.locked && !inactive && m.month === currentMonth;
+        const stateLabel = inactive
+          ? "Fora"
+          : m.locked
+            ? m.closedAt
+              ? "Fechado"
+              : "Encerrado"
+            : current
+              ? "Atual"
+              : "Futuro";
         return (
           <li
             key={m.month}
             className={`rounded-lg border px-2 py-1.5 text-xs ${
-              m.locked
-                ? "border-white/5 bg-white/[0.03] text-navy-100/40"
-                : current
-                  ? "border-orange-400/60 bg-orange-500/10 text-white"
-                  : "border-white/10 bg-white/5 text-white"
+              inactive
+                ? "border-white/5 bg-transparent text-navy-100/35"
+                : m.locked
+                  ? "border-white/5 bg-white/[0.03] text-navy-100/40"
+                  : current
+                    ? "border-orange-400/60 bg-orange-500/10 text-white"
+                    : "border-white/10 bg-white/5 text-white"
             }`}
           >
             <span className="flex items-center justify-between gap-1">
               <span className="font-medium">{MONTH_LABELS[m.month - 1]}</span>
               <span className="inline-flex items-center gap-0.5 text-[10px] text-navy-100/50">
-                {m.locked && (
+                {m.locked && !inactive && (
                   <Lock className="h-2.5 w-2.5" aria-hidden="true" />
                 )}
                 {stateLabel}
@@ -423,6 +435,8 @@ export function GoalsSettings() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [yearConfig, setYearConfig] = useState<YearConfigDTO | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -438,6 +452,7 @@ export function GoalsSettings() {
       setLoadError(null);
       setData(body);
       setYear((current) => current ?? body.currentYear);
+      if (body.yearConfig) setYearConfig(body.yearConfig);
     } catch {
       setLoadError("Não foi possível carregar as metas.");
     }
@@ -446,6 +461,55 @@ export function GoalsSettings() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (year === null) return;
+    let alive = true;
+    fetch(`${GOALS_API}/ano-config?year=${year}`)
+      .then(async (r) => {
+        const body = (await r.json().catch(() => null)) as {
+          config?: YearConfigDTO;
+        } | null;
+        if (alive && r.ok && body?.config) setYearConfig(body.config);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [year]);
+
+  const saveActiveFrom = async (activeFromMonth: number) => {
+    if (year === null || data == null || year < data.currentYear) return;
+    setSavingConfig(true);
+    try {
+      const res = await fetch(`${GOALS_API}/ano-config`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year, activeFromMonth }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        config?: YearConfigDTO;
+        goalsUpdated?: number;
+        error?: string;
+      } | null;
+      if (!res.ok || !body?.config) {
+        setNotice(body?.error ?? "Não foi possível salvar o início das metas.");
+        return;
+      }
+      setYearConfig(body.config);
+      const n = body.goalsUpdated ?? 0;
+      setNotice(
+        n > 0
+          ? `Início atualizado. ${n} meta(s) redistribuída(s).`
+          : "Início do ano de metas salvo.",
+      );
+      await load();
+    } catch {
+      setNotice("Não foi possível salvar o início das metas.");
+    } finally {
+      setSavingConfig(false);
+    }
+  };
 
   useEffect(() => {
     if (!data || year === null) return;
@@ -587,6 +651,43 @@ export function GoalsSettings() {
           Ano encerrado: somente leitura.
         </p>
       )}
+      {yearConfig && (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label
+                htmlFor={`${ids}-active-from`}
+                className="mb-1 block text-xs font-medium text-navy-100/70"
+              >
+                Metas deste espaço valem a partir de
+              </label>
+              <select
+                id={`${ids}-active-from`}
+                value={yearConfig.activeFromMonth}
+                disabled={readOnly || savingConfig}
+                onChange={(e) => void saveActiveFrom(Number(e.target.value))}
+                className="rounded-lg border border-white/10 bg-navy-900 px-3 py-2 text-sm text-white focus:border-emerald-500/50 focus:outline-none disabled:opacity-40"
+              >
+                {MONTH_LABELS.map((label, i) => (
+                  <option key={label} value={i + 1}>
+                    {label} / {year}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {savingConfig && (
+              <Loader2
+                className="mb-2 h-4 w-4 animate-spin text-navy-100/40"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-navy-100/50">
+            Meses anteriores ao início não geram déficit nem contam como não
+            cumpridos. A meta anual é rateada só a partir deste mês.
+          </p>
+        </div>
+      )}
       {!readOnly && remaining.length === 0 && metrics.length > 0 && (
         <p className="text-xs text-navy-100/50">
           Todas as métricas deste espaço já têm meta em {year}.
@@ -631,6 +732,7 @@ export function GoalsSettings() {
         years={creatableYears}
         initialYear={readOnly ? currentYear : year}
         usedMetrics={usedMetrics}
+        activeFromMonth={yearConfig?.activeFromMonth ?? 1}
         onSaved={(goal) => {
           setYear(goal.year);
           void closeAndReload("Meta criada.", goal.id);

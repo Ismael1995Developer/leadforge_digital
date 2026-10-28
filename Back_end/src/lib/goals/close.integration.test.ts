@@ -42,9 +42,50 @@ afterEach(async () => {
     where: { goal: { tenantId: TENANT } },
   });
   await prisma.goal.deleteMany({ where: { tenantId: TENANT } });
+  await prisma.spaceGoalYearConfig.deleteMany({ where: { tenantId: TENANT } });
 });
 
 describe("closePendingGoalMonths", () => {
+  it("fecha mês inativo (peso 0) como 0/0 sem tratar como falha", async () => {
+    const { upsertSpaceGoalYearConfig } = await import("./year-config");
+    await upsertSpaceGoalYearConfig(
+      SCOPE,
+      { year: 2030, activeFromMonth: 10 },
+      {
+        actorId: ATOR,
+        timezone: TZ,
+        now: new Date("2029-12-01T12:00:00-03:00"),
+      },
+    );
+    const goal = await createGoal(
+      SCOPE,
+      { year: 2030, metric: "SALES_COUNT", annualTarget: 90 },
+      {
+        actorId: ATOR,
+        timezone: TZ,
+        now: new Date("2029-12-01T12:00:00-03:00"),
+      },
+    );
+    const marco = new Date("2030-03-15T12:00:00-03:00");
+    const first = await closePendingGoalMonths(SCOPE, {
+      calendar,
+      now: marco,
+    });
+    expect(first.closed.map((c) => c.month).sort()).toEqual([1, 2]);
+    expect(
+      first.closed.every(
+        (c) => c.requiredTarget === 0 && c.realizedAtClose === 0,
+      ),
+    ).toBe(true);
+
+    const withMonths = await getGoalWithMonths(SCOPE, goal.id, {
+      timezone: TZ,
+      now: marco,
+    });
+    expect(withMonths?.months[0].requiredTarget).toBe(0);
+    expect(withMonths?.months[0].realizedAtClose).toBe(0);
+  });
+
   it("fecha mês terminado, é idempotente e congela o realizado", async () => {
     const antes = new Date("2029-12-01T12:00:00-03:00");
     const goal = await createGoal(

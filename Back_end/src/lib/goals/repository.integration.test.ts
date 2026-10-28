@@ -127,6 +127,9 @@ afterEach(async () => {
   await prisma.goalRevision.deleteMany({ where: { goalId: { in: ids } } });
   await prisma.goalMonth.deleteMany({ where: { goalId: { in: ids } } });
   await prisma.goal.deleteMany({ where: { id: { in: ids } } });
+  await prisma.spaceGoalYearConfig.deleteMany({
+    where: { tenantId: { in: tenants } },
+  });
   await prisma.userActivityEvent.deleteMany({
     where: { tenantId: { in: tenants } },
   });

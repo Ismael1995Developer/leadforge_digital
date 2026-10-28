@@ -248,7 +248,10 @@ export function annualProgress(input: AnnualProgressInput): AnnualProgress {
     realizedPreviousMonths,
     remaining: Math.max(0, input.annualTarget - realizedYearToDate),
     percentBps: percentBps(realizedYearToDate, input.annualTarget),
-    remainingMonths: yearEnded ? 0 : MONTHS_IN_YEAR - monthsStarted + 1,
+    // Conta só meses ainda à frente com peso > 0 (ano operacional).
+    remainingMonths: yearEnded
+      ? 0
+      : weights.slice(monthsStarted - 1).filter((w) => w > 0).length,
     requiredCurrentMonth: yearEnded
       ? null
       : requiredMonthTarget({

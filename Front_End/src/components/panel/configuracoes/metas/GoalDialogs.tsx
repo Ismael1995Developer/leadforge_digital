@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@frontend/components/ui/Dialog";
-import { distributeAnnualTarget } from "@backend/lib/goals/engine";
+import { buildInitialMonths } from "@backend/lib/goals/plan";
 import type { GoalUnit } from "@backend/lib/goals/metrics-meta";
 import type {
   GoalDTO,
@@ -72,24 +72,37 @@ function ErrorText({ id, message }: { id: string; message: string | null }) {
 // ---------------------------------------------------------------------------
 
 /** Prévia dos 12 meses — o mesmo rateio do servidor, rotulado como estimativa. */
-function MonthsPreview({ unit, value }: { unit: GoalUnit; value: number }) {
-  const months = distributeAnnualTarget(value);
+function MonthsPreview({
+  unit,
+  value,
+  activeFromMonth = 1,
+}: {
+  unit: GoalUnit;
+  value: number;
+  activeFromMonth?: number;
+}) {
+  const months = buildInitialMonths(value, "UNIFORM", activeFromMonth);
   return (
     <div>
       <p className="mb-1.5 text-xs font-medium text-navy-100/70">
         Prévia dos 12 meses (estimativa — o servidor confirma ao salvar)
       </p>
       <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-        {months.map((target, index) => (
+        {months.map((m) => (
           <li
-            key={MONTH_LABELS[index]}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs"
+            key={MONTH_LABELS[m.month - 1]}
+            className={`rounded-lg border px-2 py-1.5 text-xs ${
+              m.weightBps === 0
+                ? "border-white/5 bg-transparent text-navy-100/40"
+                : "border-white/10 bg-white/5"
+            }`}
           >
             <span className="block text-navy-100/50">
-              {MONTH_LABELS[index]}
+              {MONTH_LABELS[m.month - 1]}
+              {m.weightBps === 0 ? " · fora" : ""}
             </span>
             <span className="font-medium text-white">
-              {formatValue(unit, target)}
+              {formatValue(unit, m.target)}
             </span>
           </li>
         ))}
@@ -106,6 +119,7 @@ export function GoalCreateDialog({
   initialYear,
   usedMetrics,
   onSaved,
+  activeFromMonth = 1,
 }: {
   open: boolean;
   onClose: () => void;
@@ -116,6 +130,8 @@ export function GoalCreateDialog({
   /** Métricas que já têm meta (ativa ou arquivada) em cada ano. */
   usedMetrics: (year: number) => Set<GoalMetric>;
   onSaved: (goal: GoalDTO) => void;
+  /** Início operacional do espaço no ano selecionado (D11). */
+  activeFromMonth?: number;
 }) {
   const ids = useId();
   const [year, setYear] = useState(initialYear);
@@ -250,7 +266,11 @@ export function GoalCreateDialog({
                 </p>
               </div>
               {parsed?.ok && parsed.value > 0 && (
-                <MonthsPreview unit={selected.unit} value={parsed.value} />
+                <MonthsPreview
+                  unit={selected.unit}
+                  value={parsed.value}
+                  activeFromMonth={activeFromMonth}
+                />
               )}
             </>
           ) : (

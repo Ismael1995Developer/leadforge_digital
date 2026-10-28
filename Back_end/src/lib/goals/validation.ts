@@ -83,6 +83,66 @@ export const goalProgressQuerySchema = z
   })
   .strict();
 
+const activeFromMonth = z
+  .number({ error: "Mês de início precisa ser número." })
+  .int("Mês de início inválido.")
+  .min(1, "Mês de início inválido.")
+  .max(12, "Mês de início inválido.");
+
+/** Config do ano operacional do espaço (início das metas). */
+export const goalYearConfigSchema = z
+  .object({
+    year,
+    activeFromMonth,
+    reason,
+  })
+  .strict();
+
+export const goalYearConfigQuerySchema = z
+  .object({
+    year: z.coerce
+      .number()
+      .int()
+      .min(GOAL_YEAR_MIN)
+      .max(GOAL_YEAR_MAX)
+      .optional(),
+  })
+  .strict();
+
+/** Visão anual com recorte opcional trimestre/quadrimestre. */
+export const goalYearViewQuerySchema = z
+  .object({
+    period: z.enum(["year", "quarter", "quadrimester"]).optional(),
+    index: z.coerce.number().int().min(1).max(4).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const period = value.period ?? "year";
+    const index = value.index ?? 1;
+    if (period === "year" && index !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Visão anual só aceita index=1.",
+        path: ["index"],
+      });
+    }
+    if (period === "quarter" && (index < 1 || index > 4)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Trimestre inválido (use 1 a 4).",
+        path: ["index"],
+      });
+    }
+    if (period === "quadrimester" && (index < 1 || index > 3)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Quadrimestre inválido (use 1 a 3).",
+        path: ["index"],
+      });
+    }
+  });
+
 export type GoalCreateInput = z.infer<typeof goalCreateSchema>;
 export type GoalUpdateInput = z.infer<typeof goalUpdateSchema>;
 export type GoalArchiveInput = z.infer<typeof goalArchiveSchema>;
+export type GoalYearConfigInput = z.infer<typeof goalYearConfigSchema>;

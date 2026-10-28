@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@backend/lib/api";
 import { canReadFinance } from "@backend/lib/financeiro/authz";
 import { requireGoalsAdmin } from "@backend/lib/goals/access";
+import { aggregateGoalPeriod } from "@backend/lib/goals/period";
+import { goalYearViewQuerySchema } from "@backend/lib/goals/validation";
 import { getGoalYearView } from "@backend/lib/goals/year";
 import { getTicketCalendar } from "@backend/lib/tickets/calendar-repository";
 
@@ -11,13 +13,18 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * GET — visão anual da meta (GOALS.7): 12 meses com snapshot/live, acumulados
- * e média necessária nos restantes. Só agregados; dono/Master nesta fase.
+ * GET — visão anual da meta (GOALS.7), com recorte opcional
+ * `?period=year|quarter|quadrimester&index=1..n`. Só agregados; dono/Master.
  */
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   try {
     const { scope } = await requireGoalsAdmin();
     const { id } = await params;
+    const query = goalYearViewQuerySchema.parse(
+      Object.fromEntries(req.nextUrl.searchParams),
+    );
+    const period = query.period ?? "year";
+    const index = query.index ?? 1;
     const [calendar, finance] = await Promise.all([
       getTicketCalendar(),
       canReadFinance(),
@@ -26,7 +33,11 @@ export async function GET(_req: Request, { params }: Params) {
       calendar,
       viewer: { canReadFinance: finance },
     });
-    return NextResponse.json({ year });
+    if (period === "year") {
+      return NextResponse.json({ year });
+    }
+    const periodView = aggregateGoalPeriod(year, period, index);
+    return NextResponse.json({ year, period: periodView });
   } catch (error) {
     return handleApiError(error);
   }

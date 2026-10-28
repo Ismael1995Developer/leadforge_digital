@@ -164,6 +164,7 @@ const REVISION_TITLES: Record<GoalRevisionKind, string> = {
   TARGET_CHANGED: "Meta anual alterada",
   DISTRIBUTION_CHANGED: "Distribuição alterada",
   ARCHIVED: "Meta arquivada",
+  ACTIVE_FROM_CHANGED: "Início do ano de metas alterado",
 };
 
 const MONTH_NAMES = MONTH_LABELS.map((m) => m.toLowerCase());
@@ -200,6 +201,27 @@ export function describeRevision(
         `Meses encerrados preservados: ${changes.lockedMonths
           .map((m) => MONTH_NAMES[m - 1])
           .join(", ")}.`,
+      );
+    }
+  }
+  if (kind === "ACTIVE_FROM_CHANGED" && changes.activeFromMonth) {
+    const { from, to } = changes.activeFromMonth;
+    lines.push(
+      `Metas passam a valer a partir de ${MONTH_NAMES[to - 1]} (antes: ${MONTH_NAMES[from - 1]}).`,
+    );
+    if (changes.inactiveMonths?.length) {
+      lines.push(
+        `Meses fora da operação: ${changes.inactiveMonths
+          .map((m) => MONTH_NAMES[m - 1])
+          .join(", ")}.`,
+      );
+    }
+    const redistributed = changes.months?.length ?? 0;
+    if (redistributed > 0) {
+      lines.push(
+        redistributed === 1
+          ? "1 mês redistribuído."
+          : `${redistributed} meses redistribuídos.`,
       );
     }
   }

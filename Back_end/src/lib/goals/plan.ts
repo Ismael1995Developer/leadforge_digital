@@ -15,11 +15,7 @@
 import type { GoalDistribution, GoalMetric } from "@prisma/client";
 import { allocateLargestRemainder } from "@backend/lib/shared/largest-remainder";
 import { yearPosition } from "./calendar";
-import {
-  distributeAnnualTarget,
-  MONTHS_IN_YEAR,
-  UNIFORM_MONTH_WEIGHTS,
-} from "./engine";
+import { distributeAnnualTarget, MONTHS_IN_YEAR } from "./engine";
 
 /** Σ dos 12 `weightBps`. */
 export const TOTAL_WEIGHT_BPS = 10_000;
@@ -47,34 +43,54 @@ export function uniformWeightBps(): number[] {
 }
 
 /**
- * Pesos que o MOTOR usa (meta necessária, rateio): iguais no UNIFORM — os
- * bps arredondados (834/833) são só representação — e os `weightBps` no
- * MANUAL.
+ * Pesos que o MOTOR usa (meta necessária, rateio): no UNIFORM, 1 por mês
+ * ativo e 0 quando `weightBps` é 0 (fora do ano operacional); no MANUAL, os
+ * `weightBps` gravados. Os bps 834/833 do uniforme clássico são só
+ * representação — o motor usa 0/1.
  */
 export function engineWeights(
   distribution: GoalDistribution,
   months: readonly { weightBps: number }[],
 ): readonly number[] {
-  return distribution === "UNIFORM"
-    ? UNIFORM_MONTH_WEIGHTS
-    : months.map((m) => m.weightBps);
+  if (distribution === "UNIFORM") {
+    return months.map((m) => (m.weightBps > 0 ? 1 : 0));
+  }
+  return months.map((m) => m.weightBps);
 }
 
 /**
  * As 12 metas originais de uma meta nova, pelo motor do GOALS.1. A v1 só
  * aceita UNIFORM; distribuição manual entra com a sazonalidade (GOALS.9).
+ * `activeFromMonth` zera jan..(n-1) e rateia a anual só nos meses ativos.
  */
 export function buildInitialMonths(
   annualTarget: number,
   distribution: GoalDistribution = "UNIFORM",
+  activeFromMonth = 1,
 ): PlannedMonth[] {
   if (distribution !== "UNIFORM") {
     throw new RangeError("Distribuição manual ainda não está disponível.");
   }
-  const weights = uniformWeightBps();
-  return distributeAnnualTarget(annualTarget).map((target, index) => ({
+  if (
+    !Number.isInteger(activeFromMonth) ||
+    activeFromMonth < 1 ||
+    activeFromMonth > MONTHS_IN_YEAR
+  ) {
+    throw new RangeError(
+      `Mês de início inválido: ${activeFromMonth} (use 1 a ${MONTHS_IN_YEAR}).`,
+    );
+  }
+  const engine = Array.from({ length: MONTHS_IN_YEAR }, (_, i) =>
+    i + 1 >= activeFromMonth ? 1 : 0,
+  );
+  const weightBps =
+    activeFromMonth === 1
+      ? uniformWeightBps()
+      : distributeAnnualTarget(TOTAL_WEIGHT_BPS, engine);
+  const targets = distributeAnnualTarget(annualTarget, engine);
+  return targets.map((target, index) => ({
     month: index + 1,
-    weightBps: weights[index],
+    weightBps: weightBps[index],
     target,
   }));
 }
@@ -153,6 +169,10 @@ export interface GoalRevisionChanges {
   months?: GoalMonthChange[];
   /** Meses travados no momento da mudança (não redistribuídos). */
   lockedMonths?: number[];
+  /** Início do ano operacional (revisão ACTIVE_FROM_CHANGED). */
+  activeFromMonth?: { from: number; to: number };
+  /** Meses zerados por estarem antes do início operacional. */
+  inactiveMonths?: number[];
 }
 
 export type RedistributionOutcome =
@@ -275,5 +295,21 @@ export function targetChangedRevisionChanges(
 export function archivedRevisionChanges(archivedAt: Date): GoalRevisionChanges {
   return {
     fields: [{ field: "archivedAt", from: null, to: archivedAt.toISOString() }],
+  };
+}
+
+export function activeFromChangedRevisionChanges(input: {
+  from: number;
+  to: number;
+  changes: GoalMonthChange[];
+  lockedMonths: number[];
+  inactiveMonths: number[];
+}): GoalRevisionChanges {
+  return {
+    fields: [],
+    months: input.changes,
+    lockedMonths: input.lockedMonths,
+    inactiveMonths: input.inactiveMonths,
+    activeFromMonth: { from: input.from, to: input.to },
   };
 }

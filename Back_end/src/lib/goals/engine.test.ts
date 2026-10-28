@@ -137,6 +137,18 @@ describe("meta necessária — recalcula o ritmo pelo realizado anterior", () =>
     expect(progress.percentBps).toBe(5250);
   });
 
+  it("remainingMonths ignora meses com peso 0 (ano operacional)", () => {
+    const weights = [...Array(9).fill(0), 1, 1, 1];
+    const progress = annualProgress({
+      annualTarget: 90_000,
+      weights,
+      realizedByMonth: [...Array(9).fill(0), 5_000],
+      currentMonth: 10,
+    });
+    expect(progress.remainingMonths).toBe(3);
+    expect(progress.requiredCurrentMonth).toBe(30_000);
+  });
+
   it("arredonda para cima quando não divide exato (é recomendação)", () => {
     expect(
       requiredMonthTarget({

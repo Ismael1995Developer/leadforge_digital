@@ -101,6 +101,18 @@ describe("describeRevision", () => {
         "COUNT",
       ),
     ).toEqual({ title: "Meta criada", lines: ["Meta anual: 120"] });
+    expect(
+      describeRevision(
+        "ACTIVE_FROM_CHANGED",
+        {
+          fields: [],
+          activeFromMonth: { from: 1, to: 10 },
+          inactiveMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+          months: [{ month: 10, from: 10, to: 40 }],
+        },
+        "COUNT",
+      ).title,
+    ).toBe("Início do ano de metas alterado");
     expect(describeRevision("ARCHIVED", { fields: [] }, "COUNT").title).toBe(
       "Meta arquivada",
     );

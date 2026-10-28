@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio arquivos (PR 7.3).
  *
  * Controllers finos sobre `lib/arquivos` + `lib/retencao` (relatórios
- * arquivados). Rotas Next em `api/painel/arquivos/**` ficam como reserva.
+ * arquivados). Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import {

@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio checklist-templates (PR 6.1).
  *
  * Controllers finos sobre `lib/checklist-templates`. O AuthGuard global já
  * autenticou; NÃO chamar `requireAuth` de novo. Rotas Next em
- * `Front_End/src/app/api/painel/checklist-templates/**` ficam como reserva;
+ * Fase 11: reservas Next removidas;
  * o desvio `API_NEST_PREFIXOS=/api/painel/checklist-templates` ativa o Nest.
  */
 

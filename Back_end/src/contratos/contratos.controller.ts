@@ -2,8 +2,8 @@
  * NestJS do domínio contratos (Fase 8).
  *
  * Controllers finos sobre `lib/contratos/*` (+ serviços contratados e
- * reprocessamento de cobrança). Rotas Next em `api/painel/contratos/**` ficam
- * como reserva. `API_NEST_PREFIXOS=/api/painel/contratos` ativa o Nest.
+ * reprocessamento de cobrança). Fase 11: reservas Next removidas — Nest é a
+ * única borda HTTP deste prefixo.
  *
  * Ordem das rotas: as estáticas (`clausulas`) vêm antes das dinâmicas (`:id`).
  */

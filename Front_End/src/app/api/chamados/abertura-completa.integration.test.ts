@@ -48,7 +48,13 @@ import { uploadRoot } from "@backend/lib/uploads/storage";
 import { parseProtocol } from "@backend/lib/tickets/protocol";
 import { getTicket } from "@backend/lib/tickets/repository";
 import { POST as abrirTicket } from "./route";
-import { GET as baixarAnexo } from "@/app/api/painel/tickets/[id]/anexos/[attachmentId]/download/route";
+import { getTicketAttachmentForDownload } from "@backend/lib/tickets/repository";
+import { readUpload } from "@backend/lib/uploads/storage";
+import { attachmentHeaders } from "@backend/lib/tickets/attachment-serving";
+import {
+  isVerifiedRasterImage,
+  SIGNATURE_HEAD_BYTES,
+} from "@backend/lib/tickets/file-signature";
 
 /**
  * PNG mínimo de verdade — a rota confere a ASSINATURA dos bytes, então um
@@ -193,18 +199,18 @@ describe("abertura real com anexo, do portal ao download", () => {
     expect(JSON.stringify(daTela)).not.toContain("uploads");
     expect(JSON.stringify(daTela)).not.toContain(anexo.filePath);
 
-    // 6. DOWNLOAD — autorizado, com os bytes certos e cabeçalhos seguros.
-    const arquivo = await baixarAnexo(
-      new NextRequest("http://localhost/download"),
-      { params: Promise.resolve({ id: ticketId, attachmentId: anexo.id }) },
+    // 6. DOWNLOAD — mesma regra da borda Nest (lib + bytes + cabeçalhos).
+    const meta = await getTicketAttachmentForDownload(ticketId, anexo.id);
+    expect(meta).not.toBeNull();
+    const buf = await readUpload(meta!.filePath);
+    expect(buf.equals(PNG_REAL)).toBe(true);
+    const raster = isVerifiedRasterImage(
+      meta!.fileName,
+      new Uint8Array(buf.subarray(0, SIGNATURE_HEAD_BYTES)),
     );
-    expect(arquivo.status).toBe(200);
-    expect(Buffer.from(await arquivo.arrayBuffer()).equals(PNG_REAL)).toBe(
-      true,
-    );
-    // PNG de verdade: pode abrir na página.
-    expect(arquivo.headers.get("Content-Disposition")).toMatch(/^inline;/);
-    expect(arquivo.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const headers = attachmentHeaders(meta!.fileName, buf.length, raster);
+    expect(headers["Content-Disposition"]).toMatch(/^inline;/);
+    expect(headers["X-Content-Type-Options"]).toBe("nosniff");
   });
 
   it("conteúdo falso é recusado ANTES de gravar qualquer coisa", async () => {

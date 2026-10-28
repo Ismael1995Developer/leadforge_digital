@@ -6,8 +6,9 @@ Complementa o `CLAUDE.md` da raiz; não repete as regras dele.
   Radix UI + `class-variance-authority`. Nada de JavaScript novo fora de
   config.
 - **O que mora aqui:** painel (`src/app/(panel)/dashboard/**`), login, páginas
-  por token, checkout e as rotas `src/app/api/**` ainda não desviadas para o
-  NestJS. Página do site institucional vai para o Astro em `WebSite/`.
+  por token, checkout e as rotas `src/app/api/**` fora de
+  `Back_end/infra/nest-api-prefixos.txt` (Fase 11: esses prefixos só existem
+  no Nest). Site institucional: Astro em `WebSite/`.
 - **Componente antes de marcação.** Botão é `Button`, cartão é `Card`, grade
   de destaque é `BentoGrid`, página do painel abre com `PanelPage`, modal do
   painel é `panel/Modal`. Variação vira `variant`/prop do componente

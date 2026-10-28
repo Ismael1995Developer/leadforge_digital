@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio prospect (Fase 9).
  *
  * Controllers finos sobre `lib/prospect/scrape/*`. Rotas Next em
- * `api/painel/prospect/**` ficam como reserva.
+ * `api/painel/prospect/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/prospect` ativa o Nest.
  *
  * Ordem: literais (`excluir-falhas`, `import`, `cancel`) antes de `:id`.

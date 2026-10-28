@@ -1,11 +1,11 @@
-/**
+﻿/**
  * NestJS do domínio planejamentos (PR 8.x) — área Projetos (MyFamily).
  *
  * Controllers finos sobre `lib/planejamentos`: listagem/detalhe, criação,
  * modelos, etapas, cancelamento/reativação, aprovação do planejamento,
  * riscos, dependências, portal e vínculos. A regra de negócio continua no
  * `lib`; aqui só ficam guard, validação Zod e o formato de resposta. Rotas
- * Next em `api/painel/planejamentos/**` ficam como reserva.
+ * Next em `api/painel/planejamentos/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/planejamentos` ativa o Nest.
  *
  * Guards iguais aos do Next: `requireAdmin` (admin de painel),

@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio projetos (PR 8.x).
  *
  * Controllers finos sobre `lib/projetos` (board, CRUD, documentos/anexos,
  * modelos .docx, geração de PDF/DOCX). Rotas Next em
- * `api/painel/projetos/**` ficam como reserva.
+ * `api/painel/projetos/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/projetos` ativa o Nest.
  *
  * Ordem das rotas importa: as estáticas (`modelos`, `documentos/...`) vêm

@@ -1,7 +1,7 @@
-/**
+﻿/**
  * NestJS do domínio meu-dia (PR 7.7).
  *
- * Controller fino sobre `lib/dashboard` (`getMeuDia`). Rotas Next ficam reserva.
+ * Controller fino sobre `lib/dashboard` (`getMeuDia`). Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import { Controller, Get } from "@nestjs/common";

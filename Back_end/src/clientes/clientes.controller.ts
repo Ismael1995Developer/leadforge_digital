@@ -1,10 +1,10 @@
-/**
+﻿/**
  * NestJS do domínio clientes — cadastro e ficha (fase 8).
  *
  * Controller fino sobre `lib/clientes`, `lib/cobranca`, `lib/marca/client-brand`,
  * `lib/planejamento-editorial` (documentos), `lib/calendario-editorial`
  * (publicações) e `lib/ciclo-vida` (recorrência). Rotas Next em
- * `api/painel/clientes/**` ficam como reserva.
+ * `api/painel/clientes/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/clientes` ativa o Nest.
  *
  * Os demais controllers do domínio (`clientes-integracoes`, `clientes-ia`,

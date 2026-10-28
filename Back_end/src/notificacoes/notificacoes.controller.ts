@@ -7,8 +7,8 @@
  * contar a chave de API duas vezes). Preferências exigem login de painel
  * (`via !== "api-key"`), como a rota Next com `requireSessionAuth`.
  *
- * Rotas Next em `Front_End/src/app/api/painel/notificacoes/**` ficam como
- * reserva; o desvio `API_NEST_PREFIXOS=/api/painel/notificacoes` ativa o Nest.
+ * Prefixo `/api/painel/notificacoes` só no Nest (Fase 11 — reserva Next
+ * removida). Ativar com `API_NEST_PREFIXOS` + `API_NEST_URL` no build.
  */
 
 import {

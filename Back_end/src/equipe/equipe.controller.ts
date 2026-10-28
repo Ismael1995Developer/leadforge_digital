@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio equipe (PR 7.2).
  *
  * Controller fino sobre `listTeam` — lista enxuta id+nome. Rotas Next em
- * `api/painel/equipe` ficam como reserva.
+ * `api/painel/equipe` foram removidas na Fase 11.
  */
 
 import { Controller, Get } from "@nestjs/common";

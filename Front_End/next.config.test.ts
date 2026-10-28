@@ -17,7 +17,7 @@ function prefixosCanonicos(): string[] {
 }
 
 describe("desviosParaNest", () => {
-  it("sem variáveis, nada é desviado (comportamento de hoje)", () => {
+  it("sem prefixos, nada é desviado (build sem API_NEST_PREFIXOS)", () => {
     expect(desviosParaNest({})).toEqual([]);
     expect(desviosParaNest({ API_NEST_URL: "http://api:4000" })).toEqual([]);
   });

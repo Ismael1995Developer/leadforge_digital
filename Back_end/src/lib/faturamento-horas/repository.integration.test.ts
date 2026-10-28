@@ -45,14 +45,34 @@ import {
   loadClientStatement,
 } from "./statement-repository";
 import type { HourlyBillingScope } from "./types";
+import { FaturamentoHorasController } from "@backend/financeiro/faturamento-horas.controller";
+import { FinanceiroController } from "@backend/financeiro/financeiro.controller";
 import {
-  GET as listRoute,
-  POST as createRoute,
-} from "@/app/api/painel/financeiro/faturamento-horas/route";
-import { GET as reportRoute } from "@/app/api/painel/financeiro/faturamento-horas/relatorios/route";
-import { GET as detailRoute } from "@/app/api/painel/financeiro/faturamento-horas/[id]/route";
-import { GET as exportRoute } from "@/app/api/painel/financeiro/faturamento-horas/[id]/exportar/route";
-import { POST as invoiceRoute } from "@/app/api/painel/financeiro/faturamento-horas/[id]/cobranca/route";
+  nestAsFile,
+  nestAsJson,
+  queryOf,
+} from "../../../../test/nest-as-response";
+
+const fh = new FaturamentoHorasController();
+const financeiro = new FinanceiroController();
+type IdParams = { params: Promise<{ id: string }> };
+
+const listRoute = (req: NextRequest) =>
+  nestAsJson(() => fh.listar(queryOf(req)));
+const createRoute = (req: NextRequest) =>
+  nestAsJson(async () => fh.criar(await req.json()), 201);
+const reportRoute = (req: NextRequest) =>
+  nestAsJson(() => fh.relatorios(queryOf(req)));
+const detailRoute = (req: NextRequest, ctx: IdParams) =>
+  nestAsJson(async () => fh.ler((await ctx.params).id));
+const exportRoute = (req: NextRequest, ctx: IdParams) =>
+  nestAsFile(async (res) => {
+    const id = (await ctx.params).id;
+    const formato = new URL(req.url).searchParams.get("formato") ?? undefined;
+    return fh.exportar(id, formato, res as never);
+  });
+const invoiceRoute = (req: NextRequest, ctx: IdParams) =>
+  nestAsJson(async () => fh.cobranca((await ctx.params).id, await req.json()));
 
 const SPACE = "marketing";
 const HOUR = 3600;
@@ -1001,15 +1021,10 @@ describe("fatura vinculada ao fechamento", () => {
   });
 
   it("rota PATCH responde 409 e não altera o valor", async () => {
-    const { PATCH } = await import("@/app/api/painel/financeiro/[id]/route");
     const { invoiceId, run } = await invoiced();
     await login("owner");
-    const res = await PATCH(
-      new NextRequest(`http://localhost/api/painel/financeiro/${invoiceId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ amount: "10,00" }),
-      }),
-      { params: Promise.resolve({ id: invoiceId }) },
+    const res = await nestAsJson(async () =>
+      financeiro.atualizar(invoiceId, { amount: "10,00" }),
     );
     expect(res.status).toBe(409);
     const inv = await prisma.invoice.findUniqueOrThrow({

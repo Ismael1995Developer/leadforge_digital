@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio propostas (fase 8).
  *
  * Controllers finos sobre `lib/propostas` — a regra de negócio (motor de
  * preço, máquina de estados, versões congeladas) continua no repositório.
- * Rotas Next em `api/painel/propostas/**` ficam como reserva.
+ * Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  * `API_NEST_PREFIXOS=/api/painel/propostas` ativa o Nest.
  *
  * Ordem das rotas: caminhos estáticos (`versoes`, `from-quote`) vêm ANTES

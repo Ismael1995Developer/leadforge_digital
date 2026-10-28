@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio monitoramento (PR 7.5).
  *
  * Controllers finos sobre `lib/monitoramento` + auditoria. Mantém escopo
  * tenant-admin, presença só do próprio usuário e revogação com checagem IDOR.
- * Rotas Next ficam reserva.
+ * Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import {

@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio logos-clientes (PR 6.4).
  *
  * Controllers finos sobre `lib/clientLogos`. Rotas Next em
- * `api/painel/logos-clientes/**` ficam como reserva.
+ * `api/painel/logos-clientes/**` foram removidas na Fase 11.
  */
 
 import {

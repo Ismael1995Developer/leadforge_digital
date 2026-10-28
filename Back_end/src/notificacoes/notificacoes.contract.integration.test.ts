@@ -3,7 +3,7 @@
  *
  * Sobe o AppModule real (HTTP via supertest, Postgres de teste) e verifica:
  * - mesmos caminhos e corpos que as rotas Next em
- *   `Front_End/src/app/api/painel/notificacoes/**`;
+ *   (reserva Next removida na Fase 11);
  * - 401 sem credencial; preferências recusam chave de API;
  * - listagem/marcação escopadas ao userId + tenant + spaces da sessão.
  *

@@ -32,10 +32,15 @@ vi.mock("next/headers", () => ({
 
 import { auth } from "@/auth";
 import { prisma } from "@backend/lib/prisma";
-import { GET as listarFinanceiro } from "@/app/api/painel/financeiro/route";
+import { FinanceiroController } from "@backend/financeiro/financeiro.controller";
 import { GET as dashboardFinanceiro } from "@/app/api/painel/dashboard/financeiro/route";
 import { getRadar } from "@backend/lib/dashboard/radar";
+import { nestAsJson, queryOf } from "../../../../test/nest-as-response";
 import { canSeeFinanceSensitive } from "./authz";
+
+const financeiro = new FinanceiroController();
+const listarFinanceiro = (req: NextRequest) =>
+  nestAsJson(() => financeiro.listar(queryOf(req)));
 
 const sufixo = randomUUID().slice(0, 8);
 const TENANT = `matriz-${sufixo}`;

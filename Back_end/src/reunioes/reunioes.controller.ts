@@ -1,7 +1,7 @@
-/**
+﻿/**
  * NestJS do domínio reunioes (PR 7.6).
  *
- * Controllers finos sobre `lib/reunioes`. Rotas Next ficam reserva.
+ * Controllers finos sobre `lib/reunioes`. Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import {

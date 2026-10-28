@@ -3,8 +3,7 @@
  * recorrentes e distribuição de lucro (Fase 9).
  *
  * Controller fino sobre `lib/financeiro/*`, `lib/cobranca`, `lib/vinculos`.
- * Rotas Next em `api/painel/financeiro/**` ficam como reserva.
- * `API_NEST_PREFIXOS=/api/painel/financeiro` ativa o Nest.
+ * Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  *
  * Ordem das rotas: estáticas (`recorrentes`, `distribuicao-lucro`) ANTES de `:id`.
  */

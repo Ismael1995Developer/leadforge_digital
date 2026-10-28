@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio papeis (PR 7.1) — catálogo TeamRole.
  *
  * Controllers finos sobre `lib/tarefas/papeis`. Escrita exige
  * `requireTenantAdmin` (como as rotas Next). Rotas Next em
- * `api/painel/papeis/**` ficam como reserva.
+ * `api/painel/papeis/**` foram removidas na Fase 11.
  */
 
 import {

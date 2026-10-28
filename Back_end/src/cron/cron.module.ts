@@ -1,7 +1,7 @@
 /**
  * Módulo NestJS das rotinas cron (Fase 9).
  *
- * Espelha as 25 rotas POST de `Front_End/src/app/api/cron/**`. Todas
+ * 25 rotinas POST em `/api/cron/**` (Fase 11 — única borda HTTP). Todas
  * públicas (`@Public()` no controller) — guard por segredo compartilhado
  * (`x-cron-secret` = CRON_SECRET) em cada handler.
  */

@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS dos webhooks do WhatsApp (Fase 9).
  *
  * Controllers finos sobre `lib/whatsapp/flows/repository` (flow-message) e
  * `lib/whatsapp/sync/repository` (wa-sync). Rotas Next em
- * `api/whatsapp-webhooks/**` ficam como reserva.
+ * `api/whatsapp-webhooks/**` foram removidas na Fase 11.
  *
  * Todas públicas — quem chama é o gateway server-to-server, protegido por
  * segredo compartilhado (header).

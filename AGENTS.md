@@ -5,13 +5,19 @@ nesta máquina: ferramentas, limites, custos e ordem de trabalho.
 
 Os outros documentos de governança, para não procurar no lugar errado:
 
-| Documento                       | Responde                                                                                     |
-| ------------------------------- | -------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`                     | regras permanentes de engenharia (reuso, escopo, tenant, migrations, segurança, testes, Git) |
-| `docs/architecture.md`          | mapa real do sistema — camadas, domínios, helpers                                            |
-| `docs/engineering-workflow.md`  | processo de cada feature, etapa a etapa                                                      |
-| `docs/politica-de-validacao.md` | quando e quanto validar: testes focados, gate completo, falhas repetidas, SMTP               |
-| **`AGENTS.md`** (este)          | qual agente e modelo; ferramentas locais: quais são, quanto custam, onde falham              |
+| Documento                              | Responde                                                                                     |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                            | regras permanentes de engenharia (reuso, escopo, tenant, migrations, segurança, testes, Git) |
+| `docs/architecture.md`                 | mapa real do sistema — camadas, domínios, helpers                                            |
+| `docs/arquitetura-pastas.md`           | onde cada coisa mora e **qual stack/linguagem** cada área usa (Next.js, NestJS, Astro)       |
+| `docs/padroes-de-reuso.md`             | catálogo de componentes e helpers; quando extrair peça compartilhada                         |
+| `docs/engineering-workflow.md`         | processo de cada feature, etapa a etapa                                                      |
+| `docs/features/`                       | plano documentado de cada feature (`Feature-NNN-nome-curto.md`), feito antes de executar     |
+| `docs/bugs/`                           | protocolo de análise de bug e registro `Bug-NNN-nome-curto.md`                               |
+| `cybersecurity/padrao-de-seguranca.md` | padrão de segurança (2FA, sessão, senha, webhooks…), lacunas `SEC-NNN`                       |
+| `docs/politica-de-validacao.md`        | quando e quanto validar: testes focados, gate completo, falhas repetidas, SMTP               |
+| `<Área>/CLAUDE.md`                     | regras curtas de `Front_End/`, `Back_end/` e `WebSite/`                                      |
+| **`AGENTS.md`** (este)                 | qual agente e modelo; ferramentas locais: quais são, quanto custam, onde falham              |
 
 Nenhum deles é repetido aqui.
 
@@ -102,7 +108,8 @@ e o estado do índice deste projeto.
 
 ## Fluxo padrão
 
-    local_search  →  entender/reutilizar  →  modelo principal implementa
+    local_search  →  entender/reutilizar  →  plano em docs/features/ (aprovado)
+                  →  modelo principal implementa
                   →  validação (docs/politica-de-validacao.md)  →  local_git_review
 
 Qual ferramenta em cada momento: a busca abre o trabalho, o modelo principal

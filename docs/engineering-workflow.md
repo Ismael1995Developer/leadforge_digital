@@ -68,7 +68,22 @@ Entregue, nesta ordem:
 - **riscos** — o que pode quebrar ao mexer ali;
 - **plano mínimo** — a menor sequência de mudanças que resolve.
 
-### 2. Plano
+### 2. Plano — arquitetura e etapas, documentados
+
+**Toda feature nova é planejada e documentada antes de ser executada.** O
+plano é um arquivo `docs/features/Feature-NNN-nome-curto.md`, feito a partir de
+`docs/features/_TEMPLATE.md`. Nomenclatura, índice e status estão em
+`docs/features/README.md`.
+
+O plano decide, com base na auditoria da etapa 1:
+
+- **a melhor arquitetura dentro da que já existe**: em que área e camada cada
+  parte mora (`docs/arquitetura-pastas.md`), com qual stack, e quais
+  alternativas foram descartadas;
+- **o que é reutilizado**: componentes, módulos de `Back_end/src/lib`,
+  schemas e helpers (`docs/padroes-de-reuso.md`), e o que precisa ser
+  extraído como peça compartilhada;
+- **o que pode ser feito agora** e o que fica para outra feature.
 
 Feature complexa é **dividida em entregas pequenas e independentes**. Cada uma
 precisa poder ser implementada, validada e commitada sozinha.
@@ -83,9 +98,17 @@ Cada etapa declara:
 | **Risco** | o que pode quebrar, e o que observar |
 | **Critério de aceite** | como saber que ficou pronto, de forma verificável |
 
-Não implemente tudo de uma vez. Plano aprovado é pré-requisito da etapa 3.
+Não implemente tudo de uma vez. Plano aprovado é pré-requisito da etapa 3: o
+agente apresenta o plano, o dono aprova (ou ajusta), e o status do arquivo
+passa a `Aprovada`.
 
-### 3. Implementação
+### 3. Implementação — executar o plano aprovado
+
+Com o plano aprovado, **execute; não replaneje**. A implementação segue as
+etapas do arquivo da feature, uma por vez, e atualiza a seção "Andamento" ao
+entregar cada uma. Se a execução mostrar que o plano estava errado (um
+arquivo que não existe, uma regra que conflita), pare, corrija o plano e
+avise antes de seguir por outro caminho.
 
 Aplique a **menor mudança possível** que atende ao critério de aceite.
 
@@ -112,7 +135,9 @@ estão lá.
 ### 5. Segurança
 
 Para mudança relevante — qualquer coisa que toque rota, banco, dinheiro ou dado
-de cliente — revise conscientemente esta lista antes de seguir:
+de cliente — revise conscientemente esta lista antes de seguir. Para login,
+2FA, senha, sessão e operação sensível, o padrão detalhado e as lacunas
+conhecidas estão em `cybersecurity/padrao-de-seguranca.md`:
 
 - **autenticação** — a rota tem guard explícito?
 - **autorização** — o papel certo é exigido?
@@ -168,12 +193,15 @@ Se, durante a feature, aparecer um problema importante **fora do escopo**:
 feature esconde as duas coisas: a feature fica confusa de revisar, e a correção
 passa sem a atenção que merecia.
 
-Interrompa a implementação e crie uma **microfase** com identificação própria:
+Interrompa a implementação e crie uma **microfase** com identificação própria,
+derivada da etapa em que o problema apareceu:
 
-    Feature 2.1B — corrigir inconsistência descoberta
+    Feature-007.2B — corrigir inconsistência descoberta
 
 A microfase tem o mesmo rito das outras: objetivo, risco, critério de aceite,
-validação e commit próprios.
+validação e commit próprios. Ela entra na tabela de etapas e no "Andamento"
+do plano da feature. Se for independente da feature, vira um plano novo
+(`Feature-NNN`) em vez de microfase.
 
 **Quando resolver antes de continuar:** se o problema bloqueia a feature ou a
 coloca em risco (dado incorreto, cálculo errado, brecha de segurança), resolva a
@@ -197,9 +225,14 @@ Trabalhe em branch e use o processo do Makefile:
     make ship     # roda a verificação completa; passando, pede a mensagem e envia
 
 O `ship` recusa rodar em `main`/`master` — é proteção, não obstáculo. Crie a
-branch antes:
+branch antes, com o identificador da feature:
 
-    git checkout -b <nome-da-alteracao>
+    git checkout -b feat/feature-007-importacao-clientes
+
+**Sem `git worktree`.** O trabalho acontece na pasta principal do repositório,
+uma branch por vez. Para trocar de frente com trabalho em andamento, faça um
+commit WIP na branch atual (ou `git stash push -u -m "<tag>"`) antes do
+`checkout`. Não crie pastas em `.worktrees/`.
 
 ---
 
@@ -212,7 +245,8 @@ muda o comportamento.
 Cada prompt de feature contém somente:
 
 0. **ferramenta e modelo** — cabeçalho `Ferramenta: … / Modelo: …`, escolhidos
-   pela tabela de `AGENTS.md` ("Qual agente e modelo");
+   pela tabela de `AGENTS.md` ("Qual agente e modelo"), e o identificador
+   (`Feature-NNN`, etapa) quando o plano já existir;
 1. **objetivo** — o que se quer alcançar;
 2. **escopo** — o que entra e o que fica de fora;
 3. **regra específica** — a regra de negócio própria desta feature;

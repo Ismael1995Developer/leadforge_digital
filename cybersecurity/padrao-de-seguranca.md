@@ -1,0 +1,147 @@
+# Padrão de segurança — LeadForge
+
+**Leitura obrigatória para qualquer IA ou pessoa** antes de alterar
+autenticação, 2FA, sessão, senha, permissão, rota pública, webhook, segredo,
+dado pessoal ou dinheiro. Também é o roteiro da revisão de segurança de toda
+mudança relevante (`docs/engineering-workflow.md`, etapa 5).
+
+Cada regra tem um estado: **Vigente** (o código já cumpre, com o lugar onde
+está) ou **Lacuna** (o padrão exige e o código ainda não cumpre). As lacunas
+têm ID `SEC-NNN` na seção final. Código novo cumpre o padrão inteiro, inclusive
+as regras que ainda são lacuna no código antigo.
+
+Estado conferido no código em 2026-10-27. O mapa "controle → arquivo" fica no
+`cybersecurity/README.md`; este documento diz **como** cada controle tem de se
+comportar.
+
+## 1. Autenticação
+
+| Regra                                                                                                                                                             | Estado                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Toda rota tem guard explícito: `requireAuth`, `requireAdmin`, `requireSessionAuth`, `requireMachineAuth` ou `@Public()` consciente no Nest                        | Vigente (`Back_end/src/lib/auth-guard.ts`, `platform/auth.guard.ts` nega por padrão) |
+| Login com senha só para conta humana; conta de IA entra só por chave de API                                                                                       | Vigente (`canLoginWithPassword`, `Front_End/src/auth.ts`)                            |
+| Falha de login responde igual em todos os casos (usuário inexistente, inativo, senha errada, 2FA errado) e é registrada como `LOGIN_FAILED`, sem senha nem código | Vigente (`recusar()` em `Front_End/src/auth.ts`)                                     |
+| Anti força-bruta: 8 tentativas por e-mail a cada 15 min; Turnstile no formulário                                                                                  | Vigente (`rateLimit` + `verifyTurnstile`)                                            |
+| Rate limit sobrevive a mais de uma instância do app                                                                                                               | Lacuna SEC-004                                                                       |
+
+## 2. Verificação em duas etapas (2FA)
+
+O padrão do sistema é **TOTP** (app autenticador), com códigos de backup.
+
+| Regra                                                                                                                                 | Estado                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Segredo TOTP gravado **criptografado** (AES do cofre), nunca em texto puro nem em log                                                 | Vigente (`Back_end/src/lib/2fa/service.ts`)                  |
+| Tolerância de relógio de ±1 janela (30 s)                                                                                             | Vigente (`authenticator.options = { window: 1 }`)            |
+| Ativação só depois de validar um código gerado pelo app (prova de posse)                                                              | Vigente (`api/painel/conta/2fa/enable`)                      |
+| 8 códigos de backup, com hash bcrypt e **uso único** (consumido ao usar)                                                              | Vigente (`generateBackupCodes`, `matchBackupCode`)           |
+| Step-up: com 2FA ativo, o código é exigido quando o dispositivo não é confiável **ou** há risco (3 ou mais falhas recentes do e-mail) | Vigente (`Front_End/src/auth.ts`)                            |
+| Dispositivo confiável: selo HMAC-SHA256 com `AUTH_SECRET`, cookie `lf_td`, 20 dias; trocar o `AUTH_SECRET` revoga todos               | Vigente (`Back_end/src/lib/2fa/trusted-device.ts`)           |
+| 2FA só é gerido pela própria pessoa, com sessão de login (chave de API nunca)                                                         | Vigente (`requireSessionAuth` nas rotas `conta/2fa/*`)       |
+| **Desativar o 2FA exige senha e código TOTP ou de backup**, com rate limit e registro na trilha                                       | Lacuna SEC-001 (hoje pede só a senha, sem limite nem trilha) |
+| **2FA obrigatório** para admin, dono da conta e quem tem acesso delegado ao Financeiro                                                | Lacuna SEC-002 (hoje é opcional para todos)                  |
+| Regerar códigos de backup invalida os anteriores e exige código atual                                                                 | A verificar quando a funcionalidade for tocada               |
+
+Ao tocar em 2FA: nunca enfraqueça a regra do step-up, nunca devolva o segredo
+TOTP depois da ativação e nunca registre código digitado.
+
+## 3. Operações sensíveis da conta
+
+São sensíveis: trocar senha ou e-mail, desativar 2FA, mudar papel, gerar ou
+revogar chave de API, conceder acesso ao Financeiro, revelar segredo do cofre,
+exportar dados e excluir em definitivo.
+
+| Regra                                                                                                 | Estado                                                                                                   |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Titularidade não comprovada nunca ganha operação sensível; nega-se (`CLAUDE.md`, "Tenant e espaço")   | Vigente como regra; conferir em cada rota nova                                                           |
+| Reautenticação: a operação pede a senha e, com 2FA ativo, o código                                    | Lacuna parcial (SEC-001; demais rotas a conferir quando tocadas)                                         |
+| Rate limit próprio por usuário                                                                        | Vigente no cofre (`vault-reveal`: 40 a cada 10 min; `vault-export`: 5 por hora); lacuna no 2FA (SEC-001) |
+| Registro na trilha (`recordActivity` / `lib/auditoria`) com quem, quando e o quê, nunca com o segredo | Vigente no cofre, nas chaves de API e no acesso ao Financeiro; lacuna no 2FA (SEC-001)                   |
+| Chave de API não atravessa `requireAdmin`, rotas da própria conta nem exclusão financeira             | Vigente (`docs/architecture.md`, "Autenticação e guards")                                                |
+
+## 4. Senha
+
+| Regra                                                     | Estado                                                                  |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Hash bcrypt; a senha nunca volta em resposta nem em log   | Vigente                                                                 |
+| Mínimo de **8 caracteres** em todo lugar que define senha | Lacuna SEC-003 (reset exige 8, cadastro e edição em Usuários aceitam 6) |
+| Token de reset de uso único, consumido de forma atômica   | Vigente (`Back_end/src/lib/auth/reset.ts`, `updateMany` condicional)    |
+
+## 5. Sessão
+
+| Regra                                                                                                         | Estado                                                    |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| JWT do Auth.js revalidado no banco a cada 60 s: sessão revogada, usuário inativo, papel e espaços atualizados | Vigente (`REVOCATION_CACHE_MS`, `revalidateSessionToken`) |
+| O NestJS lê o mesmo cookie com as mesmas regras; o domínio nunca consulta o NextAuth                          | Vigente (`lib/auth/session-from-cookie.ts`)               |
+| "Permanecer conectado" é escolha explícita no login                                                           | Vigente (`stayConnected`)                                 |
+
+## 6. Autorização, tenant e espaço
+
+| Regra                                                                                                     | Estado                                                           |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Toda leitura e escrita filtra `tenantId` **e** `space`                                                    | Vigente como regra (`CLAUDE.md`); conferir em toda consulta nova |
+| Fluxo sem sessão (público, webhook, cron, máquina) passa `spaceOverride`; nunca cai no espaço padrão      | Vigente como regra                                               |
+| Chave de API: tenant da chave, espaço pelo header `X-LeadForge-Space` dentre os do agente, nunca o padrão | Vigente (`lib/auth/request-principal.ts`)                        |
+| Preço, total, desconto, permissão e status são recalculados no servidor                                   | Vigente como regra                                               |
+
+## 7. Rotas públicas, webhooks e integrações
+
+| Regra                                                                                                  | Estado                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Link público por token imprevisível; o token não dá acesso a outro registro                            | Vigente (`api/public/*`)                                                                                                   |
+| Webhook valida assinatura ou segredo do provedor com comparação em tempo constante (`timingSafeEqual`) | Vigente (Mercado Pago, Telegram, n8n, worker de prospecção)                                                                |
+| Webhook é idempotente: replay não duplica cobrança, contrato nem serviço                               | Vigente como regra; suspeita de corrida com dois webhooks simultâneos no checkout, a confirmar e registrar em `docs/bugs/` |
+| Busca de URL informada por usuário passa pelo guard de SSRF                                            | Vigente (`lib/security/safe-public-fetch.ts`, `workers/.../ssrf_guard.py`)                                                 |
+| Formulário público tem Turnstile e rate limit                                                          | Vigente (`lib/turnstile.ts`)                                                                                               |
+
+## 8. Segredos e dados pessoais
+
+| Regra                                                                                                                      | Estado                                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Segredo só em variável de ambiente (`env.example` é o modelo, sem valores)                                                 | Vigente                                                  |
+| Nada de segredo, token, CPF, e-mail ou telefone de cliente em log, teste, commit, documentação ou prompt para modelo local | Vigente como regra                                       |
+| Payload cru de webhook nunca é logado                                                                                      | Vigente como regra                                       |
+| Segredos do cofre criptografados em repouso; revelar é limitado e auditado                                                 | Vigente (`lib/acessos/crypto.ts`, controller de acessos) |
+
+## 9. Cabeçalhos e navegador
+
+| Regra                                                                                            | Estado                                                             |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, HSTS de 1 ano, `Permissions-Policy` | Vigente (`Front_End/next.config.ts`)                               |
+| Content-Security-Policy                                                                          | Lacuna SEC-005 (deixada de fora para não quebrar o inline do Next) |
+| O site em Astro (`WebSite/`) entrega os mesmos cabeçalhos do Next                                | A garantir antes do merge da Fase W                                |
+
+## 10. Dependências e infraestrutura
+
+| Regra                                                                        | Estado                                                           |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Dependência nova justificada no plano da feature e com versão fixada no lock | Vigente como regra                                               |
+| Container do app roda com usuário sem privilégio                             | Lacuna SEC-006 (sem `USER` no Dockerfile nem `user:` no compose) |
+| Testes nunca alcançam e-mail, banco de produção ou serviço externo reais     | Vigente (`test/guard-*.ts`)                                      |
+
+## Como a IA analisa uma mudança
+
+Para mudança que toca rota, banco, dinheiro, conta ou dado de cliente:
+
+1. Liste as seções deste padrão que a mudança atinge.
+2. Para cada regra atingida, responda **cumpre / não cumpre / não se aplica**,
+   com `arquivo:linha`.
+3. Regra que a mudança não cumpre bloqueia a entrega, salvo se o dono
+   aceitar o risco por escrito no plano da feature.
+4. Lacuna `SEC-NNN` encontrada no caminho **não é corrigida em silêncio**:
+   ela é citada no relatório, e a correção vira feature ou microfase própria.
+5. Achado novo que não está na tabela abaixo ganha o próximo `SEC-NNN`.
+6. O resultado entra no campo **SEGURANÇA** do relatório final e na seção 8
+   do plano da feature.
+
+## Lacunas conhecidas
+
+| ID      | Lacuna                                                       | Onde                                                                                             | Risco                                                                                       | Correção esperada                                                                                        |
+| ------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| SEC-001 | Desativar o 2FA pede só a senha, sem rate limit e sem trilha | `Front_End/src/app/api/painel/conta/2fa/disable/route.ts`                                        | Quem tiver a sessão e a senha (sessão roubada, senha vazada) remove o 2FA sem deixar rastro | Exigir código TOTP ou de backup, `rateLimit` por usuário, `recordActivity` e aviso por e-mail ao titular |
+| SEC-002 | 2FA opcional para admin, dono e acesso ao Financeiro         | `Front_End/src/auth.ts`, cadastro de usuários                                                    | Conta de maior privilégio protegida só por senha                                            | Decisão do dono: prazo de adesão e bloqueio de operação sensível sem 2FA                                 |
+| SEC-003 | Senha mínima diferente: 6 em Usuários, 8 no reset            | `Back_end/src/lib/usuarios/validation.ts:31`, `Front_End/src/app/api/auth/redefinir/route.ts:12` | Senha fraca criada pelo admin                                                               | Constante única de 8 caracteres, usada pelos dois schemas                                                |
+| SEC-004 | Rate limit em memória, por instância                         | `Back_end/src/lib/rate-limit.ts`                                                                 | Com mais de uma instância (Nest + Next, réplicas), o limite se multiplica                   | Armazenamento compartilhado quando houver mais de uma instância recebendo login                          |
+| SEC-005 | Sem Content-Security-Policy                                  | `Front_End/next.config.ts`                                                                       | XSS tem menos barreira no navegador                                                         | CSP com nonce, começando em modo `Report-Only`                                                           |
+| SEC-006 | Container do app roda como root                              | `Back_end/infra/docker/Dockerfile` (estágio `runner`)                                            | Falha explorada no app ganha root dentro do container                                       | `USER node` no `runner`, conferindo permissão de `uploads/` e do entrypoint                              |
+
+Lacuna corrigida não sai da tabela: muda para "Resolvida em AAAA-MM-DD (PR #…)".

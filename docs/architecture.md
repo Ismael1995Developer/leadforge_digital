@@ -12,10 +12,21 @@ registro do que existe, para servir de mapa antes de qualquer alteração.
 
 ## Visão geral
 
-Um **monólito modular em Next.js** (App Router, React 19, TypeScript) com
-**PostgreSQL via Prisma**, mais **um serviço independente** para o WhatsApp
-(`Back_end/gateway/`, Node + Baileys + Fastify). Toda a regra de negócio vive dentro da
-aplicação Next.js; o gateway é só o transporte da sessão de WhatsApp.
+Um **monólito modular em TypeScript** com **PostgreSQL via Prisma**, mais
+**um serviço independente** para o WhatsApp (`Back_end/gateway/`, Node +
+Baileys + Fastify). A regra de negócio vive em `Back_end/src/lib`, sem
+framework, e é chamada por três bordas:
+
+- **Next.js** (`Front_End/`, App Router, React 19): painel, login, páginas por
+  token e as rotas de API que ainda não migraram;
+- **NestJS** (`Back_end/src/<dominio>/`): controllers finos que recebem a API
+  domínio por domínio, por desvio de prefixo (`docs/arquitetura-pastas.md`);
+- **Astro** (`WebSite/`, Fase W): site institucional e landing pages,
+  reaproveitando os componentes React.
+
+O gateway é só o transporte da sessão de WhatsApp. Linguagem e framework de
+cada área: `docs/arquitetura-pastas.md` ("Stack por área"). O diagrama abaixo
+mostra o caminho de dados, que é o mesmo para as três bordas.
 
     ┌─────────────────────────── aplicação Next.js ───────────────────────────┐
     │  Front_End/src/app        páginas (RSC) + rotas HTTP (route handlers)             │
@@ -68,7 +79,8 @@ Duas responsabilidades no mesmo lugar, separadas por convenção:
 
 Componentes React organizados por área: `panel/<domínio>/` (interface do painel,
 espelhando os domínios de `Back_end/src/lib`), `public/`, `sections/`, `shared/`, `ui/`
-(primitivos), `forms/`, `plataforma/`. Componentes de documento são reaproveitados
+(primitivos), `forms/`, `plataforma/`. O que usar antes de criar um componente:
+`docs/padroes-de-reuso.md`. Componentes de documento são reaproveitados
 entre painel e página pública — `ProposalPreview` é o mesmo em `PropostaDetail`
 (visão interna) e em `ProposalResponse` (visão do cliente).
 
@@ -525,7 +537,8 @@ Vale só para `ProspectSearch` e o que ela gerou — nenhum outro módulo.
 
 ## Helpers estruturais
 
-Usados em todo o sistema. Antes de escrever equivalente, use estes:
+Usados em todo o sistema. Antes de escrever equivalente, use estes (catálogo
+completo de componentes e helpers: `docs/padroes-de-reuso.md`):
 
 | Helper | Módulo | Para quê |
 | --- | --- | --- |

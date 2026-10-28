@@ -1,0 +1,174 @@
+# Padrões de reuso — interface e backend
+
+Como reaproveitar código neste repositório: o que já existe para cada
+necessidade comum e quando extrair uma peça nova. Vale para o painel
+(`Front_End`), o site (`WebSite`) e o backend (`Back_end`).
+
+A regra geral de busca antes de criar está em `CLAUDE.md`. Aqui ficam o
+**catálogo** e o **critério de extração**. Onde cada coisa mora:
+`docs/arquitetura-pastas.md`.
+
+## O princípio
+
+Uma necessidade visual ou de regra que aparece em mais de um lugar vira **uma
+peça com nome**: `Button`, `Card`, `BentoGrid`, `PanelPage`, `handleApiError`,
+`spaceOverride`. A peça é usada; a marcação ou a lógica nunca é copiada.
+
+- **Interface:** quem usa um botão importa `Button` e escolhe uma `variant`.
+  Ninguém escreve `<button className="rounded-md bg-primary px-4 …">` de novo.
+- **Backend:** quem precisa de data, recorrência, máscara, erro HTTP ou trilha
+  de auditoria chama o helper que já existe. Ninguém reimplementa `addMonths`
+  dentro do repository do domínio.
+
+## Antes de escrever qualquer componente ou helper
+
+1. Procure no catálogo abaixo.
+2. Rode `local_search` com a necessidade em palavras ("card com ícone e
+   título", "formatar moeda em real") e depois `rg` pelo símbolo.
+3. Achou algo parecido: **estenda**, por exemplo com uma `variant` nova, uma
+   prop opcional ou um parâmetro com default, sem quebrar quem já usa.
+4. Não achou: crie a peça **no lugar compartilhado**, não dentro da tela que
+   precisa dela (ver "Onde a peça nova mora").
+5. Registre no plano da feature (`docs/features/`) o que foi encontrado e o
+   que foi criado.
+
+## Quando extrair uma peça nova
+
+| Situação                                                          | O que fazer                                                       |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------- |
+| A mesma marcação ou regra aparece pela **segunda** vez             | Extraia agora, na feature que causou a repetição                  |
+| Só uma tela usa, mas é genérica (ex.: grade de cards com filtro)   | Componente local da tela; extraia quando surgir o segundo uso     |
+| Variação pequena de algo existente (cor, tamanho, ícone)           | `variant`/prop no componente existente, nunca uma cópia           |
+| Regra de negócio usada pelo painel e pelo site                     | Módulo puro em `Back_end/src/lib/<dominio>/` (contrato)           |
+| Generalização para um uso que ainda não existe                     | Não faça. Abstração hipotética é custo sem retorno                |
+
+A substituição em massa de código antigo (por exemplo, trocar os `<button>`
+crus do painel pelo `Button`) é **feature própria**, com plano em
+`docs/features/`, nunca acréscimo silencioso ao diff de outra entrega
+(`CLAUDE.md`, "Escopo da mudança").
+
+## Catálogo — interface
+
+Estado observado em 2026-10-27. Confira no código antes de usar: o catálogo
+não substitui a busca.
+
+### Primitivos (`Front_End/src/components/ui/`, alias `@frontend/components/ui/...`)
+
+Usados pelo painel **e** pelo site. Base: Radix UI + `class-variance-authority`
++ Tailwind, no estilo shadcn (`Front_End/components.json`).
+
+| Necessidade                        | Componente                                                    | Observação                                                         |
+| ---------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Botão / link com cara de botão     | `Button` (`buttonVariants`)                                   | variants `primary`, `secondary`, `outline`, `ghost`, `destructive` |
+| Cartão                             | `Card`, `CardHeader`, `CardContent`, `CardFooter`             |                                                                    |
+| Grade de cards de destaque         | `BentoGrid`, `BentoCard` (`ui/magicui/`)                      | também `MagicCard`, `AnimatedGridPattern`                          |
+| Selo / status                      | `Badge` (`badgeVariants`)                                     |                                                                    |
+| Tabela                             | `Table`; `DataTable` para tabela com dados e colunas          |                                                                    |
+| Modal acessível                    | `Dialog*` (Radix)                                             | no painel, prefira `panel/Modal` (abaixo)                          |
+| Painel lateral                     | `Drawer*`                                                     |                                                                    |
+| Menu suspenso / dica               | `DropdownMenu*`, `Tooltip`                                    |                                                                    |
+| Paleta de comandos                 | `Command`                                                     |                                                                    |
+| Campos                             | `Input`, `Textarea`, `AutoResizeTextarea`, `Label`            | use o `Input` de `ui/` (o de `forms/` não tem uso)                 |
+| Atalhos de data                    | `DateShortcuts`                                               |                                                                    |
+| Carregando                         | `Skeleton`, `ProductSkeleton`                                 |                                                                    |
+| Layout de seção / largura          | `Section`, `Container`                                        | principalmente no site                                             |
+| Número animado / entrada animada   | `AnimatedNumber`, `ScrollReveal`                              |                                                                    |
+| Tema                               | `ThemeToggle`                                                 |                                                                    |
+
+Para juntar classes, use `cn()` (`Front_End/src/utils/utils.ts`), nunca
+concatenação manual de string.
+
+### Painel (`Front_End/src/components/panel/`)
+
+| Necessidade                       | Componente                                                     |
+| --------------------------------- | -------------------------------------------------------------- |
+| Espaçamento externo de página     | `PanelPage`, em toda página nova do painel                     |
+| Modal do painel                   | `Modal` (o padrão do painel, usado em mais de 50 telas)        |
+| Campo de moeda                    | `CurrencyField`, `CurrencyInput` (`panel/shared/`)             |
+| Variáveis de template             | `TemplateVariablePicker`, `TemplateVariablePreview`            |
+| Editor JSON                       | `AdvancedJsonEditor`                                           |
+| Casca, troca de espaço, sair      | `PanelShell`, `SpaceSwitcher`, `SignOutButton`                 |
+
+Componente usado por uma única tela fica em `panel/<dominio>/`. Quando um
+segundo domínio precisar dele, ele sobe para `panel/shared/` (se for do
+painel) ou para `ui/` (se o site também usar).
+
+### Site (`WebSite/src/components/`)
+
+| Necessidade                        | Componente (`shared/`)                                              |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| Botão de chamada para lead         | `LeadCtaButton`, `SitePackageCtaButton`                             |
+| Formulário de lead em modal        | `LeadDialog`, `SitePackageLeadDialog` (e os `*Provider`)            |
+| FAQ, breadcrumbs, links internos   | `FaqSection`, `Breadcrumbs`, `SectionLink`, `ServicoLocalLinks`     |
+| Dados estruturados (SEO)           | `StructuredData`                                                    |
+| Ícones de tecnologia               | `TechIcon`, `TechIcons`                                             |
+| Aviso, WhatsApp flutuante          | `Toast`, `WhatsAppFloat`                                            |
+
+Blocos de página ficam em `sections/`; cabeçalho e rodapé, em `layout/`.
+Texto do site fica em `WebSite/src/content/`, não dentro do componente.
+
+### Interface no Astro (Fase W)
+
+Componentes React continuam sendo a peça reutilizável: as páginas `.astro`
+montam views React (`WebSite/src/views/`) que usam os mesmos `ui/` e
+`shared/`. Não reescreva em `.astro` um componente que já existe em React só
+para mudar de framework. Componente novo do site evita `next/*` (ou importa
+algo que tem shim em `WebSite/src/shims/`) para funcionar nos dois runtimes
+durante a migração.
+
+## Catálogo — backend
+
+### Forma de um domínio
+
+Todo domínio novo segue o padrão existente, sem estrutura paralela:
+
+    Back_end/src/lib/<dominio>/        regra de negócio (TypeScript puro, sem framework)
+      repository.ts                    banco + orquestração, sempre por tenantId + space
+      types.ts                         tipos e DTOs
+      validation.ts                    schemas Zod de entrada
+      status.ts                        máquina de estados pura (client-safe)
+      *.test.ts                        teste unitário ao lado
+
+    Back_end/src/<dominio>/            borda HTTP NestJS (fino)
+      <dominio>.controller.ts          valida com Zod, chama o repository, nada de regra
+      <dominio>.module.ts
+      <dominio>.contract.integration.test.ts
+
+Modelo para copiar a forma (não o conteúdo): `Back_end/src/propostas/` +
+`Back_end/src/lib/propostas/`.
+
+### Helpers transversais
+
+| Necessidade                                  | Use                                                                  |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| Exigir sessão / admin / máquina              | `requireAuth`, `requireAdmin` (`lib/auth-guard.ts`), `requireMachineAuth` (`lib/machine-auth.ts`) |
+| Quem chama no Nest                           | `getRequestPrincipal()` (`lib/auth/request-principal.ts`)             |
+| Tenant e espaço                              | `getCurrentTenantId()` (`lib/tenant/context.ts`), `getActiveSpaceId()` (`lib/spaces/server.ts`), `spaceOverride` sem sessão |
+| Erro HTTP                                    | classes de `lib/api.ts` / `lib/api-errors.ts` + `handleApiError` (Next) ou o filtro global (Nest) |
+| Limite de requisições                        | `rateLimit` (`lib/rate-limit.ts`)                                    |
+| Trilha comercial / auditoria                 | `logCommercialEvent` (`lib/comercial/eventos.ts`), `lib/auditoria/`   |
+| Datas, presets, recorrência                  | `lib/shared/dates.ts`, `date-presets.ts`, `recurrence.ts`            |
+| Moeda                                        | `lib/currency.ts`                                                    |
+| Máscara, CPF/CNPJ, HTML, URL                 | `lib/shared/masks.ts`, `documento.ts`, `html.ts`, `url.ts`           |
+| Criptografia                                 | `lib/shared/crypto.ts`                                               |
+| E-mail                                       | `lib/email/` (`sendEmail` nunca lança: confira o retorno)            |
+| Variáveis de ambiente                        | `lib/env.ts`                                                         |
+| Flags de módulo por espaço                   | `SpaceConfig` (`lib/spaces/config.ts`)                               |
+
+Lista completa e mecanismos de reuso entre espaços: `docs/FEATURES.md`
+("Como a reutilização funciona") e `docs/architecture.md` ("Helpers
+estruturais").
+
+## Onde a peça nova mora
+
+| Peça                                           | Lugar                                       |
+| ---------------------------------------------- | ------------------------------------------- |
+| Primitivo visual (painel e site)               | `Front_End/src/components/ui/`              |
+| Peça do painel usada por 2+ domínios           | `Front_End/src/components/panel/shared/`    |
+| Peça do site usada por 2+ páginas              | `WebSite/src/components/shared/`            |
+| Hook de interface                              | `Front_End/src/hooks/`                      |
+| Helper de regra sem domínio                    | `Back_end/src/lib/shared/`                  |
+| Regra de um domínio                            | `Back_end/src/lib/<dominio>/`               |
+
+Peça nova entra com teste quando tem lógica (`*.test.ts(x)` ao lado) e com
+comentário curto no topo dizendo para que serve, como `PanelPage` faz.

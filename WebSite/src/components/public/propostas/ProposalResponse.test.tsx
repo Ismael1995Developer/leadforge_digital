@@ -267,3 +267,57 @@ describe("ProposalResponse — desconto Pix só com a configuração explícita 
     expect(screen.getAllByText(/5% de desconto/).length).toBeGreaterThan(0);
   });
 });
+
+describe("ProposalResponse — boleto habilitado aparece como forma de pagamento", () => {
+  const items: ProposalItem[] = [
+    {
+      kind: "service",
+      refId: "svc",
+      name: "Serviço de R$ 50",
+      price: 50,
+      billingType: "ONE_TIME",
+    },
+  ];
+  const v2 = (methods: { pix: boolean; card: boolean; boleto: boolean }) => ({
+    ...baseProposal(items, 50),
+    billingPlanVersion: 2,
+    contractTermMonths: 3,
+    recurringCadenceMonths: 1,
+    setupInstallmentCount: 1,
+    setupInstallmentCadenceMonths: 1,
+    commercialTermsSnapshot: {
+      version: 2 as const,
+      paymentMethods: {
+        pix: { enabled: methods.pix, discountBps: 0 },
+        creditCard: { enabled: methods.card, maxInstallments: 12 },
+        boleto: { enabled: methods.boleto },
+      },
+    },
+  });
+
+  it("Pix + cartão + boleto habilitados: o botão Boleto aparece", () => {
+    render(
+      <ProposalResponse
+        proposal={v2({ pix: true, card: true, boleto: true })}
+        company={COMPANY}
+        token="token-1"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Boleto$/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("só boleto habilitado: o botão Boleto aparece", () => {
+    render(
+      <ProposalResponse
+        proposal={v2({ pix: false, card: false, boleto: true })}
+        company={COMPANY}
+        token="token-1"
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Boleto$/ }),
+    ).toBeInTheDocument();
+  });
+});

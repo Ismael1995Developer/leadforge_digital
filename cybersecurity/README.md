@@ -5,6 +5,11 @@ Esta pasta **não contém código**: os controles ficam junto da camada que
 protegem (mover guard de rota para fora do app quebraria o build). Ela existe
 para responder "quem protege o quê" e servir de checklist de revisão.
 
+| Documento                    | Responde                                                                                                                                                                                                                                              |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`padrao-de-seguranca.md`** | como cada controle tem de se comportar (2FA, sessão, senha, operações sensíveis, webhooks, segredos, cabeçalhos), o que já é vigente, as lacunas `SEC-NNN` e o roteiro de análise de uma mudança. **Leitura obrigatória** antes de mexer em segurança |
+| `README.md` (este)           | onde cada controle está no código e o checklist rápido de revisão                                                                                                                                                                                     |
+
 ## Controles e localização
 
 | Controle                                        | Onde está                                                                                     |
@@ -36,6 +41,8 @@ para responder "quem protege o quê" e servir de checklist de revisão.
 4. Fluxo de dinheiro, contrato ou webhook é idempotente?
 5. Há segredo, token ou dado pessoal em código, log, teste ou documentação?
 6. Efeito colateral (e-mail, automação) pode derrubar a ação principal?
+7. Toca login, 2FA, senha, sessão ou operação sensível? Percorra as seções
+   correspondentes de `padrao-de-seguranca.md`.
 
 ## Documentos relacionados
 

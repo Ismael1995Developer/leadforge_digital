@@ -5,8 +5,10 @@ reutilizável**. Regra do projeto: **nenhuma feature nova pode ser específica d
 negócio** — tem que nascer pronta pra ligar em qualquer espaço (ou banco/tenant novo) sem
 reescrever lógica, só configurando.
 
-> Ver também: [`docs/PLANO.md`](PLANO.md) (roadmap/arquitetura original) e
-> [`docs/n8n/README.md`](n8n/README.md) (automações agendadas).
+> Ver também: [`docs/PLANO.md`](PLANO.md) (roadmap/arquitetura original),
+> [`docs/n8n/README.md`](n8n/README.md) (automações agendadas) e
+> [`docs/features/`](features/README.md) (o **plano** de cada feature nova, `Feature-NNN-*.md`;
+> este arquivo é o **catálogo** do que já está pronto).
 
 ## Como a reutilização funciona (mecanismos-base)
 

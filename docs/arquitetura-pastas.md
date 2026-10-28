@@ -16,6 +16,29 @@ para decidir **onde** colocar algo novo.
 | `Back_end/infra/` | Docker: `docker/Dockerfile`, `entrypoint*.sh`, `docker-compose.yml` (VPS) e `docker-compose.local.yml` (prospecção local) |
 | `cybersecurity/` | Mapa dos controles de segurança e checklist de revisão (sem código: os controles ficam junto da camada que protegem) |
 
+## Stack por área — qual linguagem usar
+
+**TypeScript em todo código novo**, com `strict` ligado (`tsconfig.json` da
+raiz). JavaScript fica restrito a arquivos de configuração (`*.mjs`,
+`tailwind.config.js`). Linguagem ou framework fora desta tabela exige decisão
+registrada no plano da feature (`docs/features/`).
+
+| Área | Linguagem | Framework e bibliotecas | Para quê |
+| --- | --- | --- | --- |
+| `Front_End/` | TypeScript + TSX | **Next.js 15** (App Router), React 19, Tailwind 3, Radix UI + `class-variance-authority` (estilo shadcn), NextAuth v5 | Painel, login, páginas por token, checkout e as rotas de API que ainda não migraram |
+| `Back_end/src/<dominio>/` | TypeScript | **NestJS 12**: controller + module finos, Zod 4 | Borda HTTP da API; recebe os prefixos desviados do Next |
+| `Back_end/src/lib/` | TypeScript puro, sem framework | Prisma 5, Zod 4 | Regra de negócio, compartilhada por Nest, Next e Astro |
+| `WebSite/` | TypeScript + TSX + `.astro` | **Astro** + React (`@astrojs/react`), Tailwind compartilhado | Site institucional e landing pages (Fase W, ver abaixo) |
+| `Back_end/database/` | Prisma Schema + SQL | Prisma Migrate, PostgreSQL | Modelo de dados, migrations, seeds |
+| `Back_end/gateway/` | TypeScript (Node) | Fastify + Baileys, pacote próprio | Transporte da sessão de WhatsApp |
+| `Back_end/workers/` | Python | requirements próprios | Scraper de prospecção do Google Maps |
+| `Back_end/infra/` | Dockerfile, shell, YAML | Docker, Docker Compose | Imagem e deploy na VPS |
+| Testes | TypeScript | Vitest (unitário e integração), Playwright (E2E) | `*.test.ts` ao lado do código, `e2e/` |
+| `scripts/` | TypeScript (`tsx`), shell, `.mjs` | — | Ferramentas de desenvolvimento e reparos pontuais |
+
+Regra de reuso entre as áreas (componentes, helpers e a forma de um domínio):
+`docs/padroes-de-reuso.md`.
+
 ## O app Next em `Front_End/`
 
 O painel, o site público e (até a migração para o NestJS) as rotas de API ainda
@@ -44,6 +67,31 @@ com `npm run dev:api` e ainda não recebe tráfego de produção (detalhes em
 lido no **build** do Front_End; rollback = imagem anterior. `/api/auth` nunca é
 desviado. Config inválida falha o build (`desviosParaNest` em
 `Front_End/next.config.ts`).
+
+Endpoint novo nasce no NestJS (`Back_end/src/<dominio>/<dominio>.controller.ts`),
+fino sobre `Back_end/src/lib/<dominio>/`. A rota Next equivalente só é criada
+quando o prefixo do domínio ainda não foi desviado; nesse caso as duas chamam
+o mesmo repository. O andamento por domínio está em
+`docs/plano-execucao-migracao.md`.
+
+## Site público em Astro (Fase W)
+
+O site institucional e as landing pages migram para **Astro**, em
+desenvolvimento na branch `feat/fase-w-website-astro`. Até o merge, o site em
+produção continua renderizado pelo app Next.
+
+- Config em `WebSite/astro.config.mjs`; scripts `npm run dev:site`
+  (porta 4321), `build:site`, `preview:site`.
+- Páginas em `WebSite/src/pages/**/*.astro`, layout em `src/layouts/`, telas
+  React em `src/views/`; os componentes de `WebSite/src/components` e de
+  `Front_End/src/components/ui` são reaproveitados por `@astrojs/react`.
+- Imports `next/link|image|navigation|script|font` dos componentes resolvem
+  para shims em `WebSite/src/shims/`.
+- Ficam no Next: painel, login e as páginas por token (proposta, contrato,
+  cobrança, checkout, pagamento, chamados).
+
+Código novo do site é escrito para os dois runtimes: componente React sem
+dependência de `next/*` que não tenha shim, e texto em `WebSite/src/content/`.
 
 ## Aliases
 
@@ -82,9 +130,12 @@ a trava passa sem olhar para ela.
 ## Onde colocar algo novo
 
 - Regra de negócio, repository, validação Zod, cálculo → `Back_end/src/lib/<dominio>/`
-- Rota HTTP → `Front_End/src/app/api/**`, com guard explícito
+- Endpoint HTTP → controller NestJS em `Back_end/src/<dominio>/`; rota Next em
+  `Front_End/src/app/api/**` só enquanto o prefixo não foi desviado. Sempre com guard explícito
 - Tela do painel → `Front_End/src/app/(panel)/dashboard/**` + componente em `Front_End/src/components/panel/`
-- Página pública ou do cliente por token → `Front_End/src/app/**` + componente em `WebSite/src/components/`
+- Componente visual reutilizável → `Front_End/src/components/ui/` (ver `docs/padroes-de-reuso.md`)
+- Página do site institucional → `WebSite/src/pages/**/*.astro` + view/componente em `WebSite/src/`
+- Página do cliente por token → `Front_End/src/app/**` + componente em `WebSite/src/components/public/`
 - Texto e dados do site → `WebSite/src/content/`
 - Tabela, migration, seed → `Back_end/database/`
 - Dockerfile, entrypoint, compose de produção → `Back_end/infra/`
@@ -115,5 +166,6 @@ recriar o contêiner; ele é gerenciado com `docker start`/`docker stop`. O
    `Front_End/`, com `next build Front_End` (PR 2.1).
 4. **Opcional, futuro:** monorepo com workspaces, se a separação física total
    (cada área com seu próprio `package.json` e build) for desejada.
-5. **Agentes:** regras por área em `.claude/` e `.agents/` (um `CLAUDE.md` curto por
-   pasta).
+5. **Agentes:** um `CLAUDE.md` curto por área (`Front_End/`, `Back_end/`,
+   `WebSite/`), carregado pelo Claude Code ao trabalhar naquela pasta (2026-10-27).
+6. **Fase W:** site institucional em Astro (`feat/fase-w-website-astro`).

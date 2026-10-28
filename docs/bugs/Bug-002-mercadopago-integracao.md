@@ -52,9 +52,20 @@ Conferir e corrigir (dono):
    VPS e reiniciar o app.
 3. Usar "Simular notificação" no painel e conferir resposta 200.
 
-Hipótese a descartar: o MCP pode só enxergar o modo de teste. Se o painel de
-produção já mostrar o webhook com entregas recentes, este item vira
-"Não é bug".
+**Causa confirmada (2026-10-28, print do painel enviado pelo dono):** a URL
+cadastrada nos dois modos era `https://leadforgedigital.com.br/` (a home),
+não a rota do webhook. A home responde `200` a um POST, então o Mercado Pago
+dava a notificação como entregue e nada era processado. Todos os eventos
+estavam marcados; só **Order** e **Pagamentos** são tratados.
+
+Estado da rota em produção: um POST sem assinatura recebe `401 assinatura
+inválida`, o que confirma que `MERCADOPAGO_WEBHOOK_SECRET` já está definida
+na VPS (sem ela a resposta seria `503`). Falta conferir, pelo "Simular
+notificação", se o valor é o mesmo da assinatura secreta do modo produção.
+
+Outro achado: a aplicação está cadastrada no Mercado Pago como **API de
+Pagamentos**, mas o código usa a **API de Orders**. Não impede cobrar, mas a
+avaliação de qualidade automática (`quality_evaluation`) recusa as orders.
 
 ### 3.2 `description` acima de 150 caracteres (S3, corrigido)
 
@@ -68,11 +79,11 @@ a base é a documentação. Correção: `mercadoPagoOrderDescription` corta em 1
 Item "Código do item" da Qualidade da integração. Correção:
 `mercadoPagoItemExternalCode` envia a referência normalizada (ou `servico`).
 
-### 3.4 O boleto na proposta
+### 3.4 O boleto "não funciona"
 
-Não reproduzido no código atual; a causa depende do caso concreto do dono
-(proposta editada depois de enviada troca o link; Pix com desconto restringe a
-cobrança ao Pix). Fica aguardando exemplo.
+Causa encontrada e corrigida no **Bug-003**: digitar o CEP no boleto disparava
+um erro não crítico do Brick (consulta de CEP do MP com 401) e o checkout
+apagava o formulário.
 
 ## 4. Correção no código
 
@@ -89,4 +100,6 @@ Nenhum dado gravado muda.
 
 | Data       | O que aconteceu                                                            | PR |
 | ---------- | -------------------------------------------------------------------------- | -- |
-| 2026-10-28 | Verificação via MCP e API de teste; 3.2 e 3.3 corrigidos; 3.1 com o dono   | —  |
+| 2026-10-28 | Verificação via MCP e API de teste; 3.2 e 3.3 corrigidos; 3.1 com o dono   | #490 |
+| 2026-10-28 | 3.1: URL errada no painel (home); secret já na VPS; app como "Payments API" | #490 |
+| 2026-10-28 | Testes ponta a ponta no checkout (cartão, recusa, Pix, boleto); ver Bug-003 | #490 |

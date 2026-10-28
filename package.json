@@ -71,7 +71,7 @@
   ],
   "homepage": "https://leadforgedigital.com.br/",
   "scripts": {
-    "dev": "next dev Front_End --turbo -p 3000",
+    "dev": "node scripts/next-dev.mjs",
     "dev:webpack": "next dev Front_End -p 3000",
     "build": "prisma generate && next build Front_End",
     "start": "next start Front_End",

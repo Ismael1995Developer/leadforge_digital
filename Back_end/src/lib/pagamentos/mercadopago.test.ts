@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import {
   mercadoPagoExternalReference,
   mercadoPagoIdempotencyKey,
+  mercadoPagoItemExternalCode,
+  mercadoPagoOrderDescription,
   normalizedIdentification,
   parsePhone,
   verifyMercadoPagoWebhook,
@@ -13,6 +15,33 @@ describe("mercadoPagoExternalReference", () => {
     expect(mercadoPagoExternalReference("invoice:inv-123")).toBe(
       "invoiceinv-123",
     );
+  });
+});
+
+describe("mercadoPagoOrderDescription", () => {
+  it("corta em 150 caracteres, o máximo da Orders API (a rota aceita 255)", () => {
+    const longa = "Mensalidade de gestão de tráfego ".repeat(8);
+    expect(longa.length).toBeGreaterThan(150);
+    expect(mercadoPagoOrderDescription(longa)).toHaveLength(150);
+  });
+
+  it("mantém a descrição curta e usa um padrão quando vem vazia", () => {
+    expect(mercadoPagoOrderDescription("Setup do site")).toBe("Setup do site");
+    expect(mercadoPagoOrderDescription("   ")).toBe("Pagamento");
+    expect(mercadoPagoOrderDescription(undefined)).toBe("Pagamento");
+  });
+});
+
+describe("mercadoPagoItemExternalCode", () => {
+  it("usa a referência normalizada como código do item", () => {
+    expect(mercadoPagoItemExternalCode("invoice:inv-123")).toBe(
+      "invoiceinv-123",
+    );
+  });
+
+  it("sem referência, usa um código fixo (o campo nunca vai vazio)", () => {
+    expect(mercadoPagoItemExternalCode(undefined)).toBe("servico");
+    expect(mercadoPagoItemExternalCode(":::")).toBe("servico");
   });
 });
 

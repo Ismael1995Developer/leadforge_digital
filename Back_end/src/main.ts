@@ -1,8 +1,9 @@
 /**
- * Entrada do backend NestJS. Nesta fase roda só localmente (`npm run
- * dev:api`), sem tráfego de produção: o app Next continua atendendo tudo.
- * Escuta só em 127.0.0.1 — exposição pública só pelo roteamento da fase de
- * infraestrutura.
+ * Entrada do backend NestJS.
+ *
+ * Local (`npm run dev:api`): escuta em 127.0.0.1 (padrão).
+ * Container (Fase 10): `NEST_HOST=0.0.0.0` — tráfego só pela rede interna
+ * do compose; o Next desvia prefixos via `API_NEST_*` (rewrites no build).
  */
 
 import "reflect-metadata";
@@ -15,8 +16,9 @@ async function iniciar(): Promise<void> {
   });
   app.getHttpAdapter().getInstance().disable("x-powered-by");
   const porta = Number(process.env.NEST_PORT ?? 4000);
-  await app.listen(porta, "127.0.0.1");
-  console.warn(`[api] NestJS ouvindo em http://127.0.0.1:${porta}`);
+  const host = (process.env.NEST_HOST ?? "127.0.0.1").trim() || "127.0.0.1";
+  await app.listen(porta, host);
+  console.warn(`[api] NestJS ouvindo em http://${host}:${porta}`);
 }
 
 void iniciar();

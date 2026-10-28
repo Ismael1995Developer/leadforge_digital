@@ -1,0 +1,45 @@
+# Imagem do backend NestJS (Fase 10). Sem build do Next — só API.
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+RUN apk add --no-cache python3 make g++ bash openssl
+
+COPY package*.json ./
+RUN npm ci --prefer-offline --no-audit --maxsockets=1
+
+COPY tsconfig.json ./
+COPY Back_end ./Back_end
+COPY Front_End/src ./Front_End/src
+COPY Front_End/tsconfig.json ./Front_End/tsconfig.json
+
+ENV DOCKER=true
+RUN npx prisma generate
+
+# -------- runtime --------
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NEST_PORT=4000
+ENV NEST_HOST=0.0.0.0
+ENV UPLOAD_DIR=/app/uploads
+ENV NODE_OPTIONS="--max-old-space-size=384"
+
+RUN apk add --no-cache wget openssl
+
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/tsconfig.json ./
+COPY --from=builder /app/Back_end ./Back_end
+COPY --from=builder /app/Front_End/src ./Front_End/src
+COPY --from=builder /app/Front_End/tsconfig.json ./Front_End/tsconfig.json
+
+COPY Back_end/infra/docker/entrypoint.api.sh ./entrypoint.api.sh
+RUN sed -i 's/\r$//' ./entrypoint.api.sh && chmod +x ./entrypoint.api.sh
+
+EXPOSE 4000
+
+HEALTHCHECK --interval=60s --timeout=3s --start-period=30s --retries=2 \
+  CMD wget -qO- http://127.0.0.1:4000/health >/dev/null || exit 1
+
+CMD ["./entrypoint.api.sh"]

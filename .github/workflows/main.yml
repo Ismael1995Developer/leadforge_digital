@@ -1,9 +1,9 @@
 name: CD - Build & Push LeadForge Digital
 
-# Deploy pull-based: builda e pusha a imagem :latest no Docker Hub. Os testes
-# e checagens ficam no workflow CI (ci.yml), que roda em push na main e em PRs;
-# este workflow é só build/push e só roda manualmente (workflow_dispatch). O Watchtower na VPS detecta
-# a nova imagem e recria o container em ~2 min.
+# Deploy pull-based: builda e pusha as imagens :latest no Docker Hub. Os testes
+# e checagens ficam no workflow CI (ci.yml), que roda em push na main; este
+# workflow é só build/push e só roda manualmente (workflow_dispatch). O
+# Watchtower na VPS detecta a nova imagem e recria o container em ~2 min.
 # Sem SSH de entrada (a Hostinger bloqueia IPs de datacenter).
 # Ver: Skills/Projetos/DEPLOY-CICD.md
 
@@ -12,11 +12,12 @@ on:
 
 env:
   IMAGE_NAME: ismaelcodedev/leadforge-digital
+  API_IMAGE_NAME: ismaelcodedev/leadforge-api
 
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout código
@@ -31,7 +32,14 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build & Push da imagem
+      - name: Prefixos Nest (API_NEST_PREFIXOS)
+        id: nest
+        run: |
+          PREFIXOS=$(node scripts/nest-api-prefixos.mjs)
+          echo "prefixos=$PREFIXOS" >> "$GITHUB_OUTPUT"
+          echo "API_NEST_PREFIXOS length=${#PREFIXOS}"
+
+      - name: Build & Push da imagem Next (website)
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -46,11 +54,27 @@ jobs:
             NEXT_PUBLIC_BING_VERIFICATION=${{ secrets.NEXT_PUBLIC_BING_VERIFICATION }}
             NEXT_PUBLIC_YANDEX_VERIFICATION=${{ secrets.NEXT_PUBLIC_YANDEX_VERIFICATION }}
             NEXT_PUBLIC_FACEBOOK_VERIFICATION=${{ secrets.NEXT_PUBLIC_FACEBOOK_VERIFICATION }}
+            API_NEST_URL=http://api:4000
+            API_NEST_PREFIXOS=${{ steps.nest.outputs.prefixos }}
           tags: |
             ${{ env.IMAGE_NAME }}:latest
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
           cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
           cache-to: type=inline
 
+      - name: Build & Push da imagem Nest (api)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Back_end/infra/docker/Dockerfile.api
+          push: true
+          tags: |
+            ${{ env.API_IMAGE_NAME }}:latest
+            ${{ env.API_IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.API_IMAGE_NAME }}:latest
+          cache-to: type=inline
+
       - name: Resumo
-        run: echo "✅ Imagem publicada. Watchtower na VPS fará o redeploy em ~2 min."
+        run: |
+          echo "✅ Imagens publicadas (website + api)."
+          echo "Watchtower na VPS fará o redeploy em ~2 min."

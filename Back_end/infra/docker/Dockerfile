@@ -34,6 +34,12 @@ ARG NEXT_PUBLIC_YANDEX_VERIFICATION
 ENV NEXT_PUBLIC_YANDEX_VERIFICATION=$NEXT_PUBLIC_YANDEX_VERIFICATION
 ARG NEXT_PUBLIC_FACEBOOK_VERIFICATION
 ENV NEXT_PUBLIC_FACEBOOK_VERIFICATION=$NEXT_PUBLIC_FACEBOOK_VERIFICATION
+# Desvio Next → Nest (Fase 10). Rewrites são avaliados no BUILD.
+# Padrão: api na rede interna do compose. Lista vazia = nenhum desvio.
+ARG API_NEST_URL=http://api:4000
+ENV API_NEST_URL=$API_NEST_URL
+ARG API_NEST_PREFIXOS=
+ENV API_NEST_PREFIXOS=$API_NEST_PREFIXOS
 # next build type-check estoura o heap padrão (~2 GB) neste monólito.
 ENV NODE_OPTIONS="--max-old-space-size=6144"
 RUN npm run build

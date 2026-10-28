@@ -16,8 +16,10 @@ um domínio por vez.
 
 ## Backend NestJS (`src/main.ts`, `src/app.module.ts`, `src/platform/`)
 
-Roda localmente com `npm run dev:api` (porta `NEST_PORT`, padrão 4000, só em
-127.0.0.1). Ainda não recebe tráfego de produção.
+Local: `npm run dev:api` (porta `NEST_PORT`, padrão 4000, host `NEST_HOST`
+padrão `127.0.0.1`). Produção (Fase 10): imagem `Dockerfile.api`, serviço
+`api` no compose, host `0.0.0.0`; o Next desvia prefixos via `API_NEST_URL` /
+`API_NEST_PREFIXOS` no build (`nest-api-prefixos.txt`).
 
 - **Nega por padrão:** o guard global (`platform/auth.guard.ts`) exige o
   `requireAuth` do domínio em toda rota; rota pública leva `@Public()`.

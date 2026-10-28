@@ -231,6 +231,24 @@ export function mercadoPagoExternalReference(
   return sanitized || null;
 }
 
+/**
+ * `description` da order: a Orders API aceita no máximo 150 caracteres (a
+ * rota de criação aceita até 255 e a descrição da fatura não tem limite). Sem
+ * corte, uma descrição longa faz o MP recusar a order inteira.
+ */
+export function mercadoPagoOrderDescription(description?: string): string {
+  return (description?.trim() || "Pagamento").slice(0, 150);
+}
+
+/**
+ * `items[].external_code` (o antigo `items[].id` da API de Pagamentos): código
+ * do item no nosso sistema, item "Código do item" da Qualidade da integração.
+ * Reaproveita a referência normalizada (ex.: `invoice:abc` → `invoiceabc`).
+ */
+export function mercadoPagoItemExternalCode(reference?: string): string {
+  return mercadoPagoExternalReference(reference) ?? "servico";
+}
+
 function orderExternalReference(reference?: string): string {
   return (
     mercadoPagoExternalReference(reference) ||
@@ -298,8 +316,8 @@ export const mercadoPagoGateway: PaymentGateway = {
             }
           : {}),
       },
-      // Descrição do pedido (aparece no painel do MP).
-      description: input.description,
+      // Descrição do pedido (aparece no painel do MP). Máx. 150 na Orders API.
+      description: mercadoPagoOrderDescription(input.description),
       // shipment: campo TOP-LEVEL da Orders API (não é `additional_info` —
       // esse rejeita com 400 "additionalProperties not allowed" na Orders
       // API, confirmado testando direto). Não é envio físico de fato (serviço
@@ -328,6 +346,7 @@ export const mercadoPagoGateway: PaymentGateway = {
       items: [
         {
           title: (input.description || "Pagamento").slice(0, 250),
+          external_code: mercadoPagoItemExternalCode(input.reference),
           quantity: 1,
           unit_price: amount,
           category_id: "services",

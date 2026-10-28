@@ -12,6 +12,7 @@ import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import { monthLabel } from "./dateGroups";
 import { requireFinance } from "./authz";
 import { excludeSensitiveWhere } from "./sensitive";
+import { getCashBalance } from "./stats";
 
 // Precisam bater EXATAMENTE com as strings em SPACES.particular.categories
 // (Back_end/src/lib/spaces/config.ts). Se renomear lá, atualize aqui também.
@@ -28,6 +29,9 @@ export interface PersonalFinanceDashboard {
   despesaAno: number;
   saldoFundoReserva: number;
   saldoInvestimentos: number;
+  /** Saldo de caixa acumulado (`getCashBalance`), o mesmo do Financeiro.
+   *  `null` para quem não pode ver remuneração: o número embute a folha. */
+  saldoCaixa: number | null;
   /**
    * Top 10 categorias por gasto (PAYABLE somado por categoria, maior
    * primeiro) no período escolhido — um mês específico ou o ano inteiro.
@@ -117,6 +121,7 @@ export async function getPersonalFinanceDashboard(
     investPago,
     investResgatado,
     dueDateRange,
+    saldoCaixa,
   ] = await Promise.all([
     prisma.invoice.aggregate({
       _sum: { amount: true },
@@ -200,6 +205,10 @@ export async function getPersonalFinanceDashboard(
       _max: { dueDate: true },
       where: base,
     }),
+    // Saiu do Financeiro Pessoal para cá (pedido do dono, 2026-10-28).
+    acesso.sensitive
+      ? getCashBalance(space, acesso.tenantId)
+      : Promise.resolve(null),
   ]);
 
   const currentYear = now.getFullYear();
@@ -225,6 +234,7 @@ export async function getPersonalFinanceDashboard(
       n(reservaPaga._sum.amount) - n(reservaResgatada._sum.amount),
     saldoInvestimentos:
       n(investPago._sum.amount) - n(investResgatado._sum.amount),
+    saldoCaixa,
     gastosPorCategoria: categoriaGroups
       .filter((g): g is typeof g & { category: string } => g.category != null)
       .map((g) => ({ category: g.category, total: n(g._sum.amount) }))

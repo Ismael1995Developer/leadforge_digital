@@ -415,6 +415,9 @@ describe("Dívida e Investimentos com indicador próprio (2026-10-09)", () => {
         },
       ]);
       expect(stats.totalPago).toBe(800);
+      // Falta pagar: a pagar comum (300) + Dívida (1000) + Investimentos (0).
+      // A dívida de novembro, a cancelada e a excluída não entram.
+      expect(stats.totalAPagar).toBe(1300);
       // Atraso é atraso: a dívida vencida segue em "Em atraso".
       expect(stats.emAtrasoCount).toBe(3);
       expect(stats.emAtrasoTotal).toBe(4300);
@@ -448,6 +451,7 @@ describe("Dívida e Investimentos com indicador próprio (2026-10-09)", () => {
       expect(stats.pago).toBe(120);
       expect(stats.aPagar).toBe(80);
       expect(stats.totalPago).toBe(120);
+      expect(stats.totalAPagar).toBe(80);
     } finally {
       await prisma.invoice.deleteMany({ where: { tenantId: tenant } });
     }

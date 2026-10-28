@@ -38,6 +38,7 @@ function stats(over: Partial<FinanceStats> = {}): FinanceStats {
       },
     ],
     totalPago: 800,
+    totalAPagar: 1300,
     ...over,
   };
 }
@@ -126,6 +127,39 @@ describe("FinanceiroPanel — Financeiro Pessoal", () => {
     expect(card("Total pago no mês")).toContain(
       "Inclui dívidas e investimentos",
     );
+  });
+
+  it("no lugar de Saldo previsto mostra Falta pagar no mês (com dívidas e investimentos) e não mostra Saldo de caixa", async () => {
+    mockApi(false);
+    render(<FinanceiroPanel space={SPACES.particular} />);
+
+    const rotulo = await screen.findByText("Falta pagar no mês");
+    const cartao = (rotulo.parentElement?.textContent ?? "").replace(
+      /\s/g,
+      " ",
+    );
+    expect(cartao).toContain("R$ 1.300,00");
+    expect(cartao).toContain("Inclui dívidas e investimentos");
+    expect(screen.queryByText("Saldo previsto")).not.toBeInTheDocument();
+    expect(screen.queryByText("Saldo de caixa")).not.toBeInTheDocument();
+  });
+
+  it("espaço de empresa (sem Dívida/Investimentos) continua com Saldo previsto e Saldo de caixa", async () => {
+    fetchMock = vi.fn((url: string) =>
+      String(url).startsWith("/api/painel/financeiro?")
+        ? respond({
+            invoices: [],
+            stats: stats({ categoriasSeparadas: [], totalAPagar: 300 }),
+            canDelete: false,
+          })
+        : respond({}),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<FinanceiroPanel space={SPACES.marketing} />);
+
+    await screen.findByText("Saldo previsto");
+    expect(screen.getByText("Saldo de caixa")).toBeInTheDocument();
+    expect(screen.queryByText(/Falta pagar/)).not.toBeInTheDocument();
   });
 
   it("quem pode excluir vê Excluir, confirma e o lançamento sai pelo DELETE", async () => {

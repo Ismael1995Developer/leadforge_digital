@@ -43,10 +43,12 @@ Nenhum deles é repetido aqui.
 
 Em toda tarefa de desenvolvimento, correção, refatoração, revisão ou auditoria,
 aplique a Skill
-`leadforge-engineering` (arquivo local `.agents/skills/leadforge-engineering/SKILL.md`,
-fora do Git — ver `.gitignore`).
+`leadforge-engineering` (`.agents/skills/leadforge-engineering/SKILL.md`,
+versionada; única exceção do `.gitignore` em `.agents/`).
 Leia seu `SKILL.md` antes de alterar código, mesmo que ela não apareça no seletor
 de Skills. Ela organiza a aplicação dos documentos acima, sem substituí-los.
+Vale para Codex CLI e Cursor, que leem este arquivo; Claude Code chega a ela
+pelo `CLAUDE.md`.
 Não releia instruções que já estejam disponíveis no contexto da sessão.
 
 ## Máquina e modelos

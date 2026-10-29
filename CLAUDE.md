@@ -69,6 +69,11 @@ Qualquer agente de IA (Claude, Codex ou outro) lê o documento antes de agir:
 | Bug, teste vermelho, CI quebrado, comportamento inesperado                                            | `docs/bugs/README.md`: reproduzir, classificar, causa raiz, teste que reproduz, registro `Bug-NNN` |
 | Autenticação, 2FA, senha, sessão, permissão, rota pública, webhook, segredo, dado pessoal ou dinheiro | `cybersecurity/padrao-de-seguranca.md`: regra vigente, lacunas `SEC-NNN` e roteiro de análise      |
 
+Antes de alterar código, leia `.agents/skills/leadforge-engineering/SKILL.md`:
+ela aponta o documento de cada pilar (infraestrutura, backend, frontend,
+UX/UI, segurança, website) sem repetir as regras. Claude Code não lista essa
+pasta como skill; a leitura é por este caminho.
+
 ## Escopo da mudança
 
 - Faça a menor alteração que resolve o problema.
@@ -169,15 +174,18 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 
 ## Makefile — caminho único de verificação e envio
 
-    make check   # prisma generate + prettier + typecheck + lint + testes + build (não commita)
+    make check   # check-fast → check-full (não commita)
     make ship    # o mesmo; passando tudo, pede a mensagem de commit e envia
+
+    make check-fast  # prisma generate + prettier + typecheck + lint + trava de SMTP + unitários (sem banco/build)
+    make check-full  # schema Prisma + integração serial + build; exige TEST_DATABASE_URL e o mesmo estado do check-fast
 
     make check-estatico  # só prisma generate + prettier + typecheck + lint (~2-3 min)
     make check-testes    # só vitest serial (~11 min; exige TEST_DATABASE_URL)
     make check-build     # só next build (~5 min)
 
-- `check` e `ship` rodam as fases em ordem (estático → testes → build) e param
-  na primeira fase que falhar. As fases isoladas servem para validação
+- `check` e `ship` rodam as fases em ordem (estático → unitários → schema →
+  integração → build) e param na primeira fase que falhar. As fases isoladas servem para validação
   intermediária e nunca commitam; não substituem o `make check` completo antes
   de commit, push ou deploy.
 

@@ -82,11 +82,15 @@ next-env.d.ts
 # Claude Code — overrides locais (não commitar)
 # Config local de agente e editor: cada máquina tem a sua (não vai ao GitHub).
 # Regras do projeto para agentes ficam em CLAUDE.md e AGENTS.md (versionados).
-# A skill local `.agents/` (leadforge-engineering) fica só na máquina de quem a usa.
+# De `.agents/` só a skill `leadforge-engineering` é versionada (Feature-004):
+# cada nível é reaberto porque o Git não reinclui arquivo de diretório ignorado.
 /.claude/
 /.vscode/
 /.idea/
-/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/leadforge-engineering/
 .mcp.json
 
 # Uploads locais (volume em produção)

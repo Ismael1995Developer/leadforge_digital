@@ -1,0 +1,4 @@
+interface:
+  display_name: "Engenharia LeadForge"
+  short_description: "Reuso, auditoria e Ollama com custo e tempo controlados"
+  default_prompt: "Use $leadforge-engineering para analisar o fluxo existente, reutilizar o codigo e validar a menor alteracao necessaria."

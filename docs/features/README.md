@@ -55,6 +55,9 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | Feature | Nome | Área | Status | Branch / PR |
 | ------- | ---- | ---- | ------ | ----------- |
 | [001](Feature-001-checkout-pagamento-layout.md) | Layout do checkout de pagamento | WebSite + Front_End | Planejada | — |
+| [002](Feature-002-metas-inicio-periodos.md) | Metas: início por espaço e visão trimestral/quadrimestral | Back_end + Front_End + database | Implementada | #494 |
+| [003](Feature-003-fase-11-remover-reservas-next.md) | Fase 11: remover reservas Next dos prefixos Nest | Front_End + Back_end + docs + test | Implementada | #495 |
+| [004](Feature-004-padronizacao-engenharia.md) | Padronização de engenharia (Skill, padrões, gates e CI) | docs + infra | Em execução (PR aberto, aguardando merge) | `feat/feature-004-padronizacao-engenharia` |
 
 ## Antes deste padrão
 

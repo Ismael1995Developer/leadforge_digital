@@ -63,17 +63,15 @@ O backend NestJS (`Back_end/src/main.ts`, `app.module.ts`, `platform/`) roda
 com `npm run dev:api` / `start:api`. Em produção (Fase 10) sobe o serviço
 `api` (`Dockerfile.api`, rede `db_internal`). A migração é por prefixo:
 `API_NEST_PREFIXOS` (com `API_NEST_URL`) faz o Next desviar aquele prefixo para
-o NestJS por `rewrites`, enquanto a rota do Next fica no repositório como
-reserva até a Fase 11. Lista canônica: `Back_end/infra/nest-api-prefixos.txt`.
-O desvio é lido no **build** do Front_End; rollback = imagem anterior.
-`/api/auth` nunca é desviado. Config inválida falha o build (`desviosParaNest`
-em `Front_End/next.config.ts`).
+o NestJS por `rewrites`. **Fase 11 concluída no código:** as rotas Next desses
+prefixos foram removidas — Nest é a única borda HTTP. Lista canônica:
+`Back_end/infra/nest-api-prefixos.txt`. O desvio é lido no **build** do
+Front_End; sem ele, esses caminhos 404. `/api/auth` nunca é desviado.
+Config inválida falha o build (`desviosParaNest` em `Front_End/next.config.ts`).
 
 Endpoint novo nasce no NestJS (`Back_end/src/<dominio>/<dominio>.controller.ts`),
-fino sobre `Back_end/src/lib/<dominio>/`. A rota Next equivalente só é criada
-quando o prefixo do domínio ainda não foi desviado; nesse caso as duas chamam
-o mesmo repository. O andamento por domínio está em
-`docs/plano-execucao-migracao.md`.
+fino sobre `Back_end/src/lib/<dominio>/`. Não recriar rota Next para prefixo
+já na lista. Andamento: `docs/plano-execucao-migracao.md`.
 
 ## Site Astro (Fase W)
 
@@ -86,8 +84,9 @@ O site institucional e as landing pages sobem em **Astro** + React
   React em `src/views/`.
 - Imports `next/link|image|navigation|script|font` dos componentes resolvem
   para shims em `WebSite/src/shims/`.
-- Ficam no Next até a Fase 11: painel, login e as páginas por token
-  (proposta, contrato, cobrança, checkout, pagamento, chamados).
+- Permanecem no Next: painel (UI), login e as páginas por token
+  (proposta, contrato, cobrança, checkout, pagamento, chamados). A API do
+  painel nos prefixos Nest só existe no NestJS (Fase 11).
 - **O `WebSite` não importa o `Front_End`** (`test/architecture.test.ts`,
   "WebSite não depende do Front_End"; a lista de exceções antigas só pode
   diminuir). Os primitivos que o site usa ficam em `WebSite/src/components/ui/`

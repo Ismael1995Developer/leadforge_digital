@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio tarefas (PR 7.8).
  *
  * Controllers finos sobre `lib/tarefas` (+ tags, link, follow-up comercial).
- * Rotas Next ficam reserva.
+ * Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import {

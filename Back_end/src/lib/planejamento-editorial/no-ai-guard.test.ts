@@ -50,9 +50,10 @@ describe("guarda estrutural — código-fonte do motor sem IA", () => {
   );
 
   it("a rota /gerar-manual (entrada HTTP do fluxo sem IA) não importa ai.ts nem aiConfigured", () => {
+    // Fase 11: borda HTTP é o controller Nest (reserva Next removida).
     const routePath = path.join(
       currentDir,
-      "../../../../Front_End/src/app/api/painel/clientes/[id]/calendario/planejamento/gerar-manual/route.ts",
+      "../../clientes/clientes-planejamento.controller.ts",
     );
     const source = fs.readFileSync(routePath, "utf8");
     // Checa import real de "@backend/lib/planejamento-editorial/ai" (de onde viria
@@ -63,6 +64,7 @@ describe("guarda estrutural — código-fonte do motor sem IA", () => {
       /from\s+["']@backend\/lib\/planejamento-editorial\/ai["']/,
     );
     expect(source).not.toMatch(/\{[^}]*\baiConfigured\b[^}]*\}\s*from/);
+    expect(source).toContain("gerar-manual");
   });
 
   // A trava acima só vale se a regex enxerga o import proibido: ela já passou

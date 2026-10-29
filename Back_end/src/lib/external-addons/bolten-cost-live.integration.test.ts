@@ -26,9 +26,13 @@ vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
 import { prisma } from "@backend/lib/prisma";
 import { ForbiddenError } from "@backend/lib/api";
 import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { PrecificaController } from "@backend/precifica/precifica.controller";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
-import { GET } from "@/app/api/painel/precifica/external-addons/custo-previsto/route";
+import { nestAsJson } from "../../../../test/nest-as-response";
 import { getBoltenCostForecast } from "./bolten-cost-live";
+
+const precifica = new PrecificaController();
+const GET = () => nestAsJson(() => precifica.custoPrevisto());
 
 const TZ = "America/Sao_Paulo";
 const NOW = new Date("2026-10-13T15:00:00.000Z");

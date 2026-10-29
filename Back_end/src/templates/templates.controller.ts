@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio templates (PR 6.2).
  *
  * Controllers finos sobre `lib/templates`. Rotas Next em
- * `Front_End/src/app/api/painel/templates/**` ficam como reserva;
+ * Fase 11: reservas Next removidas;
  * `API_NEST_PREFIXOS=/api/painel/templates` ativa o Nest.
  */
 

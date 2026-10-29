@@ -121,7 +121,7 @@ describe("Precifica — guarda de arquitetura", () => {
     // usuário. Se algum deles esquecesse de declarar, cairia na resolução por
     // sessão e quebraria em produção — silenciosamente, num best-effort.
     for (const arquivo of [
-      "Front_End/src/app/api/cron/precos-recalculo/route.ts",
+      "Back_end/src/cron/cron.controller.ts",
       "Front_End/src/app/api/machine/precifica/simular/route.ts",
       "Back_end/src/lib/financeiro/repository.ts",
     ]) {

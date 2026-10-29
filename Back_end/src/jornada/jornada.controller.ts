@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio jornada (PR 7.7).
  *
  * Controllers finos sobre `lib/jornada` (+ finance e edição de time entry).
  * Relatório financeiro e custo/hora exigem Master; faturável exige admin.
- * Rotas Next ficam reserva.
+ * Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import {

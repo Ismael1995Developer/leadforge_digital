@@ -1,4 +1,4 @@
-/**
+﻿/**
  * NestJS do domínio CRM — funil e negócios (fase 8).
  *
  * Controller fino sobre `lib/crm` (board, negócios, diagnóstico, conversão em
@@ -6,7 +6,7 @@
  * controlados pelo servidor, motivo de perda obrigatório, idempotência de
  * conversão/teste/e-mail — continua nos repositórios.
  * `API_NEST_PREFIXOS=/api/painel/crm` ativa o Nest; as rotas Next em
- * `api/painel/crm/**` ficam como reserva.
+ * `api/painel/crm/**` foram removidas na Fase 11.
  *
  * Ordem das rotas: `options` (estático) vem ANTES de `:id`. Este controller é
  * o ÚLTIMO do módulo — `pipelines`, `contatos`, `catalogo`, `metas`, `kpis` e

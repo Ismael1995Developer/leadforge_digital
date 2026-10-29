@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio modelos-contrato (PR 8.2).
  *
  * Controllers finos sobre `lib/contratos/template-*`. Rotas Next em
- * `api/painel/modelos-contrato/**` ficam como reserva.
+ * `api/painel/modelos-contrato/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/modelos-contrato` ativa o Nest.
  */
 

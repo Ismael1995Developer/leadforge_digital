@@ -9,16 +9,17 @@ import { fileURLToPath } from "url";
  *
  * Desvio de prefixos da API do Next para o backend NestJS (PR 4.2).
  *
- * Migração por domínio: um prefixo (ex.: `/api/painel/notificacoes`) passa a
- * ser atendido pelo NestJS enquanto a rota do Next continua no repositório
- * como reserva. Sem as variáveis, NADA é desviado — o comportamento de hoje.
+ * Fase 11: as rotas Next desses prefixos foram removidas — o NestJS é a
+ * única borda HTTP. Sem `API_NEST_*` no build, o painel recebe 404 nesses
+ * caminhos. Lista canônica: `Back_end/infra/nest-api-prefixos.txt`.
  *
  *   API_NEST_URL       origem do NestJS na rede interna (ex.: http://api:4000)
- *   API_NEST_PREFIXOS  prefixos desviados, separados por vírgula
+ *   API_NEST_PREFIXOS  prefixos desviados, separados por vírgula (CSV do arquivo)
  *
  * Os `rewrites` do Next são avaliados no BUILD (vão para o manifesto de
  * rotas): ligar ou desligar um prefixo exige novo build da imagem do
- * Front_End. Rollback = voltar a imagem/tag anterior.
+ * Front_End. Rollback = imagem anterior com reservas (pré-Fase 11) ou
+ * rebuild com prefixos + Nest saudável.
  *
  * Configuração inválida falha o build, alto — nunca desvia "mais ou menos".
  */

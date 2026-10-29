@@ -2,8 +2,8 @@
  * NestJS dos webhooks genéricos (Fase 9).
  *
  * Controllers finos sobre `lib/integracoes/ingest` (n8n) e
- * `lib/telegram/webhook` (Telegram). Rotas Next em `api/webhooks/**` ficam
- * como reserva.
+ * `lib/telegram/webhook` (Telegram). Fase 11: reservas Next removidas — Nest
+ * é a única borda HTTP deste prefixo.
  *
  * Todas públicas — quem chama é o serviço externo, não um usuário logado.
  * Guard: segredo compartilhado (header) verificado no handler.

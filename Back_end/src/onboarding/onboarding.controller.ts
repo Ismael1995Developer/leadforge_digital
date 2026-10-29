@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio onboarding (PR 8.1).
  *
  * Controllers finos sobre `lib/onboarding`. Rotas Next em
- * `api/painel/onboarding/**` ficam como reserva.
+ * `api/painel/onboarding/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/onboarding` ativa o Nest.
  */
 

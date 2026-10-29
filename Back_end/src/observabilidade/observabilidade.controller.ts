@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio observabilidade (PR 7.9) — fecha a Fase 7.
  *
  * Controllers finos sobre `lib/observability`. Exclusivo de Administrador
- * Master. Rotas Next ficam reserva.
+ * Master. Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import { Controller, Get, Param, Query, StreamableFile } from "@nestjs/common";

@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio acessos / Cofre (PR 7.4).
  *
  * Controllers finos sobre `lib/acessos` (+ import/export). Mantém rate-limit,
- * trilha de revelação e regras de exportação do Next. Rotas Next ficam reserva.
+ * trilha de revelação e regras de exportação do Next. Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import {

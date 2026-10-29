@@ -1,8 +1,8 @@
 /**
  * NestJS do domínio Tickets — lista e sub-recursos de `:id` (Fase 9).
  *
- * Controller fino sobre `@backend/lib/tickets/*`. Rotas Next em
- * `api/painel/tickets/**` ficam como reserva.
+ * Controller fino sobre `@backend/lib/tickets/*`. Prefixo
+ * `/api/painel/tickets` só no Nest (Fase 11 — reservas Next removidas).
  *
  * Auth helpers de `@backend/lib/tickets/scope`: `requireTicketsUser`,
  * `requireTicketsAdmin`, `requireTicketsOwner` — chamados nos handlers

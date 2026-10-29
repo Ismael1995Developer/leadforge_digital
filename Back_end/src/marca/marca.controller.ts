@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio marca (PR 6.3).
  *
  * Controllers finos sobre `lib/marca`. Exige admin (como a rota Next com
  * `requireAdmin`), sem chamar `requireAuth` de novo — o guard global já
- * autenticou. Rotas Next em `api/painel/marca` ficam como reserva.
+ * autenticou. Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
 import { Body, Controller, Delete, Get, Put } from "@nestjs/common";

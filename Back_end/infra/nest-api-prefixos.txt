@@ -1,6 +1,7 @@
 # Prefixos desviados do Next para o NestJS (API_NEST_PREFIXOS).
 # Uma linha por prefixo; linhas vazias e # são ignoradas.
 # Usado no build do Front_End (rewrites) e documentado no compose.
+# Fase 11: reservas Next destes prefixos removidas — Nest é a única borda.
 /api/painel/notificacoes
 /api/painel/checklist-templates
 /api/painel/templates

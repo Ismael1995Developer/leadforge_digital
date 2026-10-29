@@ -1,8 +1,8 @@
-/**
+﻿/**
  * NestJS do domínio pagamentos (Fase 9).
  *
  * Controllers finos sobre `lib/pagamentos` e `lib/cobranca`. Rotas Next em
- * `api/pagamentos/**` ficam como reserva.
+ * `api/pagamentos/**` foram removidas na Fase 11.
  *
  * Rotas estáticas (`criar`, `webhook`) antes de `:id` para evitar colisão.
  * Todas públicas: o checkout não tem sessão.

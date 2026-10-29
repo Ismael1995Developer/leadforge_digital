@@ -2,8 +2,8 @@
  * Executor automático do Provider Framework (PR 5A.7) contra o Postgres de
  * teste, SEMPRE com adapters fake (nenhuma chamada externa real). Cobre as
  * quatro operações, retry (429/Retry-After/rede), resultado incerto, lease
- * vencido, escalada, execução duplicada, independência entre providers,
- * orçamento e a rota do cron.
+ * vencido, escalada, execução duplicada, independência entre providers e
+ * orçamento. HTTP do cron ficou no Nest (`cron.contract.integration.test.ts`).
  */
 
 import { randomUUID } from "crypto";
@@ -17,7 +17,6 @@ import {
   vi,
 } from "vitest";
 import type { IntegrationPlatform } from "@prisma/client";
-import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@backend/lib/spaces/server", async (importOriginal) => {
@@ -40,7 +39,6 @@ vi.mock("@backend/lib/tenant/context", async (importOriginal) => {
 
 import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
-import { POST as cronRoute } from "@/app/api/cron/provedores-operacoes/route";
 import { findUniqueActiveStageBySlug } from "@backend/lib/crm/pipelines/repository";
 import { resolveLifecyclePipeline } from "@backend/lib/ciclo-vida/repository";
 import { LIFECYCLE_PIPELINE_STAGES } from "@backend/lib/ciclo-vida/types";
@@ -740,28 +738,5 @@ describe("independência entre providers", () => {
     const r = await run(AT.suspended, { budgetMs: 0 });
     expect(r.budgetExhausted).toBe(true);
     expect(f.y_handle.calls).toHaveLength(0);
-  });
-});
-
-describe("rota do cron", () => {
-  const call = (headers: Record<string, string> = {}) =>
-    cronRoute(
-      new NextRequest("http://localhost/api/cron/provedores-operacoes", {
-        method: "POST",
-        headers,
-      }),
-    );
-
-  it("503 sem CRON_SECRET, 401 com segredo errado, 200 com o certo (trava vazia: nada acontece)", async () => {
-    vi.stubEnv("CRON_SECRET", "");
-    expect((await call()).status).toBe(503);
-    vi.stubEnv("CRON_SECRET", "segredo-de-teste");
-    expect((await call()).status).toBe(401);
-    expect((await call({ "x-cron-secret": "errado" })).status).toBe(401);
-    const ok = await call({ "x-cron-secret": "segredo-de-teste" });
-    expect(ok.status).toBe(200);
-    const body = await ok.json();
-    expect(body).toMatchObject({ ok: true, applied: 0, escalated: 0 });
-    expect(JSON.stringify(body)).not.toContain("segredo-de-teste");
   });
 });

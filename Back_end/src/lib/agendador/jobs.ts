@@ -1,22 +1,18 @@
 /**
- * As rotinas que o agendador interno dispara — uma por rota de
- * `Front_End/src/app/api/cron/*`. Substitui o n8n como relógio (decisão do
- * proprietário, 2026-10-02): os workflows versionados em `docs/n8n/workflows`
- * estavam desativados e oito rotas nem tinham workflow, então nada rodava
- * sozinho — e-mails parados em "Aguardando horário comercial", fechamento
- * mensal sem gerar.
+ * As rotinas que o agendador interno dispara — uma por endpoint Nest de
+ * `Back_end/src/cron/cron.controller.ts` (`POST /api/cron/:key`). Substitui
+ * o n8n como relógio (decisão do proprietário, 2026-10-02).
  *
- * Os horários são os dos workflows do n8n (fuso da operação); as rotas sem
- * workflow seguem o que o próprio comentário da rota pede. A rota continua
- * sendo a única dona da regra: o agendador só a chama, com o mesmo
- * `x-cron-secret`. `jobs.test.ts` garante que toda rota de cron tem rotina
- * aqui e vice-versa.
+ * Os horários são os dos workflows do n8n (fuso da operação). A rota Nest
+ * continua sendo a única dona da regra: o agendador só a chama, com o mesmo
+ * `x-cron-secret`. `jobs.test.ts` garante paridade com os `@Post` do
+ * CronController (Fase 11 — reservas Next de cron removidas).
  */
 
 import { assertValidSchedule, type JobSchedule } from "./schedule";
 
 export interface ScheduledJob {
-  /** Nome da pasta em `Front_End/src/app/api/cron/`. */
+  /** Sufixo do endpoint Nest `POST /api/cron/:key`. */
   key: string;
   schedule: JobSchedule;
 }

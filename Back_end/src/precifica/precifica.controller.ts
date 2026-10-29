@@ -1,9 +1,9 @@
-/**
+﻿/**
  * NestJS do domínio precifica (PR 8.x — fase 8).
  *
  * Controllers finos sobre `lib/precifica` (+ `lib/comercial`,
  * `lib/external-addons` e `lib/auditoria`, os mesmos que o Next importa). Rotas
- * Next em `api/painel/precifica/**` ficam como reserva.
+ * Next em `api/painel/precifica/**` foram removidas na Fase 11.
  * `API_NEST_PREFIXOS=/api/painel/precifica` ativa o Nest.
  *
  * Autorização igual à do Next, rota a rota:

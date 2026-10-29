@@ -27,6 +27,7 @@ vi.mock("next/headers", () => ({
 
 import { auth } from "@/auth";
 import { prisma } from "@backend/lib/prisma";
+import { FaturamentoHorasController } from "@backend/financeiro/faturamento-horas.controller";
 import {
   createBillingRun,
   finalizeBillingRun,
@@ -35,10 +36,12 @@ import {
   setDefaultHourlyRates,
 } from "./repository";
 import type { HourlyBillingScope } from "./types";
-import {
-  GET as configGet,
-  PUT as configPut,
-} from "@/app/api/painel/financeiro/faturamento-horas/configuracao/route";
+import { nestAsJson } from "../../../../test/nest-as-response";
+
+const fh = new FaturamentoHorasController();
+const configGet = () => nestAsJson(() => fh.lerConfiguracao());
+const configPut = (req: NextRequest) =>
+  nestAsJson(async () => fh.atualizarConfiguracao(await req.json()));
 
 const SPACE = "marketing";
 const HOUR = 3600;

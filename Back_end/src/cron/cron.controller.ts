@@ -2,7 +2,7 @@
  * NestJS das rotinas cron (Fase 9).
  *
  * Controllers finos sobre as 25 rotinas já existentes em `@backend/lib/...`.
- * Rotas Next em `api/cron/**` ficam como reserva.
+ * Prefixo `/api/cron` só no Nest (Fase 11 — reserva Next removida).
  *
  * Todas públicas — quem chama é o agendador (N8N), não um usuário logado.
  * Guard: segredo compartilhado (`x-cron-secret` = CRON_SECRET) verificado

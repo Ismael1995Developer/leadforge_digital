@@ -32,6 +32,8 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # Um job só (Feature-004, D2): dividir em fast/full somaria ~2 min de
+    # npm ci por execução. A ordem é rápido → pesado, parando na 1ª falha.
     # O job leva 18–20 min (testes ~10,5 min, build ~4 min) e a suíte só
     # cresce. Com teto de 20 o merge #399 foi cancelado com os 617 arquivos de
     # teste já aprovados — falha de relógio, não de código. 30 devolve a folga.
@@ -63,6 +65,16 @@ jobs:
     steps:
       - name: Checkout código
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      # O deploy (main.yml) libera só o SHA que este job aprovou: o código
+      # validado tem de ser exatamente esse commit.
+      - name: Confirmar o commit do checkout
+        run: |
+          HEAD_SHA="$(git rev-parse HEAD)"
+          echo "Validando $HEAD_SHA"
+          test "$HEAD_SHA" = "$GITHUB_SHA"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -73,35 +85,30 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
-      - name: Verificar formatação (Prettier)
-        run: npm run format:check
-
-      - name: Verificar tipos (TypeScript)
-        # O tsc do projeto chega perto do heap padrão do Node no runner
-        # (OOM intermitente, exit 134); o mesmo teto do build.
-        run: npm run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
-
-      - name: Executar ESLint
-        run: npm run lint
+      # Rápido e sem banco: prisma generate, prettier --check (CI=true),
+      # typecheck, ESLint, trava de SMTP e testes unitários. Falhou aqui, o
+      # job para: banco, integração e build não chegam a rodar.
+      - name: make check-fast
+        run: make check-fast
 
       - name: Aplicar migrations no Postgres do CI
         run: npx prisma migrate deploy
 
-      - name: Build da aplicação
-        # next build (fase "Checking validity of types") estoura o heap
-        # padrão (~2 GB) neste monólito — OOM no merge #342. Runner tem ~7 GB;
-        # 6144 deixa margem pro Postgres do job. Mesmo teto usado no make check
-        # local quando o build falhou por SIGABRT/heap.
-        run: npm run build
+      # Pesado: schema Prisma (validate, status, drift), integração serial
+      # (um worker: as suítes dividem este Postgres efêmero; as corridas
+      # continuam cobertas pelos testes que as exercitam de propósito) e
+      # next build (6 GB de heap, padrão do scripts/ship.sh). Reaproveita o
+      # selo do check-fast; não repete nenhuma etapa dele.
+      - name: make check-full
+        run: make check-full
         env:
           NEXT_TELEMETRY_DISABLED: 1
-          NODE_OPTIONS: --max-old-space-size=6144
 
-      - name: Rodar testes (Vitest)
-        # As suítes de integração compartilham o Postgres efêmero deste job.
-        # Um worker evita contenção entre limpezas/fixtures concorrentes; o
-        # paralelismo dentro de cada suíte continua coberto pelos testes que
-        # exercitam corridas de propósito.
-        run: npm run test:gate
+      # O selo do check-fast é a árvore do disco; em checkout limpo ela tem de
+      # ser a árvore do commit. Diferença = algo gravou arquivo rastreável.
+      - name: Confirmar que o validado é o commit
+        run: |
+          VALIDADO="$(bash scripts/gate-fingerprint.sh print)"
+          COMMIT="$(git rev-parse HEAD^{tree})"
+          echo "Árvore validada: $VALIDADO / árvore do commit: $COMMIT"
+          test "$VALIDADO" = "$COMMIT"

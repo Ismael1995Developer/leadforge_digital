@@ -10,7 +10,9 @@ está) ou **Lacuna** (o padrão exige e o código ainda não cumpre). As lacunas
 têm ID `SEC-NNN` na seção final. Código novo cumpre o padrão inteiro, inclusive
 as regras que ainda são lacuna no código antigo.
 
-Estado conferido no código em 2026-10-27. O mapa "controle → arquivo" fica no
+Estado conferido no código em 2026-10-27; as linhas de WhatsApp, LGPD, SQL,
+migrations, deploy, OWASP e a SEC-007 foram conferidas em 2026-10-29
+(Feature-004). O mapa "controle → arquivo" fica no
 `cybersecurity/README.md`; este documento diz **como** cada controle tem de se
 comportar.
 
@@ -92,15 +94,20 @@ exportar dados e excluir em definitivo.
 | Webhook é idempotente: replay não duplica cobrança, contrato nem serviço                               | Vigente como regra; suspeita de corrida com dois webhooks simultâneos no checkout, a confirmar e registrar em `docs/bugs/` |
 | Busca de URL informada por usuário passa pelo guard de SSRF                                            | Vigente (`lib/security/safe-public-fetch.ts`, `workers/.../ssrf_guard.py`)                                                 |
 | Formulário público tem Turnstile e rate limit                                                          | Vigente (`lib/turnstile.ts`)                                                                                               |
+| Webhooks do gateway WhatsApp (`flow-message`, `wa-sync`) comparam o segredo em tempo constante         | Lacuna SEC-007 (comparam com `!==`)                                                                                        |
+| O app fala com o gateway WhatsApp só pela rede interna e com `WPP_GATEWAY_TOKEN` (`x-gateway-token`)   | Vigente (`lib/whatsapp/gateway.ts`; gateway sem porta publicada no compose)                                                |
+| Desconectar ou resetar sessão do WhatsApp exige admin                                                  | Vigente (`contaAutenticada(account, { admin: true })`, `whatsapp/whatsapp-account.controller.ts` logout e reset)           |
 
 ## 8. Segredos e dados pessoais
 
-| Regra                                                                                                                      | Estado                                                   |
-| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Segredo só em variável de ambiente (`env.example` é o modelo, sem valores)                                                 | Vigente                                                  |
-| Nada de segredo, token, CPF, e-mail ou telefone de cliente em log, teste, commit, documentação ou prompt para modelo local | Vigente como regra                                       |
-| Payload cru de webhook nunca é logado                                                                                      | Vigente como regra                                       |
-| Segredos do cofre criptografados em repouso; revelar é limitado e auditado                                                 | Vigente (`lib/acessos/crypto.ts`, controller de acessos) |
+| Regra                                                                                                                                                  | Estado                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Segredo só em variável de ambiente (`env.example` é o modelo, sem valores)                                                                             | Vigente                                                                                   |
+| Nada de segredo, token, CPF, e-mail ou telefone de cliente em log, teste, commit, documentação ou prompt para modelo local                             | Vigente como regra                                                                        |
+| Payload cru de webhook nunca é logado                                                                                                                  | Vigente como regra                                                                        |
+| Segredos do cofre criptografados em repouso; revelar é limitado e auditado                                                                             | Vigente (`lib/acessos/crypto.ts`, controller de acessos)                                  |
+| Credenciais das sessões WhatsApp (Baileys) ficam só no volume `wpp_sessions` do gateway; nunca em log, commit, backup compartilhado ou outro container | Vigente como regra (`docker-compose.yml`, serviço `wpp-gateway`)                          |
+| LGPD: dado pessoal coletado no site tem finalidade declarada na política de privacidade; cookie não essencial só com consentimento                     | Vigente (`WebSite/src/pages/politicas/privacidade.astro`, `WebSite/src/features/cookies`) |
 
 ## 9. Cabeçalhos e navegador
 
@@ -112,11 +119,15 @@ exportar dados e excluir em definitivo.
 
 ## 10. Dependências e infraestrutura
 
-| Regra                                                                        | Estado                                                           |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Dependência nova justificada no plano da feature e com versão fixada no lock | Vigente como regra                                               |
-| Container do app roda com usuário sem privilégio                             | Lacuna SEC-006 (sem `USER` no Dockerfile nem `user:` no compose) |
-| Testes nunca alcançam e-mail, banco de produção ou serviço externo reais     | Vigente (`test/guard-*.ts`)                                      |
+| Regra                                                                                                                              | Estado                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Dependência nova justificada no plano da feature e com versão fixada no lock                                                       | Vigente como regra                                                                                                                     |
+| Container do app roda com usuário sem privilégio                                                                                   | Lacuna SEC-006 (sem `USER` no Dockerfile nem `user:` no compose)                                                                       |
+| Testes nunca alcançam e-mail, banco de produção ou serviço externo reais                                                           | Vigente (`test/guard-*.ts`)                                                                                                            |
+| SQL cru só com template parametrizado (`$queryRaw`/`$executeRaw` com tag); nunca `$queryRawUnsafe`/`$executeRawUnsafe` com entrada | Vigente (nenhum uso de `*Unsafe` em `Back_end/src`, 2026-10-29)                                                                        |
+| Migration em produção só por `prisma migrate deploy` fail-closed; aplicada nunca é editada; destrutiva em etapas (`CLAUDE.md`)     | Vigente (`Back_end/infra/docker/entrypoint.sh`)                                                                                        |
+| Migration ou reparo com dado real: backup antes, script revisado e aprovação do dono; backfill não expõe dado pessoal em log       | Vigente como regra (`docs/bugs/README.md`, regra 5; `docs/padroes-infraestrutura.md`)                                                  |
+| Deploy só com CI verde do mesmo commit                                                                                             | Implementado na Feature-004 (job `ci-verde` do `main.yml`, regras em `scripts/ci-verde.mjs`); falta a primeira execução real no GitHub |
 
 ## Como a IA analisa uma mudança
 
@@ -133,15 +144,32 @@ Para mudança que toca rota, banco, dinheiro, conta ou dado de cliente:
 6. O resultado entra no campo **SEGURANÇA** do relatório final e na seção 8
    do plano da feature.
 
+Conferência cruzada com o OWASP Top 10 (2021), para não deixar categoria de
+fora. Cada categoria aponta para as seções deste padrão que a cobrem:
+
+| OWASP                                      | Seções                                                    |
+| ------------------------------------------ | --------------------------------------------------------- |
+| A01 Controle de acesso quebrado            | 3, 6 (guard, papel, tenant, espaço, titularidade)         |
+| A02 Falhas criptográficas                  | 2, 8 (TOTP e cofre criptografados, segredo em variável)   |
+| A03 Injeção                                | 10 (SQL parametrizado) e Zod na borda (`CLAUDE.md`)       |
+| A04 Design inseguro                        | plano da feature, seção 8; idempotência e transação       |
+| A05 Configuração insegura                  | 9, 10 (cabeçalhos, CSP, container)                        |
+| A06 Componentes vulneráveis                | 10 (dependência justificada e fixada no lock)             |
+| A07 Falhas de identificação e autenticação | 1, 4, 5                                                   |
+| A08 Integridade de software e dados        | 7 (assinatura de webhook), 10 (migrations, deploy com CI) |
+| A09 Falhas de log e monitoramento          | 3 (trilha), 8 (nada sensível em log)                      |
+| A10 SSRF                                   | 7 (`safe-public-fetch`)                                   |
+
 ## Lacunas conhecidas
 
-| ID      | Lacuna                                                       | Onde                                                                                             | Risco                                                                                       | Correção esperada                                                                                        |
-| ------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| SEC-001 | Desativar o 2FA pede só a senha, sem rate limit e sem trilha | `Front_End/src/app/api/painel/conta/2fa/disable/route.ts`                                        | Quem tiver a sessão e a senha (sessão roubada, senha vazada) remove o 2FA sem deixar rastro | Exigir código TOTP ou de backup, `rateLimit` por usuário, `recordActivity` e aviso por e-mail ao titular |
-| SEC-002 | 2FA opcional para admin, dono e acesso ao Financeiro         | `Front_End/src/auth.ts`, cadastro de usuários                                                    | Conta de maior privilégio protegida só por senha                                            | Decisão do dono: prazo de adesão e bloqueio de operação sensível sem 2FA                                 |
-| SEC-003 | Senha mínima diferente: 6 em Usuários, 8 no reset            | `Back_end/src/lib/usuarios/validation.ts:31`, `Front_End/src/app/api/auth/redefinir/route.ts:12` | Senha fraca criada pelo admin                                                               | Constante única de 8 caracteres, usada pelos dois schemas                                                |
-| SEC-004 | Rate limit em memória, por instância                         | `Back_end/src/lib/rate-limit.ts`                                                                 | Com mais de uma instância (Nest + Next, réplicas), o limite se multiplica                   | Armazenamento compartilhado quando houver mais de uma instância recebendo login                          |
-| SEC-005 | Sem Content-Security-Policy                                  | `Front_End/next.config.ts`                                                                       | XSS tem menos barreira no navegador                                                         | CSP com nonce, começando em modo `Report-Only`                                                           |
-| SEC-006 | Container do app roda como root                              | `Back_end/infra/docker/Dockerfile` (estágio `runner`)                                            | Falha explorada no app ganha root dentro do container                                       | `USER node` no `runner`, conferindo permissão de `uploads/` e do entrypoint                              |
+| ID      | Lacuna                                                       | Onde                                                                                                     | Risco                                                                                                                                                | Correção esperada                                                                                                                                                       |
+| ------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SEC-001 | Desativar o 2FA pede só a senha, sem rate limit e sem trilha | `Front_End/src/app/api/painel/conta/2fa/disable/route.ts`                                                | Quem tiver a sessão e a senha (sessão roubada, senha vazada) remove o 2FA sem deixar rastro                                                          | Exigir código TOTP ou de backup, `rateLimit` por usuário, `recordActivity` e aviso por e-mail ao titular                                                                |
+| SEC-002 | 2FA opcional para admin, dono e acesso ao Financeiro         | `Front_End/src/auth.ts`, cadastro de usuários                                                            | Conta de maior privilégio protegida só por senha                                                                                                     | Decisão do dono: prazo de adesão e bloqueio de operação sensível sem 2FA                                                                                                |
+| SEC-003 | Senha mínima diferente: 6 em Usuários, 8 no reset            | `Back_end/src/lib/usuarios/validation.ts:31`, `Front_End/src/app/api/auth/redefinir/route.ts:12`         | Senha fraca criada pelo admin                                                                                                                        | Constante única de 8 caracteres, usada pelos dois schemas                                                                                                               |
+| SEC-004 | Rate limit em memória, por instância                         | `Back_end/src/lib/rate-limit.ts`                                                                         | Com mais de uma instância (Nest + Next, réplicas), o limite se multiplica                                                                            | Armazenamento compartilhado quando houver mais de uma instância recebendo login                                                                                         |
+| SEC-005 | Sem Content-Security-Policy                                  | `Front_End/next.config.ts`                                                                               | XSS tem menos barreira no navegador                                                                                                                  | CSP com nonce, começando em modo `Report-Only`                                                                                                                          |
+| SEC-006 | Container do app roda como root                              | `Back_end/infra/docker/Dockerfile` (estágio `runner`); também `Dockerfile.api` (conferido em 2026-10-29) | Falha explorada no app ganha root dentro do container                                                                                                | `USER node` no `runner`, conferindo permissão de `uploads/` e do entrypoint                                                                                             |
+| SEC-007 | Webhooks do gateway WhatsApp comparam o segredo com `!==`    | `Back_end/src/webhooks/whatsapp-webhooks.controller.ts:96` (`flow-message`) e `:153` (`wa-sync`)         | O prefixo `/api/whatsapp-webhooks` é público pelo rewrite do Next: comparação não constante permite medir o tempo de resposta para inferir o segredo | Comparação em tempo constante, como `timingSafeEqualUtf8` de `Back_end/src/lib/security/n8n-auth.ts:41` (extrair para helper compartilhado na 2ª ocorrência), com teste |
 
 Lacuna corrigida não sai da tabela: muda para "Resolvida em AAAA-MM-DD (PR #…)".

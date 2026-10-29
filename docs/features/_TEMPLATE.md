@@ -59,6 +59,15 @@ papel, tenant, espaço, Zod, secrets, logs, idempotência, transação,
 concorrência, exposição pública, dados financeiros. Item sem aplicação:
 diga que não se aplica.
 
+## 8.1 UX/UI e performance
+
+Telas novas ou alteradas e os estados que cada uma trata (carregando, vazio,
+erro, sucesso), componentes reutilizados, acessibilidade (teclado, foco,
+contraste) e ação destrutiva, conforme `docs/padroes-ux-ui.md`. Página
+pública: SEO e Core Web Vitals de `docs/padroes-website.md`. Performance:
+consultas novas (paginação, N+1, índice) e peso de página. "Não se aplica"
+quando não houver interface nem consulta nova.
+
 ## 9. Etapas de entrega
 
 Cada etapa pode ser implementada, validada e commitada sozinha.

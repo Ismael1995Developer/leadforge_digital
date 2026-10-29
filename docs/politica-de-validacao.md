@@ -59,6 +59,12 @@ gate.
 dependência), push, abertura de PR para merge ou deploy — os gates de
 `CLAUDE.md` (seção Makefile e Git seguro) continuam valendo.
 
+- **Dois níveis dentro do gate.** `make check-fast` (sem banco: formatação,
+  typecheck, lint, trava de SMTP, unitários) serve para validar antes de ligar
+  o banco. `make check-full` (schema Prisma, integração serial, build) só vale
+  sobre os mesmos arquivos que o `check-fast` aprovou; se algo mudou, ele
+  roda o `check-fast` antes. `make check` é um depois do outro, sem repetir.
+  Um `check-full` verde equivale ao `make check`.
 - **Vai commitar e enviar?** Rode `make ship` direto: ele já executa a
   verificação completa. `make check` seguido de `make ship` roda tudo duas vezes.
 - **Não repita** um gate verde sem mudança que invalide o resultado. Invalidam:

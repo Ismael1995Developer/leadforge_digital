@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := ship
 
-.PHONY: ship check check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
+.PHONY: ship check check-fast check-full check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
 
 ## ship: roda format, typecheck, lint, test e build; se tudo passar, pede a
 ## mensagem de commit e envia pro GitHub. Se algo falhar, grava o relatório
@@ -8,10 +8,21 @@
 ship:
 	@bash scripts/ship.sh
 
-## check: mesma checagem completa do "ship", mas nunca commita/envia (dry run).
-## Para na primeira fase que falhar (estatico -> testes -> build).
+## check: check-fast -> check-full, nunca commita/envia (dry run). Mesma
+## cobertura do "ship". Para na primeira fase que falhar.
 check:
 	@bash scripts/ship.sh --check
+
+## check-fast: prisma generate, prettier --write, typecheck, lint, trava de SMTP
+## e testes unitários. Sem banco, Docker ou build. Grava o selo da revisão.
+check-fast:
+	@bash scripts/ship.sh --stage=fast
+
+## check-full: schema Prisma (validate, migrations, drift), testes de integração
+## (serial) e next build. Exige TEST_DATABASE_URL _test/_ci. Só vale sobre a
+## mesma revisão do check-fast: se o selo não bater, roda o check-fast antes.
+check-full:
+	@bash scripts/ship.sh --stage=full
 
 ## Fases isoladas para validação intermediária; nunca commitam e não
 ## substituem o "check" completo antes de commit/push/deploy.

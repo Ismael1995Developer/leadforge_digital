@@ -10,18 +10,77 @@ name: CD - Build & Push LeadForge Digital
 on:
   workflow_dispatch:
 
+# Sem input para pular o portão: a única autorização é o disparo manual do
+# dono, e ele só publica o commit que o CI aprovou (job ci-verde).
+#
+# Mínimo necessário. O padrão do repositório pode dar escrita ao GITHUB_TOKEN;
+# aqui ele só lê o código. A leitura das execuções do CI (actions: read) é
+# concedida só ao job ci-verde. O Docker Hub usa os secrets próprios.
+permissions:
+  contents: read
+
+# Dois disparos seguidos não publicam :latest fora de ordem: o segundo espera.
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
 env:
   IMAGE_NAME: ismaelcodedev/leadforge-digital
   API_IMAGE_NAME: ismaelcodedev/leadforge-api
 
 jobs:
+  # Portão: o CI (ci.yml) tem de ter aprovado este mesmo SHA por push na main.
+  # Ausente, pendente, falho, cancelado ou de outro commit: bloqueia. Regras e
+  # simulações em scripts/ci-verde.mjs e scripts/ci-verde.test.ts. Só lê a
+  # API; não dispara o CI (sem dependência circular entre os workflows).
+  ci-verde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run_url: ${{ steps.portao.outputs.run_url }}
+    steps:
+      - name: Checkout do verificador
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            scripts/ci-verde.sh
+            scripts/ci-verde.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Exigir CI verde do mesmo SHA
+        id: portao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-verde.sh
+
+  # Builda as duas imagens sem publicar, confere o CI de novo e só então
+  # publica. A segunda conferência fecha a janela do build (~10 min): um CI
+  # reexecutado que falhou nesse meio-tempo bloqueia a publicação. Também
+  # cobre "Re-run failed jobs", que repete este job sem repetir o ci-verde.
   build-and-push:
+    needs: ci-verde
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # actions: read só para a segunda conferência (scripts/ci-verde.sh).
+    permissions:
+      actions: read
+      contents: read
 
     steps:
       - name: Checkout código
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      # As tags :<sha> abaixo e o CI aprovado no ci-verde falam do mesmo commit.
+      - name: Confirmar o commit aprovado
+        run: |
+          echo "CI aprovado: ${{ needs.ci-verde.outputs.run_url }}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -39,13 +98,16 @@ jobs:
           echo "prefixos=$PREFIXOS" >> "$GITHUB_OUTPUT"
           echo "API_NEST_PREFIXOS length=${#PREFIXOS}"
 
-      - name: Build & Push da imagem Next (website)
+      # Os passos "Build" só montam as imagens no cache do Buildx; os passos
+      # "Push" repetem o mesmo build (cache cheio, só exporta) e publicam.
+      # build-args vem do mesmo nó YAML (&/*): os dois nunca divergem.
+      - name: Build da imagem Next (website)
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Back_end/infra/docker/Dockerfile
-          push: true
-          build-args: |
+          push: false
+          build-args: &web_build_args |
             NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY }}
             NEXT_PUBLIC_GA_ID=${{ secrets.NEXT_PUBLIC_GA_ID }}
             NEXT_PUBLIC_META_PIXEL_ID=${{ secrets.NEXT_PUBLIC_META_PIXEL_ID }}
@@ -56,13 +118,35 @@ jobs:
             NEXT_PUBLIC_FACEBOOK_VERIFICATION=${{ secrets.NEXT_PUBLIC_FACEBOOK_VERIFICATION }}
             API_NEST_URL=http://api:4000
             API_NEST_PREFIXOS=${{ steps.nest.outputs.prefixos }}
+          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
+
+      - name: Build da imagem Nest (api)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Back_end/infra/docker/Dockerfile.api
+          push: false
+          cache-from: type=registry,ref=${{ env.API_IMAGE_NAME }}:latest
+
+      - name: Conferir de novo o CI verde antes de publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-verde.sh
+
+      - name: Push da imagem Next (website)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Back_end/infra/docker/Dockerfile
+          push: true
+          build-args: *web_build_args
           tags: |
             ${{ env.IMAGE_NAME }}:latest
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
           cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
           cache-to: type=inline
 
-      - name: Build & Push da imagem Nest (api)
+      - name: Push da imagem Nest (api)
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -76,5 +160,5 @@ jobs:
 
       - name: Resumo
         run: |
-          echo "✅ Imagens publicadas (website + api)."
+          echo "✅ Imagens publicadas (website + api) do commit $GITHUB_SHA."
           echo "Watchtower na VPS fará o redeploy em ~2 min."

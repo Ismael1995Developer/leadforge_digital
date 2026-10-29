@@ -1,5 +1,10 @@
 # 🚀 Guia de Deploy - WordPress CMS
 
+> **Guia legado do WordPress CMS, não do LeadForge.** O deploy do LeadForge
+> (imagens, Watchtower, healthcheck, rollback) está em
+> [`docs/padroes-infraestrutura.md`](padroes-infraestrutura.md) e no
+> `.github/workflows/main.yml`. Conteúdo abaixo preservado sem alteração.
+
 Guia rápido para fazer deploy do WordPress CMS no servidor.
 
 ## 📋 Pré-requisitos

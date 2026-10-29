@@ -15,6 +15,9 @@ async function iniciar(): Promise<void> {
     logger: ["error", "warn"],
   });
   app.getHttpAdapter().getInstance().disable("x-powered-by");
+  // No container o node é o PID 1 (`entrypoint.api.sh`) e ignoraria o
+  // SIGTERM do `docker stop`/Watchtower até o SIGKILL de 10 s.
+  app.enableShutdownHooks();
   const porta = Number(process.env.NEST_PORT ?? 4000);
   const host = (process.env.NEST_HOST ?? "127.0.0.1").trim() || "127.0.0.1";
   await app.listen(porta, host);

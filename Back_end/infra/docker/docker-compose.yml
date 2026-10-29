@@ -41,9 +41,15 @@ services:
       - leadforge_logs:/app/logs
     mem_limit: 512m
     cpus: "0.50"
+    # Saudável = Next no ar E o NestJS para onde ele desvia `/api/painel/**`
+    # (API_NEST_URL do build) respondendo com banco. Só `/` ficava verde com o
+    # `api` fora da rede e o painel inteiro em 500 (Bug-004).
     healthcheck:
       test:
-        ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
+        [
+          "CMD-SHELL",
+          "wget -qO- http://127.0.0.1:3000 >/dev/null && wget -qO- http://api:4000/health/ready >/dev/null || exit 1",
+        ]
       interval: 60s
       timeout: 3s
       retries: 2

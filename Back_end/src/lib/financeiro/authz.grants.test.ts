@@ -1,8 +1,9 @@
 /**
  * `requireFinance` traduzindo papel + concessão (2026-10-08). Regras puras,
- * com sessão, espaço e concessões stubados — a prova ponta a ponta, com
- * Postgres e rotas de verdade, está em
- * `app/api/painel/financeiro/route.acesso-delegado.integration.test.ts`.
+ * com sessão, espaço e concessões stubados. A prova ponta a ponta pelas rotas
+ * Next saiu com elas na Fase 11 (Feature-003.1); hoje o Postgres de verdade
+ * cobre as concessões em `access-grants.consolidated.integration.test.ts` e o
+ * 401 das rotas Nest em `financeiro/financeiro.contract.integration.test.ts`.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

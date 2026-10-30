@@ -42,6 +42,8 @@ describe("Nest financeiro — autenticação", () => {
   it.each([
     ["get", FINANCEIRO],
     ["post", FINANCEIRO],
+    ["get", `${FINANCEIRO}/consolidado?year=2030`],
+    ["get", `${FINANCEIRO}/consolidado/metas`],
     ["get", `${FINANCEIRO}/distribuicao-lucro`],
     ["post", `${FINANCEIRO}/distribuicao-lucro`],
     ["post", `${FINANCEIRO}/recorrentes`],

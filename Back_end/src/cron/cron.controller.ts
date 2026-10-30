@@ -42,6 +42,7 @@ import { generateRecurringInvoices } from "@backend/lib/financeiro/repository";
 import { sendEditorialReminders } from "@backend/lib/calendario-editorial/reminders";
 import { closePendingGoalMonths } from "@backend/lib/goals/close";
 import { isGoalsAvailableIn } from "@backend/lib/goals/catalog";
+import { COMPANY_GOAL_SPACE } from "@backend/lib/goals/metrics-meta";
 import { getTicketCalendar } from "@backend/lib/tickets/calendar-repository";
 import { runEmailEscalationSweep } from "@backend/lib/notificacoes/emailDispatch";
 import { runTelegramDispatchSweep } from "@backend/lib/notificacoes/telegramDispatch";
@@ -374,6 +375,14 @@ export class CronController {
         await closePendingGoalMonths({ tenantId, space }, { calendar }),
       );
     }
+    // Meta da empresa (Feature-005): mesmo fechamento, sobre a soma dos
+    // espaços consolidados — o snapshot congela o mês como nos espaços.
+    results.push(
+      await closePendingGoalMonths(
+        { tenantId, space: COMPANY_GOAL_SPACE },
+        { calendar },
+      ),
+    );
     return { ok: true, results };
   }
 

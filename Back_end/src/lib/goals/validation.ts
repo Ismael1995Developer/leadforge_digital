@@ -42,6 +42,9 @@ const reason = z
   .transform((value) => (value ? value : undefined))
   .optional();
 
+/** `?escopo=empresa` (Feature-005): quem decide é `requireGoalsAdminFor`. */
+const escopo = z.enum(["empresa"]).optional();
+
 export const goalCreateSchema = z
   .object({
     year,
@@ -73,6 +76,7 @@ export const goalListQuerySchema = z
       .max(GOAL_YEAR_MAX)
       .optional(),
     includeArchived: z.enum(["true", "false"]).optional(),
+    escopo,
   })
   .strict();
 
@@ -80,6 +84,7 @@ export const goalListQuerySchema = z
 export const goalProgressQuerySchema = z
   .object({
     month: z.coerce.number().int().min(1).max(12).optional(),
+    escopo,
   })
   .strict();
 
@@ -106,6 +111,7 @@ export const goalYearConfigQuerySchema = z
       .min(GOAL_YEAR_MIN)
       .max(GOAL_YEAR_MAX)
       .optional(),
+    escopo,
   })
   .strict();
 
@@ -114,6 +120,7 @@ export const goalYearViewQuerySchema = z
   .object({
     period: z.enum(["year", "quarter", "quadrimester"]).optional(),
     index: z.coerce.number().int().min(1).max(4).optional(),
+    escopo,
   })
   .strict()
   .superRefine((value, ctx) => {

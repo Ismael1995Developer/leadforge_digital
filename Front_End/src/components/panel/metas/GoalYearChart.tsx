@@ -17,6 +17,7 @@ import {
 } from "@backend/lib/goals/period";
 import type { GoalYearViewDTO } from "@backend/lib/goals/year";
 import {
+  formatAxisValue,
   formatPercent,
   formatValue,
   MONTH_LABELS,
@@ -143,7 +144,8 @@ export function GoalYearChart({ view }: { view: GoalYearViewDTO }) {
               tick={{ fill: "rgba(226,232,240,0.45)", fontSize: 11 }}
               axisLine={false}
               tickLine={false}
-              width={48}
+              width={72}
+              tickFormatter={(v) => formatAxisValue(unit, Number(v))}
             />
             <Tooltip
               contentStyle={{

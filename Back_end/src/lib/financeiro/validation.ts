@@ -213,8 +213,30 @@ export const payInvoiceSchema = z
 export const setFinanceGrantsSchema = z.object({
   space: z.string().trim().min(1, "Informe o espaço"),
   capabilities: z
-    .array(z.enum(["READ", "WRITE", "SENSITIVE"]))
-    .max(3, "Capacidades demais"),
+    .array(z.enum(["READ", "WRITE", "SENSITIVE", "CONSOLIDATED"]))
+    .max(4, "Capacidades demais"),
+});
+
+/**
+ * Query de `GET /api/painel/financeiro/consolidado` (Feature-005): ano
+ * obrigatório, mês opcional (sem ele, o ano inteiro) e espaços separados por
+ * vírgula — só filtram DENTRO da lista consolidada (`resolveConsolidatedSpaces`).
+ */
+export const consolidatedQuerySchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  month: z.coerce.number().int().min(1).max(12).optional(),
+  spaces: z
+    .string()
+    .max(200)
+    .optional()
+    .transform((v) =>
+      v
+        ? v
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined,
+    ),
 });
 
 export type InvoiceCreateInput = z.infer<typeof createInvoiceSchema>;

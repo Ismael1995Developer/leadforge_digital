@@ -34,11 +34,15 @@ import { ForbiddenError } from "@backend/lib/api";
 import { requireAuth, type AuthUser } from "@backend/lib/auth-guard";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { getActiveSpace } from "@backend/lib/spaces/server";
-import type { SpaceConfig } from "@backend/lib/spaces/config";
+import {
+  COMPANY_HUB_SPACE,
+  type SpaceConfig,
+} from "@backend/lib/spaces/config";
 import { getAdminAccess } from "@backend/lib/tenant/ownership";
 import { assertFinanceTenantId } from "./tenant";
 import {
   activeFinanceGrants,
+  hasConsolidatedGrant,
   type FinanceGrantCapability,
 } from "./access-grants";
 import type { FinanceScope } from "./types";
@@ -273,4 +277,98 @@ export async function requireFinance(
   }
 
   return access;
+}
+
+// ---------- CONSOLIDAÇÃO DA EMPRESA (Feature-005) ----------
+
+/**
+ * Acesso já verificado à visão consolidada — os totais somados dos espaços
+ * da empresa (`CONSOLIDATED_SPACE_IDS`). Não carrega espaço: a consolidação
+ * não depende do espaço ativo, e o guard nunca abre as listas de lançamentos.
+ */
+export interface ConsolidatedFinanceAccess {
+  user: AuthUser;
+  tenantId: string;
+  /** Folha e distribuição de lucro entram nos totais? Só para quem responde
+   *  pela conta; o agente vê os totais sem elas (`partial`). */
+  canSeeSensitive: boolean;
+}
+
+/**
+ * Quem vê a consolidação (decisão do dono, 2026-10-29): o dono da conta e o
+ * Master, logados; e o agente de IA, pela chave, com a concessão
+ * `CONSOLIDATED` no espaço hub. Ninguém mais — nem o administrador
+ * operacional, nem o colaborador com leitura em todos os espaços: ser
+ * "Master" do espaço LeadForge não é ver o Financeiro da MyFamily.
+ *
+ * Não reaproveita `permitido`: aquela regra é por espaço e deixa o papel de
+ * administrador passar, que é justamente o que aqui não pode.
+ */
+async function resolveConsolidatedAccess(
+  user: AuthUser,
+): Promise<{ access: ConsolidatedFinanceAccess | null; denied: boolean }> {
+  if (user.via === "api-key") {
+    // Chave só existe para usuário IA (`usuarios/api-keys.ts`), e a
+    // concessão só é aceita para IA (`assertConsolidatedGrantAllowed`).
+    if (!user.tenantId) return { access: null, denied: false };
+    const tenantId = await assertFinanceTenantId({
+      user,
+      tenantId: user.tenantId,
+      master: false,
+    });
+    const ok = await hasConsolidatedGrant(tenantId, user.id);
+    return {
+      access: { user, tenantId, canSeeSensitive: false },
+      denied: !ok,
+    };
+  }
+  const admin = await getAdminAccess();
+  if (!admin) return { access: null, denied: false };
+  const tenantId = await assertFinanceTenantId(admin);
+  return {
+    access: { user: admin.user, tenantId, canSeeSensitive: true },
+    denied: !(admin.master || admin.owner),
+  };
+}
+
+/**
+ * Exige acesso à consolidação. Sem sessão é 401; sem permissão é 403, e a
+ * recusa entra na trilha como no `requireFinance`.
+ */
+export async function requireConsolidatedFinance(): Promise<ConsolidatedFinanceAccess> {
+  const user = await requireAuth();
+  const { access, denied } = await resolveConsolidatedAccess(user);
+  if (!access) throw new ForbiddenError();
+  if (denied) {
+    await recordActivity({
+      tenantId: access.tenantId,
+      userId: access.user.id,
+      actorName: access.user.name,
+      space: COMPANY_HUB_SPACE,
+      type: "SETTINGS_CHANGED",
+      module: "configuracoes",
+      entity: "Financeiro consolidado",
+      result: "DENIED",
+      changes: [
+        { field: "capacidade", from: null, to: "consolidated" },
+        { field: "papel", from: null, to: access.user.role ?? "?" },
+        { field: "via", from: null, to: user.via ?? "session" },
+      ],
+    });
+    throw new ForbiddenError(
+      user.via === "api-key"
+        ? "Esta chave não tem a visão consolidada — peça ao responsável pela conta."
+        : "A visão consolidada da empresa é restrita ao responsável pela conta.",
+    );
+  }
+  return access;
+}
+
+/** Mesma regra, sem lançar nem gravar trilha — só para a tela decidir se
+ *  mostra o atalho. Quem protege é `requireConsolidatedFinance`. */
+export async function canViewConsolidatedFinance(): Promise<boolean> {
+  const user = await requireAuth().catch(() => null);
+  if (!user?.id) return false;
+  const result = await resolveConsolidatedAccess(user).catch(() => null);
+  return Boolean(result?.access && !result.denied);
 }

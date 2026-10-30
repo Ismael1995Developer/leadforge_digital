@@ -8,7 +8,11 @@
  */
 
 import type { GoalMetric } from "@prisma/client";
-import type { SpaceConfig } from "@backend/lib/spaces/config";
+import {
+  getSpace,
+  isSpaceId,
+  type SpaceConfig,
+} from "@backend/lib/spaces/config";
 
 /** Unidade-base inteira da meta. */
 export type GoalUnit = "CENTS" | "MINUTES" | "COUNT";
@@ -105,6 +109,47 @@ export function isGoalMetricAvailableIn(
 export function availableGoalMetrics(space: SpaceConfig): GoalMetric[] {
   return GOAL_METRIC_ORDER.filter((metric) =>
     isGoalMetricAvailableIn(metric, space),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Meta da EMPRESA (Feature-005)
+// ---------------------------------------------------------------------------
+
+/**
+ * Valor de `space` das metas da empresa — não é um `SpaceId`, então nenhuma
+ * leitura de espaço (todas filtram `space: scope.space`) o alcança, e ele
+ * nunca é escolhido pelo cookie. O realizado soma os espaços consolidados
+ * (`CONSOLIDATED_SPACE_IDS`); as metas de cada espaço seguem independentes.
+ */
+export const COMPANY_GOAL_SPACE = "empresa";
+
+/** A empresa tem meta em VALOR recebido (decisão do dono, 2026-10-29). */
+export const COMPANY_GOAL_METRICS: readonly GoalMetric[] = ["REVENUE_RECEIVED"];
+
+export function isCompanyGoalSpace(space: string): boolean {
+  return space === COMPANY_GOAL_SPACE;
+}
+
+/** `isGoalsAvailableIn` para um escopo de meta: espaço real ou a empresa. */
+export function isGoalsAvailableInScope(space: string): boolean {
+  if (isCompanyGoalSpace(space)) return true;
+  return isSpaceId(space) && isGoalsAvailableIn(getSpace(space));
+}
+
+/** `isGoalMetricAvailableIn` para um escopo de meta: espaço real ou a empresa. */
+export function isGoalMetricAvailableInScope(
+  metric: GoalMetric,
+  space: string,
+): boolean {
+  if (isCompanyGoalSpace(space)) return COMPANY_GOAL_METRICS.includes(metric);
+  return isSpaceId(space) && isGoalMetricAvailableIn(metric, getSpace(space));
+}
+
+/** As métricas que o escopo oferece, na ordem de exibição. */
+export function availableGoalMetricsInScope(space: string): GoalMetric[] {
+  return GOAL_METRIC_ORDER.filter((metric) =>
+    isGoalMetricAvailableInScope(metric, space),
   );
 }
 

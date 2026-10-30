@@ -16,10 +16,12 @@
 
 import { dayKeyInZone, zonedDate } from "@backend/lib/usuarios/classify-hours";
 import type { GoalMetric } from "@prisma/client";
-import { getSpace } from "@backend/lib/spaces/config";
 import { createGoalRun } from "./adapters";
 import type { GoalCalendar } from "./calendar";
-import { isGoalMetricAvailableIn, isGoalsAvailableIn } from "./catalog";
+import {
+  isGoalMetricAvailableInScope,
+  isGoalsAvailableInScope,
+} from "./catalog";
 import type { Forecast, GoalStatus, RequiredPace, TodayGoal } from "./engine";
 import type { WeeklyGoalProgress } from "./engine";
 import {
@@ -81,7 +83,6 @@ export async function getGoalsOverview(
   const now = opts.now ?? new Date();
   const timeZone = opts.calendar.window.timezone;
   const today = zonedDate(now, timeZone);
-  const space = getSpace(scope.space);
   const asOf = {
     todayKey: dayKeyInZone(now, timeZone),
     timeZone,
@@ -89,14 +90,16 @@ export async function getGoalsOverview(
     month: today.month,
   };
   // Espaço sem metas (Particular): lista vazia, não erro.
-  if (!isGoalsAvailableIn(space)) return { asOf, goals: [], funnel: null };
+  if (!isGoalsAvailableInScope(scope.space)) {
+    return { asOf, goals: [], funnel: null };
+  }
   const all = await listActiveGoalsWithMonths(scope, today.year, {
     timezone: timeZone,
     now,
   });
   const visible = all.filter(
     (goal) =>
-      isGoalMetricAvailableIn(goal.metric, space) &&
+      isGoalMetricAvailableInScope(goal.metric, scope.space) &&
       canViewGoalMetric(goal.metric, opts.viewer),
   );
 

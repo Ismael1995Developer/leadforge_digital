@@ -25,6 +25,7 @@ import { BadRequestError, ConflictError } from "@backend/lib/api";
 import { prisma } from "@backend/lib/prisma";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import {
+  COMPANY_HUB_SPACE,
   getSpace,
   isSpaceId,
   SPACE_IDS,
@@ -41,12 +42,14 @@ export const FINANCE_GRANT_CAPABILITIES: FinanceGrantCapability[] = [
   "READ",
   "WRITE",
   "SENSITIVE",
+  "CONSOLIDATED",
 ];
 
 export const FINANCE_GRANT_LABELS: Record<FinanceGrantCapability, string> = {
   READ: "Ver lançamentos",
   WRITE: "Lançar, pagar e cancelar",
   SENSITIVE: "Salários, pró-labore e distribuição de lucro",
+  CONSOLIDATED: "Visão consolidada da empresa",
 };
 
 /** Espaços onde faz sentido conceder: os que têm o módulo Financeiro. */
@@ -72,6 +75,40 @@ export function normalizeFinanceGrants(
   return FINANCE_GRANT_CAPABILITIES.filter((c) => set.has(c));
 }
 
+/**
+ * `CONSOLIDATED` (Feature-005, decisão do dono em 2026-10-29) é a porta de
+ * agente para os totais somados dos espaços da empresa. Pessoa nenhuma
+ * recebe por concessão — humano só vê a consolidação sendo dono ou Master —
+ * e ela vive num lugar só, o espaço hub. Não depende de READ: ver os totais
+ * não abre as listas de lançamentos de espaço algum.
+ */
+export function assertConsolidatedGrantAllowed(
+  user: { kind: string; name: string },
+  space: string,
+  desired: FinanceGrantCapability[],
+): void {
+  if (!desired.includes("CONSOLIDATED")) return;
+  if (space !== COMPANY_HUB_SPACE) {
+    throw new BadRequestError(
+      `A visão consolidada é concedida só no espaço ${getSpace(COMPANY_HUB_SPACE).name}.`,
+    );
+  }
+  if (user.kind !== "AI") {
+    throw new BadRequestError(
+      `A visão consolidada é só para agentes de IA — pessoas a veem sendo responsáveis pela conta.`,
+    );
+  }
+}
+
+/** O agente tem a visão consolidada ativa neste tenant? */
+export async function hasConsolidatedGrant(
+  tenantId: string,
+  userId: string,
+): Promise<boolean> {
+  const grants = await activeFinanceGrants(tenantId, userId, COMPANY_HUB_SPACE);
+  return grants.has("CONSOLIDATED");
+}
+
 /** Capacidades ATIVAS do usuário naquele tenant e espaço. */
 export async function activeFinanceGrants(
   tenantId: string,
@@ -91,6 +128,8 @@ export interface FinanceGrantSpaceDTO {
   /** O usuário já tem o espaço no cadastro? Sem ele, conceder não vale. */
   hasSpace: boolean;
   capabilities: FinanceGrantCapability[];
+  /** A tela oferece "Visão consolidada" nesta linha? Só no hub, só para IA. */
+  consolidatedAllowed: boolean;
 }
 
 function userHasSpace(
@@ -120,6 +159,7 @@ export async function listFinanceGrants(
     capabilities: FINANCE_GRANT_CAPABILITIES.filter((c) =>
       rows.some((r) => r.space === space && r.capability === c),
     ),
+    consolidatedAllowed: space === COMPANY_HUB_SPACE && user.kind === "AI",
   }));
 }
 
@@ -143,6 +183,7 @@ export async function setFinanceGrants(
   try {
     before = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const { user } = await loadTenantMember(scope, userId, tx);
+      assertConsolidatedGrantAllowed(user, space, desired);
       if (desired.length && !userHasSpace(user, space)) {
         throw new BadRequestError(
           `${user.name} não tem o espaço ${getSpace(space).name} no cadastro. Libere o espaço antes de conceder acesso ao Financeiro dele.`,

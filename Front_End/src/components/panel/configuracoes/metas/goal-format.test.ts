@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   describeRevision,
+  formatAxisValue,
   formatPercent,
   formatPerDay,
   formatValue,
@@ -34,6 +35,16 @@ describe("formatValue", () => {
     expect(formatPerDay("MINUTES", 505, 5_050)).toBe("8h25");
     expect(formatPercent(5_299)).toBe("52%");
     expect(formatPercent(null)).toBe("—");
+  });
+});
+
+describe("formatAxisValue", () => {
+  it("marca de eixo curta: R$ compacto, horas inteiras, contagem compacta", () => {
+    expect(plain(formatAxisValue("CENTS", 0))).toBe("R$ 0");
+    expect(plain(formatAxisValue("CENTS", 2_335_050))).toBe("R$ 23,4 mil");
+    expect(plain(formatAxisValue("CENTS", 150_000_000))).toBe("R$ 1,5 mi");
+    expect(formatAxisValue("MINUTES", 160 * 60 + 40)).toBe("161h");
+    expect(plain(formatAxisValue("COUNT", 1_200))).toBe("1,2 mil");
   });
 });
 

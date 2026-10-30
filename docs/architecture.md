@@ -193,6 +193,30 @@ remove nem flexibiliza o single-tenant: `TICKETS_TENANT_ID` continua fixo em
 `leadforge`; a generalização desta rodada é somente pela chave `space`, que já
 existe em todas as leituras/escritas do módulo e nas configs do portal.
 
+### Consolidação financeira entre espaços (Feature-005, decisão de 2026-10-29)
+
+O espaço `marketing` (LeadForge Digital, `companyHub`) mostra a **visão da
+empresa**: receita prevista, faturada e recebida, despesas, resultado,
+pendências e horas de `marketing`, `solar` e `myfamily`
+(`includeInCompanyConsolidation` → `CONSOLIDATED_SPACE_IDS`), no total, por
+espaço e contra o período anterior, mais a meta da empresa. O Particular
+nunca entra.
+
+- **Só leitura, por consulta.** Cada lançamento continua no espaço de origem;
+  nada é copiado, movido nem espelhado. `lib/financeiro/consolidated.ts` soma o
+  que cada espaço já mostra (`getFinanceStats` com `opts.space` + adaptadores
+  das metas). A "opção B" de 2026-10-08 (receita da MyFamily lançada na
+  LeadForge) está **substituída**: não relance receita de um espaço em outro,
+  ou ela conta duas vezes.
+- **Acesso** (`requireConsolidatedFinance`): dono da conta ou Master, logados;
+  agente de IA pela chave com `FinanceAccessGrant` `CONSOLIDATED` no hub
+  (só IA, só no hub, só pelo dono). Administrador operacional e colaborador
+  nunca, mesmo com leitura em todos os espaços. O agente vê os totais sem a
+  folha (`partial`).
+- **Rotas:** `GET /api/painel/financeiro/consolidado` e `.../consolidado/metas`
+  (Nest). Tela em `/dashboard/financeiro/consolidado`; meta em Configurações ›
+  Meta da empresa (`?escopo=empresa`). Plano: `docs/features/Feature-005-consolidacao-financeira.md`.
+
 ### Escopo multi-tenant desta fase (decisão de 2026-09-21)
 
 **Tickets MyFamily é single-tenant, com dono `leadforge`.** O multi-tenant

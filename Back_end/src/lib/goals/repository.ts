@@ -24,17 +24,12 @@ import {
   NotFoundError,
 } from "@backend/lib/api-errors";
 import { recordChange } from "@backend/lib/auditoria/repository";
-import {
-  getSpace,
-  isSpaceId,
-  type SpaceConfig,
-} from "@backend/lib/spaces/config";
 import { yearPosition } from "./calendar";
 import {
   formatGoalValue,
   GOAL_METRIC_CATALOG,
-  isGoalMetricAvailableIn,
-  isGoalsAvailableIn,
+  isGoalMetricAvailableInScope,
+  isGoalsAvailableInScope,
 } from "./catalog";
 import {
   archivedRevisionChanges,
@@ -79,14 +74,12 @@ const withMonths = {
   months: { orderBy: { month: "asc" } },
 } satisfies Prisma.GoalInclude;
 
-function assertScope(scope: GoalScope): SpaceConfig {
+/** Espaço real com metas, ou o escopo da empresa (Feature-005). */
+function assertScope(scope: GoalScope): void {
   if (!scope.tenantId) throw new BadRequestError("Tenant ausente.");
-  if (!isSpaceId(scope.space)) throw new BadRequestError("Espaço inválido.");
-  const space = getSpace(scope.space);
-  if (!isGoalsAvailableIn(space)) {
+  if (!isGoalsAvailableInScope(scope.space)) {
     throw new BadRequestError("Metas não estão disponíveis neste espaço.");
   }
-  return space;
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -161,8 +154,8 @@ export async function createGoal(
   input: GoalCreateInput,
   ctx: GoalWriteContext,
 ): Promise<GoalWithMonthsDTO> {
-  const space = assertScope(scope);
-  if (!isGoalMetricAvailableIn(input.metric, space)) {
+  assertScope(scope);
+  if (!isGoalMetricAvailableInScope(input.metric, scope.space)) {
     throw new BadRequestError("Esta métrica não se aplica a este espaço.");
   }
   const now = ctx.now ?? new Date();

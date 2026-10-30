@@ -476,6 +476,21 @@ cada consulta no banco de teste.
 - Migrar `REVENUE_RECEIVED` para `InvoiceReceipt` só quando o release 2 entrar;
   até lá, fallback `paidAt`.
 
+## Meta da empresa (Feature-005, 2026-10-29)
+
+- Escopo `space = "empresa"` (`COMPANY_GOAL_SPACE`, não é `SpaceId`): toda
+  consulta filtra `space: scope.space`, então as listas de espaço nunca a
+  alcançam, e o cookie nunca a escolhe.
+- Só `REVENUE_RECEIVED` (`COMPANY_GOAL_METRICS`). Realizado e carteira =
+  soma de `CONSOLIDATED_SPACE_IDS` pelo mesmo adaptador (`companyAware` em
+  `catalog.ts`) — a meta da empresa e as dos espaços leem a mesma fonte.
+- Independente das metas de cada espaço; início do ano próprio
+  (`SpaceGoalYearConfig` com o mesmo sentinela); fechamento mensal na
+  mesma rota de cron, numa passada extra.
+- Administração: dono/Master, rotas de Configurações › Metas com
+  `?escopo=empresa` (`requireGoalsAdminFor`). Leitura na visão da empresa
+  (`GET /api/painel/financeiro/consolidado/metas`).
+
 ## E2E mínimo (GOALS.12)
 
 - `e2e/metas-smoke.spec.ts`: dashboard sem sessão, API 401, cron 401/503.

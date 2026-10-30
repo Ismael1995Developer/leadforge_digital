@@ -17,7 +17,7 @@ import { Landmark, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@frontend/components/ui/Button";
 
-type Capability = "READ" | "WRITE" | "SENSITIVE";
+type Capability = "READ" | "WRITE" | "SENSITIVE" | "CONSOLIDATED";
 type Level = "NONE" | "READ" | "WRITE";
 
 interface SpaceGrant {
@@ -25,11 +25,14 @@ interface SpaceGrant {
   spaceName: string;
   hasSpace: boolean;
   capabilities: Capability[];
+  /** Só no espaço hub e só para agente de IA (Feature-005). */
+  consolidatedAllowed: boolean;
 }
 
 interface RowState {
   level: Level;
   sensitive: boolean;
+  consolidated: boolean;
 }
 
 const selectCls =
@@ -41,17 +44,26 @@ function toRow(g: SpaceGrant): RowState {
     : g.capabilities.includes("READ")
       ? "READ"
       : "NONE";
-  return { level, sensitive: g.capabilities.includes("SENSITIVE") };
+  return {
+    level,
+    sensitive: g.capabilities.includes("SENSITIVE"),
+    consolidated: g.capabilities.includes("CONSOLIDATED"),
+  };
 }
 
 function toCapabilities(row: RowState, isAdmin: boolean): Capability[] {
+  const caps: Capability[] = [];
   // Administrador já lê e lança pelo papel: só o sensível é concedido, e ele
   // exige leitura junto (o servidor recusa SENSITIVE sozinho).
-  if (isAdmin) return row.sensitive ? ["READ", "SENSITIVE"] : [];
-  const caps: Capability[] = [];
-  if (row.level === "READ") caps.push("READ");
-  if (row.level === "WRITE") caps.push("READ", "WRITE");
-  if (row.sensitive && row.level !== "NONE") caps.push("SENSITIVE");
+  if (isAdmin) {
+    if (row.sensitive) caps.push("READ", "SENSITIVE");
+  } else {
+    if (row.level === "READ") caps.push("READ");
+    if (row.level === "WRITE") caps.push("READ", "WRITE");
+    if (row.sensitive && row.level !== "NONE") caps.push("SENSITIVE");
+  }
+  // O PUT define o conjunto INTEIRO do espaço: omitir revogaria a visão.
+  if (row.consolidated) caps.push("CONSOLIDATED");
   return caps;
 }
 
@@ -202,6 +214,18 @@ export function FinanceAccessPanel({
                   />
                   Salários, pró-labore e distribuição
                 </label>
+                {g.consolidatedAllowed && (
+                  <label className="flex items-center gap-1.5 text-[11px] text-navy-100/70">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-emerald-500"
+                      disabled={!g.hasSpace}
+                      checked={row.consolidated}
+                      onChange={(e) => set({ consolidated: e.target.checked })}
+                    />
+                    Visão consolidada da empresa (só totais)
+                  </label>
+                )}
                 <Button
                   type="button"
                   size="sm"

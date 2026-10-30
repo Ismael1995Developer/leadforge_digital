@@ -15,7 +15,9 @@ import {
   Link2,
   Lock,
   Trash2,
+  Building2,
 } from "lucide-react";
+import Link from "next/link";
 import { Modal } from "@frontend/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import { DistribuicaoModal } from "./DistribuicaoModal";
@@ -95,6 +97,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
   const [stats, setStats] = useState<FinanceStats | null>(null);
   const [canDelete, setCanDelete] = useState(false);
+  const [canViewConsolidated, setCanViewConsolidated] = useState(false);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [typeTab, setTypeTab] = useState<TypeTab>("");
@@ -150,6 +153,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         setInvoices(j.invoices ?? []);
         setStats(j.stats ?? null);
         setCanDelete(j.canDelete === true);
+        setCanViewConsolidated(j.canViewConsolidated === true);
       }
     } finally {
       setLoading(false);
@@ -574,6 +578,16 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           </h1>
         </div>
         <div className="flex items-center gap-2">
+          {canViewConsolidated && (
+            <Link
+              href="/dashboard/financeiro/consolidado"
+              title="Receitas, despesas e metas somando os espaços da empresa"
+              className="inline-flex items-center gap-2 rounded-lg border border-emerald-400/30 px-3 py-2 text-sm font-medium text-emerald-200 transition-colors hover:bg-emerald-500/10 hover:text-white"
+            >
+              <Building2 className="h-4 w-4" aria-hidden="true" />
+              Visão da empresa
+            </Link>
+          )}
           <button
             type="button"
             onClick={generateRecurring}

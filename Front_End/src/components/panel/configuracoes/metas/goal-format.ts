@@ -55,6 +55,25 @@ export function formatValue(unit: GoalUnit, value: number): string {
   return formatGoalValue(unit, value);
 }
 
+const brlCompact = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+const countCompact = new Intl.NumberFormat("pt-BR", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** Marca de eixo curta, sem cortar na borda: "R$ 23,4 mil", "120h", "1,2 mil". */
+export function formatAxisValue(unit: GoalUnit, value: number): string {
+  if (unit === "CENTS") return brlCompact.format(value / 100);
+  if (unit === "MINUTES") return `${Math.round(value / 60)}h`;
+  return countCompact.format(value);
+}
+
 /** Ritmo por dia: contagem em décimos ("0,5"); R$ e horas pela unidade. */
 export function formatPerDay(
   unit: GoalUnit,

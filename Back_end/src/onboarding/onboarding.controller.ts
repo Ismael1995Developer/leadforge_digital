@@ -67,9 +67,11 @@ export class OnboardingController {
     const found = await getOnboardingDocumentForDownload(docId);
     if (!found) throw new NotFoundError("Documento não encontrado");
     const buf = await readUpload(found.doc.filePath);
+    // SEC-008: o `mimeType` gravado é o que o navegador declarou no upload;
+    // servido `inline`, um HTML viraria página na origem do painel.
     return new StreamableFile(buf, {
-      type: found.doc.mimeType || "application/octet-stream",
-      disposition: `inline; filename="${encodeURIComponent(found.doc.fileName)}"`,
+      type: "application/octet-stream",
+      disposition: `attachment; filename="${encodeURIComponent(found.doc.fileName)}"`,
       length: buf.length,
     });
   }

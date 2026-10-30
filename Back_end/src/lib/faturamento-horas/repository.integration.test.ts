@@ -422,6 +422,55 @@ describe("idempotência", () => {
     );
   });
 
+  it("Nada a fechar aponta o fechamento que já prende os itens", async () => {
+    const run = await createBillingRun(scope, sept(), actor);
+    const p = await previewBillingRun(scope, sept());
+    expect(p.warnings.claimedRuns).toEqual([
+      {
+        id: run!.id,
+        status: "DRAFT",
+        periodStartDate: "2026-09-01",
+        periodEndDate: "2026-09-30",
+        count: p.warnings.alreadyBilledCount,
+      },
+    ]);
+    await expect(createBillingRun(scope, sept(), actor)).rejects.toThrow(
+      /já estão em outro fechamento \(Rascunho de 01\/09\/2026 a 30\/09\/2026\)/,
+    );
+  });
+
+  it("Nada a fechar cita o motivo das horas fora da cobrança, ou o vazio", async () => {
+    const client = await prisma.client.create({
+      data: { tenantId: TENANT, space: SPACE, companyName: "Cliente C" },
+    });
+    const plan = await prisma.projectPlan.create({
+      data: {
+        tenantId: TENANT,
+        space: SPACE,
+        name: "Projeto sem modalidade",
+        clientId: client.id,
+        startDate: new Date("2026-08-01T12:00:00Z"),
+        endDate: new Date("2026-12-01T12:00:00Z"),
+      },
+    });
+    const task = await prisma.task.create({
+      data: {
+        tenantId: TENANT,
+        space: SPACE,
+        title: "Tarefa sem modalidade",
+        projectPlanId: plan.id,
+      },
+    });
+    const input = { ...SEPT, clientId: client.id };
+    await expect(createBillingRun(scope, input, actor)).rejects.toThrow(
+      /sem horas realizadas nem taxas fixas/,
+    );
+    await entry(task.id, "2026-09-15T13:00:00Z", HOUR);
+    await expect(createBillingRun(scope, input, actor)).rejects.toThrow(
+      /1 registro\(s\) ficaram fora da cobrança: Projeto sem modalidade de cobrança definida \(1\)/,
+    );
+  });
+
   it("dois fechamentos concorrentes: só um grava", async () => {
     const results = await Promise.allSettled([
       createBillingRun(scope, sept(), actor),

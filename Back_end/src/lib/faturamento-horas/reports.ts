@@ -761,6 +761,8 @@ export interface HourlyDashboardCards {
    */
   awaitingCloseSeconds: number;
   toBillAmountCents: number;
+  /** Horas do mês já em fechamento RASCUNHO (fora de "sem fechamento"). */
+  draftAmountCents: number;
   finalizedAmountCents: number;
   billedAmountCents: number;
   draftRuns: number;
@@ -768,7 +770,7 @@ export interface HourlyDashboardCards {
   finalizedAwaitingInvoice: number;
 }
 
-/** Cards do mês local corrente. */
+/** Cards do mês local corrente, de todos os clientes do espaço. */
 export async function getHourlyDashboardCards(
   scope: HourlyBillingScope,
   now: Date = new Date(),
@@ -818,6 +820,7 @@ export async function getHourlyDashboardCards(
       .filter((e) => e.reason === "TICKET_NOT_CLOSED")
       .reduce((acc, e) => acc + e.seconds, 0),
     toBillAmountCents: finance.toBillAmountCents,
+    draftAmountCents: finance.draftAmountCents,
     finalizedAmountCents: finance.finalizedAmountCents,
     billedAmountCents: finance.billedAmountCents,
     draftRuns,

@@ -200,6 +200,13 @@ export function FaturamentoHorasView() {
           awaitingCloseSeconds={cards?.awaitingCloseSeconds}
         />
       )}
+      <p className="text-xs text-navy-100/50">
+        Indicadores do mês corrente
+        {cards &&
+          ` (${brDate(cards.periodStartDate)} a ${brDate(cards.periodEndDate)})`}
+        , todos os clientes. A prévia e o fechamento usam a mesma regra, só no
+        cliente e no período escolhidos.
+      </p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card label="Horas no mês" value={hours(cards?.totalSeconds)} />
         <Card
@@ -234,7 +241,11 @@ export function FaturamentoHorasView() {
           value={money(cards?.billedAmountCents)}
           accent="text-emerald-300"
         />
-        <Card label="Rascunhos" value={String(cards?.draftRuns ?? "—")} />
+        <Card
+          label={`Em rascunho no mês (${cards?.draftRuns ?? "—"} rascunho(s) em aberto)`}
+          value={money(cards?.draftAmountCents)}
+          accent="text-amber-300"
+        />
       </div>
 
       <div className="space-y-2">
@@ -345,12 +356,28 @@ function Fechamentos({
   const [preview, setPreview] = useState<BillingPreviewDTO | null>(null);
   const [busy, setBusy] = useState(false);
   const [runs, setRuns] = useState<BillingRunDTO[]>([]);
+  // Falha da lista nunca vira "Nenhum fechamento": esconderia rascunhos.
+  const [runsError, setRunsError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const loadRuns = useCallback(async () => {
-    const res = await fetch(API);
-    if (res.ok) setRuns((await res.json()).runs ?? []);
+    const fallback = "Não foi possível carregar os fechamentos.";
+    try {
+      const res = await fetch(API);
+      if (!res.ok) return setRunsError(await readError(res, fallback));
+      setRuns((await res.json()).runs ?? []);
+      setRunsError(null);
+    } catch {
+      setRunsError(fallback);
+    }
   }, []);
+
+  const openRun = (id: string) => {
+    setOpenId(id);
+    document
+      .getElementById(`fechamento-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   useEffect(() => {
     loadRuns();
@@ -358,21 +385,26 @@ function Fechamentos({
 
   const body = JSON.stringify({ clientId, startDate, endDate });
 
+  /** Carrega a prévia; devolve a mensagem de erro, ou null. */
+  const loadPreview = async (): Promise<string | null> => {
+    const res = await fetch(`${API}/previa`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    if (!res.ok) {
+      return readError(res, "Não foi possível calcular a prévia.");
+    }
+    setPreview((await res.json()).preview);
+    return null;
+  };
+
   const doPreview = async () => {
     if (!clientId) return flash("Escolha o cliente.", true);
     setBusy(true);
     try {
-      const res = await fetch(`${API}/previa`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-      });
-      if (res.ok) setPreview((await res.json()).preview);
-      else
-        flash(
-          await readError(res, "Não foi possível calcular a prévia."),
-          true,
-        );
+      const error = await loadPreview();
+      if (error) flash(error, true);
     } finally {
       setBusy(false);
     }
@@ -401,6 +433,9 @@ function Fechamentos({
           await readError(res, "Não foi possível gerar o fechamento."),
           true,
         );
+        // "Nada a fechar" (400): a prévia mostra os itens presos em outro
+        // fechamento, com o atalho para abri-lo, e os excluídos por motivo.
+        if (res.status === 400) await loadPreview();
       }
     } finally {
       setBusy(false);
@@ -497,6 +532,19 @@ function Fechamentos({
                   estão em outro fechamento ativo.
                 </p>
               )}
+              {preview.warnings.claimedRuns?.map((r) => (
+                <p key={r.id} className="flex flex-wrap items-center gap-1.5">
+                  {r.count} item(ns) em: {RUN_STATUS_LABEL[r.status]} de{" "}
+                  {brDate(r.periodStartDate)} a {brDate(r.periodEndDate)}
+                  <button
+                    type="button"
+                    onClick={() => openRun(r.id)}
+                    className="underline hover:text-white"
+                  >
+                    Abrir fechamento
+                  </button>
+                </p>
+              ))}
               {(preview.warnings.unlinked?.count ?? 0) > 0 && (
                 <p className="flex items-center gap-1.5">
                   <AlertTriangle className="h-3.5 w-3.5" />
@@ -527,19 +575,35 @@ function Fechamentos({
             </tr>
           </thead>
           <tbody>
-            {runs.length === 0 && (
+            {runsError ? (
               <tr>
-                <td
-                  colSpan={8}
-                  className="px-3 py-6 text-center text-navy-100/40"
-                >
-                  Nenhum fechamento neste espaço.
+                <td colSpan={8} className="px-3 py-6 text-center text-red-200">
+                  <span role="alert">{runsError}</span>{" "}
+                  <button
+                    type="button"
+                    onClick={loadRuns}
+                    className="ml-2 inline-flex items-center gap-1 underline hover:text-white"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
+                  </button>
                 </td>
               </tr>
+            ) : (
+              runs.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-3 py-6 text-center text-navy-100/40"
+                  >
+                    Nenhum fechamento neste espaço.
+                  </td>
+                </tr>
+              )
             )}
             {runs.map((r) => (
               <Fragment key={r.id}>
                 <tr
+                  id={`fechamento-${r.id}`}
                   className="cursor-pointer border-t border-white/5 hover:bg-white/[0.03]"
                   onClick={() => setOpenId(openId === r.id ? null : r.id)}
                 >

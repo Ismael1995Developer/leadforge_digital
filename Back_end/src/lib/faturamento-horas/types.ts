@@ -172,10 +172,26 @@ export interface BillingTotals {
 }
 
 /** O que ficou de fora de um fechamento, e por quê — nunca some calado. */
+/** Fechamento ativo que já contém fontes do período pedido. */
+export interface ClaimedRunRef {
+  id: string;
+  status: BillingRunStatus;
+  periodStartDate: string;
+  periodEndDate: string;
+  /** Quantas fontes do período estão nele. */
+  count: number;
+}
+
 export interface BillingWarnings {
   excluded: Array<{ reason: ExclusionReason; count: number; seconds: number }>;
   /** Fontes do período já presentes em outro fechamento ativo. */
   alreadyBilledCount: number;
+  /**
+   * Os fechamentos que prendem essas fontes, para a tela levar até eles. A
+   * soma de `count` pode ser menor que `alreadyBilledCount` quando o
+   * fechamento é de outro espaço.
+   */
+  claimedRuns?: ClaimedRunRef[];
   /**
    * Horas de tarefas SEM chamado nem projeto no período: não são cobradas e
    * só entram depois de vinculadas (`POST /tarefas/[id]/vinculo`). Só na

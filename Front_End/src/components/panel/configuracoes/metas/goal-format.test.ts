@@ -41,6 +41,7 @@ describe("formatValue", () => {
 describe("formatAxisValue", () => {
   it("marca de eixo curta: R$ compacto, horas inteiras, contagem compacta", () => {
     expect(plain(formatAxisValue("CENTS", 0))).toBe("R$ 0");
+    expect(plain(formatAxisValue("CENTS", 95_000))).toBe("R$ 950");
     expect(plain(formatAxisValue("CENTS", 2_335_050))).toBe("R$ 23,4 mil");
     expect(plain(formatAxisValue("CENTS", 150_000_000))).toBe("R$ 1,5 mi");
     expect(formatAxisValue("MINUTES", 160 * 60 + 40)).toBe("161h");

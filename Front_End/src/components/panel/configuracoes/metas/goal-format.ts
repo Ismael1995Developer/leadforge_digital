@@ -55,10 +55,13 @@ export function formatValue(unit: GoalUnit, value: number): string {
   return formatGoalValue(unit, value);
 }
 
+// `minimumFractionDigits: 0` explícito: no ICU do Node 20 (CI e imagem) o
+// mínimo herdado da moeda vira "R$ 0,0" / "R$ 950,0".
 const brlCompact = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
   notation: "compact",
+  minimumFractionDigits: 0,
   maximumFractionDigits: 1,
 });
 

@@ -194,7 +194,34 @@ describe("Nest projetos — contrato com o Next", () => {
       )
       .set("Cookie", cookie)
       .expect(200);
-    expect(dl.headers["content-disposition"]).toMatch(/inline/);
+    expect(dl.headers["content-disposition"]).toMatch(/^attachment;/);
+
+    // SEC-008: o MIME declarado no upload não pode virar página na origem.
+    const html = await request(http)
+      .post(`/api/painel/projetos/${id}/documentos`)
+      .set("Cookie", cookie)
+      .field("kind", "anexo")
+      .attach("file", Buffer.from("<script>1</script>"), {
+        filename: "x.html",
+        contentType: "text/html",
+      })
+      .expect(201);
+    const dlHtml = await request(http)
+      .get(
+        `/api/painel/projetos/documentos/${html.body.document.id as string}/download`,
+      )
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(dlHtml.headers["content-disposition"]).toMatch(/^attachment;/);
+    expect(dlHtml.headers["content-type"]).toMatch(
+      /^application\/octet-stream/,
+    );
+    await request(http)
+      .delete(
+        `/api/painel/projetos/documentos/${html.body.document.id as string}`,
+      )
+      .set("Cookie", cookie)
+      .expect(200);
 
     await request(http)
       .delete(

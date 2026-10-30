@@ -59,6 +59,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [003](Feature-003-fase-11-remover-reservas-next.md) | Fase 11: remover reservas Next dos prefixos Nest | Front_End + Back_end + docs + test | Implementada | #495 |
 | [004](Feature-004-padronizacao-engenharia.md) | Padronização de engenharia (Skill, padrões, gates e CI) | docs + infra | Em execução (PR aberto, aguardando merge) | `feat/feature-004-padronizacao-engenharia` |
 | [005](Feature-005-consolidacao-financeira.md) | Consolidação financeira e meta da empresa | Back_end + Front_End + database | Implementada (sem commit) | `feat/feature-005-consolidacao-financeira` |
+| [006](Feature-006-seguranca-fase-1.md) | Segurança, Fase 1 da auditoria (downloads, intake, Postgres de dev) | Back_end + infra | Em execução | `fix/feature-006-contencao-download` |
 
 ## Antes deste padrão
 

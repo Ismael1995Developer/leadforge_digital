@@ -221,9 +221,11 @@ export class ProjetosController {
     }
     const buf = await readUpload(found.doc.filePath);
     const fileName = found.doc.fileName || "arquivo";
+    // SEC-008: o `mimeType` gravado é o que o navegador declarou no upload;
+    // servido `inline`, um HTML viraria página na origem do painel.
     return new StreamableFile(buf, {
-      type: found.doc.mimeType || "application/octet-stream",
-      disposition: `inline; filename="${encodeURIComponent(fileName)}"`,
+      type: "application/octet-stream",
+      disposition: `attachment; filename="${encodeURIComponent(fileName)}"`,
       length: buf.length,
     });
   }

@@ -191,5 +191,29 @@ describe("Nest onboarding — contrato com o Next", () => {
       .set("Cookie", cookie)
       .expect(200);
     expect(dl.headers["content-type"]).toMatch(/image|octet-stream/);
+
+    // SEC-008: o MIME declarado no upload não pode virar página na origem.
+    const html = await request(app.getHttpServer())
+      .post(
+        `/api/painel/onboarding/${criado.body.submission.id as string}/documentos`,
+      )
+      .set("Cookie", cookie)
+      .field("kind", "logotipo")
+      .attach("file", Buffer.from("<script>1</script>"), {
+        filename: "x.html",
+        contentType: "text/html",
+      })
+      .expect(201);
+    criados.docs.push(html.body.document.id);
+    const dlHtml = await request(app.getHttpServer())
+      .get(
+        `/api/painel/onboarding/documentos/${html.body.document.id as string}/download`,
+      )
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(dlHtml.headers["content-disposition"]).toMatch(/^attachment;/);
+    expect(dlHtml.headers["content-type"]).toMatch(
+      /^application\/octet-stream/,
+    );
   });
 });

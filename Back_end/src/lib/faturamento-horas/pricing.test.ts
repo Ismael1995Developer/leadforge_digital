@@ -3,6 +3,7 @@ import {
   MAX_DB_INT,
   buildLineDrafts,
   feeAmountsFor,
+  nothingToCloseMessage,
   priceTimeEntry,
   summarizeLines,
   type TimeEntryFact,
@@ -248,6 +249,78 @@ function item(
     ...overrides,
   };
 }
+
+describe("buildLineDrafts — itens presos por fechamento", () => {
+  it("conta as horas e as taxas fixas já faturadas por fechamento", () => {
+    const billable = priceTimeEntry(fact());
+    const { claimedByRun, warnings } = buildLineDrafts(
+      [
+        item(billable, { claimedRunId: "run-a" }),
+        item(billable, { claimedRunId: "run-a" }),
+        item(billable, { claimedRunId: "run-b" }),
+        item(billable),
+      ],
+      [
+        {
+          sourceType: "BETA_MONITORING_FEE",
+          projectPlanId: "p1",
+          projectName: "Projeto",
+          clientId: "c1",
+          occurredAt: new Date("2026-09-20T12:00:00Z"),
+          amountCents: 50000,
+          claimedRunId: "run-b",
+        },
+      ],
+    );
+    expect(warnings.alreadyBilledCount).toBe(4);
+    expect([...claimedByRun]).toEqual([
+      ["run-a", 2],
+      ["run-b", 2],
+    ]);
+  });
+});
+
+describe("nothingToCloseMessage", () => {
+  it("nada realizado no período", () => {
+    expect(nothingToCloseMessage({ excluded: [], alreadyBilledCount: 0 })).toBe(
+      "Nada a fechar neste período: sem horas realizadas nem taxas fixas pendentes para este cliente.",
+    );
+  });
+
+  it("itens presos citam status e período do fechamento", () => {
+    expect(
+      nothingToCloseMessage({
+        excluded: [],
+        alreadyBilledCount: 12,
+        claimedRuns: [
+          {
+            id: "run-a",
+            status: "DRAFT",
+            periodStartDate: "2026-09-30",
+            periodEndDate: "2026-10-30",
+            count: 12,
+          },
+        ],
+      }),
+    ).toBe(
+      "Nada a fechar neste período: 12 item(ns) já estão em outro fechamento (Rascunho de 30/09/2026 a 30/10/2026), que aparece na lista de fechamentos.",
+    );
+  });
+
+  it("horas fora da cobrança citam cada motivo", () => {
+    expect(
+      nothingToCloseMessage({
+        excluded: [
+          { reason: "NO_RATE", count: 2, seconds: 2 * HOUR },
+          { reason: "TICKET_NOT_CLOSED", count: 1, seconds: HOUR },
+        ],
+        alreadyBilledCount: 0,
+      }),
+    ).toBe(
+      "Nada a fechar neste período: 3 registro(s) ficaram fora da cobrança: Sem valor/hora configurado (2); Chamado ainda não encerrado — cobra no mês do encerramento (1).",
+    );
+  });
+});
 
 describe("buildLineDrafts / summarizeLines", () => {
   const billable = priceTimeEntry(fact());

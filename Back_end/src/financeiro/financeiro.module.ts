@@ -7,8 +7,11 @@
  * cliente). Rotas Next em `api/painel/financeiro/**` ficam como reserva.
  * `API_NEST_PREFIXOS=/api/painel/financeiro` ativa o Nest.
  *
- * Ordem: o controller de faturamento-horas tem prefixo mais específico e
- * não colide com `:id` do base — mas ambos registram estáticas antes de `:id`.
+ * A ORDEM importa: o Express registra as rotas na ordem dos controllers. O
+ * `GET :id` do `FinanceiroController` casa com `/financeiro/faturamento-horas`
+ * (id = "faturamento-horas"), então o controller de faturamento-horas vem
+ * antes. Invertido, a lista de fechamentos respondia 404 "Lançamento não
+ * encontrado" (mesma regra do `CrmModule`).
  */
 
 import { Module } from "@nestjs/common";
@@ -16,6 +19,6 @@ import { FinanceiroController } from "./financeiro.controller";
 import { FaturamentoHorasController } from "./faturamento-horas.controller";
 
 @Module({
-  controllers: [FinanceiroController, FaturamentoHorasController],
+  controllers: [FaturamentoHorasController, FinanceiroController],
 })
 export class FinanceiroModule {}

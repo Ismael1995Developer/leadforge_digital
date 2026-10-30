@@ -53,7 +53,11 @@ import {
   resolveBillingPeriod,
   type BillingPeriod,
 } from "./period";
-import { buildLineDrafts, summarizeLines } from "./pricing";
+import {
+  buildLineDrafts,
+  nothingToCloseMessage,
+  summarizeLines,
+} from "./pricing";
 import type {
   BillingLineDraft,
   BillingPreviewDTO,
@@ -243,7 +247,30 @@ async function collectForClient(
       if (item.claimedRunId === ownRunId) item.claimedRunId = null;
     }
   }
-  const { lines, warnings } = buildLineDrafts(timeItems, feeItems);
+  const { lines, warnings, claimedByRun } = buildLineDrafts(
+    timeItems,
+    feeItems,
+  );
+  if (claimedByRun.size) {
+    const runs = await db.billingRun.findMany({
+      where: {
+        id: { in: [...claimedByRun.keys()] },
+        tenantId: scope.tenantId,
+        space: scope.space,
+      },
+      orderBy: { periodStart: "asc" },
+      select: {
+        id: true,
+        status: true,
+        periodStartDate: true,
+        periodEndDate: true,
+      },
+    });
+    warnings.claimedRuns = runs.map((r) => ({
+      ...r,
+      count: claimedByRun.get(r.id) ?? 0,
+    }));
+  }
   return { lines, warnings, totals: summarizeLines(lines) };
 }
 
@@ -391,7 +418,7 @@ export async function createBillingRun(
         if (existing) return null;
       }
 
-      const { lines, totals } = await collectForClient(
+      const { lines, warnings, totals } = await collectForClient(
         tx,
         scope,
         client.id,
@@ -399,9 +426,7 @@ export async function createBillingRun(
       );
       if (options.requireBillable && totals.totalAmountCents <= 0) return null;
       if (!lines.length) {
-        throw new BadRequestError(
-          "Nada a fechar neste período: sem horas realizadas nem taxas fixas pendentes para este cliente.",
-        );
+        throw new BadRequestError(nothingToCloseMessage(warnings));
       }
 
       const run = await tx.billingRun.create({

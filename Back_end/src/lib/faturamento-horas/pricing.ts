@@ -21,6 +21,7 @@ import type {
 import { BadRequestError } from "@backend/lib/api-errors";
 import { valuateEntry } from "@backend/lib/jornada/finance/valuation";
 import { summarizePlanningFinance } from "@backend/lib/planejamentos/planning-finance";
+import { EXCLUSION_LABEL, RUN_STATUS_LABEL } from "./labels";
 import type {
   BillingLineDraft,
   BillingTotals,
@@ -260,22 +261,31 @@ export function timeLineDescription(item: CollectedTimeItem): string {
  * Linhas de um fechamento a partir dos itens coletados de UM Client.
  * Entram faturáveis e não faturáveis (estas com valor zero, para a hora
  * continuar visível); ficam de fora as excluídas e as já faturadas, que
- * viram aviso.
+ * viram aviso. `claimedByRun` conta as já faturadas por fechamento.
  */
 export function buildLineDrafts(
   timeItems: CollectedTimeItem[],
   feeItems: CollectedFeeItem[],
-): { lines: BillingLineDraft[]; warnings: BillingWarnings } {
+): {
+  lines: BillingLineDraft[];
+  warnings: BillingWarnings;
+  claimedByRun: Map<string, number>;
+} {
   const lines: BillingLineDraft[] = [];
   const excludedByReason = new Map<
     ExclusionReason,
     { count: number; seconds: number }
   >();
   let alreadyBilledCount = 0;
+  const claimedByRun = new Map<string, number>();
+  const claim = (runId: string) => {
+    alreadyBilledCount += 1;
+    claimedByRun.set(runId, (claimedByRun.get(runId) ?? 0) + 1);
+  };
 
   for (const item of timeItems) {
     if (item.claimedRunId) {
-      alreadyBilledCount += 1;
+      claim(item.claimedRunId);
       continue;
     }
     const p = item.priced;
@@ -308,7 +318,7 @@ export function buildLineDrafts(
 
   for (const fee of feeItems) {
     if (fee.claimedRunId) {
-      alreadyBilledCount += 1;
+      claim(fee.claimedRunId);
       continue;
     }
     lines.push({
@@ -342,7 +352,47 @@ export function buildLineDrafts(
       })),
       alreadyBilledCount,
     },
+    claimedByRun,
   };
+}
+
+const NOTHING_TO_CLOSE = "Nada a fechar neste período";
+
+function brDate(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+/**
+ * Por que o fechamento sairia vazio: itens já presos em outro fechamento,
+ * itens fora da cobrança (por motivo) ou nada realizado no período. Vem dos
+ * mesmos avisos da prévia, então a mensagem e a prévia nunca divergem.
+ */
+export function nothingToCloseMessage(warnings: BillingWarnings): string {
+  const parts: string[] = [];
+  if (warnings.alreadyBilledCount > 0) {
+    const runs = (warnings.claimedRuns ?? []).map(
+      (r) =>
+        `${RUN_STATUS_LABEL[r.status] ?? r.status} de ${brDate(r.periodStartDate)} a ${brDate(r.periodEndDate)}`,
+    );
+    parts.push(
+      `${warnings.alreadyBilledCount} item(ns) já estão em outro fechamento` +
+        (runs.length ? ` (${runs.join("; ")})` : "") +
+        ", que aparece na lista de fechamentos",
+    );
+  }
+  if (warnings.excluded.length) {
+    const total = warnings.excluded.reduce((acc, w) => acc + w.count, 0);
+    const reasons = warnings.excluded.map(
+      (w) => `${EXCLUSION_LABEL[w.reason] ?? w.reason} (${w.count})`,
+    );
+    parts.push(
+      `${total} registro(s) ficaram fora da cobrança: ${reasons.join("; ")}`,
+    );
+  }
+  if (!parts.length) {
+    return `${NOTHING_TO_CLOSE}: sem horas realizadas nem taxas fixas pendentes para este cliente.`;
+  }
+  return `${NOTHING_TO_CLOSE}: ${parts.join(". ")}.`;
 }
 
 /** Totais de um conjunto de linhas; recusa valor que não cabe no banco. */

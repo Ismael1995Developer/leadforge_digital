@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@backend/lib/api";
 import { canReadFinance } from "@backend/lib/financeiro/authz";
-import { requireGoalsAdmin } from "@backend/lib/goals/access";
+import { requireGoalsAdminFor } from "@backend/lib/goals/access";
 import { aggregateGoalPeriod } from "@backend/lib/goals/period";
 import { goalYearViewQuerySchema } from "@backend/lib/goals/validation";
 import { getGoalYearView } from "@backend/lib/goals/year";
@@ -18,7 +18,7 @@ type Params = { params: Promise<{ id: string }> };
  */
 export async function GET(req: NextRequest, { params }: Params) {
   try {
-    const { scope } = await requireGoalsAdmin();
+    const { scope } = await requireGoalsAdminFor(req.nextUrl.searchParams);
     const { id } = await params;
     const query = goalYearViewQuerySchema.parse(
       Object.fromEntries(req.nextUrl.searchParams),

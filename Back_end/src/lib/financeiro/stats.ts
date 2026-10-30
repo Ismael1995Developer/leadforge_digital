@@ -133,12 +133,17 @@ async function paymentTotals(
  * ganham indicador próprio; `totalPago` soma tudo. Em atraso, saldo de caixa
  * e lucro seguem com todas as categorias: atraso é atraso, e o caixa é o
  * dinheiro que de fato saiu.
+ *
+ * `opts.space` existe só para a consolidação da empresa (Feature-005), que
+ * lê cada espaço sem trocar o cookie — e só depois de
+ * `requireConsolidatedFinance`. Sem ele, vale o espaço ativo, como sempre.
  */
 export async function getFinanceStats(
   filters: { category?: string; month?: string; year?: string } = {},
   scope: FinanceScope,
+  opts: { space?: SpaceId } = {},
 ): Promise<FinanceStats> {
-  const space = await getActiveSpaceId();
+  const space = opts.space ?? (await getActiveSpaceId());
   const { tenantId } = scope;
   const base: Prisma.InvoiceWhereInput = applySensitiveScope(
     {

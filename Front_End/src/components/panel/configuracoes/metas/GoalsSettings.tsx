@@ -24,11 +24,14 @@ import type { GoalDTO, GoalWithMonthsDTO } from "@backend/lib/goals/types";
 import type { GoalYearViewDTO } from "@backend/lib/goals/year";
 import { GoalYearChart } from "@frontend/components/panel/metas/GoalYearChart";
 import {
-  GOALS_API,
   GoalArchiveDialog,
   GoalCreateDialog,
   GoalEditDialog,
   GoalHistoryDialog,
+  GoalsScopeContext,
+  useGoalsApi,
+  useGoalsScopeLabel,
+  type GoalsAdminScope,
   type MetricOption,
 } from "./GoalDialogs";
 import { ArchivedBadge, GoalStatusBadge } from "./GoalStatusBadge";
@@ -209,6 +212,7 @@ function GoalCard({
   onHistory: () => void;
   onArchive: () => void;
 }) {
+  const api = useGoalsApi();
   const detailsId = useId();
   const [months, setMonths] = useState<GoalWithMonthsDTO | null>(null);
   const [yearView, setYearView] = useState<GoalYearViewDTO | null>(null);
@@ -219,13 +223,13 @@ function GoalCard({
   useEffect(() => {
     if (!expanded) return;
     let alive = true;
-    fetch(`${GOALS_API}/${goal.id}`)
+    fetch(api(`/${goal.id}`))
       .then((r) => (r.ok ? r.json() : null))
       .then((body: { goal?: GoalWithMonthsDTO } | null) => {
         if (alive && body?.goal) setMonths(body.goal);
       })
       .catch(() => {});
-    fetch(`${GOALS_API}/${goal.id}/ano`)
+    fetch(api(`/${goal.id}/ano`))
       .then((r) => (r.ok ? r.json() : null))
       .then((body: { year?: GoalYearViewDTO } | null) => {
         if (alive && body?.year) setYearView(body.year);
@@ -234,7 +238,7 @@ function GoalCard({
     return () => {
       alive = false;
     };
-  }, [expanded, goal.id, goal.version]);
+  }, [api, expanded, goal.id, goal.version]);
 
   const yearEnded = data?.asOf.yearState === "ENDED";
   const inProgress = data?.asOf.yearState === "IN_PROGRESS";
@@ -425,7 +429,26 @@ function GoalCard({
   );
 }
 
-export function GoalsSettings() {
+/**
+ * `scope="company"` (Feature-005): a mesma tela administra a meta da
+ * empresa — só receita recebida, somada dos espaços consolidados. A rota
+ * decide o escopo de verdade; o contexto só leva `?escopo=empresa` às URLs.
+ */
+export function GoalsSettings({
+  scope = "space",
+}: {
+  scope?: GoalsAdminScope;
+} = {}) {
+  return (
+    <GoalsScopeContext.Provider value={scope}>
+      <GoalsSettingsPanel />
+    </GoalsScopeContext.Provider>
+  );
+}
+
+function GoalsSettingsPanel() {
+  const api = useGoalsApi();
+  const scopeLabel = useGoalsScopeLabel();
   const ids = useId();
   const [data, setData] = useState<ListPayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -440,7 +463,7 @@ export function GoalsSettings() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`${GOALS_API}?includeArchived=true`);
+      const res = await fetch(api(`?includeArchived=true`));
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as {
           error?: string;
@@ -456,7 +479,7 @@ export function GoalsSettings() {
     } catch {
       setLoadError("Não foi possível carregar as metas.");
     }
-  }, []);
+  }, [api]);
 
   useEffect(() => {
     void load();
@@ -465,7 +488,7 @@ export function GoalsSettings() {
   useEffect(() => {
     if (year === null) return;
     let alive = true;
-    fetch(`${GOALS_API}/ano-config?year=${year}`)
+    fetch(api(`/ano-config?year=${year}`))
       .then(async (r) => {
         const body = (await r.json().catch(() => null)) as {
           config?: YearConfigDTO;
@@ -476,13 +499,13 @@ export function GoalsSettings() {
     return () => {
       alive = false;
     };
-  }, [year]);
+  }, [api, year]);
 
   const saveActiveFrom = async (activeFromMonth: number) => {
     if (year === null || data == null || year < data.currentYear) return;
     setSavingConfig(true);
     try {
-      const res = await fetch(`${GOALS_API}/ano-config`, {
+      const res = await fetch(api(`/ano-config`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ year, activeFromMonth }),
@@ -521,7 +544,7 @@ export function GoalsSettings() {
       return next;
     });
     for (const g of active) {
-      fetch(`${GOALS_API}/${g.id}/progresso`)
+      fetch(api(`/${g.id}/progresso`))
         .then(async (r) => {
           const body = (await r.json().catch(() => null)) as {
             progress?: GoalProgressDTO;
@@ -552,7 +575,7 @@ export function GoalsSettings() {
     return () => {
       alive = false;
     };
-  }, [data, year]);
+  }, [api, data, year]);
 
   if (loadError) {
     return (
@@ -659,7 +682,7 @@ export function GoalsSettings() {
                 htmlFor={`${ids}-active-from`}
                 className="mb-1 block text-xs font-medium text-navy-100/70"
               >
-                Metas deste espaço valem a partir de
+                Metas {scopeLabel} valem a partir de
               </label>
               <select
                 id={`${ids}-active-from`}
@@ -690,7 +713,7 @@ export function GoalsSettings() {
       )}
       {!readOnly && remaining.length === 0 && metrics.length > 0 && (
         <p className="text-xs text-navy-100/50">
-          Todas as métricas deste espaço já têm meta em {year}.
+          Todas as métricas {scopeLabel} já têm meta em {year}.
         </p>
       )}
       <p aria-live="polite" className="text-xs text-emerald-300">

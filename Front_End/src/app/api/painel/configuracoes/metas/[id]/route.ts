@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError, NotFoundError } from "@backend/lib/api";
-import { requireGoalsAdmin } from "@backend/lib/goals/access";
+import { requireGoalsAdminFor } from "@backend/lib/goals/access";
 import { getGoalWithMonths, updateGoal } from "@backend/lib/goals/repository";
 import { goalUpdateSchema } from "@backend/lib/goals/validation";
 
@@ -10,9 +10,11 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /** GET — a meta com os 12 meses (meta original, travas, snapshots). */
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   try {
-    const { scope, timezone } = await requireGoalsAdmin();
+    const { scope, timezone } = await requireGoalsAdminFor(
+      req.nextUrl.searchParams,
+    );
     const { id } = await params;
     const goal = await getGoalWithMonths(scope, id, { timezone });
     if (!goal) throw new NotFoundError("Meta não encontrada.");
@@ -28,7 +30,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
  */
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    const { scope, actorId, timezone } = await requireGoalsAdmin();
+    const { scope, actorId, timezone } = await requireGoalsAdminFor(
+      req.nextUrl.searchParams,
+    );
     const { id } = await params;
     const input = goalUpdateSchema.parse(await req.json().catch(() => null));
     const goal = await updateGoal(scope, id, input, { actorId, timezone });

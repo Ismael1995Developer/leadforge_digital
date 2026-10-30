@@ -111,10 +111,13 @@ model UserApiKey {
 /// Capacidade delegável no Financeiro. Espelha `FinanceCapability` de
 /// Back_end/src/lib/financeiro/authz.ts: WRITE inclui ler; SENSITIVE (salário,
 /// pró-labore, distribuição de lucro) só vale junto de READ ou WRITE.
+/// CONSOLIDATED (Feature-005): só agente de IA, só no espaço hub — vê os
+/// totais somados dos espaços da empresa, nunca as listas de lançamentos.
 enum FinanceGrantCapability {
   READ
   WRITE
   SENSITIVE
+  CONSOLIDATED
 }
 
 /// Concessão de acesso ao Financeiro a um usuário — pessoa ou agente de IA —

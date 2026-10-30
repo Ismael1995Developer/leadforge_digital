@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@backend/lib/api";
-import { requireGoalsAdmin } from "@backend/lib/goals/access";
+import { requireGoalsAdminFor } from "@backend/lib/goals/access";
 import {
-  availableGoalMetrics,
+  availableGoalMetricsInScope,
   GOAL_METRIC_META,
 } from "@backend/lib/goals/metrics-meta";
 import { createGoal, listGoals } from "@backend/lib/goals/repository";
@@ -11,7 +11,6 @@ import {
   goalListQuerySchema,
 } from "@backend/lib/goals/validation";
 import { getSpaceGoalYearConfig } from "@backend/lib/goals/year-config";
-import { getSpace } from "@backend/lib/spaces/config";
 import { zonedDate } from "@backend/lib/usuarios/classify-hours";
 
 export const runtime = "nodejs";
@@ -24,7 +23,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    const { scope, timezone } = await requireGoalsAdmin();
+    const { scope, timezone } = await requireGoalsAdminFor(
+      req.nextUrl.searchParams,
+    );
     const query = goalListQuerySchema.parse(
       Object.fromEntries(req.nextUrl.searchParams),
     );
@@ -37,14 +38,12 @@ export async function GET(req: NextRequest) {
       }),
       getSpaceGoalYearConfig(scope, configYear),
     ]);
-    const metrics = availableGoalMetrics(getSpace(scope.space)).map(
-      (metric) => ({
-        metric,
-        label: GOAL_METRIC_META[metric].label,
-        unit: GOAL_METRIC_META[metric].unit,
-        dayType: GOAL_METRIC_META[metric].dayType,
-      }),
-    );
+    const metrics = availableGoalMetricsInScope(scope.space).map((metric) => ({
+      metric,
+      label: GOAL_METRIC_META[metric].label,
+      unit: GOAL_METRIC_META[metric].unit,
+      dayType: GOAL_METRIC_META[metric].dayType,
+    }));
     return NextResponse.json({
       goals,
       metrics,
@@ -60,7 +59,9 @@ export async function GET(req: NextRequest) {
 /** POST — cria a meta anual com as 12 metas mensais e a revisão CREATED. */
 export async function POST(req: NextRequest) {
   try {
-    const { scope, actorId, timezone } = await requireGoalsAdmin();
+    const { scope, actorId, timezone } = await requireGoalsAdminFor(
+      req.nextUrl.searchParams,
+    );
     const input = goalCreateSchema.parse(await req.json().catch(() => null));
     const goal = await createGoal(scope, input, { actorId, timezone });
     return NextResponse.json({ goal }, { status: 201 });

@@ -21,6 +21,7 @@ import {
   requireTenantAdmin,
 } from "@backend/lib/tenant/ownership";
 import { isGoalsAvailableIn } from "./catalog";
+import { COMPANY_GOAL_SPACE } from "./metrics-meta";
 import type { GoalScope } from "./types";
 
 export interface GoalsAdminContext {
@@ -41,6 +42,34 @@ export async function requireGoalsAdmin(): Promise<GoalsAdminContext> {
     actorId: access.user.id,
     timezone,
   };
+}
+
+/**
+ * Metas da EMPRESA (Feature-005): o mesmo dono/Master por sessão, mas sobre
+ * o escopo `COMPANY_GOAL_SPACE` — independe do espaço ativo, porque a meta
+ * soma os espaços consolidados e não pertence a nenhum deles.
+ */
+export async function requireCompanyGoalsAdmin(): Promise<GoalsAdminContext> {
+  const access = await requireTenantAdmin();
+  const { timezone } = await getBusinessHours();
+  return {
+    scope: { tenantId: access.tenantId, space: COMPANY_GOAL_SPACE },
+    actorId: access.user.id,
+    timezone,
+  };
+}
+
+/**
+ * Rotas de Configurações › Metas: `?escopo=empresa` administra a meta da
+ * empresa; sem ele, as do espaço ativo, como sempre. O escopo nunca vem do
+ * corpo e o tenant nunca vem da requisição.
+ */
+export function requireGoalsAdminFor(
+  searchParams: URLSearchParams,
+): Promise<GoalsAdminContext> {
+  return searchParams.get("escopo") === "empresa"
+    ? requireCompanyGoalsAdmin()
+    : requireGoalsAdmin();
 }
 
 export interface GoalsViewerContext {

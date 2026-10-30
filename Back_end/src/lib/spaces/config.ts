@@ -167,6 +167,14 @@ export interface SpaceConfig {
   /** Troca o Dashboard (visão geral) padrão de Tarefas/Projetos por uma visão
    *  financeira (receita/despesa do mês e ano, saldo por categoria). */
   showFinanceDashboard?: boolean;
+  /** Entra na consolidação financeira da empresa (Feature-005): os
+   *  lançamentos continuam no espaço; a visão do hub só os SOMA, por
+   *  consulta. Default `false`/ausente — o Particular (pessoa física) nunca
+   *  liga. Ver `CONSOLIDATED_SPACE_IDS`. */
+  includeInCompanyConsolidation?: boolean;
+  /** Espaço que exibe a visão consolidada e onde vive a concessão
+   *  `CONSOLIDATED` dos agentes. Exatamente um (`COMPANY_HUB_SPACE`). */
+  companyHub?: boolean;
   /** Exibe o cadastro de Cartões de Crédito e o vínculo de cartão nas
    *  Ferramentas/Assinaturas (espaço Particular). */
   showCreditCards?: boolean;
@@ -233,6 +241,8 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showFinance: true,
     showProfitDistribution: true,
     runsSyncedBilling: true,
+    includeInCompanyConsolidation: true,
+    companyHub: true,
     showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
@@ -296,6 +306,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showFinance: true,
     showProfitDistribution: true,
     runsSyncedBilling: true,
+    includeInCompanyConsolidation: true,
     showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
@@ -368,8 +379,11 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     // Financeiro disponível, mas SEM as duas políticas financeiras
     // automáticas: `runsSyncedBilling` e `showProfitDistribution` seguem
     // desligados, então o espaço não entra no ciclo de cobrança (e-mail ao
-    // cliente + bloqueio) nem na distribuição mensal de lucro.
+    // cliente + bloqueio) nem na distribuição mensal de lucro. Entra na
+    // consolidação da empresa só como SOMA (Feature-005, que substitui a
+    // "opção B" de 2026-10-08): os lançamentos continuam aqui.
     showFinance: true,
+    includeInCompanyConsolidation: true,
     showAccessVault: true,
     showAutomations: true,
     showCampaigns: true,
@@ -481,6 +495,21 @@ export function isSpaceId(value: unknown): value is SpaceId {
 export function getSpace(id: unknown): SpaceConfig {
   return isSpaceId(id) ? SPACES[id] : SPACES[DEFAULT_SPACE];
 }
+
+/** Espaços somados na visão financeira da empresa, na ordem de `SPACE_IDS`. */
+export const CONSOLIDATED_SPACE_IDS: SpaceId[] = SPACE_IDS.filter(
+  (id) => SPACES[id].includeInCompanyConsolidation === true,
+);
+
+/** O espaço que exibe a consolidação. Falha no carregamento se não houver
+ *  exatamente um — dois hubs deixariam a concessão ambígua. */
+export const COMPANY_HUB_SPACE: SpaceId = (() => {
+  const hubs = SPACE_IDS.filter((id) => SPACES[id].companyHub === true);
+  if (hubs.length !== 1) {
+    throw new Error("SpaceConfig: exatamente um espaço deve ter companyHub.");
+  }
+  return hubs[0];
+})();
 
 /** Lista enxuta para o seletor (sem expor detalhes internos). */
 export interface SpaceOption {

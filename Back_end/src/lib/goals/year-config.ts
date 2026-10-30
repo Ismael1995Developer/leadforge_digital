@@ -9,12 +9,11 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { BadRequestError, ConflictError } from "@backend/lib/api-errors";
-import { isSpaceId, getSpace } from "@backend/lib/spaces/config";
 import { planActiveFromRedistribution } from "./active-from";
 import {
   formatGoalValue,
   GOAL_METRIC_CATALOG,
-  isGoalsAvailableIn,
+  isGoalsAvailableInScope,
 } from "./catalog";
 import {
   activeFromChangedRevisionChanges,
@@ -42,9 +41,8 @@ const asJson = (changes: GoalRevisionChanges) =>
 
 function assertScope(scope: GoalScope) {
   if (!scope.tenantId) throw new BadRequestError("Tenant ausente.");
-  if (!isSpaceId(scope.space)) throw new BadRequestError("Espaço inválido.");
-  const space = getSpace(scope.space);
-  if (!isGoalsAvailableIn(space)) {
+  // Espaço real com metas, ou o escopo da empresa (Feature-005).
+  if (!isGoalsAvailableInScope(scope.space)) {
     throw new BadRequestError("Metas não estão disponíveis neste espaço.");
   }
 }

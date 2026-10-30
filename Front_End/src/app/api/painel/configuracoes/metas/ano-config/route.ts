@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleApiError } from "@backend/lib/api";
-import { requireGoalsAdmin } from "@backend/lib/goals/access";
+import { requireGoalsAdminFor } from "@backend/lib/goals/access";
 import {
   getSpaceGoalYearConfig,
   upsertSpaceGoalYearConfig,
@@ -20,7 +20,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    const { scope, timezone } = await requireGoalsAdmin();
+    const { scope, timezone } = await requireGoalsAdminFor(
+      req.nextUrl.searchParams,
+    );
     const query = goalYearConfigQuerySchema.parse(
       Object.fromEntries(req.nextUrl.searchParams),
     );
@@ -38,7 +40,9 @@ export async function GET(req: NextRequest) {
  */
 export async function PUT(req: NextRequest) {
   try {
-    const { scope, actorId, timezone } = await requireGoalsAdmin();
+    const { scope, actorId, timezone } = await requireGoalsAdminFor(
+      req.nextUrl.searchParams,
+    );
     const input = goalYearConfigSchema.parse(
       await req.json().catch(() => null),
     );

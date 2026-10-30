@@ -308,6 +308,16 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       render: () => <GoalsSettings />,
     },
     {
+      key: "metas-empresa",
+      icon: Target,
+      iconColor: "text-emerald-300",
+      title: "Meta da empresa",
+      description:
+        "Meta anual de receita recebida da empresa, somando os espaços consolidados. Independe das metas de cada espaço. Só o responsável pela conta.",
+      visible: space.companyHub === true,
+      render: () => <GoalsSettings scope="company" />,
+    },
+    {
       key: "modelo-execucao",
       icon: ListChecks,
       iconColor: "text-orange-300",

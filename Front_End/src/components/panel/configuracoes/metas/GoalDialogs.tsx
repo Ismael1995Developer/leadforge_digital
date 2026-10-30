@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import type { GoalMetric } from "@prisma/client";
 import {
@@ -31,6 +38,33 @@ import {
 } from "./goal-format";
 
 export const GOALS_API = "/api/painel/configuracoes/metas";
+
+/**
+ * Feature-005: o mesmo painel administra as metas do espaço ativo ou a meta
+ * da empresa. Quem decide o escopo de verdade é a rota (`?escopo=empresa` →
+ * `requireGoalsAdminFor`); aqui só se monta a URL.
+ */
+export type GoalsAdminScope = "space" | "company";
+
+export const GoalsScopeContext = createContext<GoalsAdminScope>("space");
+
+export function goalsApiUrl(scope: GoalsAdminScope, path = ""): string {
+  const url = `${GOALS_API}${path}`;
+  if (scope !== "company") return url;
+  return `${url}${url.includes("?") ? "&" : "?"}escopo=empresa`;
+}
+
+export function useGoalsApi(): (path?: string) => string {
+  const scope = useContext(GoalsScopeContext);
+  return useCallback((path = "") => goalsApiUrl(scope, path), [scope]);
+}
+
+/** "deste espaço" ou "da empresa" — para os textos que nomeiam o escopo. */
+export function useGoalsScopeLabel(): string {
+  return useContext(GoalsScopeContext) === "company"
+    ? "da empresa"
+    : "deste espaço";
+}
 
 export const STALE_MESSAGE =
   "Esta meta foi alterada em outra sessão. Atualize os dados antes de tentar novamente.";
@@ -133,6 +167,8 @@ export function GoalCreateDialog({
   /** Início operacional do espaço no ano selecionado (D11). */
   activeFromMonth?: number;
 }) {
+  const api = useGoalsApi();
+  const scopeLabel = useGoalsScopeLabel();
   const ids = useId();
   const [year, setYear] = useState(initialYear);
   const options = metrics.filter((m) => !usedMetrics(year).has(m.metric));
@@ -162,7 +198,7 @@ export function GoalCreateDialog({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(GOALS_API, {
+      const res = await fetch(api(""), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -275,7 +311,7 @@ export function GoalCreateDialog({
             </>
           ) : (
             <p className="text-xs text-navy-100/60">
-              Todas as métricas deste espaço já têm meta em {year}.
+              Todas as métricas {scopeLabel} já têm meta em {year}.
             </p>
           )}
           <ErrorText id={`${ids}-error`} message={error} />
@@ -310,6 +346,7 @@ export function GoalEditDialog({
   /** Outra sessão mudou a meta: a lista precisa ser recarregada. */
   onStale: () => void;
 }) {
+  const api = useGoalsApi();
   const ids = useId();
   const [fresh, setFresh] = useState<GoalWithMonthsDTO | null>(null);
   const [raw, setRaw] = useState("");
@@ -323,13 +360,13 @@ export function GoalEditDialog({
     setRaw(inputFromValue(goal.unit, goal.annualTarget));
     setReason("");
     setError(null);
-    fetch(`${GOALS_API}/${goal.id}`)
+    fetch(api(`/${goal.id}`))
       .then((r) => (r.ok ? r.json() : null))
       .then((body: { goal?: GoalWithMonthsDTO } | null) => {
         if (body?.goal) setFresh(body.goal);
       })
       .catch(() => {});
-  }, [goal]);
+  }, [api, goal]);
 
   if (!goal) return null;
   const version = fresh?.version ?? goal.version;
@@ -345,7 +382,7 @@ export function GoalEditDialog({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`${GOALS_API}/${goal.id}`, {
+      const res = await fetch(api(`/${goal.id}`), {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -362,7 +399,7 @@ export function GoalEditDialog({
       if (res.status === 409) {
         // 409 é conflito de versão OU recusa de regra (ex.: abaixo dos meses
         // encerrados). Relê a meta: se a versão mudou, foi outra sessão.
-        const latest = await fetch(`${GOALS_API}/${goal.id}`)
+        const latest = await fetch(api(`/${goal.id}`))
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null);
         const latestGoal = (latest as { goal?: GoalWithMonthsDTO } | null)
@@ -462,6 +499,7 @@ export function GoalHistoryDialog({
   timeZone: string;
   onClose: () => void;
 }) {
+  const api = useGoalsApi();
   const [revisions, setRevisions] = useState<GoalRevisionDTO[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -469,14 +507,14 @@ export function GoalHistoryDialog({
     if (!goal) return;
     setRevisions(null);
     setError(null);
-    fetch(`${GOALS_API}/${goal.id}/historico`)
+    fetch(api(`/${goal.id}/historico`))
       .then(async (r) => {
         if (!r.ok) throw new Error(await errorOf(r, "Histórico indisponível."));
         return r.json() as Promise<{ revisions: GoalRevisionDTO[] }>;
       })
       .then((body) => setRevisions(body.revisions))
       .catch((e: Error) => setError(e.message));
-  }, [goal]);
+  }, [api, goal]);
 
   if (!goal) return null;
   return (
@@ -553,6 +591,7 @@ export function GoalArchiveDialog({
   onArchived: () => void;
   onStale: () => void;
 }) {
+  const api = useGoalsApi();
   const ids = useId();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -569,7 +608,7 @@ export function GoalArchiveDialog({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`${GOALS_API}/${goal.id}/arquivar`, {
+      const res = await fetch(api(`/${goal.id}/arquivar`), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

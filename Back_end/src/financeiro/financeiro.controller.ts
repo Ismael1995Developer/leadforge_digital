@@ -42,12 +42,20 @@ import {
   financeScope,
   canDeleteInvoice,
   assertCanDeleteInvoice,
+  canViewConsolidatedFinance,
+  requireConsolidatedFinance,
 } from "@backend/lib/financeiro/authz";
 import {
+  getConsolidatedFinance,
+  getConsolidatedGoals,
+} from "@backend/lib/financeiro/consolidated";
+import {
+  consolidatedQuerySchema,
   createInvoiceSchema,
   payInvoiceSchema,
   updateInvoiceSchema,
 } from "@backend/lib/financeiro/validation";
+import { COMPANY_HUB_SPACE } from "@backend/lib/spaces/config";
 import { sendChargeEmail, getOrCreateChargeLink } from "@backend/lib/cobranca";
 import type { InvoiceType, InvoiceStatus } from "@backend/lib/financeiro/types";
 import {
@@ -103,15 +111,50 @@ export class FinanceiroController {
     const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : undefined;
 
     const escopo = financeScope(access);
-    const [invoices, stats] = await Promise.all([
+    const [invoices, stats, canViewConsolidated] = await Promise.all([
       listInvoices({ q, type, status, category, overdueOnly }, escopo),
       getFinanceStats({ category, month, year }, escopo),
+      // Atalho para a visão da empresa: só no espaço hub e só para quem a
+      // pode ver. Esconder o atalho não protege — o guard da rota protege.
+      access.space.id === COMPANY_HUB_SPACE
+        ? canViewConsolidatedFinance()
+        : Promise.resolve(false),
     ]);
     return {
       invoices,
       stats,
       canDelete: canDeleteInvoice(access),
+      canViewConsolidated,
     };
+  }
+
+  /**
+   * GET /api/painel/financeiro/consolidado — totais da empresa somando os
+   * espaços consolidados, por espaço e no total, com o período anterior.
+   * Só dono/Master ou agente com `CONSOLIDATED` (Feature-005).
+   */
+  @Get("consolidado")
+  async consolidado(@Query() query: Query_) {
+    const access = await requireConsolidatedFinance();
+    const input = consolidatedQuerySchema.parse(query);
+    return getConsolidatedFinance(
+      { tenantId: access.tenantId, canSeeSensitive: access.canSeeSensitive },
+      {
+        period: { year: input.year, month: input.month },
+        spaces: input.spaces,
+      },
+    );
+  }
+
+  /**
+   * GET /api/painel/financeiro/consolidado/metas — a meta da empresa
+   * (receita recebida somada dos espaços): o mês corrente e a evolução do
+   * ano. Mesmo guard da consolidação.
+   */
+  @Get("consolidado/metas")
+  async consolidadoMetas() {
+    const access = await requireConsolidatedFinance();
+    return getConsolidatedGoals({ tenantId: access.tenantId });
   }
 
   @Post()

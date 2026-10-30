@@ -13,11 +13,13 @@ import {
   HttpCode,
   Param,
   Post,
+  Res,
   StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { UnauthorizedError } from "@backend/lib/api-errors";
 import { getRequestPrincipal } from "@backend/lib/auth/request-principal";
@@ -29,6 +31,7 @@ import {
   getOnboardingDocumentForDownload,
 } from "@backend/lib/onboarding/repository";
 import { createOnboardingSchema } from "@backend/lib/onboarding/validation";
+import { documentDownloadHeaders } from "@backend/lib/tickets/attachment-serving";
 import { readUpload } from "@backend/lib/uploads/storage";
 
 type ArquivoUpload = {
@@ -62,18 +65,19 @@ export class OnboardingController {
   }
 
   @Get("documentos/:docId/download")
-  async baixarDocumento(@Param("docId") docId: string) {
+  async baixarDocumento(
+    @Param("docId") docId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     await this.usuarioAutenticado();
     const found = await getOnboardingDocumentForDownload(docId);
     if (!found) throw new NotFoundError("Documento não encontrado");
     const buf = await readUpload(found.doc.filePath);
-    // SEC-008: o `mimeType` gravado é o que o navegador declarou no upload;
-    // servido `inline`, um HTML viraria página na origem do painel.
-    return new StreamableFile(buf, {
-      type: "application/octet-stream",
-      disposition: `attachment; filename="${encodeURIComponent(found.doc.fileName)}"`,
-      length: buf.length,
-    });
+    // SEC-008: tipo e `inline` decididos pelos bytes, nunca pelo `mimeType`
+    // que o navegador declarou no upload. A Nest não sobrescreve cabeçalho
+    // já definido ao servir o `StreamableFile`.
+    res.set(documentDownloadHeaders(found.doc.fileName, buf));
+    return new StreamableFile(new Uint8Array(buf));
   }
 
   @Post(":id/documentos")

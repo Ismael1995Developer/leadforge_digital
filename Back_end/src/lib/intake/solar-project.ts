@@ -15,6 +15,11 @@ import { prisma } from "@backend/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { saveUpload } from "@backend/lib/uploads/storage";
 import {
+  intakeFileExtension,
+  isAcceptedIntakeDocument,
+  readIntakeFileHead,
+} from "./intake-files";
+import {
   CONCESSIONARIAS,
   getServiceType,
   getFlowBoardStages,
@@ -207,6 +212,15 @@ export async function createSolarProjectIntake(
   for (const f of files) {
     if (!(f.file instanceof File) || f.file.size === 0) continue;
     try {
+      // SEC-008: só PDF/imagem confirmados pelos bytes. O recusado é pulado
+      // (a solicitação segue) e o log leva só o campo e a extensão.
+      const head = await readIntakeFileHead(f.file);
+      if (!isAcceptedIntakeDocument(f.file.name, head)) {
+        console.warn(
+          `[intake-solar] Anexo ${f.kind} recusado: tipo "${intakeFileExtension(f.file.name)}" não aceito.`,
+        );
+        continue;
+      }
       const saved = await saveUpload(f.file, `projetos/${project.id}`);
       await prisma.projectDocument.create({
         data: {

@@ -20,12 +20,14 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   StreamableFile,
   UnsupportedMediaTypeException,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { UnauthorizedError } from "@backend/lib/api-errors";
 import { getRequestPrincipal } from "@backend/lib/auth/request-principal";
@@ -67,6 +69,7 @@ import {
   moveProjectSchema,
   updateProjectSchema,
 } from "@backend/lib/projetos/validation";
+import { documentDownloadHeaders } from "@backend/lib/tickets/attachment-serving";
 import { readUpload } from "@backend/lib/uploads/storage";
 
 type ArquivoUpload = {
@@ -213,7 +216,10 @@ export class ProjetosController {
   // ── Anexos por documentoId (estático: antes de `:id`) ──────────────
 
   @Get("documentos/:docId/download")
-  async baixarAnexo(@Param("docId") docId: string) {
+  async baixarAnexo(
+    @Param("docId") docId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     await this.usuarioAutenticado();
     const found = await getProjectDocumentForDownload(docId);
     if (!found?.doc.filePath) {
@@ -221,13 +227,11 @@ export class ProjetosController {
     }
     const buf = await readUpload(found.doc.filePath);
     const fileName = found.doc.fileName || "arquivo";
-    // SEC-008: o `mimeType` gravado é o que o navegador declarou no upload;
-    // servido `inline`, um HTML viraria página na origem do painel.
-    return new StreamableFile(buf, {
-      type: "application/octet-stream",
-      disposition: `attachment; filename="${encodeURIComponent(fileName)}"`,
-      length: buf.length,
-    });
+    // SEC-008: tipo e `inline` decididos pelos bytes, nunca pelo `mimeType`
+    // que o navegador declarou no upload. A Nest não sobrescreve cabeçalho
+    // já definido ao servir o `StreamableFile`.
+    res.set(documentDownloadHeaders(fileName, buf));
+    return new StreamableFile(new Uint8Array(buf));
   }
 
   @Delete("documentos/:docId")

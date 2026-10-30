@@ -133,4 +133,6 @@ não houver) e SEC-009 (testar de fora se a porta 4003 da origem responde).
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-10-30 | 006.1 | Contenção e registro SEC-008 a SEC-011 | — | Teste falhou antes e passou depois; `make check` verde (1072 s); sem commit |
-| 2026-10-30 | 006.3 | Compose de dev em `127.0.0.1` e senha via `POSTGRES_DEV_PASSWORD` | — | Pronta em `fix/feature-006-compose-dev-local` (stash, sem commit); falta o dono trocar a senha e recriar o container |
+| 2026-10-30 | 006.2 | `documentDownloadHeaders` nos downloads de projetos e onboarding; intake solar só com PDF/imagem confirmados (`lib/intake/intake-files.ts`) | — | Desvio: PDF `inline` vai sem CSP (o `sandbox` bloqueia o visualizador do Chrome/Edge), protegido por `nosniff` + `application/pdf`. Tickets também descartava `nosniff`/CSP no controller; aqui os cabeçalhos são aplicados por inteiro. Conferência do "Ver" no navegador pendente com o dono |
+| 2026-10-30 | Decisões | SEC-010: risco aceito (ambiente local), a 006.3 não segue. SEC-011: há backup na VPS; não ativar rotina de backup (2.1 e 2.2 saem da Fase 2). SEC-009: `curl` da origem pendente com o dono | — | Decisões do dono |
+| 2026-10-30 | 006.3 | Compose de dev em `127.0.0.1` e senha via `POSTGRES_DEV_PASSWORD` | — | Pronta no stash `feature-006.3-compose-dev-local`, sem commit; **não segue** (risco aceito pelo dono) |

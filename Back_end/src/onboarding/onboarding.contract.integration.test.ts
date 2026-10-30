@@ -215,5 +215,6 @@ describe("Nest onboarding — contrato com o Next", () => {
     expect(dlHtml.headers["content-type"]).toMatch(
       /^application\/octet-stream/,
     );
+    expect(dlHtml.headers["x-content-type-options"]).toBe("nosniff");
   });
 });

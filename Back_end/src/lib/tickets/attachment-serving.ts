@@ -21,7 +21,18 @@
  *
  * O caminho físico (`filePath`) NUNCA sai daqui. A rota recebe um id de
  * anexo; o disco é detalhe interno.
+ *
+ * Documentos do painel (Projetos, Onboarding) usam `documentDownloadHeaders`:
+ * as mesmas regras, com uma exceção pedida pelo dono — PDF cujos bytes
+ * confirmam o formato também abre na aba, porque o "Ver" desses documentos é
+ * o uso principal (conta de luz, RG, contrato).
  */
+
+import {
+  isVerifiedRasterImage,
+  SIGNATURE_HEAD_BYTES,
+  verifySignature,
+} from "./file-signature";
 
 /** Extensão → tipo que NÓS declaramos. Espelha a allowlist de `attachments.ts`. */
 const TYPE_BY_EXTENSION: Record<string, string> = {
@@ -86,6 +97,13 @@ export function contentDisposition(
   const tipo = safeContentType(fileName);
   const modo =
     INLINE_SAFE.has(tipo) && verifiedRaster ? "inline" : "attachment";
+  return dispositionHeader(modo, fileName);
+}
+
+function dispositionHeader(
+  modo: "inline" | "attachment",
+  fileName: string,
+): string {
   // `filename*` (RFC 5987) preserva acento; `filename` simples é o fallback
   // de cliente antigo. As aspas são escapadas para o nome não poder fechar o
   // cabeçalho e injetar outro.
@@ -122,4 +140,37 @@ export function attachmentHeaders(
     // Evidência de ticket não fica em cache compartilhado.
     "Cache-Control": "private, no-store",
   };
+}
+
+/**
+ * Cabeçalhos de download de documento do painel (Projetos, Onboarding).
+ *
+ * Recebe o conteúdo e confere os bytes aqui mesmo, para nenhuma rota abrir
+ * na aba algo que só o nome diz ser PDF ou imagem. Abre (`inline`): imagem
+ * raster confirmada e PDF confirmado. Todo o resto desce como `attachment`,
+ * com o tipo da extensão — o `mimeType` gravado no upload nunca é usado.
+ *
+ * O PDF vai sem a CSP: o `sandbox` faz o Chrome/Edge recusar o visualizador.
+ * Continua protegido pelo `nosniff` + `application/pdf` (o navegador não o
+ * trata como HTML), e o visualizador de PDF não roda na nossa origem.
+ */
+export function documentDownloadHeaders(
+  fileName: string,
+  content: Uint8Array,
+): Record<string, string> {
+  const head = content.subarray(0, SIGNATURE_HEAD_BYTES);
+  const raster = isVerifiedRasterImage(fileName, head);
+  const headers = attachmentHeaders(fileName, content.length, raster);
+
+  const pdf =
+    safeContentType(fileName) === "application/pdf" &&
+    verifySignature(fileName, head).ok;
+  if (!pdf) return headers;
+
+  const pdfHeaders: Record<string, string> = {
+    ...headers,
+    "Content-Disposition": dispositionHeader("inline", fileName),
+  };
+  delete pdfHeaders["Content-Security-Policy"];
+  return pdfHeaders;
 }

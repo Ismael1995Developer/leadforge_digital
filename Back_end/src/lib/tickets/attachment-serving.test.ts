@@ -8,6 +8,7 @@ import {
   attachmentHeaders,
   canPreview,
   contentDisposition,
+  documentDownloadHeaders,
   safeContentType,
 } from "./attachment-serving";
 
@@ -108,5 +109,61 @@ describe("attachmentHeaders", () => {
     const tudo = JSON.stringify(h);
     expect(tudo).not.toContain("uploads");
     expect(tudo).not.toContain("/tickets/");
+  });
+});
+
+describe("documentDownloadHeaders — documentos do painel (SEC-008)", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0,
+  ]);
+  const PDF = bytes("%PDF-1.7\n%conteudo");
+  const HTML = bytes("<html><script>alert(1)</script></html>");
+
+  it("HTML desce como anexo genérico, qualquer que tenha sido o upload", () => {
+    const h = documentDownloadHeaders("x.html", HTML);
+    expect(h["Content-Disposition"]).toMatch(/^attachment;/);
+    expect(h["Content-Type"]).toBe("application/octet-stream");
+    expect(h["X-Content-Type-Options"]).toBe("nosniff");
+    expect(h["Content-Security-Policy"]).toContain("sandbox");
+  });
+
+  it("SVG desce como anexo — é XML com script", () => {
+    const h = documentDownloadHeaders("logo.svg", bytes("<svg></svg>"));
+    expect(h["Content-Disposition"]).toMatch(/^attachment;/);
+    expect(h["Content-Type"]).toBe("application/octet-stream");
+  });
+
+  it("PDF verdadeiro abre na aba, como PDF e sem a CSP de sandbox", () => {
+    const h = documentDownloadHeaders("conta-de-luz.pdf", PDF);
+    expect(h["Content-Disposition"]).toMatch(/^inline;/);
+    expect(h["Content-Type"]).toBe("application/pdf");
+    expect(h["X-Content-Type-Options"]).toBe("nosniff");
+    expect(h["Content-Security-Policy"]).toBeUndefined();
+    expect(h["Content-Length"]).toBe(String(PDF.length));
+  });
+
+  it("'.pdf' com conteúdo de HTML desce como anexo", () => {
+    const h = documentDownloadHeaders("falso.pdf", HTML);
+    expect(h["Content-Disposition"]).toMatch(/^attachment;/);
+    expect(h["Content-Security-Policy"]).toContain("sandbox");
+  });
+
+  it("imagem raster verdadeira abre na aba com a CSP de sandbox", () => {
+    const h = documentDownloadHeaders("rg.png", PNG);
+    expect(h["Content-Disposition"]).toMatch(/^inline;/);
+    expect(h["Content-Type"]).toBe("image/png");
+    expect(h["Content-Security-Policy"]).toContain("sandbox");
+  });
+
+  it("'.png' com conteúdo de HTML desce como anexo", () => {
+    const h = documentDownloadHeaders("falso.png", HTML);
+    expect(h["Content-Disposition"]).toMatch(/^attachment;/);
+  });
+
+  it("DOCX baixa (não abre), com o tipo da extensão", () => {
+    const h = documentDownloadHeaders("contrato.docx", bytes("PK\x03\x04..."));
+    expect(h["Content-Disposition"]).toMatch(/^attachment;/);
+    expect(h["Content-Type"]).toContain("wordprocessingml");
   });
 });

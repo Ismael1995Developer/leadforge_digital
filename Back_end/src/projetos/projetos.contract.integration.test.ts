@@ -216,9 +216,35 @@ describe("Nest projetos — contrato com o Next", () => {
     expect(dlHtml.headers["content-type"]).toMatch(
       /^application\/octet-stream/,
     );
+    expect(dlHtml.headers["x-content-type-options"]).toBe("nosniff");
     await request(http)
       .delete(
         `/api/painel/projetos/documentos/${html.body.document.id as string}`,
+      )
+      .set("Cookie", cookie)
+      .expect(200);
+
+    // PDF confirmado pelos bytes continua abrindo no "Ver".
+    const pdf = await request(http)
+      .post(`/api/painel/projetos/${id}/documentos`)
+      .set("Cookie", cookie)
+      .field("kind", "anexo")
+      .attach("file", Buffer.from("%PDF-1.7 conteudo"), {
+        filename: "conta.pdf",
+        contentType: "application/pdf",
+      })
+      .expect(201);
+    const dlPdf = await request(http)
+      .get(
+        `/api/painel/projetos/documentos/${pdf.body.document.id as string}/download`,
+      )
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(dlPdf.headers["content-disposition"]).toMatch(/^inline;/);
+    expect(dlPdf.headers["content-type"]).toMatch(/^application\/pdf/);
+    await request(http)
+      .delete(
+        `/api/painel/projetos/documentos/${pdf.body.document.id as string}`,
       )
       .set("Cookie", cookie)
       .expect(200);

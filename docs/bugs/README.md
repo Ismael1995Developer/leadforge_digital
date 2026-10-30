@@ -117,7 +117,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [003](Bug-003-checkout-erro-nao-critico-derruba-formulario.md) | Erro não crítico do Brick apagava o formulário (boleto) | S1 | Corrigido | #490 |
 | [004](Bug-004-painel-sem-dados-api-nest-inacessivel.md) | Painel sem dados: site em produção sem acesso ao NestJS (`api`) | S1 | Em análise | `fix/bug-004-painel-sem-dados-api-nest-inacessivel` |
 | [005](Bug-005-limite-corpo-api-nest.md) | API Nest recusa corpo JSON acima de 100 kb (sync do WhatsApp parado) | S2 | Corrigido no código | `fix/bug-005-limite-corpo-api` |
-| [006](Bug-006-fechamento-lista-404-nada-a-fechar.md) | Lista de fechamentos vazia (404 no Nest) e "Nada a fechar" sem motivo | S2 | Corrigido no código | `fix/fechamento-myfamily-nada-a-fechar` |
+| [006](Bug-006-fechamento-lista-404-nada-a-fechar.md) | Lista de fechamentos vazia (404 no Nest) e "Nada a fechar" sem motivo | S2 | Corrigido no código | #503 |
 
 ## Antes deste padrão
 

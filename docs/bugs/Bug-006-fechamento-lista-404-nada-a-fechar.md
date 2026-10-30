@@ -95,4 +95,4 @@ cancelamento grava `releasedAt` e o `sourceId` é cuid único; não mudou.
 
 | Data | O que aconteceu | PR |
 | ---- | --------------- | -- |
-| 2026-10-30 | Diagnosticado, reproduzido e corrigido | — |
+| 2026-10-30 | Diagnosticado, reproduzido e corrigido | #503 (draft) |

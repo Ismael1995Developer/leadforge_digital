@@ -28,7 +28,9 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "../app.module";
+import { configurarHttp } from "../http-config";
 
 const SEGREDO = "segredo-contrato-clientes-somente-local";
 const SPACE = "solar";
@@ -43,7 +45,11 @@ beforeAll(async () => {
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
-  app = modulo.createNestApplication({ logger: false });
+  const nest = modulo.createNestApplication<NestExpressApplication>({
+    logger: false,
+  });
+  configurarHttp(nest);
+  app = nest;
   await app.init();
 });
 
@@ -132,6 +138,16 @@ describe("Nest clientes — sem credencial: 401", () => {
 
   it.each(rotas)("%s %s", async (metodo, caminho) => {
     const r = await request(app.getHttpServer())[metodo](caminho);
+    expect(r.status).toBe(401);
+  });
+
+  // Bug-005: logo em data URI de ~200 kb batia no limite padrão de 100 kb e
+  // voltava 500 antes de chegar à rota. O 401 prova que o corpo foi lido.
+  it("PUT marca com logo de ~200 kb chega à rota (401, não 413/500)", async () => {
+    const logoData = `data:image/png;base64,${"A".repeat(200 * 1024)}`;
+    const r = await request(app.getHttpServer())
+      .put(`${BASE}/x/marca`)
+      .send({ logoData });
     expect(r.status).toBe(401);
   });
 });

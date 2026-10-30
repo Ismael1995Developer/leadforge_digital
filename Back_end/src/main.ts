@@ -8,13 +8,15 @@
 
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
+import { configurarHttp } from "./http-config";
 
 async function iniciar(): Promise<void> {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ["error", "warn"],
   });
-  app.getHttpAdapter().getInstance().disable("x-powered-by");
+  configurarHttp(app);
   // No container o node é o PID 1 (`entrypoint.api.sh`) e ignoraria o
   // SIGTERM do `docker stop`/Watchtower até o SIGKILL de 10 s.
   app.enableShutdownHooks();

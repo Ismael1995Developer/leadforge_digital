@@ -20,6 +20,8 @@ import { type INestApplication } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { configurarHttp } from "../http-config";
 import { HttpErrorFilter } from "../platform/http-error.filter";
 import { WebhooksModule } from "./webhooks.module";
 
@@ -30,7 +32,11 @@ beforeAll(async () => {
     imports: [WebhooksModule],
     providers: [{ provide: APP_FILTER, useClass: HttpErrorFilter }],
   }).compile();
-  app = modulo.createNestApplication({ logger: false });
+  const nest = modulo.createNestApplication<NestExpressApplication>({
+    logger: false,
+  });
+  configurarHttp(nest);
+  app = nest;
   await app.init();
 });
 
@@ -192,6 +198,43 @@ describe("Nest whatsapp-webhooks/wa-sync — smoke", () => {
         delete process.env.WPP_SYNC_WEBHOOK_SECRET;
       }
     }
+  });
+
+  // Bug-005: o gateway manda lotes de até 300 itens com miniatura em base64;
+  // no limite padrão do body-parser (100 kb) o lote voltava 413 para sempre.
+  // Sem `account` a rota responde 400 sem gravar nada — o 400 prova que o
+  // corpo grande foi lido.
+  it("lote grande do gateway (~300 kb) é lido, não recusado com 413", async () => {
+    const original = process.env.WPP_SYNC_WEBHOOK_SECRET;
+    process.env.WPP_SYNC_WEBHOOK_SECRET = "segredo-teste-sync";
+    try {
+      const thumbnail = `data:image/jpeg;base64,${"A".repeat(1000)}`;
+      const messages = Array.from({ length: 300 }, (_, i) => ({
+        id: `m${i}`,
+        thumbnail,
+      }));
+      const r = await request(app.getHttpServer())
+        .post("/api/whatsapp-webhooks/wa-sync")
+        .set("x-wpp-sync-secret", "segredo-teste-sync")
+        .send({ messages });
+      expect(r.status).toBe(400);
+    } finally {
+      if (original !== undefined) {
+        process.env.WPP_SYNC_WEBHOOK_SECRET = original;
+      } else {
+        delete process.env.WPP_SYNC_WEBHOOK_SECRET;
+      }
+    }
+  });
+
+  it("corpo acima do teto (10 mb) continua recusado com 413", async () => {
+    const r = await request(app.getHttpServer())
+      .post("/api/whatsapp-webhooks/wa-sync")
+      .set("content-type", "application/json")
+      .send(
+        JSON.stringify({ account: "test", pad: "A".repeat(11 * 1024 * 1024) }),
+      );
+    expect(r.status).toBe(413);
   });
 
   it("corpo sem account → 400", async () => {

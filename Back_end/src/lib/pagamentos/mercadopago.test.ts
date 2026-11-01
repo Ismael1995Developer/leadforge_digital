@@ -16,6 +16,21 @@ describe("mercadoPagoExternalReference", () => {
       "invoiceinv-123",
     );
   });
+
+  // Bug-007: `sitepkgcheckout:<clientId>:<sitePackageId>` normalizado tem 65
+  // caracteres e a Orders API aceita no máximo 64. Os ids ficam no fim.
+  it("nunca passa de 64 caracteres e preserva os ids do fim", () => {
+    const clientId = "cmhf3k2x10000abcd1234efgh";
+    const sitePackageId = "cmhf3k2x10001wxyz5678ijkl";
+    const ref = mercadoPagoExternalReference(
+      `sitepkgcheckout:${clientId}:${sitePackageId}`,
+    );
+    expect(ref).toHaveLength(64);
+    expect(ref?.endsWith(`${clientId}${sitePackageId}`)).toBe(true);
+    expect(
+      mercadoPagoExternalReference(`invoice:${clientId}`)?.length,
+    ).toBeLessThan(64);
+  });
 });
 
 describe("mercadoPagoOrderDescription", () => {
@@ -37,6 +52,17 @@ describe("mercadoPagoItemExternalCode", () => {
     expect(mercadoPagoItemExternalCode("invoice:inv-123")).toBe(
       "invoiceinv-123",
     );
+  });
+
+  // Bug-007: `invoice:<cuid>` normalizado tem 32 caracteres e a Orders API
+  // recusa a order inteira acima de 30 ("length must be <= 30, but got 32").
+  it("nunca passa de 30 caracteres; com id real fica só o id da fatura", () => {
+    const cuid = "cmhf3k2x10000abcd1234efgh";
+    expect(cuid).toHaveLength(25);
+    expect(mercadoPagoItemExternalCode(`invoice:${cuid}`)).toBe(cuid);
+    const token = crypto.randomUUID();
+    expect(mercadoPagoItemExternalCode(token).length).toBeLessThanOrEqual(30);
+    expect(mercadoPagoItemExternalCode("x".repeat(120))).toHaveLength(30);
   });
 
   it("sem referência, usa um código fixo (o campo nunca vai vazio)", () => {

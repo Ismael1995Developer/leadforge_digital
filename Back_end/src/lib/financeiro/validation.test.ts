@@ -3,6 +3,7 @@ import {
   createInvoiceSchema,
   payInvoiceSchema,
   updateInvoiceSchema,
+  variableExpenseBudgetsSchema,
 } from "./validation";
 
 describe("updateInvoiceSchema — cancelamento (contrato da Karine)", () => {
@@ -96,5 +97,49 @@ describe("pagamento nos schemas", () => {
       status: "CANCELLED",
     });
     expect(r.success).toBe(false);
+  });
+});
+
+describe("variableExpenseBudgetsSchema — orçamento de Gastos Variáveis", () => {
+  const base = { year: 2026, month: 11 };
+
+  it("aceita valor, texto mascarado pt-BR e nulo (sem orçamento)", () => {
+    const r = variableExpenseBudgetsSchema.parse({
+      ...base,
+      items: [
+        { category: "Gasolina", amount: 300 },
+        { category: "Lazer", amount: "1.234,50" },
+        { category: "Lanches", amount: null },
+        { category: "Alimentação", amount: "" },
+      ],
+    });
+    expect(r.items.map((i) => i.amount)).toEqual([300, 1234.5, null, null]);
+  });
+
+  it("recusa categoria fora das abas", () => {
+    expect(
+      variableExpenseBudgetsSchema.safeParse({
+        ...base,
+        items: [{ category: "Transporte", amount: 10 }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("recusa valor negativo, categoria repetida e mês inválido", () => {
+    const casos = [
+      { ...base, items: [{ category: "Gasolina", amount: -1 }] },
+      {
+        ...base,
+        items: [
+          { category: "Gasolina", amount: 1 },
+          { category: "Gasolina", amount: 2 },
+        ],
+      },
+      { year: 2026, month: 13, items: [{ category: "Gasolina", amount: 1 }] },
+      { ...base, items: [] },
+    ];
+    for (const c of casos) {
+      expect(variableExpenseBudgetsSchema.safeParse(c).success).toBe(false);
+    }
   });
 });

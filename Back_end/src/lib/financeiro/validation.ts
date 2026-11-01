@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { isFuturePaymentDate, paymentFieldsError } from "./payment";
 import { PAYMENT_METHODS } from "./types";
+import { VARIABLE_EXPENSE_CATEGORIES } from "./gastos-variaveis";
 
 const emptyToUndef = (v: unknown): unknown =>
   typeof v === "string" && v.trim() === "" ? undefined : v;
@@ -238,6 +239,57 @@ export const consolidatedQuerySchema = z.object({
         : undefined,
     ),
 });
+
+/**
+ * Mês de Gastos Variáveis (Feature-007): `GET gastos-variaveis` e
+ * `GET orcamentos`. Sem mês/ano, o chamador usa o mês atual.
+ */
+export const variableExpenseMonthSchema = z.object({
+  aba: optStr(40),
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+  month: z.coerce.number().int().min(1).max(12).optional(),
+});
+
+/** Teto de `FinanceBudget.amount` (Decimal(10, 2)). */
+const BUDGET_MAX = 99_999_999.99;
+
+/**
+ * `PUT orcamentos`: orçamento do mês por categoria das abas. `amount` nulo
+ * (ou vazio) = "sem orçamento a partir deste mês". Categoria fora das abas é
+ * recusada — a tabela só guarda orçamento de Gastos Variáveis.
+ */
+export const variableExpenseBudgetsSchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  month: z.number().int().min(1).max(12),
+  items: z
+    .array(
+      z.object({
+        category: z
+          .string()
+          .refine((c) => VARIABLE_EXPENSE_CATEGORIES.includes(c), {
+            error: "Categoria fora dos Gastos Variáveis",
+          }),
+        amount: z.preprocess(
+          (v) => (v === "" || v == null ? null : toMoney(v)),
+          z
+            .number()
+            .min(0, "O orçamento não pode ser negativo")
+            .max(BUDGET_MAX, "Orçamento acima do permitido")
+            .nullable(),
+        ),
+      }),
+    )
+    .min(1)
+    .max(VARIABLE_EXPENSE_CATEGORIES.length)
+    .refine(
+      (items) => new Set(items.map((i) => i.category)).size === items.length,
+      { error: "Categoria repetida" },
+    ),
+});
+
+export type VariableExpenseBudgetsInput = z.infer<
+  typeof variableExpenseBudgetsSchema
+>;
 
 export type InvoiceCreateInput = z.infer<typeof createInvoiceSchema>;
 export type InvoiceUpdateInput = z.infer<typeof updateInvoiceSchema>;

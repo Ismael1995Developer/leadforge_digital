@@ -60,6 +60,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [004](Feature-004-padronizacao-engenharia.md) | Padronização de engenharia (Skill, padrões, gates e CI) | docs + infra | Em execução (PR aberto, aguardando merge) | `feat/feature-004-padronizacao-engenharia` |
 | [005](Feature-005-consolidacao-financeira.md) | Consolidação financeira e meta da empresa | Back_end + Front_End + database | Implementada (sem commit) | `feat/feature-005-consolidacao-financeira` |
 | [006](Feature-006-seguranca-fase-1.md) | Segurança, Fase 1 da auditoria (downloads, intake, Postgres de dev) | Back_end + infra | Em execução | `fix/feature-006-contencao-download` |
+| [007](Feature-007-gastos-variaveis.md) | Gastos Variáveis no espaço Particular | Back_end + Front_End + database | Em execução | `feat/feature-007-gastos-variaveis` |
 
 ## Antes deste padrão
 

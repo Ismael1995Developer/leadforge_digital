@@ -29,6 +29,7 @@ import type {
 } from "./validation";
 import { systemFinanceTenantId } from "./tenant";
 import { applySensitiveScope, isSensitiveInvoice } from "./sensitive";
+import { dueDateRangeFilter } from "./stats";
 import {
   assertBillingRunInvoiceEditable,
   assertBillingRunInvoiceRemovable,
@@ -264,6 +265,10 @@ export async function listInvoices(
   }
   if (filters.q) {
     where.description = { contains: filters.q.trim(), mode: "insensitive" };
+  }
+  if (filters.month || filters.year) {
+    // AND, não espalhar: o filtro de atraso já ocupa `dueDate`.
+    where.AND = [await dueDateRangeFilter(where, filters.month, filters.year)];
   }
   const rows = await prisma.invoice.findMany({
     where: applySensitiveScope(where, scope.canSeeSensitive),

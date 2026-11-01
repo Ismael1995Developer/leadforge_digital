@@ -110,6 +110,10 @@ export interface InvoiceListFilters {
   status?: InvoiceStatus;
   category?: string;
   overdueOnly?: boolean;
+  /** Mês "01".."12" e ano "AAAA" do vencimento, como em `getFinanceStats`
+   *  (`dueDateRangeFilter`). Ausentes = todos os lançamentos. */
+  month?: string;
+  year?: string;
 }
 
 /**

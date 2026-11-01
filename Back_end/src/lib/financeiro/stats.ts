@@ -30,7 +30,7 @@ import {
 } from "./payment";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
 
-function monthRangeUTC(year: number, month: number) {
+export function monthRangeUTC(year: number, month: number) {
   return {
     gte: new Date(Date.UTC(year, month - 1, 1)),
     lt: new Date(Date.UTC(year, month, 1)),
@@ -52,7 +52,7 @@ function yearRangeUTC(year: number) {
  * ano que tiver lançamento no espaço (não dá pra fazer "mês de qualquer ano"
  * num único filtro de range, por isso o OR).
  */
-async function dueDateRangeFilter(
+export async function dueDateRangeFilter(
   base: Prisma.InvoiceWhereInput,
   month?: string,
   year?: string,

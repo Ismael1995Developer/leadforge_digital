@@ -5,7 +5,8 @@
  * Controller fino sobre `lib/financeiro/*`, `lib/cobranca`, `lib/vinculos`.
  * Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  *
- * Ordem das rotas: estáticas (`recorrentes`, `distribuicao-lucro`) ANTES de `:id`.
+ * Ordem das rotas: estáticas (`recorrentes`, `distribuicao-lucro`,
+ * `gastos-variaveis`, `orcamentos`) ANTES de `:id`.
  */
 
 import {
@@ -17,6 +18,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { z } from "zod";
@@ -39,6 +41,7 @@ import {
 } from "@backend/lib/financeiro/repository";
 import {
   requireFinance,
+  type FinanceAccess,
   financeScope,
   canDeleteInvoice,
   assertCanDeleteInvoice,
@@ -54,7 +57,18 @@ import {
   createInvoiceSchema,
   payInvoiceSchema,
   updateInvoiceSchema,
+  variableExpenseBudgetsSchema,
+  variableExpenseMonthSchema,
 } from "@backend/lib/financeiro/validation";
+import {
+  VARIABLE_EXPENSE_TABS,
+  findVariableExpenseTab,
+} from "@backend/lib/financeiro/gastos-variaveis";
+import {
+  getVariableExpenseBudgets,
+  getVariableExpenseTabs,
+  setVariableExpenseBudgets,
+} from "@backend/lib/financeiro/orcamentos";
 import { COMPANY_HUB_SPACE } from "@backend/lib/spaces/config";
 import { sendChargeEmail, getOrCreateChargeLink } from "@backend/lib/cobranca";
 import type { InvoiceType, InvoiceStatus } from "@backend/lib/financeiro/types";
@@ -82,6 +96,24 @@ function prevMonth(): { year: number; month: number } {
   const now = new Date();
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
+}
+
+/** Gastos Variáveis só existe no espaço que o liga; nos outros a rota some. */
+function exigirGastosVariaveis(access: FinanceAccess) {
+  if (!access.space.showVariableExpenses) {
+    throw new NotFoundError("Gastos Variáveis não existe neste espaço.");
+  }
+}
+
+/** Mês pedido ou o atual (componentes LOCAIS — servidor em America/Sao_Paulo). */
+function mesGastos(query: Query_) {
+  const input = variableExpenseMonthSchema.parse(query);
+  const hoje = new Date();
+  return {
+    aba: input.aba,
+    year: input.year ?? hoje.getFullYear(),
+    month: input.month ?? hoje.getMonth() + 1,
+  };
 }
 
 @Controller("api/painel/financeiro")
@@ -229,6 +261,75 @@ export class FinanceiroController {
 
     const created = await generatePartnerPayouts(space, payoutBase, tenantId);
     return { created, base };
+  }
+
+  // ── Gastos Variáveis (Feature-007) ─────────────────────────────────
+  // Só leitura e orçamento: criar, editar, pagar e excluir o gasto seguem
+  // nas rotas de lançamento — é o mesmo `Invoice` do Financeiro.
+
+  /**
+   * GET /api/painel/financeiro/gastos-variaveis?aba=&month=&year= — resumo
+   * das 5 abas no mês e os lançamentos da aba pedida (sem cancelados).
+   */
+  @Get("gastos-variaveis")
+  async gastosVariaveis(@Query() query: Query_) {
+    const access = await requireFinance("read");
+    exigirGastosVariaveis(access);
+    const { aba, year, month } = mesGastos(query);
+    const tab = findVariableExpenseTab(aba) ?? VARIABLE_EXPENSE_TABS[0];
+    const escopo = financeScope(access);
+
+    const [tabs, invoices] = await Promise.all([
+      getVariableExpenseTabs(year, month, {
+        ...escopo,
+        space: access.space.id,
+      }),
+      listInvoices(
+        {
+          type: "PAYABLE",
+          category: tab.category,
+          month: String(month).padStart(2, "0"),
+          year: String(year),
+        },
+        escopo,
+      ),
+    ]);
+    return {
+      year,
+      month,
+      aba: tab.slug,
+      tabs,
+      invoices: invoices.filter((i) => i.status !== "CANCELLED"),
+      canDelete: canDeleteInvoice(access),
+    };
+  }
+
+  /** GET /api/painel/financeiro/orcamentos?month=&year= — orçamento efetivo
+   *  de cada aba no mês, com a origem (herdado de outro mês ou não). */
+  @Get("orcamentos")
+  async lerOrcamentos(@Query() query: Query_) {
+    const access = await requireFinance("read");
+    exigirGastosVariaveis(access);
+    const { year, month } = mesGastos(query);
+    const budgets = await getVariableExpenseBudgets(year, month, {
+      tenantId: access.tenantId,
+      space: access.space.id,
+    });
+    return { year, month, budgets };
+  }
+
+  /** PUT /api/painel/financeiro/orcamentos — grava o orçamento do mês. */
+  @Put("orcamentos")
+  async gravarOrcamentos(@Body() body: unknown) {
+    const access = await requireFinance("write");
+    exigirGastosVariaveis(access);
+    const input = variableExpenseBudgetsSchema.parse(body);
+    const budgets = await setVariableExpenseBudgets(
+      input,
+      { tenantId: access.tenantId, space: access.space.id },
+      { id: access.user.id, name: access.user.name },
+    );
+    return { year: input.year, month: input.month, budgets };
   }
 
   // ── Lançamento por :id ─────────────────────────────────────────────

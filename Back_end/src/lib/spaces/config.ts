@@ -178,6 +178,12 @@ export interface SpaceConfig {
   /** Exibe o cadastro de Cartões de Crédito e o vínculo de cartão nas
    *  Ferramentas/Assinaturas (espaço Particular). */
   showCreditCards?: boolean;
+  /** Exibe Gastos Variáveis (Feature-007): abas por categoria com orçamento
+   *  do mês sobre os lançamentos do Financeiro. Módulo de finanças pessoais,
+   *  só do Particular por decisão do dono — fora da matriz dos espaços
+   *  operacionais (`module-availability.test.ts`). As categorias das abas
+   *  (`VARIABLE_EXPENSE_TABS`) precisam existir em `categories`. */
+  showVariableExpenses?: boolean;
   /** Exibe o módulo Prospecção (busca de empresas via Google Maps, com
    *  importação manual pro CRM). Só faz sentido em espaço com `showCrm`. */
   showProspecting?: boolean;
@@ -445,6 +451,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showAutomations: false,
     showFiles: true,
     showCreditCards: true,
+    showVariableExpenses: true,
     categories: [
       "Moradia",
       "Alimentação",
@@ -464,6 +471,9 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       "Religião",
       "Investimentos",
       "Fundo de Reserva",
+      "Gasolina",
+      "Lanches",
+      "Marketplace / Compras",
       "Outros",
     ],
     segments: [],

@@ -142,6 +142,27 @@ model FinanceAccessGrant {
   @@index([tenantId, userId, space])
 }
 
+/// Orçamento mensal de uma categoria de Gastos Variáveis (Feature-007). Só
+/// configuração: o gasto continua sendo o `Invoice` de saída da categoria.
+/// Mês sem linha herda a última linha anterior da mesma categoria; `amount`
+/// nulo interrompe a herança ("sem orçamento a partir deste mês"). Soft-FK em
+/// `updatedById`. Ver Back_end/src/lib/financeiro/orcamentos.ts.
+model FinanceBudget {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("leadforge")
+  space       String
+  year        Int
+  month       Int // 1..12
+  category    String
+  amount      Decimal? @db.Decimal(10, 2)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, space, year, month, category])
+  @@index([tenantId, space, category])
+}
+
 // ---------- SAAS / MULTI-TENANT ----------
 // Tenant é a fronteira de isolamento dos dados. O tenant legado é criado pela
 // migration da Fase 1 e os usuários atuais recebem membership nele.

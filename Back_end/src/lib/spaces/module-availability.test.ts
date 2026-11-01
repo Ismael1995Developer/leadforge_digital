@@ -69,6 +69,11 @@ describe("Space Pessoal é a exceção — não ganha módulo por simetria", () 
     expect(p.showFinance).toBe(true);
     expect(p.showCreditCards).toBe(true);
   });
+
+  it("Gastos Variáveis é módulo só do Pessoal (decisão do dono, Feature-007)", () => {
+    const comGastos = SPACE_IDS.filter((s) => getSpace(s).showVariableExpenses);
+    expect(comGastos).toEqual([PESSOAL]);
+  });
 });
 
 describe("Tickets — mesmo tenant, isolamento por Space", () => {

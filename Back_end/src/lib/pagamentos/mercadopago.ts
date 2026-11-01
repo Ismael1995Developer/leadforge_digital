@@ -224,11 +224,16 @@ export function parsePhone(
 // isso permite recuperar essa referência de volta em qualquer order.get(),
 // sem precisar de banco (é como o Ultratech, sem Prisma, sabe a qual projeto
 // um webhook pertence). Cai pra um id opaco quando não há referência.
+// Máximo de 64 caracteres na Orders API (Bug-007): `sitepkgcheckout:` + dois
+// cuid dá 65. O corte é no começo, porque os ids ficam no fim. A baixa da
+// fatura compara com esta mesma função, então o envio e a conferência batem.
+const MP_EXTERNAL_REFERENCE_MAX = 64;
+
 export function mercadoPagoExternalReference(
   reference?: string,
 ): string | null {
   const sanitized = reference?.replace(/[^A-Za-z0-9_-]/g, "");
-  return sanitized || null;
+  return sanitized ? sanitized.slice(-MP_EXTERNAL_REFERENCE_MAX) : null;
 }
 
 /**
@@ -244,9 +249,18 @@ export function mercadoPagoOrderDescription(description?: string): string {
  * `items[].external_code` (o antigo `items[].id` da API de Pagamentos): código
  * do item no nosso sistema, item "Código do item" da Qualidade da integração.
  * Reaproveita a referência normalizada (ex.: `invoice:abc` → `invoiceabc`).
+ * A Orders API recusa a order inteira acima de 30 caracteres (Bug-007):
+ * `invoice:<cuid>` dá 32, então, quando não cabe, fica só o id depois do
+ * último `:` (a fatura), e o que ainda passar é cortado.
  */
+const MP_ITEM_EXTERNAL_CODE_MAX = 30;
+
 export function mercadoPagoItemExternalCode(reference?: string): string {
-  return mercadoPagoExternalReference(reference) ?? "servico";
+  const full = mercadoPagoExternalReference(reference);
+  if (!full) return "servico";
+  if (full.length <= MP_ITEM_EXTERNAL_CODE_MAX) return full;
+  const id = mercadoPagoExternalReference(reference?.split(":").pop()) ?? full;
+  return id.slice(0, MP_ITEM_EXTERNAL_CODE_MAX);
 }
 
 function orderExternalReference(reference?: string): string {

@@ -42,6 +42,7 @@ import {
   startTimerSession,
   stopTimerSession,
   listActiveSessions,
+  ownTimerSessionSpace,
   runTimerAutoPauseSweep,
 } from "./repository";
 import { upsertSchedule } from "@backend/lib/usuarios/repository";
@@ -1328,5 +1329,72 @@ describe("proteção financeira do cronômetro — TaskTimeEntry nunca gera Invo
 
     await prisma.billableRate.deleteMany({ where: { id: billableRate.id } });
     await prisma.laborCostRate.deleteMany({ where: { id: laborRate.id } });
+  });
+});
+
+describe("trocar de espaço não esconde nem prende o próprio cronômetro", () => {
+  it("lista as minhas sessões de outro espaço permitido, com o espaço de cada uma", async () => {
+    const user = await createTestUser();
+    const colega = await createTestUser();
+    const minha = await createTestTask(OTHER_SPACE, "Minha tarefa no Solar");
+    const doColega = await createTestTask(OTHER_SPACE);
+    const daqui = await createTestTask(SPACE);
+    await startTimerSession(minha.id, user.id, "HUMAN", OTHER_SPACE);
+    await startTimerSession(doColega.id, colega.id, "HUMAN", OTHER_SPACE);
+    await startTimerSession(daqui.id, colega.id, "AI", SPACE);
+
+    const sessions = await listActiveSessions(SPACE, {
+      ownerUserId: user.id,
+      ownerSpaces: [SPACE, OTHER_SPACE],
+    });
+    const ids = sessions.map((s) => s.taskId);
+
+    expect(ids).toContain(minha.id);
+    expect(ids).toContain(daqui.id);
+    // Cronômetro de colega em outro espaço continua fora.
+    expect(ids).not.toContain(doColega.id);
+    expect(sessions.find((s) => s.taskId === minha.id)?.space).toBe(
+      OTHER_SPACE,
+    );
+    expect(sessions.find((s) => s.taskId === daqui.id)?.space).toBe(SPACE);
+  });
+
+  it("não lista sessão minha de espaço que não está mais liberado", async () => {
+    const user = await createTestUser();
+    const task = await createTestTask(OTHER_SPACE);
+    await startTimerSession(task.id, user.id, "HUMAN", OTHER_SPACE);
+
+    const sessions = await listActiveSessions(SPACE, {
+      ownerUserId: user.id,
+      ownerSpaces: [SPACE],
+    });
+    expect(sessions.map((s) => s.taskId)).not.toContain(task.id);
+  });
+
+  it("acha o espaço da minha sessão para parar de outro espaço; nunca a de colega", async () => {
+    const user = await createTestUser();
+    const colega = await createTestUser();
+    const minha = await createTestTask(OTHER_SPACE);
+    const doColega = await createTestTask(OTHER_SPACE);
+    await startTimerSession(minha.id, user.id, "HUMAN", OTHER_SPACE);
+    await startTimerSession(doColega.id, colega.id, "HUMAN", OTHER_SPACE);
+    const liberados: SpaceId[] = [SPACE, OTHER_SPACE];
+
+    expect(await ownTimerSessionSpace(minha.id, user.id, liberados)).toBe(
+      OTHER_SPACE,
+    );
+    expect(
+      await ownTimerSessionSpace(doColega.id, user.id, liberados),
+    ).toBeNull();
+    expect(await ownTimerSessionSpace(minha.id, user.id, [SPACE])).toBeNull();
+
+    await sleep(1100);
+    const stopped = await stopTimerSession(
+      minha.id,
+      user.id,
+      (await ownTimerSessionSpace(minha.id, user.id, liberados)) ?? SPACE,
+    );
+    expect(stopped.stopped).toBe(true);
+    expect(stopped.seconds).toBeGreaterThanOrEqual(1);
   });
 });

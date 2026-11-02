@@ -22,7 +22,7 @@ import { ForbiddenError, UnauthorizedError } from "@backend/lib/api-errors";
 import { requireAdmin } from "@backend/lib/auth-guard";
 import { getRequestPrincipal } from "@backend/lib/auth/request-principal";
 import { completeDealFollowUp } from "@backend/lib/comercial/follow-up";
-import { getActiveSpace } from "@backend/lib/spaces/server";
+import { getActiveSpace, getAllowedSpaceIds } from "@backend/lib/spaces/server";
 import { resolveTimerExecutor } from "@backend/lib/tarefas/executor";
 import { linkTaskToWorkItem } from "@backend/lib/tarefas/link";
 import {
@@ -33,6 +33,7 @@ import {
   getTask,
   listActiveSessions,
   moveTask,
+  ownTimerSessionSpace,
   softDeleteTask,
   startTimerSession,
   stopTimerSession,
@@ -126,8 +127,13 @@ export class TarefasController {
 
   @Get("timers/ativos")
   async timersAtivos() {
-    await this.usuarioAutenticado();
-    return { sessions: await listActiveSessions() };
+    const user = await this.usuarioAutenticado();
+    return {
+      sessions: await listActiveSessions(undefined, {
+        ownerUserId: user.id,
+        ownerSpaces: await getAllowedSpaceIds(),
+      }),
+    };
   }
 
   @Post(":id/timer/start")
@@ -147,7 +153,13 @@ export class TarefasController {
   @HttpCode(200)
   async timerStop(@Param("id") id: string) {
     const user = await this.usuarioAutenticado();
-    const result = await stopTimerSession(id, user.id);
+    // O próprio cronômetro pode estar em outro espaço (o dock lista os dois).
+    const space = await ownTimerSessionSpace(
+      id,
+      user.id,
+      await getAllowedSpaceIds(),
+    );
+    const result = await stopTimerSession(id, user.id, space ?? undefined);
     return { ok: true, ...result };
   }
 

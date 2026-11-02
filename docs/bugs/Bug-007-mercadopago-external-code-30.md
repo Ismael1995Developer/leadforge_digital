@@ -83,3 +83,4 @@ depois. As suítes de `lib/pagamentos`, `lib/cobranca`, `src/pagamentos`,
 | ---------- | --------------------------------------------------------------------------- | -- |
 | 2026-11-01 | Relato do dono com print; causa achada; teste e correção; registro aberto   |    |
 | 2026-11-01 | Dono aprova corrigir também o `external_reference` (pacote de site, 65 > 64) |    |
+| 2026-11-01 | Mergeado na `main` (`ed507ca2`); falta o deploy manual | #505 |

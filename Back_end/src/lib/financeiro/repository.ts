@@ -705,8 +705,8 @@ export async function postponeInvoice(
   // Adiar volta a fatura para PENDING — numa de fechamento cancelada, isso
   // a reativaria.
   assertBillingRunInvoiceEditable(existing, { status: "PENDING" });
-  // Série do ciclo de vida (4C.1): adiar zera `recurringSpawned` e geraria a
-  // próxima fatura duas vezes.
+  // Série do ciclo de vida (4C.1): o vencimento decide a posição da próxima
+  // fatura — adiar pularia ou repetiria competências.
   assertLifecycleSeriesPostponable(existing);
   // Mesmo motivo, para qualquer lançamento: cancelado não reabre.
   if (existing.status === "CANCELLED") {
@@ -717,7 +717,9 @@ export async function postponeInvoice(
     data: {
       dueDate: addOneMonth(new Date(existing.dueDate)),
       status: "PENDING",
-      recurringSpawned: false,
+      // `recurringSpawned` fica como está (Bug-008): numa série já
+      // materializada a sucessora existe, e zerar faria o cron recriar todas
+      // as seguintes. A cauda continua `false` e a série segue dela.
       // Adiar desfaz uma baixa ("não foi paga"), mas não apaga o que já foi
       // pago de um parcial: o saldo é que vai para o mês seguinte.
       ...(existing.partial

@@ -8,8 +8,8 @@
  * Edição comum não pode mexer na identidade da série, quebrar a sequência nem
  * duplicar a próxima ocorrência:
  *
- * - "Adiar" zera `recurringSpawned` e empurra o vencimento — a próxima fatura
- *   seria gerada de novo. Bloqueado nestas séries.
+ * - "Adiar" empurra o vencimento, que decide a posição da próxima fatura —
+ *   pularia ou repetiria competências. Bloqueado nestas séries.
  * - `recurring` e `recurrenceCadence` são a identidade (um ligaria o motor
  *   genérico, o outro mudaria o período). Bloqueados.
  * - O VENCIMENTO não se edita: o da fatura paga é a âncora de toda a série e o

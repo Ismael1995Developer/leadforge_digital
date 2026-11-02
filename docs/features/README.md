@@ -61,6 +61,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [005](Feature-005-consolidacao-financeira.md) | Consolidação financeira e meta da empresa | Back_end + Front_End + database | Implementada (sem commit) | `feat/feature-005-consolidacao-financeira` |
 | [006](Feature-006-seguranca-fase-1.md) | Segurança, Fase 1 da auditoria (downloads, intake, Postgres de dev) | Back_end + infra | Em execução | `fix/feature-006-contencao-download` |
 | [007](Feature-007-gastos-variaveis.md) | Gastos Variáveis no espaço Particular | Back_end + Front_End + database | Em execução | `feat/feature-007-gastos-variaveis` |
+| [008](Feature-008-planejamento-do-mes.md) | Farmácia, planejamento e sobra do mês no Financeiro Pessoal | Back_end + Front_End | Implementada (commit local, sem PR) | `feat/feature-008-planejamento-do-mes` |
 
 ## Antes deste padrão
 

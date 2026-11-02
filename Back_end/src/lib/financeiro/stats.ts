@@ -29,6 +29,10 @@ import {
   type PaymentTotals,
 } from "./payment";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
+import {
+  computeMonthPlanning,
+  variableBudgetRemaining,
+} from "./gastos-variaveis";
 
 export function monthRangeUTC(year: number, month: number) {
   return {
@@ -181,6 +185,7 @@ export async function getFinanceStats(
     emAtrasoCount,
     saldoCaixa,
     lucroAcumulado,
+    restante,
     ...porCategoria
   ] = await Promise.all([
     paymentTotals({ AND: [base, dateFilter, semSeparadas] }),
@@ -193,6 +198,7 @@ export async function getFinanceStats(
     prisma.invoice.count({ where: vencidos }),
     getCashBalance(space, tenantId),
     getDistributableProfit(space, tenantId),
+    variableBudgetRemainingFor(space, filters, scope),
     ...separadas.map((category) =>
       paymentTotals({ AND: [base, dateFilter, { category }] }),
     ),
@@ -208,6 +214,27 @@ export async function getFinanceStats(
     aReceber: porCategoria[i].RECEIVABLE.open,
     recebido: porCategoria[i].RECEIVABLE.paid,
   }));
+
+  const totalPago = roundCents(
+    categoriasSeparadas.reduce((s, c) => s + c.pago, geral.PAYABLE.paid),
+  );
+  // Espelho de `totalPago`: o que ainda falta pagar no período, somando as
+  // categorias separadas (Dívida e Investimentos) ao a pagar comum.
+  const totalAPagar = roundCents(
+    categoriasSeparadas.reduce((s, c) => s + c.aPagar, aPagarV),
+  );
+  const planejamento =
+    restante == null
+      ? null
+      : computeMonthPlanning({
+          totalPago,
+          totalAPagar,
+          receitas: categoriasSeparadas.reduce(
+            (s, c) => s + c.recebido + c.aReceber,
+            recebidoV + aReceberV,
+          ),
+          orcamentoRestante: restante,
+        });
 
   return {
     // Sinaliza que os números acima excluem remuneração — a tela rotula,
@@ -229,15 +256,43 @@ export async function getFinanceStats(
     lucroPeriodo: roundCents(recebidoV - operacional.PAYABLE.paid),
     lucroAcumulado: scope.canSeeSensitive ? lucroAcumulado : null,
     categoriasSeparadas,
-    totalPago: roundCents(
-      categoriasSeparadas.reduce((s, c) => s + c.pago, geral.PAYABLE.paid),
-    ),
-    // Espelho de `totalPago`: o que ainda falta pagar no período, somando as
-    // categorias separadas (Dívida e Investimentos) ao a pagar comum.
-    totalAPagar: roundCents(
-      categoriasSeparadas.reduce((s, c) => s + c.aPagar, aPagarV),
-    ),
+    totalPago,
+    // Com mês selecionado no espaço de Gastos Variáveis, o que resta dos
+    // orçamentos também "falta pagar" (Feature-008).
+    totalAPagar: planejamento?.faltaPagar ?? totalAPagar,
+    planejamentoMes: planejamento && {
+      orcamentoRestante: planejamento.orcamentoRestante,
+      planejado: planejamento.planejado,
+      receitas: planejamento.receitas,
+      sobra: planejamento.sobra,
+    },
   };
+}
+
+/**
+ * Restante dos orçamentos de Gastos Variáveis no mês do filtro (Feature-008).
+ * `null` fora do espaço com a seção ou sem mês e ano — aí nada muda. Com
+ * filtro de categoria, só a aba dela conta.
+ */
+async function variableBudgetRemainingFor(
+  space: SpaceId,
+  filters: { category?: string; month?: string; year?: string },
+  scope: FinanceScope,
+): Promise<number | null> {
+  if (!getSpace(space).showVariableExpenses) return null;
+  if (!filters.month || !filters.year) return null;
+  const year = Number(filters.year);
+  const month = Number(filters.month);
+  if (!Number.isInteger(year) || !Number.isInteger(month)) return null;
+  if (month < 1 || month > 12) return null;
+  // Import dinâmico: `./orcamentos` importa `monthRangeUTC` deste arquivo.
+  const { getVariableExpenseTabs } = await import("./orcamentos");
+  const tabs = await getVariableExpenseTabs(year, month, { ...scope, space });
+  return variableBudgetRemaining(
+    tabs
+      .filter((t) => !filters.category || t.category === filters.category)
+      .map((t) => t.summary),
+  );
 }
 
 /**

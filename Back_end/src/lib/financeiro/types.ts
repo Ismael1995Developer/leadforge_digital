@@ -135,6 +135,19 @@ export interface SeparateCategoryTotals {
   recebido: number;
 }
 
+/** Planejamento do mês do Financeiro Pessoal (Feature-008). */
+export interface MonthPlanning {
+  /** Soma do que resta dos orçamentos de Gastos Variáveis:
+   *  `max(orçamento − gasto, 0)` por aba com orçamento. */
+  orcamentoRestante: number;
+  /** Tudo o que sai no mês: total pago + falta pagar (já com o restante). */
+  planejado: number;
+  /** Tudo o que entra no mês: recebido + a receber, com as separadas. */
+  receitas: number;
+  /** `receitas − planejado`; negativo quando o mês fecha no vermelho. */
+  sobra: number;
+}
+
 export interface FinanceStats {
   /** `true` quando os números excluem remuneração — a tela precisa dizer
    *  isso ao usuário em vez de chamar de "total". Ver getFinanceStats. */
@@ -167,8 +180,12 @@ export interface FinanceStats {
   categoriasSeparadas: SeparateCategoryTotals[];
   /** Tudo o que foi pago no período, inclusive as categorias separadas. */
   totalPago: number;
-  /** Tudo o que falta pagar no período, inclusive as categorias separadas. */
+  /** Tudo o que falta pagar no período, inclusive as categorias separadas e,
+   *  com `planejamentoMes`, o restante dos orçamentos de Gastos Variáveis. */
   totalAPagar: number;
+  /** Só no espaço com Gastos Variáveis e com mês e ano no filtro; `null` nos
+   *  demais casos (a tela não mostra os cards). */
+  planejamentoMes: MonthPlanning | null;
 }
 
 /**

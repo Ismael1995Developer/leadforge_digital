@@ -157,7 +157,7 @@ describe("Gastos Variáveis — mesmo lançamento nas duas telas", () => {
     expect(gastos.status).toBe(200);
     expect(gastos.body.aba).toBe("gasolina");
     expect(gastos.body.space).toBe(SPACE);
-    expect(gastos.body.tabs).toHaveLength(5);
+    expect(gastos.body.tabs).toHaveLength(6);
     expect(gastos.body.invoices.map((i: { id: string }) => i.id)).toEqual([
       invoiceId,
     ]);

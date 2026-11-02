@@ -269,7 +269,7 @@ export class FinanceiroController {
 
   /**
    * GET /api/painel/financeiro/gastos-variaveis?aba=&month=&year= — resumo
-   * das 5 abas no mês e os lançamentos da aba pedida (sem cancelados).
+   * de todas as abas no mês e os lançamentos da aba pedida (sem cancelados).
    */
   @Get("gastos-variaveis")
   async gastosVariaveis(@Query() query: Query_) {

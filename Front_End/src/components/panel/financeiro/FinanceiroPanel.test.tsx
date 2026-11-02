@@ -39,6 +39,7 @@ function stats(over: Partial<FinanceStats> = {}): FinanceStats {
     ],
     totalPago: 800,
     totalAPagar: 1300,
+    planejamentoMes: null,
     ...over,
   };
 }
@@ -63,11 +64,11 @@ function respond(body: unknown, ok = true) {
   return Promise.resolve({ ok, json: async () => body });
 }
 
-function mockApi(canDelete: boolean) {
+function mockApi(canDelete: boolean, over: Partial<FinanceStats> = {}) {
   fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (init?.method === "DELETE") return respond({ ok: true });
     if (String(url).startsWith("/api/painel/financeiro?")) {
-      return respond({ invoices: [DIVIDA], stats: stats(), canDelete });
+      return respond({ invoices: [DIVIDA], stats: stats(over), canDelete });
     }
     return respond({});
   });
@@ -142,6 +143,56 @@ describe("FinanceiroPanel — Financeiro Pessoal", () => {
     expect(cartao).toContain("Inclui dívidas e investimentos");
     expect(screen.queryByText("Saldo previsto")).not.toBeInTheDocument();
     expect(screen.queryByText("Saldo de caixa")).not.toBeInTheDocument();
+  });
+
+  it("com planejamento do mês: Falta pagar cita os orçamentos e Planejamento e Saldo em caixa do mês vêm por último (Feature-008)", async () => {
+    mockApi(false, {
+      totalAPagar: 3586.68,
+      planejamentoMes: {
+        orcamentoRestante: 1636.68,
+        planejado: 4140,
+        receitas: 10500,
+        sobra: -60.5,
+      },
+    });
+    render(<FinanceiroPanel space={SPACES.particular} />);
+
+    await screen.findByText("Planejamento do mês");
+    const labels = Array.from(
+      document.querySelectorAll("p.text-xs.text-navy-100\\/50"),
+    ).map((p) => p.textContent);
+    expect(labels.slice(-3)).toEqual([
+      "Total pago no mês",
+      "Planejamento do mês",
+      "Saldo em caixa do mês",
+    ]);
+    const card = (label: string) =>
+      (
+        screen.getByText(label, { selector: "p" }).parentElement?.textContent ??
+        ""
+      ).replace(/\s/g, " ");
+    expect(card("Falta pagar no mês")).toContain("R$ 3.586,68");
+    expect(card("Falta pagar no mês")).toContain(
+      "Inclui dívidas, investimentos e o saldo dos orçamentos",
+    );
+    expect(card("Planejamento do mês")).toContain("R$ 4.140,00");
+    expect(card("Saldo em caixa do mês")).toContain("-R$ 60,50");
+    expect(card("Saldo em caixa do mês")).toContain(
+      "Receitas R$ 10.500,00 − planejamento",
+    );
+    // Valor negativo em vermelho.
+    expect(
+      screen.getByText("Saldo em caixa do mês", { selector: "p" }).parentElement
+        ?.innerHTML,
+    ).toContain("text-red-300");
+  });
+
+  it("sem planejamento (sem mês selecionado) não há os cards novos", async () => {
+    mockApi(false);
+    render(<FinanceiroPanel space={SPACES.particular} />);
+    await screen.findByText("Total pago no mês");
+    expect(screen.queryByText("Planejamento do mês")).not.toBeInTheDocument();
+    expect(screen.queryByText("Saldo em caixa do mês")).not.toBeInTheDocument();
   });
 
   it("espaço de empresa (sem Dívida/Investimentos) continua com Saldo previsto e Saldo de caixa", async () => {

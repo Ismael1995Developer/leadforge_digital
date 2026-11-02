@@ -34,6 +34,7 @@ const stats = (over: Partial<FinanceStats> = {}): FinanceStats => ({
   categoriasSeparadas: [],
   totalPago: 120.2,
   totalAPagar: 50,
+  planejamentoMes: null,
   ...over,
 });
 

@@ -2726,15 +2726,28 @@ export async function stopTimerSession(
  * o timer da própria sessão. Parar HUMAN de terceiros continua proibido em
  * `stopTimerSession`; AI/SYSTEM/MONITORING qualquer um do espaço já podia
  * (e pode) encerrar.
+ *
+ * `owner`: também traz as sessões DESTE usuário em outros espaços que ele
+ * ainda acessa. Trocar de espaço não para o cronômetro no servidor; sem isso
+ * ele sumia do dock e parecia desligado, sem como pausar de onde se estava.
  */
 export async function listActiveSessions(
   spaceOverride?: SpaceId,
+  owner?: { ownerUserId: string; ownerSpaces: SpaceId[] },
 ): Promise<ActiveTimerSessionDTO[]> {
   const space = spaceOverride ?? (await getActiveSpaceId());
   const tenantId = await getCurrentTenantId();
 
   const sessions = await prisma.taskActiveSession.findMany({
-    where: { tenantId, space },
+    where: owner
+      ? {
+          tenantId,
+          OR: [
+            { space },
+            { userId: owner.ownerUserId, space: { in: owner.ownerSpaces } },
+          ],
+        }
+      : { tenantId, space },
     include: { task: { select: { title: true, trackedSeconds: true } } },
     orderBy: { startedAt: "asc" },
   });
@@ -2756,7 +2769,26 @@ export async function listActiveSessions(
     baseSeconds: s.task.trackedSeconds,
     userId: s.userId,
     userName: nameById.get(s.userId) ?? "Usuário",
+    space: s.space as SpaceId,
   }));
+}
+
+/**
+ * Espaço da sessão ativa da tarefa quando ela é DESTE usuário e o espaço
+ * ainda está liberado para ele; senão `null` (Stop segue no espaço ativo).
+ * Permite pausar de qualquer espaço o próprio cronômetro listado pelo dock.
+ */
+export async function ownTimerSessionSpace(
+  taskId: string,
+  userId: string,
+  allowedSpaces: SpaceId[],
+): Promise<SpaceId | null> {
+  const tenantId = await getCurrentTenantId();
+  const session = await prisma.taskActiveSession.findFirst({
+    where: { taskId, tenantId, userId, space: { in: allowedSpaces } },
+    select: { space: true },
+  });
+  return (session?.space as SpaceId | undefined) ?? null;
 }
 
 interface AutoStopBoundary {

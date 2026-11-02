@@ -10,14 +10,18 @@ import {
 } from "lucide-react";
 import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
 import { fmtClock } from "@backend/lib/tarefas/time";
+import { SPACE_OPTIONS, type SpaceId } from "@backend/lib/spaces/config";
 import { EXECUTOR_META } from "./executors";
+
+const SPACE_NAME = new Map(SPACE_OPTIONS.map((o) => [o.id, o.name]));
 
 /**
  * Dock flutuante com TODOS os cronômetros do espaço — seu HUMAN, de colegas
- * e IA/sistema. HUMAN de terceiros só aparece (sem Stop); AI/SYSTEM você pode
- * encerrar. "Parar os meus" só afeta o que `canStop` permite.
+ * e IA/sistema — mais os seus que seguem rodando em outro espaço (marcados
+ * com o nome dele). HUMAN de terceiros só aparece (sem Stop); AI/SYSTEM você
+ * pode encerrar. "Parar os meus" só afeta o que `canStop` permite.
  */
-export function ActiveTimersDock() {
+export function ActiveTimersDock({ activeSpace }: { activeSpace: SpaceId }) {
   const { timers, stop, stopAll, offReason } = useTaskTimer();
   const [open, setOpen] = useState(true);
 
@@ -77,6 +81,9 @@ export function ActiveTimersDock() {
                       <p className="truncate text-[10px] text-navy-100/50">
                         {t.userName}
                         {t.executor !== "HUMAN" ? ` · ${m.label}` : ""}
+                        {t.space !== activeSpace
+                          ? ` · em ${SPACE_NAME.get(t.space) ?? t.space}`
+                          : ""}
                       </p>
                       <p className="font-mono text-[11px] tabular-nums text-emerald-300">
                         {fmtClock(t.seconds)}

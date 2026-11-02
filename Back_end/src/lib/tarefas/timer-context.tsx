@@ -12,6 +12,7 @@ import {
 import type { Executor } from "./types";
 import { offWindowReason } from "@backend/lib/usuarios/schedule";
 import type { WorkScheduleDTO } from "@backend/lib/usuarios/types";
+import type { SpaceId } from "@backend/lib/spaces/config";
 
 /**
  * Cronômetros de tarefa — sessão ativa persistida no BACKEND (Fase 8.2).
@@ -43,6 +44,7 @@ interface ActiveTimer {
   baseSeconds: number;
   userId: string;
   userName: string;
+  space: SpaceId;
 }
 
 type TimerMap = Record<string, ActiveTimer>;
@@ -58,6 +60,8 @@ export interface RunningTimer {
   userName: string;
   /** HUMAN de outra pessoa: só visualização — Stop continua proibido no backend. */
   canStop: boolean;
+  /** Espaço da tarefa: o dock lista também os seus de outros espaços. */
+  space: SpaceId;
 }
 
 interface TaskTimerContextValue {
@@ -114,6 +118,7 @@ interface ActiveSessionResponse {
   baseSeconds: number;
   userId: string;
   userName: string;
+  space: SpaceId;
 }
 
 function sessionCanStop(
@@ -204,17 +209,22 @@ export function TaskTimerProvider({
   children,
   schedule = null,
   currentUserId,
+  activeSpace,
 }: {
   children: React.ReactNode;
   schedule?: WorkScheduleDTO | null;
   /** Usuário logado — para marcar `canStop` e filtrar `stopAll`. */
   currentUserId: string;
+  /** Espaço em que o painel está — o Start grava a sessão nele. */
+  activeSpace: SpaceId;
 }) {
   const [map, setMap] = useState<TimerMap>({});
   const [now, setNow] = useState(() => Date.now());
   const mapRef = useRef<TimerMap>({});
   const currentUserIdRef = useRef(currentUserId);
   currentUserIdRef.current = currentUserId;
+  const activeSpaceRef = useRef(activeSpace);
+  activeSpaceRef.current = activeSpace;
 
   // Total acumulado conhecido por tarefa (segundos confirmados pelo
   // servidor). Mantido em memória para o tempo "somar" na hora ao
@@ -254,12 +264,13 @@ export function TaskTimerProvider({
   // Recuperação: busca as sessões ativas do espaço no servidor assim que o
   // provider monta (abrir/recarregar o painel) — fechar a aba ou trocar de
   // dispositivo não perde mais o timer, porque a fonte da verdade nunca foi
-  // o browser.
+  // o browser. Repete ao trocar de espaço: a troca não remonta o provider, e
+  // a lista do espaço novo (com os seus de outros espaços) vale na hora.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const sessions = await fetchActiveSessions();
-      if (cancelled || !sessions || sessions.length === 0) return;
+      if (cancelled || !sessions) return;
       const next: TimerMap = {};
       for (const s of sessions) {
         next[s.taskId] = {
@@ -270,6 +281,7 @@ export function TaskTimerProvider({
           baseSeconds: s.baseSeconds,
           userId: s.userId,
           userName: s.userName,
+          space: s.space,
         };
       }
       mapRef.current = next;
@@ -283,7 +295,7 @@ export function TaskTimerProvider({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeSpace]);
 
   // Tick global (1s) só pro relógio visual enquanto houver timer rodando —
   // nesta fase não há mais auto-pausa por horário comercial: o cronômetro
@@ -319,6 +331,7 @@ export function TaskTimerProvider({
           baseSeconds: s.baseSeconds,
           userId: s.userId,
           userName: s.userName,
+          space: s.space,
         };
       }
       sync(next);
@@ -420,6 +433,7 @@ export function TaskTimerProvider({
           baseSeconds: res.baseSeconds,
           userId: currentUserIdRef.current,
           userName: "Você",
+          space: activeSpaceRef.current,
         };
         sync(next);
         setTotal(taskId, res.baseSeconds);
@@ -451,6 +465,7 @@ export function TaskTimerProvider({
         userId: t.userId,
         userName: t.userName,
         canStop: sessionCanStop(t, currentUserId),
+        space: t.space,
       }))
       .sort((a, b) => b.startedAt - a.startedAt);
   }, [map, now, currentUserId]);

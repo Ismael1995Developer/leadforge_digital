@@ -16,6 +16,7 @@ import type {
   ProjectPlanStageCode,
   TaskStageOutcome,
 } from "@prisma/client";
+import type { SpaceId } from "@backend/lib/spaces/config";
 
 export type {
   TaskStatus,
@@ -243,6 +244,8 @@ export interface ActiveTimerSessionDTO {
   /** Quem abriu a sessão (humano ou quem disparou IA/sistema). */
   userId: string;
   userName: string;
+  /** Espaço da tarefa — o dock marca o cronômetro que roda em outro espaço. */
+  space: SpaceId;
 }
 
 /** Item de checklist (persistido em Task.checklist como JSON). */

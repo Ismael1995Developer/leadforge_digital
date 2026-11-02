@@ -97,6 +97,9 @@ export class SendPausedError extends Error {
 const NON_CONTENT_FIELDS = new Set([
   "messageContextInfo",
   "senderKeyDistributionMessage",
+  // Voto em enquete: atualiza a enquete (cifrado), não é mensagem nova. Sem
+  // isto cada voto virava "Mensagem não suportada" e contava como do cliente.
+  "pollUpdateMessage",
 ]);
 
 /**
@@ -2206,6 +2209,13 @@ export function extractContent(msg: WAMessage): {
       type: "video",
       mimetype: m.videoMessage.mimetype ?? undefined,
     };
+  // Vídeo-recado (vídeo redondo): mesma mídia de vídeo, outro campo.
+  if (m.ptvMessage)
+    return {
+      text: m.ptvMessage.caption ?? "",
+      type: "video",
+      mimetype: m.ptvMessage.mimetype ?? undefined,
+    };
   if (m.audioMessage)
     return {
       text: "",
@@ -2267,6 +2277,25 @@ export function extractContent(msg: WAMessage): {
       contactCount: arr.contacts?.length,
     };
   }
+  // Enquete e respostas a botão/lista viram texto legível. Como `other` sem
+  // texto ficavam "Mensagem não suportada", sem resposta de ausência, e o
+  // placeholder não era trocado quando chegavam decifradas.
+  const poll =
+    m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3;
+  if (poll?.name) {
+    const options = (poll.options ?? [])
+      .map((o) => o.optionName)
+      .filter(Boolean)
+      .map((name) => `\n• ${name}`)
+      .join("");
+    return { text: `📊 Enquete: ${poll.name}${options}`, type: "text" };
+  }
+  const reply =
+    m.buttonsResponseMessage?.selectedDisplayText ??
+    m.templateButtonReplyMessage?.selectedDisplayText ??
+    m.listResponseMessage?.title ??
+    m.interactiveResponseMessage?.body?.text;
+  if (reply) return { text: reply, type: "text" };
   return { text: "", type: "other" };
 }
 

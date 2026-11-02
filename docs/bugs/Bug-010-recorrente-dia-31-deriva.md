@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                                  |
 | ----------- | ---------------------------------------------------------------------- |
-| Status      | Em análise (plano aguardando aprovação do dono)                        |
+| Status      | Corrigido no código                                                    |
 | Gravidade   | S3                                                                     |
 | Tipo        | Defeito antigo                                                         |
 | Área        | Back_end                                                               |
@@ -43,39 +43,41 @@ com a correção (série semeada em 31/01 → cron → vencimentos esperados).
 Cada ocorrência é calculada a partir da ocorrência anterior, não do dia
 original da série. Depois do primeiro mês curto o dia original se perde.
 
-## 5. Correção proposta (aguarda aprovação)
+## 5. Correção
 
-1. Helper puro em `lib/shared/recurrence.ts`:
-   `addMonthsOnDay(date, months, anchorDay)` — soma os meses e usa
-   `min(anchorDay, último dia do mês)`. `addMonths` fica como está (outros
-   usos).
-2. Dia-âncora da série = dia do vencimento da **primeira** fatura do
-   `recurringGroupId` (a de `createdAt` mais antigo, sem filtro de
-   `deletedAt`/status, para não mudar se ela for excluída ou cancelada). Sem
-   migration: lido dentro da transação do `spawnNextOccurrence`.
-   Alternativa (decisão D2): coluna nova `recurrenceAnchorDay` nullable +
-   backfill, evitando a consulta extra.
-3. `spawnNextOccurrence`, a busca de idempotência e `materializeThroughYearEnd`
-   passam a usar o mesmo cálculo. A busca de idempotência aceita também a
-   data pela regra antiga, para não falhar fechado em séries cujo sucessor foi
-   criado antes da correção.
-4. "Adiar" (Bug-008) continua mudando só aquela ocorrência; o dia das
-   seguintes vem da âncora.
+Decisões do dono (2026-11-02): **D1** série que já derivou volta ao dia
+original; **D2** dia lido da primeira fatura da série, sem migration; **D3**
+faturas futuras já materializadas com o dia errado ficam como estão (ajuste
+à mão, se preciso).
 
-Decisões do dono:
+1. `nextRecurringDueDate(anterior, meses, diaDaSérie)` em
+   `lib/shared/recurrence.ts`. Se a ocorrência anterior está abaixo do dia da
+   série **e no 28–30**, foi corte de fim de mês (ou deriva da regra antiga):
+   volta ao dia da série. Qualquer outro dia foi escolhido à mão e continua
+   ditando as seguintes — o comportamento que já existia ao editar o
+   vencimento de uma parcela. Sem dia da série (lançamento antigo sem
+   `recurringGroupId`), regra antiga.
+2. `seriesAnchorDay` (`lib/financeiro/repository.ts`): dia do vencimento da
+   fatura do grupo criada primeiro (`createdAt`, sem filtrar excluída ou
+   cancelada), lido na transação do `spawnNextOccurrence`.
+3. `spawnNextOccurrence` cria com a regra nova; a busca de idempotência aceita
+   a data nova **ou** a antiga, para não falhar fechado em sucessor criado
+   antes da correção. `materializeThroughYearEnd`/`advanceDueSeries` seguem
+   com `addMonths` só para decidir o ano — o mês é o mesmo nas duas regras.
 
-- **D1.** Série que já derivou (hoje no dia 28): a próxima ocorrência gerada
-  volta ao dia original (31) — recomendado — ou mantém o 28?
-- **D2.** Âncora lida da primeira fatura (sem migration, recomendado) ou
-  coluna nova?
-- **D3.** Faturas futuras **já materializadas** até dezembro com o dia
-  errado: ficam como estão (recomendado; o dono ajusta à mão se quiser) ou
-  script de reparo revisado, em etapa separada (`docs/bugs/README.md`,
-  regra 5)?
+Limite conhecido: se a **primeira** fatura da série foi adiada de 31/01 para
+28/02, o dia da série vira 28.
 
-Testes: unitário do helper (31/01 → 28/02 → 31/03, ano bissexto, cadência
-trimestral do dia 31); integração da série dia 31 materializada até dezembro;
-idempotência com sucessor legado no dia 28.
+Testes:
+
+- `lib/shared/recurrence.test.ts` (novo, 6 casos): 31 → 28/02 → 31/03, dia 30
+  e 29, bissexto, deriva voltando, trimestral, dia escolhido à mão, sem
+  âncora. Antes: `nextRecurringDueDate is not a function`.
+- `repository.recurrence-year-rollover.integration.test.ts`: expectativas
+  antigas (`…28`) trocadas pelas novas; casos novos "série que já derivou
+  volta ao 31" (falhava: `expected '2026-12-28' to be '2026-12-31'`) e
+  "parcela mudada à mão continua ditando" (já passava; garante que não muda).
+  27 testes de recorrência verdes, rodando em série.
 
 ## 6. Alcance
 
@@ -89,3 +91,4 @@ idempotência com sucessor legado no dia 28.
 | Data       | O que aconteceu                                 | PR |
 | ---------- | ----------------------------------------------- | -- |
 | 2026-11-02 | Análise e plano; nada implementado              |    |
+| 2026-11-02 | D1–D3 decididos pelo dono; correção e testes    |    |

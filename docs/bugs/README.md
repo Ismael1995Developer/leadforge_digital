@@ -121,7 +121,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [007](Bug-007-mercadopago-external-code-30.md) | Mercado Pago recusa a cobrança: `external_code` acima de 30 e `external_reference` acima de 64 | S2 | Corrigido no código | #505 |
 | [008](Bug-008-adiar-duplica-recorrente.md) | "Adiar" numa série recorrente duplica as ocorrências seguintes | S2 | Corrigido no código | `fix/bug-008-adiar-duplica-recorrente` |
 | [009](Bug-009-abas-espelham-espaco.md) | Abas do mesmo navegador espelham o espaço (gravação no espaço errado) | S2 | Em análise (plano aguardando aprovação) | `fix/bug-009-espaco-por-aba` |
-| [010](Bug-010-recorrente-dia-31-deriva.md) | Série recorrente do dia 31 fica presa no dia 28 | S3 | Em análise (plano aguardando aprovação) | `fix/bug-010-recorrente-dia-31` |
+| [010](Bug-010-recorrente-dia-31-deriva.md) | Série recorrente do dia 31 fica presa no dia 28 | S3 | Corrigido no código | `fix/bug-010-recorrente-dia-31` |
 
 ## Antes deste padrão
 

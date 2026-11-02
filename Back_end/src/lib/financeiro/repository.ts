@@ -13,7 +13,11 @@ import {
 } from "@backend/lib/api";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import type { SpaceId } from "@backend/lib/spaces/config";
-import { addMonths, monthsForCadence } from "@backend/lib/shared/recurrence";
+import {
+  addMonths,
+  monthsForCadence,
+  nextRecurringDueDate,
+} from "@backend/lib/shared/recurrence";
 import { reevaluateClientBillingBlock } from "@backend/lib/clientes/blocking";
 import { assertContractBillable } from "@backend/lib/cobranca/gate";
 import { recalculateAllPrices } from "@backend/lib/precifica/versioning";
@@ -806,7 +810,7 @@ type SpawnResult =
  * continuar a partir dele". Por isso, ao perder, relê o seed fresco: se
  * ainda está elegível mas já `recurringSpawned`, resolve o sucessor EXATO
  * (nunca "o mais recente") por `recurringGroupId` + a `dueDate` esperada
- * (`addMonths(fresh.dueDate, monthsForCadence(fresh.recurrenceCadence))`,
+ * (`nextRecurringDueDate`, ou a da regra antiga para sucessor legado —
  * a MESMA conta que quem venceu usou pra criar) — exatamente 1 resultado
  * esperado; 0 ou mais de 1 é estado inconsistente, nunca "escolhe
  * arbitrariamente": falha fechado com erro observável. Só quando o seed
@@ -825,6 +829,27 @@ type SpawnResult =
  * setado no `data` abaixo, então fica no `@default(false)` do schema),
  * preservado exatamente como antes.
  */
+/**
+ * Dia do vencimento da primeira fatura da série (a criada primeiro, mesmo
+ * excluída ou cancelada — o dia da série não muda com isso). Bug-010.
+ */
+async function seriesAnchorDay(
+  tx: Prisma.TransactionClient,
+  inv: Invoice,
+): Promise<number | null> {
+  if (!inv.recurringGroupId) return null;
+  const root = await tx.invoice.findFirst({
+    where: {
+      tenantId: inv.tenantId,
+      space: inv.space,
+      recurringGroupId: inv.recurringGroupId,
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { dueDate: true },
+  });
+  return root ? root.dueDate.getUTCDate() : null;
+}
+
 async function spawnNextOccurrence(
   inv: Invoice,
   userId?: string,
@@ -860,9 +885,10 @@ async function spawnNextOccurrence(
           type: fresh.type,
           description: fresh.description,
           amount: fresh.amount,
-          dueDate: addMonths(
+          dueDate: nextRecurringDueDate(
             fresh.dueDate,
             monthsForCadence(fresh.recurrenceCadence),
+            await seriesAnchorDay(tx, fresh),
           ),
           status: "PENDING",
           recurring: true,
@@ -915,16 +941,20 @@ async function spawnNextOccurrence(
         `spawnNextOccurrence: seed ${fresh.id} perdeu o claim mas não tem recurringGroupId — impossível localizar o sucessor com segurança. Falha fechado.`,
       );
     }
-    const expectedDueDate = addMonths(
+    const months = monthsForCadence(fresh.recurrenceCadence);
+    const expectedDueDate = nextRecurringDueDate(
       fresh.dueDate,
-      monthsForCadence(fresh.recurrenceCadence),
+      months,
+      await seriesAnchorDay(tx, fresh),
     );
+    // Sucessor criado antes do Bug-010 seguiu a regra antiga (dia cortado).
+    const legacyDueDate = addMonths(fresh.dueDate, months);
     const candidates = await tx.invoice.findMany({
       where: {
         tenantId: fresh.tenantId,
         space: fresh.space,
         recurringGroupId: fresh.recurringGroupId,
-        dueDate: expectedDueDate,
+        dueDate: { in: [expectedDueDate, legacyDueDate] },
         deletedAt: null,
         // Reforço de consistência (nunca o critério primário): um sucessor
         // de verdade sempre copia estes campos do seed, idênticos.

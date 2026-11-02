@@ -142,7 +142,11 @@ describe("apagar para todos (protocolMessage REVOKE)", () => {
 
     const messages = session.getStore().getMessages(JID, 50);
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ id: "orig-1", deleted: true, text: "" });
+    expect(messages[0]).toMatchObject({
+      id: "orig-1",
+      deleted: true,
+      text: "",
+    });
     // A prévia da conversa não mostra mais o texto apagado.
     expect(session.getStore().getChat(JID)?.lastText).toBe(
       "🚫 Mensagem apagada",
@@ -151,7 +155,9 @@ describe("apagar para todos (protocolMessage REVOKE)", () => {
     expect(
       events.some(
         (e) =>
-          e.type === "message" && e.message.id === "orig-1" && e.message.deleted,
+          e.type === "message" &&
+          e.message.id === "orig-1" &&
+          e.message.deleted,
       ),
     ).toBe(true);
   });
@@ -269,7 +275,9 @@ describe("mensagem entregue antes de ser decifrada", () => {
     const autoReply = vi
       .spyOn(auto, "maybeAutoReply")
       .mockResolvedValue(undefined);
-    const flow = vi.spyOn(auto, "notifyFlowWebhook").mockResolvedValue(undefined);
+    const flow = vi
+      .spyOn(auto, "notifyFlowWebhook")
+      .mockResolvedValue(undefined);
 
     upsert([
       {
@@ -297,7 +305,9 @@ describe("mensagem entregue antes de ser decifrada", () => {
     const autoReply = vi
       .spyOn(auto, "maybeAutoReply")
       .mockResolvedValue(undefined);
-    const flow = vi.spyOn(auto, "notifyFlowWebhook").mockResolvedValue(undefined);
+    const flow = vi
+      .spyOn(auto, "notifyFlowWebhook")
+      .mockResolvedValue(undefined);
 
     upsert([text("m-1", "oi")]);
     upsert([text("m-1", "oi")]); // reentrega: não dispara de novo
@@ -353,8 +363,12 @@ describe("recibo de entrega por outro endereço (@lid × número)", () => {
     socket.emit("messages.update", [
       { key: { remoteJid: LID, id: "dup" }, update: { status: 3 } },
     ]);
-    expect(session.getStore().getMessageById(JID, "dup")?.ackStatus).toBeUndefined();
-    expect(session.getStore().getMessageById(OUTRO, "dup")?.ackStatus).toBeUndefined();
+    expect(
+      session.getStore().getMessageById(JID, "dup")?.ackStatus,
+    ).toBeUndefined();
+    expect(
+      session.getStore().getMessageById(OUTRO, "dup")?.ackStatus,
+    ).toBeUndefined();
   });
 
   it("recibo de mensagem desconhecida é ignorado sem erro", async () => {
@@ -362,7 +376,9 @@ describe("recibo de entrega por outro endereço (@lid × número)", () => {
     socket.emit("messages.update", [
       { key: { remoteJid: LID, id: "nao-existe" }, update: { status: 3 } },
     ]);
-    expect(session.getStore().getMessageById(LID, "nao-existe")).toBeUndefined();
+    expect(
+      session.getStore().getMessageById(LID, "nao-existe"),
+    ).toBeUndefined();
   });
 });
 
@@ -402,13 +418,111 @@ describe("envelopes sem conteúdo", () => {
     const { session } = await startSession();
     upsert([
       {
-        key: { remoteJid: JID, id: "poll-1", fromMe: false },
+        key: { remoteJid: JID, id: "evento-1", fromMe: false },
         messageTimestamp: 1000,
-        message: { pollCreationMessageV3: { name: "Qual horário?" } },
+        message: { eventMessage: { name: "Reunião" } },
       },
     ]);
-    expect(session.getStore().getMessageById(JID, "poll-1")?.type).toBe(
+    expect(session.getStore().getMessageById(JID, "evento-1")?.type).toBe(
       "other",
+    );
+  });
+
+  it("voto em enquete não vira mensagem nem conta como não lida", async () => {
+    const { session } = await startSession();
+    upsert([
+      {
+        key: { remoteJid: JID, id: "voto-1", fromMe: false },
+        messageTimestamp: 1000,
+        message: {
+          pollUpdateMessage: { pollCreationMessageKey: { id: "poll-1" } },
+          messageContextInfo: {},
+        },
+      },
+    ]);
+    expect(session.getStore().getMessages(JID, 50)).toEqual([]);
+    expect(session.getStore().getChat(JID)).toBeUndefined();
+  });
+});
+
+describe("conteúdos que antes ficavam vazios", () => {
+  it("vídeo-recado (ptv) chega como vídeo, com a mídia baixável", async () => {
+    const { session } = await startSession();
+    upsert([
+      {
+        key: { remoteJid: JID, id: "ptv-1", fromMe: false },
+        messageTimestamp: 1000,
+        message: { ptvMessage: { mimetype: "video/mp4", url: "https://x" } },
+      },
+    ]);
+    const msg = session.getStore().getMessageById(JID, "ptv-1");
+    expect(msg).toMatchObject({ type: "video", mimetype: "video/mp4" });
+    expect(session.getStore().getChat(JID)?.lastText).toBe("🎬 Vídeo");
+  });
+
+  it("enquete mostra a pergunta e as opções", async () => {
+    const { session } = await startSession();
+    upsert([
+      {
+        key: { remoteJid: JID, id: "poll-1", fromMe: false },
+        messageTimestamp: 1000,
+        message: {
+          pollCreationMessageV3: {
+            name: "Qual horário?",
+            options: [{ optionName: "Manhã" }, { optionName: "Tarde" }],
+          },
+        },
+      },
+    ]);
+    expect(session.getStore().getMessageById(JID, "poll-1")).toMatchObject({
+      type: "text",
+      text: "📊 Enquete: Qual horário?\n• Manhã\n• Tarde",
+    });
+  });
+
+  it.each([
+    ["botão", { buttonsResponseMessage: { selectedDisplayText: "Quero" } }],
+    ["lista", { listResponseMessage: { title: "Plano Pro" } }],
+    [
+      "botão de modelo",
+      { templateButtonReplyMessage: { selectedDisplayText: "Confirmar" } },
+    ],
+    [
+      "interativa",
+      { interactiveResponseMessage: { body: { text: "Agendar" } } },
+    ],
+  ])("resposta de %s chega como texto", async (_tipo, message) => {
+    const { session } = await startSession();
+    upsert([
+      {
+        key: { remoteJid: JID, id: "resp-1", fromMe: false },
+        messageTimestamp: 1000,
+        message,
+      },
+    ]);
+    const msg = session.getStore().getMessageById(JID, "resp-1");
+    expect(msg?.type).toBe("text");
+    expect(msg?.text).toBeTruthy();
+  });
+
+  it("enquete decifrada depois substitui o placeholder", async () => {
+    const { session } = await startSession();
+    upsert([
+      {
+        key: { remoteJid: JID, id: "poll-2", fromMe: false },
+        messageTimestamp: 1000,
+        messageStubType: 2, // CIPHERTEXT
+      },
+    ]);
+    upsert([
+      {
+        key: { remoteJid: JID, id: "poll-2", fromMe: false },
+        messageTimestamp: 1000,
+        message: { pollCreationMessage: { name: "Sim ou não?" } },
+      },
+    ]);
+    expect(session.getStore().getMessageById(JID, "poll-2")?.text).toBe(
+      "📊 Enquete: Sim ou não?",
     );
   });
 });

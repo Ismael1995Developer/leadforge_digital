@@ -21,6 +21,8 @@ import {
   type SeenTracker,
 } from "@backend/lib/notificacoes/browserNotifications";
 import { navigateTo } from "@backend/lib/notificacoes/navigation";
+import { isSpaceId } from "@backend/lib/spaces/config";
+import { setTabSpace } from "@backend/lib/spaces/tab-space";
 import { NotificationPreferencesDialog } from "./NotificationPreferencesDialog";
 
 interface NotificationItem {
@@ -201,6 +203,9 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
             "@backend/lib/spaces/actions"
           );
           await setActiveSpace(n.space);
+          // A navegação recarrega a página: a aba precisa já estar no espaço
+          // novo, senão volta ao antigo (Bug-009).
+          if (isSpaceId(n.space)) setTabSpace(n.space);
         }
       } catch {
         // Sem trocar o espaço, ainda navega: no pior caso a OS não abre

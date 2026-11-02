@@ -97,18 +97,42 @@ describe("getActiveSpaceId — agente por chave", () => {
   });
 });
 
-describe("getActiveSpaceId — sessão (comportamento de sempre)", () => {
-  it("colaborador: cookie permitido vence; header de agente é ignorado", async () => {
-    principalMock.mockResolvedValue({
-      id: "pessoa-1",
-      role: "colaborador",
-      spaces: ["marketing", "solar"],
-      via: "session",
-    });
+describe("getActiveSpaceId — sessão: espaço da aba (Bug-009)", () => {
+  const colaborador = {
+    id: "pessoa-1",
+    role: "colaborador",
+    spaces: ["marketing", "solar"],
+    via: "session",
+  };
+
+  it("header da aba permitido vence o cookie (outra aba trocou o cookie)", async () => {
+    principalMock.mockResolvedValue(colaborador);
     headerMock.mockResolvedValue("marketing");
     cookiesMock.mockResolvedValue({ get: () => ({ value: "solar" }) });
+    expect(await getActiveSpaceId()).toBe("marketing");
+    expect(headerMock).toHaveBeenCalledWith("x-leadforge-space");
+  });
+
+  it("header de espaço não liberado é ignorado: vale o cookie", async () => {
+    principalMock.mockResolvedValue(colaborador);
+    headerMock.mockResolvedValue("myfamily");
+    cookiesMock.mockResolvedValue({ get: () => ({ value: "solar" }) });
     expect(await getActiveSpaceId()).toBe("solar");
-    expect(headerMock).not.toHaveBeenCalled();
+  });
+
+  it("header inválido ou ausente: vale o cookie, como sempre", async () => {
+    principalMock.mockResolvedValue(colaborador);
+    cookiesMock.mockResolvedValue({ get: () => ({ value: "solar" }) });
+    headerMock.mockResolvedValue("nao-existe");
+    expect(await getActiveSpaceId()).toBe("solar");
+    headerMock.mockResolvedValue(null);
+    expect(await getActiveSpaceId()).toBe("solar");
+  });
+
+  it("sem sessão o header não escolhe espaço fora do padrão", async () => {
+    principalMock.mockResolvedValue(null);
+    headerMock.mockResolvedValue("solar");
+    expect(await getActiveSpaceId()).toBe("marketing");
   });
 });
 

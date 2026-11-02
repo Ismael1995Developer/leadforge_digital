@@ -54,7 +54,7 @@ excluir numa tela reflete na outra, porque as duas leem o mesmo registro.
 | Modal editar/excluir | embutido no `FinanceiroPanel.tsx` | extrair para `InvoiceEditModal.tsx` |
 | Abas | tablist à mão de `relatorios/RelatoriosView.tsx` | seguir o padrão (não há `Tabs` em `ui`) |
 | Indicadores | `Kpi` de `panel/Dashboard.tsx` | usar |
-| Barra de progresso | cópias locais (ex.: `planejamentos/ProjetoPlanoCard.tsx`) | extrair `ui/ProgressBar.tsx` (3ª ocorrência) |
+| Barra de progresso | cópias locais (ex.: `planejamentos/ProjetoPlanoCard.tsx`) | extrair `panel/shared/ProgressBar.tsx` (2º domínio) |
 | Valor em moeda | `CurrencyField` | usar |
 | Rota de página | `dashboard/planejamento/page.tsx` | seguir o padrão |
 
@@ -65,7 +65,7 @@ excluir numa tela reflete na outra, porque as duas leem o mesmo registro.
 - **Persistência do orçamento:** `Back_end/src/lib/financeiro/orcamentos.ts`.
 - **Borda:** 3 rotas no `financeiro.controller.ts`, antes de `GET :id`.
 - **Tela:** rota `dashboard/gastos-variaveis`, `GastosVariaveisView.tsx`,
-  `OrcamentosModal.tsx`, `InvoiceEditModal.tsx` (extraído), `ui/ProgressBar.tsx`
+  `OrcamentosModal.tsx`, `InvoiceEditModal.tsx` (extraído), `panel/shared/ProgressBar.tsx`
   (extraído).
 - **Ligação por espaço:** flag `showVariableExpenses` no `SpaceConfig`, `true`
   só no `particular`.
@@ -143,7 +143,7 @@ antes e depois no `leadforge_test`. No `leadforge_dev`, só com backup e
 | ----- | -------- | ------------------ | ----- | ------------------ |
 | 007.1 | Backend: flag, categorias, orçamento, consulta da aba, filtro de mês | `spaces/config.ts`, `schema.prisma` + migration, `lib/financeiro/gastos-variaveis.ts`, `orcamentos.ts`, `types.ts`, `validation.ts`, `repository.ts`, `financeiro.controller.ts` | médio (migration, ordem de rotas) | unitários + integração + contrato verdes |
 | 007.2 | Financeiro Pessoal: `InvoiceForm` com padrões, `InvoiceEditModal` extraído, `OrcamentosModal` | `InvoiceForm.tsx`, `FinanceiroPanel.tsx`, `InvoiceEditModal.tsx`, `OrcamentosModal.tsx` | médio (regressão no painel) | `FinanceiroPanel.test.tsx` verde, comportamento idêntico |
-| 007.3 | Página Gastos Variáveis, menu, atalho, `ProgressBar` | `dashboard/gastos-variaveis/page.tsx`, `GastosVariaveisView.tsx`, `PanelShell.tsx`, `CommandPalette.tsx`, `ui/ProgressBar.tsx`, `docs/padroes-de-reuso.md` | baixo | teste do alerta de estouro; roteiro no navegador |
+| 007.3 | Página Gastos Variáveis, menu, atalho, `ProgressBar` | `dashboard/gastos-variaveis/page.tsx`, `GastosVariaveisView.tsx`, `PanelShell.tsx`, `CommandPalette.tsx`, `panel/shared/ProgressBar.tsx`, `docs/padroes-de-reuso.md` | baixo | teste do alerta de estouro; roteiro no navegador |
 | 007.4 | Validação e entrega | — | — | `make check` verde; roteiro no navegador |
 
 ## 10. Validação
@@ -176,3 +176,8 @@ antes e depois no `leadforge_test`. No `leadforge_dev`, só com backup e
 | 2026-11-01 | — | plano gravado; branch criada da `main` com #503 | — | — |
 | 2026-11-01 | 007.1 | Flag `showVariableExpenses` e 3 categorias no Particular; `FinanceBudget` + migration `20261101120000_finance_budget` (aplicada no `leadforge_test`, `migrate diff` vazio); `gastos-variaveis.ts` (abas, herança, resumo); `orcamentos.ts`; filtro de mês no `listInvoices`; `GET gastos-variaveis`, `GET`/`PUT orcamentos` | — | 294 testes da pasta do Financeiro + contrato autenticado (8) verdes; typecheck verde. Desvio: os testes de integração do repositório foram feitos pelo contrato com sessão real (idempotência, tenant, espaço, 403, 404); o 400 de categoria fora das abas é do Zod. A trilha do orçamento grava os valores (é configuração, não remuneração). Sem commit |
 | 2026-11-01 | SEC-008 | Marcada como resolvida (PR #500, #501) no padrão de segurança e no andamento da Feature-006 | — | Pendência herdada |
+| 2026-11-01 | 007.1 | Commit e push (`780292ed`, docs `5fcca15e`) | — | `make check` verde (5.199 unitários, 3.565 integração, build). 1ª tentativa caiu no `prisma generate` (EPERM passageiro na DLL) |
+| 2026-11-01 | 007.2 | `InvoiceForm` com `defaultCategory`/`defaultStatus`; `InvoiceEditModal` extraído do `FinanceiroPanel` (comportamento igual, testes antigos verdes); `OrcamentosModal`; botão "Orçamentos" e atalho "Gastos Variáveis" no Financeiro Pessoal | — | Desvio: "sem orçamento" é o campo vazio, sem caixa à parte; o modal envia só as linhas alteradas, para salvar sem mexer não fixar no mês o valor herdado |
+| 2026-11-01 | 007.3 | Rota `dashboard/gastos-variaveis`, item no menu e na paleta, `GastosVariaveisView`, `ProgressBar` | — | Desvio: `ProgressBar` foi para `panel/shared/` (regra do catálogo para o 2º domínio), não `ui/`; o Planejamento usa a peça com o mesmo rótulo. Navegador (Next 3100 + Nest 4100 no `leadforge_test`, Playwright): lançar, ver e editar no Financeiro, ver na aba, orçar, estourar, excluir — tudo ok, sem erro de console/API. Achado e corrigido: `sr-only` em área rolável alargava a página no celular (629 px → 390 px) |
+| 2026-11-01 | 007.3B | Página sem `spaces/server` (trava `test/architecture.test.ts`: páginas novas não importam módulo de servidor) | — | O `make check` pegou: a página copiava o Planejamento (legado da lista). Agora segue o padrão da consolidada: a API decide acesso (404 fora do Particular, a tela mostra a recusa e trava as ações) e devolve `space`; a tela usa `getSpace` puro. Navegador repetido, tudo ok |
+| 2026-11-01 | 007.2/3 | Telas sobre a `main` com #504 (007.1) e #505 (Bug-007); `migration` do orçamento aplicada no `leadforge_dev` (backup antes); dono conferiu no localhost | — | `make check`: estático, unitários e schema ok; integração 3.564/3.565 — flake de carga em `propostas/repository.send-email` teste 7 (5,6 s × limite 5 s; percorre 5 status), fora desta entrega, isolado 30/30 três vezes; fase de build rodada à parte e ok |

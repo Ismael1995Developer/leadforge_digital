@@ -86,6 +86,7 @@ concatenação manual de string.
 | Espaçamento externo de página     | `PanelPage`, em toda página nova do painel                     |
 | Modal do painel                   | `Modal` (o padrão do painel, usado em mais de 50 telas)        |
 | Campo de moeda                    | `CurrencyField`, `CurrencyInput` (`panel/shared/`)             |
+| Barra de progresso                | `ProgressBar` (`panel/shared/`), `tone` `default`/`danger`     |
 | Variáveis de template             | `TemplateVariablePicker`, `TemplateVariablePreview`            |
 | Editor JSON                       | `AdvancedJsonEditor`                                           |
 | Casca, troca de espaço, sair      | `PanelShell`, `SpaceSwitcher`, `SignOutButton`                 |

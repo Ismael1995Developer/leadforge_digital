@@ -11,23 +11,16 @@ import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import type { ProjectCardDTO } from "@backend/lib/planejamentos/workspace";
 import { fmtDuration } from "@backend/lib/tarefas/time";
 import { formatMinutes } from "@backend/lib/tickets/triage";
+import { ProgressBar as SharedProgressBar } from "@frontend/components/panel/shared/ProgressBar";
 import { OVERALL_STATUS_VIEW, fmtDateOnly, fmtInstantDate } from "./labels";
 
+/** Progresso das tarefas planejadas (mantém o import dos cards e do detalhe). */
 export function ProgressBar({ percent }: { percent: number | null }) {
   return (
-    <div
-      className="h-2 w-full overflow-hidden rounded-full bg-white/10"
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent ?? undefined}
-      aria-label="Progresso das tarefas planejadas"
-    >
-      <div
-        className="h-full rounded-full bg-emerald-400"
-        style={{ width: `${percent ?? 0}%` }}
-      />
-    </div>
+    <SharedProgressBar
+      percent={percent}
+      label="Progresso das tarefas planejadas"
+    />
   );
 }
 

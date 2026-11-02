@@ -4,7 +4,6 @@ import { Fragment, useCallback, useEffect, useState, useRef } from "react";
 import {
   Wallet,
   Plus,
-  Ban,
   Check,
   RefreshCw,
   ArrowUp,
@@ -14,15 +13,17 @@ import {
   Send,
   Link2,
   Lock,
-  Trash2,
   Building2,
+  PiggyBank,
+  ShoppingCart,
 } from "lucide-react";
 import Link from "next/link";
 import { Modal } from "@frontend/components/panel/Modal";
 import { InvoiceForm } from "./InvoiceForm";
 import { DistribuicaoModal } from "./DistribuicaoModal";
 import { PagamentoDialog } from "./PagamentoDialog";
-import { CancelarLancamentoDialog } from "./CancelarLancamentoDialog";
+import { InvoiceEditModal } from "./InvoiceEditModal";
+import { OrcamentosModal } from "./OrcamentosModal";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { CobrancasView } from "./CobrancasView";
 import { FaturamentoHorasView } from "./FaturamentoHorasView";
@@ -93,6 +94,12 @@ function currentMonthYear() {
   };
 }
 
+/** Mês do orçamento quando o filtro está em "todos". */
+function currentYearMonth() {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
 export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
   const [stats, setStats] = useState<FinanceStats | null>(null);
@@ -110,13 +117,10 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<InvoiceDTO | null>(null);
   const [paying, setPaying] = useState<InvoiceDTO | null>(null);
-  const [cancelling, setCancelling] = useState<InvoiceDTO | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deletingInvoice, setDeletingInvoice] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genMsg, setGenMsg] = useState<string | null>(null);
   const [showDistribuicao, setShowDistribuicao] = useState(false);
+  const [showOrcamentos, setShowOrcamentos] = useState(false);
   const [viewMode, setViewMode] = useState<
     "lancamentos" | "cobrancas" | "horas"
   >("lancamentos");
@@ -230,34 +234,6 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     } finally {
       setGenerating(false);
       setTimeout(() => setGenMsg(null), 5000);
-    }
-  };
-
-  const closeEditing = () => {
-    setEditing(null);
-    setConfirmDelete(false);
-    setDeleteError(null);
-  };
-
-  // Exclusão lógica: some da lista e dos indicadores, e fica na auditoria.
-  const deleteInvoice = async (id: string) => {
-    setDeletingInvoice(true);
-    setDeleteError(null);
-    try {
-      const res = await fetch(`/api/painel/financeiro/${id}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => null);
-        setDeleteError(j?.error || "Não foi possível excluir o lançamento.");
-        return;
-      }
-      closeEditing();
-      fetchData();
-    } catch {
-      setDeleteError("Sem resposta do servidor.");
-    } finally {
-      setDeletingInvoice(false);
     }
   };
 
@@ -570,14 +546,14 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
 
   return (
     <PanelPage>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Wallet className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">
             {space.nav.finance ?? "Financeiro"}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canViewConsolidated && (
             <Link
               href="/dashboard/financeiro/consolidado"
@@ -587,6 +563,27 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               <Building2 className="h-4 w-4" aria-hidden="true" />
               Visão da empresa
             </Link>
+          )}
+          {space.showVariableExpenses && (
+            <>
+              <Link
+                href="/dashboard/gastos-variaveis"
+                title="Gastos do mês por categoria, com orçamento e limite diário"
+                className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <ShoppingCart className="h-4 w-4" aria-hidden="true" />
+                Gastos Variáveis
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowOrcamentos(true)}
+                title="Orçamento do mês de cada categoria de Gastos Variáveis"
+                className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-navy-100/70 transition-colors hover:bg-white/5 hover:text-white"
+              >
+                <PiggyBank className="h-4 w-4" aria-hidden="true" />
+                Orçamentos
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -852,6 +849,14 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           onDone={onDistribuicaoDone}
         />
       )}
+      {showOrcamentos && (
+        <OrcamentosModal
+          year={Number(yearFilter) || currentYearMonth().year}
+          month={Number(monthFilter) || currentYearMonth().month}
+          onClose={() => setShowOrcamentos(false)}
+          onSaved={() => setShowOrcamentos(false)}
+        />
+      )}
       {showForm && (
         <Modal title="Novo lançamento" onClose={() => setShowForm(false)}>
           <InvoiceForm
@@ -876,90 +881,18 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           }}
         />
       )}
-      {cancelling && (
-        <CancelarLancamentoDialog
-          invoice={cancelling}
-          onClose={() => setCancelling(null)}
-          onDone={() => {
-            setCancelling(null);
-            closeEditing();
+      {editing && (
+        <InvoiceEditModal
+          invoice={editing}
+          canDelete={canDelete}
+          categories={space.categories}
+          showClientField={space.showClients}
+          onClose={() => setEditing(null)}
+          onChanged={() => {
+            setEditing(null);
             fetchData();
           }}
         />
-      )}
-      {editing && !cancelling && (
-        <Modal title="Editar lançamento" onClose={closeEditing}>
-          {(editing.status !== "CANCELLED" || canDelete) && (
-            <div className="mb-3 flex flex-wrap justify-end gap-2">
-              {editing.status !== "CANCELLED" && (
-                <button
-                  type="button"
-                  onClick={() => setCancelling(editing)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-                >
-                  <Ban className="h-3.5 w-3.5" />
-                  Cancelar com motivo
-                </button>
-              )}
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmDelete(true);
-                    setDeleteError(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Excluir
-                </button>
-              )}
-            </div>
-          )}
-          {confirmDelete && (
-            <div
-              role="alert"
-              className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-100"
-            >
-              <p>
-                Excluir <strong>{editing.description}</strong>? O lançamento
-                some da lista e deixa de contar nos indicadores. A exclusão fica
-                registrada na auditoria.
-              </p>
-              {deleteError && (
-                <p className="mt-2 text-xs text-red-200">{deleteError}</p>
-              )}
-              <div className="mt-3 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  disabled={deletingInvoice}
-                  className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:bg-white/5 disabled:opacity-50"
-                >
-                  Voltar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => deleteInvoice(editing.id)}
-                  disabled={deletingInvoice}
-                  className="rounded-lg bg-red-500/80 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50"
-                >
-                  {deletingInvoice ? "Excluindo…" : "Confirmar exclusão"}
-                </button>
-              </div>
-            </div>
-          )}
-          <InvoiceForm
-            initial={editing}
-            categories={space.categories}
-            showClientField={space.showClients}
-            onCancel={closeEditing}
-            onSuccess={() => {
-              closeEditing();
-              fetchData();
-            }}
-          />
-        </Modal>
       )}
     </PanelPage>
   );

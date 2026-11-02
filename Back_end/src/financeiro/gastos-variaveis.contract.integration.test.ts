@@ -156,6 +156,7 @@ describe("Gastos Variáveis — mesmo lançamento nas duas telas", () => {
       .set("Cookie", adminCookie);
     expect(gastos.status).toBe(200);
     expect(gastos.body.aba).toBe("gasolina");
+    expect(gastos.body.space).toBe(SPACE);
     expect(gastos.body.tabs).toHaveLength(5);
     expect(gastos.body.invoices.map((i: { id: string }) => i.id)).toEqual([
       invoiceId,

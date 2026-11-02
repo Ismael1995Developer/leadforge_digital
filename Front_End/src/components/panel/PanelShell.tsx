@@ -9,6 +9,7 @@ import {
   ListTodo,
   Package,
   Wallet,
+  ShoppingCart,
   Wrench,
   CalendarClock,
   KeyRound,
@@ -203,6 +204,12 @@ export function PanelShell({
       label: space.nav.finance ?? "Financeiro",
       icon: Wallet,
       show: space.showFinance,
+    },
+    {
+      href: "/dashboard/gastos-variaveis",
+      label: "Gastos Variáveis",
+      icon: ShoppingCart,
+      show: Boolean(space.showVariableExpenses),
     },
     {
       href: "/dashboard/planejamento",
@@ -518,6 +525,7 @@ export function PanelShell({
         showCrm={space.showCrm}
         showFinance={space.showFinance}
         showAutomations={space.showAutomations}
+        showVariableExpenses={Boolean(space.showVariableExpenses)}
       />
     </div>
   );

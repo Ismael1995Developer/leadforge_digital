@@ -301,6 +301,9 @@ export class FinanceiroController {
       tabs,
       invoices: invoices.filter((i) => i.status !== "CANCELLED"),
       canDelete: canDeleteInvoice(access),
+      // A página não lê o espaço no servidor (trava de arquitetura): a tela
+      // tira cores e categorias daqui, por `getSpace`.
+      space: access.space.id,
     };
   }
 

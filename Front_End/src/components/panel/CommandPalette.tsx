@@ -15,6 +15,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  ShoppingCart,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -54,6 +55,7 @@ export function CommandPalette({
   showCrm,
   showFinance,
   showAutomations,
+  showVariableExpenses = false,
 }: {
   boardLabel: string;
   boardHref?: string;
@@ -62,6 +64,7 @@ export function CommandPalette({
   showCrm: boolean;
   showFinance: boolean;
   showAutomations: boolean;
+  showVariableExpenses?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -101,6 +104,15 @@ export function CommandPalette({
               href: "/dashboard/financeiro",
               icon: Wallet,
             },
+            ...(showVariableExpenses
+              ? [
+                  {
+                    label: "Gastos Variáveis",
+                    href: "/dashboard/gastos-variaveis",
+                    icon: ShoppingCart,
+                  },
+                ]
+              : []),
             {
               label: "Ferramentas",
               href: "/dashboard/ferramentas",
@@ -121,6 +133,7 @@ export function CommandPalette({
       showCommercial,
       showCrm,
       showFinance,
+      showVariableExpenses,
     ],
   );
 

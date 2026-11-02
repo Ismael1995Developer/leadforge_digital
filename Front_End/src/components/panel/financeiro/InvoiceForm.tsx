@@ -88,6 +88,8 @@ const labelCls = "mb-1 block text-xs font-medium text-navy-100/60";
 export function InvoiceForm({
   initial,
   defaultType,
+  defaultCategory,
+  defaultStatus,
   categories = [],
   showClientField = true,
   onSuccess,
@@ -95,6 +97,11 @@ export function InvoiceForm({
 }: {
   initial?: InvoiceDTO;
   defaultType?: InvoiceType;
+  /** Categoria já escolhida num lançamento novo (aba de Gastos Variáveis). */
+  defaultCategory?: string;
+  /** Status de um lançamento novo. `PAID` abre com vencimento e pagamento
+   *  hoje — gasto do dia, lançado depois de pago. */
+  defaultStatus?: InvoiceStatus;
   /** Sugestões de categoria do espaço ativo (ver SpaceConfig.categories). */
   categories?: string[];
   /** Exibe o vínculo com Cliente (ver SpaceConfig.showClients). Default true. */
@@ -119,10 +126,26 @@ export function InvoiceForm({
 
   // Inclui a categoria atual (legada/de outro espaço) caso não esteja mais
   // entre as sugestões — mesmo padrão de `segment` em ClienteForm.tsx.
+  const currentCategory = initial?.category ?? defaultCategory;
   const categoryOptions =
-    initial?.category && !categories.includes(initial.category)
-      ? [initial.category, ...categories]
+    currentCategory && !categories.includes(currentCategory)
+      ? [currentCategory, ...categories]
       : categories;
+
+  function newFormValues(): FormValues {
+    const values: FormValues = {
+      ...EMPTY,
+      type: defaultType ?? "RECEIVABLE",
+      category: defaultCategory ?? "",
+      status: defaultStatus ?? "PENDING",
+    };
+    if (defaultStatus === "PAID") {
+      const hoje = toDateInputValue(new Date());
+      values.dueDate = hoje;
+      values.paidAt = hoje;
+    }
+    return values;
+  }
 
   const {
     register,
@@ -134,9 +157,7 @@ export function InvoiceForm({
     control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    defaultValues: initial
-      ? dtoToForm(initial)
-      : { ...EMPTY, type: defaultType ?? "RECEIVABLE" },
+    defaultValues: initial ? dtoToForm(initial) : newFormValues(),
   });
 
   useEffect(() => {

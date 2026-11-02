@@ -474,6 +474,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
       "Gasolina",
       "Lanches",
       "Marketplace / Compras",
+      "Farmácia",
       "Outros",
     ],
     segments: [],

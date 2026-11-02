@@ -247,6 +247,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   // por último, o total pago no período (tudo somado). Só no espaço que tem
   // essas categorias — nos demais `categoriasSeparadas` vem vazio.
   const separadas = stats?.categoriasSeparadas ?? [];
+  const planejamento = stats?.planejamentoMes ?? null;
   const separateKpis = separadas.length
     ? [
         ...separadas.map((c) => {
@@ -273,6 +274,25 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
           accent: "text-fuchsia-300",
           detail: "Inclui dívidas e investimentos",
         },
+        // Planejamento e sobra do mês (Feature-008): só com mês selecionado
+        // no espaço de Gastos Variáveis — fora disso o backend manda `null`.
+        ...(planejamento
+          ? [
+              {
+                label: "Planejamento do mês",
+                value: planejamento.planejado,
+                accent: "text-sky-300",
+                detail: "Pago + falta pagar, com os orçamentos cheios",
+              },
+              {
+                label: "Saldo em caixa do mês",
+                value: planejamento.sobra,
+                accent:
+                  planejamento.sobra >= 0 ? "text-emerald-300" : "text-red-300",
+                detail: `Receitas ${brl.format(planejamento.receitas)} − planejamento`,
+              },
+            ]
+          : []),
       ]
     : [];
 
@@ -338,7 +358,9 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
                 : "Falta pagar no período",
             value: stats?.totalAPagar ?? 0,
             accent: "text-amber-300",
-            detail: "Inclui dívidas e investimentos",
+            detail: planejamento
+              ? "Inclui dívidas, investimentos e o saldo dos orçamentos"
+              : "Inclui dívidas e investimentos",
           },
         ]
       : [

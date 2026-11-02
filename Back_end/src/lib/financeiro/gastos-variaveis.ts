@@ -8,6 +8,7 @@
  */
 
 import { roundCents } from "./payment";
+import type { MonthPlanning } from "./types";
 
 /** As abas, na ordem da tela. `category` precisa existir em
  *  `SPACES.particular.categories` (trava em `gastos-variaveis.test.ts`). */
@@ -25,6 +26,7 @@ export const VARIABLE_EXPENSE_TABS = [
     label: "Marketplace / Compras",
     category: "Marketplace / Compras",
   },
+  { slug: "farmacia", label: "Farmácia", category: "Farmácia" },
 ] as const;
 
 export type VariableExpenseTab = (typeof VARIABLE_EXPENSE_TABS)[number];
@@ -154,5 +156,43 @@ export function computeBudgetSummary(input: {
     daysLeft,
     dailyLimit,
     weeklyLimit,
+  };
+}
+
+/**
+ * Quanto ainda resta dos orçamentos do mês (Feature-008): soma de
+ * `max(orçamento − gasto, 0)` das abas com orçamento. Aba sem orçamento ou
+ * estourada soma 0 — o gasto lançado já está no pago ou no a pagar.
+ */
+export function variableBudgetRemaining(
+  summaries: readonly Pick<BudgetSummary, "remaining">[],
+): number {
+  return roundCents(
+    summaries.reduce((s, x) => s + Math.max(x.remaining ?? 0, 0), 0),
+  );
+}
+
+/**
+ * Planejamento do mês (Feature-008, regras do dono em 2026-11-01):
+ * - falta pagar = a pagar (com Dívida e Investimentos) + orçamento restante;
+ * - planejado = total pago + falta pagar — o gasto variável lançado não conta
+ *   duas vezes, e a aba estourada entra pelo gasto real;
+ * - sobra = receitas do mês − planejado.
+ */
+export function computeMonthPlanning(input: {
+  totalPago: number;
+  totalAPagar: number;
+  receitas: number;
+  orcamentoRestante: number;
+}): MonthPlanning & { faltaPagar: number } {
+  const faltaPagar = roundCents(input.totalAPagar + input.orcamentoRestante);
+  const planejado = roundCents(input.totalPago + faltaPagar);
+  const receitas = roundCents(input.receitas);
+  return {
+    orcamentoRestante: roundCents(input.orcamentoRestante),
+    faltaPagar,
+    planejado,
+    receitas,
+    sobra: roundCents(receitas - planejado),
   };
 }

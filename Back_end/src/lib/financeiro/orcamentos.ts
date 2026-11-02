@@ -178,7 +178,7 @@ export function variableExpenseWhere(
 }
 
 /**
- * Resumo das 5 abas no mês: total gasto (um único `groupBy`), orçamento
+ * Resumo de todas as abas no mês: total gasto (um único `groupBy`), orçamento
  * efetivo e saldo/limites. Todas as abas vêm juntas para a tela marcar a que
  * estourou mesmo sem estar aberta.
  */

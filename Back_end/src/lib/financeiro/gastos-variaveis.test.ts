@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
+  VARIABLE_EXPENSE_CATEGORIES,
   VARIABLE_EXPENSE_TABS,
   computeBudgetSummary,
+  computeMonthPlanning,
   findVariableExpenseTab,
   resolveBudget,
+  variableBudgetRemaining,
 } from "./gastos-variaveis";
 import { getSpace } from "@backend/lib/spaces/config";
 
@@ -21,6 +24,14 @@ describe("abas de Gastos Variáveis", () => {
   it("Alimentação / Mercado e Lazer usam as categorias que já existiam", () => {
     expect(findVariableExpenseTab("alimentacao")?.category).toBe("Alimentação");
     expect(findVariableExpenseTab("lazer")?.category).toBe("Lazer");
+  });
+
+  it("Farmácia tem aba própria; Saúde não vira aba (Feature-008)", () => {
+    expect(findVariableExpenseTab("farmacia")).toMatchObject({
+      label: "Farmácia",
+      category: "Farmácia",
+    });
+    expect(VARIABLE_EXPENSE_CATEGORIES).not.toContain("Saúde");
   });
 
   it("slug desconhecido não vira aba", () => {
@@ -195,5 +206,54 @@ describe("computeBudgetSummary", () => {
     });
     expect(s.over).toBe(true);
     expect(s.percent).toBe(100);
+  });
+});
+
+describe("variableBudgetRemaining (Feature-008)", () => {
+  it("soma só o saldo positivo das abas com orçamento", () => {
+    expect(
+      variableBudgetRemaining([
+        { remaining: 1636.68 }, // dentro do orçamento
+        { remaining: -50 }, // estourada: não desconta das outras
+        { remaining: null }, // sem orçamento
+        { remaining: 0.1 },
+        { remaining: 0.2 },
+      ]),
+    ).toBe(1636.98);
+  });
+
+  it("nenhuma aba com orçamento: zero", () => {
+    expect(variableBudgetRemaining([])).toBe(0);
+    expect(variableBudgetRemaining([{ remaining: null }])).toBe(0);
+  });
+});
+
+describe("computeMonthPlanning (Feature-008)", () => {
+  it("falta pagar ganha o restante; planejado = pago + falta pagar; sobra = receitas − planejado", () => {
+    expect(
+      computeMonthPlanning({
+        totalPago: 553.32,
+        totalAPagar: 1950,
+        receitas: 10500,
+        orcamentoRestante: 1636.68,
+      }),
+    ).toEqual({
+      orcamentoRestante: 1636.68,
+      faltaPagar: 3586.68,
+      planejado: 4140,
+      receitas: 10500,
+      sobra: 6360,
+    });
+  });
+
+  it("mês no vermelho: sobra negativa", () => {
+    expect(
+      computeMonthPlanning({
+        totalPago: 900,
+        totalAPagar: 400,
+        receitas: 1000,
+        orcamentoRestante: 200,
+      }).sobra,
+    ).toBe(-500);
   });
 });

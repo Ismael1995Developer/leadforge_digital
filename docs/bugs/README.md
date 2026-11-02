@@ -119,6 +119,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [005](Bug-005-limite-corpo-api-nest.md) | API Nest recusa corpo JSON acima de 100 kb (sync do WhatsApp parado) | S2 | Corrigido no código | `fix/bug-005-limite-corpo-api` |
 | [006](Bug-006-fechamento-lista-404-nada-a-fechar.md) | Lista de fechamentos vazia (404 no Nest) e "Nada a fechar" sem motivo | S2 | Corrigido no código | #503 |
 | [007](Bug-007-mercadopago-external-code-30.md) | Mercado Pago recusa a cobrança: `external_code` acima de 30 e `external_reference` acima de 64 | S2 | Corrigido no código | #505 |
+| [008](Bug-008-adiar-duplica-recorrente.md) | "Adiar" numa série recorrente duplica as ocorrências seguintes | S2 | Corrigido no código | `fix/bug-008-adiar-duplica-recorrente` |
 
 ## Antes deste padrão
 

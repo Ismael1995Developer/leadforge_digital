@@ -1,7 +1,7 @@
 /**
  * NestJS das rotinas cron (Fase 9).
  *
- * Controllers finos sobre as 25 rotinas já existentes em `@backend/lib/...`.
+ * Controllers finos sobre as 26 rotinas já existentes em `@backend/lib/...`.
  * Prefixo `/api/cron` só no Nest (Fase 11 — reserva Next removida).
  *
  * Todas públicas — quem chama é o agendador (N8N), não um usuário logado.
@@ -33,6 +33,7 @@ import {
   renewContract,
 } from "@backend/lib/contratos/repository";
 import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
+import { reconcilePendingPayments } from "@backend/lib/pagamentos/reconciliacao";
 import { generatePartnerPayouts } from "@backend/lib/vinculos/repository";
 import { SPACE_IDS, getSpace } from "@backend/lib/spaces/config";
 import { systemFinanceTenantId } from "@backend/lib/financeiro/tenant";
@@ -413,6 +414,16 @@ export class CronController {
   async postizDispatch(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     return { ok: true, ...(await dispatchDuePostizJobs()) };
+  }
+
+  // ── 17b. pagamentos-reconciliacao ──────────────────────────────────────
+
+  @Post("pagamentos-reconciliacao")
+  @HttpCode(200)
+  async pagamentosReconciliacao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await reconcilePendingPayments();
+    return { ok: true, ...result };
   }
 
   // ── 18. precos-recalculo ────────────────────────────────────────────────

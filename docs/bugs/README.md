@@ -113,9 +113,9 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | Bug | Nome | Gravidade | Status | Branch / PR |
 | --- | ---- | --------- | ------ | ----------- |
 | [001](Bug-001-env-local-nao-carrega-no-next.md) | `.env` da raiz não carrega no Next local | S3 | Corrigido | `fix/bug-001-env-local-e-mercadopago` |
-| [002](Bug-002-mercadopago-integracao.md) | Mercado Pago: webhook sem notificações, limites da Orders API | S1 / S3 | Em análise | #490 |
+| [002](Bug-002-mercadopago-integracao.md) | Mercado Pago: webhook sem notificações, limites da Orders API | S1 / S3 | Em análise (3.5 corrigido; webhook com o dono) | #490 |
 | [003](Bug-003-checkout-erro-nao-critico-derruba-formulario.md) | Erro não crítico do Brick apagava o formulário (boleto) | S1 | Corrigido | #490 |
-| [004](Bug-004-painel-sem-dados-api-nest-inacessivel.md) | Painel sem dados: site em produção sem acesso ao NestJS (`api`) | S1 | Em análise | `fix/bug-004-painel-sem-dados-api-nest-inacessivel` |
+| [004](Bug-004-painel-sem-dados-api-nest-inacessivel.md) | Painel sem dados: site em produção sem acesso ao NestJS (`api`) | S1 | Corrigido em produção | `fix/bug-004-painel-sem-dados-api-nest-inacessivel` |
 | [005](Bug-005-limite-corpo-api-nest.md) | API Nest recusa corpo JSON acima de 100 kb (sync do WhatsApp parado) | S2 | Corrigido no código | `fix/bug-005-limite-corpo-api` |
 | [006](Bug-006-fechamento-lista-404-nada-a-fechar.md) | Lista de fechamentos vazia (404 no Nest) e "Nada a fechar" sem motivo | S2 | Corrigido no código | #503 |
 | [007](Bug-007-mercadopago-external-code-30.md) | Mercado Pago recusa a cobrança: `external_code` acima de 30 e `external_reference` acima de 64 | S2 | Corrigido no código | #505 |

@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                                      |
 | ----------- | -------------------------------------------------------------------------- |
-| Status      | Em análise (mecanismo provado; falta confirmar o estado da VPS)            |
+| Status      | Corrigido em produção (verificado de fora em 2026-11-02)                  |
 | Gravidade   | S1 (painel de produção sem dados)                                          |
 | Tipo        | Ambiente (ligação `frontcode` → `leadforge_api` no deploy) + falha de detecção no healthcheck |
 | Área        | infra                                                                      |
@@ -140,3 +140,4 @@ feito só recriando o container com a tag antiga e o `.env` continua em
 | Data       | O que aconteceu                                                                 | PR |
 | ---------- | ------------------------------------------------------------------------------- | -- |
 | 2026-10-29 | Reproduzido com as imagens publicadas; healthcheck do `website` cobre o Nest; teste de regressão | —  |
+| 2026-11-02 | Produção conferida de fora, sem login: `POST /api/pagamentos/webhook` responde `401 assinatura inválida` (resposta do Nest) e `/api/painel/*` responde `401 Não autenticado`, em vez do 500 `Failed to proxy`; o `api` está no ar e alcançável pelo site | — |

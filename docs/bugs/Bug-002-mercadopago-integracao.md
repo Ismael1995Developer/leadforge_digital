@@ -6,7 +6,7 @@
 | Gravidade   | S1 (webhook) / S3 (campos da order)                                    |
 | Tipo        | Defeito antigo                                                         |
 | Área        | Back_end (`lib/pagamentos`) + configuração no painel do Mercado Pago   |
-| Branch      | `fix/bug-001-env-local-e-mercadopago`                                  |
+| Branch      | `fix/bug-001-env-local-e-mercadopago`; 3.5 em `fix/bug-002-reconciliar-pagamentos` |
 | Aberto em   | 2026-10-28                                                             |
 | Relacionado | Bug-001; Feature-001; `cybersecurity/padrao-de-seguranca.md` (seção 7) |
 
@@ -26,7 +26,7 @@ Pedido do dono: verificar a integração com o Mercado Pago, a partir da queixa
 | Order de boleto com o `payment_method_id` do Brick (`bolbradesco`)            | Aceita: `action_required / waiting_payment`, com `ticket_url` e linha digitável; cancelada em seguida |
 | `items[].external_code` na Orders API                                         | Aceito e devolvido na resposta (order de Pix R$ 1, cancelada)             |
 | Histórico de webhooks da aplicação (MCP `notifications_history`)              | **Nenhuma notificação encontrada**                                        |
-| Rotina que reconcilia pagamento pendente sem webhook                          | **Não existe**: só o webhook e o polling da tela de pendente consultam o MP |
+| Rotina que reconcilia pagamento pendente sem webhook                          | Não existia; criada no 3.5 (`pagamentos-reconciliacao`, a cada 30 min) |
 | Checklist de qualidade do MP × corpo enviado                                  | Faltavam `items[].external_code` e o limite de `description`; `issuer_id` não tem campo na Orders API |
 
 ## 3. Achados
@@ -85,11 +85,62 @@ Causa encontrada e corrigida no **Bug-003**: digitar o CEP no boleto disparava
 um erro não crítico do Brick (consulta de CEP do MP com 401) e o checkout
 apagava o formulário.
 
+### 3.5 Pagamento aprovado sem webhook nunca dá baixa (S1, corrigido)
+
+Conferido em 2026-11-02 na `main` 2abeed20: o pagamento só é reconsultado no
+Mercado Pago por dois caminhos, o webhook e o `GET /api/pagamentos/:id` (tela
+de "pendente", enquanto o cliente está com ela aberta). Mesmo com a URL do
+webhook certa, uma notificação perdida (API fora do ar no deploy, como no
+Bug-004, ou as tentativas do Mercado Pago esgotadas) deixa o Pix ou o boleto
+pago sem baixa para sempre. Também fica parado o pagamento aprovado cuja baixa
+falhou depois de gravar `approved` (o webhook engole o erro e devolve 200).
+
+**Correção** (toca dinheiro e webhook; plano aprovado pelo dono em 2026-11-02):
+
+1. Extrair o trecho repetido no webhook e no `GET :id` (resultado do gateway →
+   `updatePaymentByExternalId` → baixa da fatura e do pacote se aprovado) para
+   `lib/pagamentos/reconciliacao.ts`, `applyGatewayResult`. Os dois passam a
+   chamá-lo; comportamento igual.
+2. `reconcilePendingPayments({ now, limit })` no mesmo arquivo: pagamentos do
+   Mercado Pago com `externalId`, criados há no máximo 10 dias, em
+   `pending`/`in_process`/`authorized`, ou `approved` com referência
+   `invoice:`/`sitepkgcheckout:` cuja baixa ainda não aconteceu. Reconsulta
+   cada um no gateway e aplica `applyGatewayResult`. Lote de 50, os mais
+   antigos primeiro; falha de um pagamento vira `logCritical` (sem dado
+   pessoal) e não interrompe os outros.
+3. Cron `pagamentos-reconciliacao` a cada 30 min: `agendador/jobs.ts` +
+   `POST /api/cron/pagamentos-reconciliacao` no `cron.controller.ts`, com o
+   mesmo guard de máquina das outras rotas de cron.
+4. Idempotência: a baixa já é idempotente (índices únicos da FIX.12); rodar o
+   cron junto com o webhook, ou duas vezes, não duplica pagamento nem baixa.
+
+Testes (gateway falso, nenhum acesso real ao Mercado Pago): pendente que virou
+aprovado dá baixa uma vez só, mesmo rodando duas vezes; recusado só atualiza o
+status; mais velho que 10 dias e outro provedor ficam de fora; aprovado com
+baixa pendente é retomado; erro de um não para o lote; a rota do cron sem
+credencial de máquina recebe 401.
+
+Fora do escopo: o cadastro do webhook no painel (3.1) e o tipo da aplicação
+(Payments × Orders), que continuam com o dono.
+
+Decisões na implementação: aprovado cuja fatura já está paga (por este
+pagamento ou à mão) não volta ao gateway, para não repetir o log de conflito a
+cada 30 min; o do pacote do site só volta enquanto não houver serviço
+contratado com aquele pagamento. Pendente com mais de 10 dias fica de fora (o
+boleto vence antes disso).
+
 ## 4. Correção no código
 
 - `Back_end/src/lib/pagamentos/mercadopago.ts`: `mercadoPagoOrderDescription`
   e `mercadoPagoItemExternalCode`, usados no corpo da order.
 - `mercadopago.test.ts`: casos de corte, padrão e código do item.
+- 3.5: `Back_end/src/lib/pagamentos/reconciliacao.ts` (`applyGatewayResult`,
+  `reconcilePendingPayments`), usado pelo webhook e pelo `GET :id` em
+  `pagamentos.controller.ts`; rota `POST /api/cron/pagamentos-reconciliacao`
+  (`x-cron-secret`) e job de 30 min em `agendador/jobs.ts`.
+- `reconciliacao.integration.test.ts`: os seis casos do plano; a rota entra
+  no `cron.contract.integration.test.ts` (503 sem segredo, 401 sem ou com
+  segredo errado).
 
 ## 5. Alcance
 
@@ -103,3 +154,5 @@ Nenhum dado gravado muda.
 | 2026-10-28 | Verificação via MCP e API de teste; 3.2 e 3.3 corrigidos; 3.1 com o dono   | #490 |
 | 2026-10-28 | 3.1: URL errada no painel (home); secret já na VPS; app como "Payments API" | #490 |
 | 2026-10-28 | Testes ponta a ponta no checkout (cartão, recusa, Pix, boleto); ver Bug-003 | #490 |
+| 2026-11-02 | 3.5: sem reconciliação de pagamento pendente; plano registrado, aguardando aprovação. MCP (credencial de teste) segue sem notificações: não prova nada sobre produção | — |
+| 2026-11-02 | 3.5 aprovado e implementado: rotina `pagamentos-reconciliacao` + caminho único com o webhook | — |

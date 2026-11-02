@@ -342,6 +342,8 @@ As rotinas:
 lançamento da conta a receber — ver `docs/financeiro-horas.md`), `financeiro-recorrentes`, `lembretes-editorial`, `notificacoes-email`,
 `notificacoes-telegram` (aviso de ausência pelo bot nativo — ver
 `docs/telegram-ativacao.md`),
+`pagamentos-reconciliacao` (reconsulta no Mercado Pago o Pix/boleto em aberto
+dos últimos 10 dias e dá baixa no aprovado — webhook perdido; ver Bug-002),
 `postiz-dispatch`, `precos-recalculo`, `provedores-operacoes` (executor do Provider Framework — ver `docs/architecture/provedores.md`), `prospect-scrape-reaper`, `retencao`,
 `tarefas-atividade`, `tickets-aprovacao-escalonamento`, `tickets-fila-sla`,
 `wa-flows`.

@@ -43,6 +43,7 @@ const CRON_JOBS = [
   "metas-fechamento",
   "notificacoes-email",
   "notificacoes-telegram",
+  "pagamentos-reconciliacao",
   "postiz-dispatch",
   "precos-recalculo",
   "provedores-operacoes",

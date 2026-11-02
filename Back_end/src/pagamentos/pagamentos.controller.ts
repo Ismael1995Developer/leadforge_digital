@@ -47,8 +47,7 @@ import {
   mpWebhookSecret,
   type CreatePaymentInput,
 } from "@backend/lib/pagamentos";
-import { settleInvoiceFromApprovedPayment } from "@backend/lib/cobranca";
-import { settleSitePackagePurchaseFromApprovedPayment } from "@backend/lib/sitePackages/checkout";
+import { applyGatewayResult } from "@backend/lib/pagamentos/reconciliacao";
 import { Public } from "../platform/auth.guard";
 
 /** Adapta os headers do Express para o `getClientIp` (que lê `Request` web). */
@@ -334,19 +333,9 @@ export class PagamentosController {
         paymentExternalIdForLog = result.externalId || undefined;
         paymentStatusForLog = result.status;
         if (result.externalId) {
-          const payment = await updatePaymentByExternalId(
-            result.externalId,
-            result,
-          );
+          const payment = await applyGatewayResult(result.externalId, result);
           if (payment?.reference?.startsWith("invoice:")) {
             invoiceIdForLog = payment.reference.slice("invoice:".length);
-          }
-          if (payment && result.status === "approved") {
-            await settleInvoiceFromApprovedPayment(payment, result);
-            await settleSitePackagePurchaseFromApprovedPayment(
-              payment.reference,
-              payment.id,
-            );
           }
         }
       }
@@ -414,17 +403,7 @@ export class PagamentosController {
     ) {
       try {
         const fresh = await gateway.getPayment(payment.externalId);
-        const updated = await updatePaymentByExternalId(
-          payment.externalId,
-          fresh,
-        );
-        if (updated && fresh.status === "approved") {
-          await settleInvoiceFromApprovedPayment(updated, fresh);
-          await settleSitePackagePurchaseFromApprovedPayment(
-            updated.reference,
-            updated.id,
-          );
-        }
+        await applyGatewayResult(payment.externalId, fresh);
         return {
           payment: {
             ...paymentView,

@@ -30,6 +30,8 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "provedores-operacoes", schedule: { every: 5 } },
   { key: "prospect-scrape-reaper", schedule: { every: 10 } },
   { key: "tickets-fila-sla", schedule: { every: 30 } },
+  // Pix/boleto pago com o webhook perdido (Bug-002, 3.5): reconsulta no MP.
+  { key: "pagamentos-reconciliacao", schedule: { every: 30 } },
   { key: "tickets-aprovacao-escalonamento", schedule: { every: 30 } },
   // De hora em hora.
   { key: "comercial-expiracao", schedule: { every: 60 } },

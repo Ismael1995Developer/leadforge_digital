@@ -136,9 +136,8 @@ describe("virada de ano — mensal", () => {
     ]);
 
     // Janeiro chegou: mesmo comportamento de qualquer cauda no meio do ano
-    // (até 31/12 do ano dela). A partir de 31/01 vale a regra de datas que já
-    // existia — soma a partir da ocorrência anterior, com o dia limitado ao
-    // fim do mês (31/01 → 28/02 → 28/03…). Preservada de propósito.
+    // (até 31/12 do ano dela). Bug-010: o dia corta no fim do mês curto e
+    // volta ao dia da série depois (31/01 → 28/02 → 31/03 → 30/04…).
     today("2027-01-10T12:00:00.000Z");
     await runCron();
     await runCron();
@@ -146,30 +145,35 @@ describe("virada de ano — mensal", () => {
       "2026-12-31",
       "2027-01-31",
       "2027-02-28",
-      "2027-03-28",
-      "2027-04-28",
-      "2027-05-28",
-      "2027-06-28",
-      "2027-07-28",
-      "2027-08-28",
-      "2027-09-28",
-      "2027-10-28",
-      "2027-11-28",
-      "2027-12-28",
+      "2027-03-31",
+      "2027-04-30",
+      "2027-05-31",
+      "2027-06-30",
+      "2027-07-31",
+      "2027-08-31",
+      "2027-09-30",
+      "2027-10-31",
+      "2027-11-30",
+      "2027-12-31",
     ]);
   });
 
-  it("série iniciada em 31/01 mantém a política de datas existente ao atravessar o ano", async () => {
+  it("série iniciada em 31/01 volta ao dia 31 depois de fevereiro e atravessa o ano no 31 (Bug-010)", async () => {
     const tail = await seriesTail("2026-01-31");
     today("2026-01-20T12:00:00.000Z");
     await runCron();
     const ate2026 = await dueDays(tail.recurringGroupId!);
     expect(ate2026.at(1)).toBe("2026-02-28");
-    expect(ate2026.at(-1)).toBe("2026-12-28");
+    expect(ate2026.slice(1, 4)).toEqual([
+      "2026-02-28",
+      "2026-03-31",
+      "2026-04-30",
+    ]);
+    expect(ate2026.at(-1)).toBe("2026-12-31");
 
     today("2026-12-01T12:00:00.000Z");
     await runCron();
-    expect((await dueDays(tail.recurringGroupId!)).at(-1)).toBe("2027-01-28");
+    expect((await dueDays(tail.recurringGroupId!)).at(-1)).toBe("2027-01-31");
   });
 
   it("cauda de dezembro ainda não chegou (cron de novembro): nada é criado", async () => {
@@ -228,6 +232,69 @@ describe("virada de ano — outras cadências", () => {
     expect(await dueDays(tail.recurringGroupId!)).toEqual([
       "2026-11-15",
       "2027-02-15",
+    ]);
+  });
+});
+
+describe("Bug-010 — dia da série depois de mês curto", () => {
+  it("série que já derivou para o 28 volta ao dia 31 na próxima ocorrência", async () => {
+    const root = await seriesTail("2026-01-31", {
+      recurringSpawned: true,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    // Ocorrência gerada pela regra antiga, já presa no dia 28.
+    await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "RECEIVABLE",
+        description: root.description,
+        amount: root.amount,
+        dueDate: new Date("2026-11-28T00:00:00.000Z"),
+        recurring: true,
+        recurringSpawned: false,
+        recurrenceCadence: "MONTHLY",
+        recurringGroupId: root.recurringGroupId,
+        status: "PENDING",
+        createdAt: new Date("2026-02-01T00:00:00.000Z"),
+      },
+    });
+    today("2026-11-20T12:00:00.000Z");
+
+    await runCron();
+
+    expect((await dueDays(root.recurringGroupId!)).at(-1)).toBe("2026-12-31");
+  });
+
+  it("parcela mudada à mão para outro dia continua ditando as seguintes", async () => {
+    const root = await seriesTail("2026-01-31", {
+      recurringSpawned: true,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    await prisma.invoice.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        type: "RECEIVABLE",
+        description: root.description,
+        amount: root.amount,
+        dueDate: new Date("2026-10-10T00:00:00.000Z"),
+        recurring: true,
+        recurringSpawned: false,
+        recurrenceCadence: "MONTHLY",
+        recurringGroupId: root.recurringGroupId,
+        status: "PENDING",
+        createdAt: new Date("2026-02-01T00:00:00.000Z"),
+      },
+    });
+    today("2026-10-05T12:00:00.000Z");
+
+    await runCron();
+
+    expect((await dueDays(root.recurringGroupId!)).slice(-3)).toEqual([
+      "2026-10-10",
+      "2026-11-10",
+      "2026-12-10",
     ]);
   });
 });

@@ -4,6 +4,7 @@ import { PanelShell } from "@frontend/components/panel/PanelShell";
 import { getActiveSpace, getAllowedSpaceIds } from "@backend/lib/spaces/server";
 import { SPACE_OPTIONS } from "@backend/lib/spaces/config";
 import { TaskTimerProvider } from "@backend/lib/tarefas/timer-context";
+import { TabSpaceSync } from "@frontend/components/panel/TabSpaceSync";
 import { ActiveTimersDock } from "@frontend/components/panel/tarefas/ActiveTimersDock";
 import { WhatsAppProvider } from "@frontend/components/panel/whatsapp/WhatsAppProvider";
 import { getSchedule } from "@backend/lib/usuarios/repository";
@@ -55,6 +56,7 @@ export default async function PanelLayout({
           {children}
         </PanelShell>
         <ActiveTimersDock activeSpace={space.id} />
+        <TabSpaceSync activeSpace={space.id} allowedSpaces={allowedIds} />
       </WhatsAppProvider>
     </TaskTimerProvider>
   );

@@ -65,14 +65,18 @@ async function resolveAgentSpace(user: RequestPrincipal): Promise<SpaceId> {
 }
 
 /**
- * ID do espaço ativo: o do cookie, desde que permitido; senão o primeiro
- * espaço autorizado (impede um colaborador de forçar um espaço via cookie).
- * Agente por chave: ver `resolveAgentSpace`.
+ * ID do espaço ativo: o da aba (header), depois o do cookie, desde que
+ * permitidos; senão o primeiro espaço autorizado (impede um colaborador de
+ * forçar um espaço). O cookie é um só por navegador — sem o header da aba,
+ * trocar de espaço numa aba fazia as outras gravarem no espaço novo
+ * (Bug-009). Agente por chave: ver `resolveAgentSpace`.
  */
 export async function getActiveSpaceId(): Promise<SpaceId> {
   const user = await getRequestPrincipal();
   if (user?.via === "api-key") return resolveAgentSpace(user);
   const allowed = allowedSpacesFor(user);
+  const fromTab = (await readRequestHeader(API_SPACE_HEADER))?.trim();
+  if (isSpaceId(fromTab) && allowed.includes(fromTab)) return fromTab;
   const value = (await readRequestCookie(SPACE_COOKIE)) ?? undefined;
   if (isSpaceId(value) && allowed.includes(value)) return value;
   return allowed[0] ?? DEFAULT_SPACE;

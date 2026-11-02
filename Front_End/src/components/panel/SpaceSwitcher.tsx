@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { setActiveSpace } from "@backend/lib/spaces/actions";
+import { setTabSpace } from "@backend/lib/spaces/tab-space";
 import type { SpaceOption, SpaceId } from "@backend/lib/spaces/config";
 
 /**
@@ -37,6 +38,8 @@ export function SpaceSwitcher({
     setOpen(false);
     if (id === activeId) return;
     startTransition(async () => {
+      // Antes do refresh: as requisições desta aba já saem no espaço novo.
+      setTabSpace(id);
       await setActiveSpace(id);
       router.refresh();
     });

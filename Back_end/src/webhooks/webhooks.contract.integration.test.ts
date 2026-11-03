@@ -111,6 +111,46 @@ describe("Nest webhooks/telegram — smoke", () => {
       }
     }
   });
+
+  // Bug-011: o controller Nest tinha uma cópia do guard com `!==` e sem
+  // checar o formato. Um segredo que o `setWebhook` recusaria passava como
+  // configurado — agora é "desligado" (503), como no guard da lib.
+  it("segredo fora do formato do Telegram → 503, mesmo com header igual", async () => {
+    const original = process.env.TELEGRAM_WEBHOOK_SECRET;
+    process.env.TELEGRAM_WEBHOOK_SECRET = "segredo com espaço!";
+    try {
+      const r = await request(app.getHttpServer())
+        .post("/api/webhooks/telegram")
+        .set("x-telegram-bot-api-secret-token", "segredo com espaço!")
+        .send({ update_id: 1 });
+      expect(r.status).toBe(503);
+    } finally {
+      if (original !== undefined) {
+        process.env.TELEGRAM_WEBHOOK_SECRET = original;
+      } else {
+        delete process.env.TELEGRAM_WEBHOOK_SECRET;
+      }
+    }
+  });
+
+  it("segredo certo e update sem mensagem → 200 (ignorado)", async () => {
+    const original = process.env.TELEGRAM_WEBHOOK_SECRET;
+    process.env.TELEGRAM_WEBHOOK_SECRET = "segredo-teste-telegram";
+    try {
+      const r = await request(app.getHttpServer())
+        .post("/api/webhooks/telegram")
+        .set("x-telegram-bot-api-secret-token", "segredo-teste-telegram")
+        .send({ update_id: 987_654 });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ ok: true });
+    } finally {
+      if (original !== undefined) {
+        process.env.TELEGRAM_WEBHOOK_SECRET = original;
+      } else {
+        delete process.env.TELEGRAM_WEBHOOK_SECRET;
+      }
+    }
+  });
 });
 
 describe("Nest whatsapp-webhooks/flow-message — smoke", () => {

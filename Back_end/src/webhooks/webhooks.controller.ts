@@ -21,7 +21,9 @@ import { logError, logWarn } from "@backend/lib/observability/logger";
 import { normalizeBotUsername } from "@backend/lib/telegram/config";
 import {
   handleTelegramUpdate,
+  requireTelegramWebhookSecret,
   TELEGRAM_MAX_BODY_BYTES,
+  TELEGRAM_SECRET_HEADER,
 } from "@backend/lib/telegram/webhook";
 import { Public } from "../platform/auth.guard";
 
@@ -56,17 +58,13 @@ export class WebhooksController {
   @Post("telegram")
   @HttpCode(200)
   async telegram(@Req() req: ExpressRequest, @Body() body: unknown) {
-    // Guard: segredo do webhook.
-    const expected = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
-    if (!expected) {
-      throw new ServiceUnavailableError(
-        "Webhook do Telegram desativado: TELEGRAM_WEBHOOK_SECRET não configurado.",
-      );
-    }
-    const provided = req.get("x-telegram-bot-api-secret-token");
-    if (!provided || provided !== expected) {
-      throw new UnauthorizedError();
-    }
+    // Guard: segredo do webhook, o mesmo da lib (tempo constante e formato
+    // aceito pelo `setWebhook`) — Bug-011: aqui havia uma cópia com `!==`.
+    const provided = req.get(TELEGRAM_SECRET_HEADER);
+    const headers: Record<string, string> = provided
+      ? { [TELEGRAM_SECRET_HEADER]: provided }
+      : {};
+    requireTelegramWebhookSecret(new Request("http://nest.local", { headers }));
 
     // O Express já parseou o body (json middleware). Precisamos checar o
     // tamanho só pelo content-length (o body já está em memória).

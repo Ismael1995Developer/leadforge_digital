@@ -47,17 +47,31 @@ Nenhuma das três é lida por `LEADFORGE_N8N_API_KEY` ou depende dela.
 O aviso de ausência também precisa de `INTERNAL_SCHEDULER=on` e
 `CRON_SECRET` (já existentes, do agendador interno).
 
-**Onde ficam em produção:** no `.env` do compose da VPS (`env_file: .env` do
-serviço `website`). O Watchtower recria o container com as variáveis de
-quando ele foi criado — depois de editar o `.env`, recrie o serviço com
-`docker compose up -d website`, senão a mudança não vale.
+**Onde ficam em produção:** no `.env` compartilhado da VPS, lido por **dois**
+containers (Bug-011):
+
+| Container | O que usa do Telegram |
+|---|---|
+| `leadforge_api` (Nest) | `POST /api/webhooks/telegram` (segredo) e o cron `notificacoes-telegram` (token). Desde a Fase 10/11 esses prefixos só existem no Nest (`Back_end/infra/nest-api-prefixos.txt`). |
+| `frontcode` (`website`, Next) | Tela **Minha conta → Telegram** (`TELEGRAM_BOT_USERNAME`) e o agendador interno que dispara o cron (`INTERNAL_SCHEDULER`, `CRON_SECRET`). |
+
+O Watchtower recria cada container com as variáveis de quando ele foi
+criado. Depois de editar o `.env`, recrie **os dois**, senão a mudança não
+vale no `api` e o webhook segue em 503:
+
+    docker compose up -d website
+    docker compose -p leadforge-api -f docker-compose.api.yml up -d
+
+(Na VPS o `api` é um projeto compose separado, na mesma pasta do
+`frontcode`; rode como `root`.)
 
 ## Passo a passo
 
 1. Criar o bot no **@BotFather** (`/newbot`) e guardar o token.
 2. Gerar o segredo do webhook — por exemplo `openssl rand -hex 32` (hex já
    está no formato aceito).
-3. Configurar as variáveis no `.env` da VPS e recriar o serviço (acima).
+3. Configurar as variáveis no `.env` da VPS e recriar **os dois** containers
+   (acima).
 4. Publicar a aplicação. A migration
    `20261002200000_notification_channel_telegram` é aplicada sozinha: o
    entrypoint roda `prisma migrate deploy` a cada boot e não sobe a app se
@@ -88,14 +102,29 @@ antes, para ninguém procurar o vínculo no lugar errado.
 | Sintoma | Causa provável |
 |---|---|
 | `--info` mostra "Último erro: … 401" | Segredo do servidor diferente do registrado. Rode `--set` de novo. |
-| `--info` mostra "… 503" | `TELEGRAM_WEBHOOK_SECRET` ausente/inválido no servidor. |
+| `--info` mostra "… 503" | `TELEGRAM_WEBHOOK_SECRET` ausente ou fora do formato **no container `api`** — quase sempre o `.env` foi editado e só o `website` foi recriado (Bug-011). |
+| Cron responde `disabled: true` | `TELEGRAM_BOT_TOKEN` ausente no container `api`. Mesma causa. |
+| `--info` mostra uma URL do n8n | Um workflow com Telegram Trigger retomou o webhook. Desative o workflow e rode `--set` de novo. |
 | Vinculou, mas o bot não respondeu | `TELEGRAM_BOT_TOKEN` ausente ou errado. O vínculo vale mesmo assim (a resposta é secundária); o log técnico registra `telegram / webhook-reply` com o código do erro. |
 | O bot ignora a mensagem | Só chat **privado** e só `/vincular` ou `/start` com código de 6 dígitos são tratados. Grupo e canal são ignorados de propósito. |
 | Conectado, mas o aviso de ausência não chega | Agendador interno desligado; ou a entrega ficou como não entregável (veja `NotificationDelivery` do canal `TELEGRAM`: o campo `error` diz o motivo); log técnico `tarefas / notification-telegram`. |
 
+### Conferir as variáveis sem expor valor
+
+Na VPS, como `root`. Cada linha só imprime `ok` quando a variável existe no
+container; o valor nunca aparece:
+
+    docker exec leadforge_api sh -c '[ -n "$TELEGRAM_WEBHOOK_SECRET" ] && echo secret-ok; [ -n "$TELEGRAM_BOT_TOKEN" ] && echo token-ok'
+    docker exec frontcode sh -c '[ -n "$TELEGRAM_BOT_USERNAME" ] && echo username-ok; [ "$INTERNAL_SCHEDULER" = on ] && echo agendador-ok; [ -n "$CRON_SECRET" ] && echo cron-ok'
+
+Faltou alguma linha no `leadforge_api`: recrie o projeto `leadforge-api`
+(acima).
+
 ## Segurança
 
-- O guard é o segredo do webhook, comparado em tempo constante.
+- O guard é o segredo do webhook, comparado em tempo constante — no Nest pelo
+  mesmo `requireTelegramWebhookSecret` da lib (Bug-011: havia uma cópia com
+  `!==` no controller).
 - Corpo com teto de 256 KB; estrutura validada; update não suportado, grande
   demais ou malformado recebe 200 e é ignorado (o Telegram repete qualquer
   não-2xx).

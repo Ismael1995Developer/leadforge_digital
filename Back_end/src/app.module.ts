@@ -14,6 +14,7 @@ import {
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { AcessosModule } from "./acessos/acessos.module";
 import { ArquivosModule } from "./arquivos/arquivos.module";
+import { CanaisModule } from "./canais/canais.module";
 import { ChecklistTemplatesModule } from "./checklist-templates/checklist-templates.module";
 import { ClientesModule } from "./clientes/clientes.module";
 import { ContratosModule } from "./contratos/contratos.module";
@@ -78,6 +79,8 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     FinanceiroModule,
     PagamentosModule,
     WhatsappModule,
+    // Feature-010: canais de atendimento além do WhatsApp (Telegram via QR).
+    CanaisModule,
     TicketsModule,
     ProspectModule,
     WebhooksModule,

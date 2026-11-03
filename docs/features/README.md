@@ -63,7 +63,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [007](Feature-007-gastos-variaveis.md) | Gastos Variáveis no espaço Particular | Back_end + Front_End + database | Em execução | `feat/feature-007-gastos-variaveis` |
 | [008](Feature-008-planejamento-do-mes.md) | Farmácia, planejamento e sobra do mês no Financeiro Pessoal | Back_end + Front_End | Implementada (commit local, sem PR) | `feat/feature-008-planejamento-do-mes` |
 | [009](Feature-009-telegram-mais-avisos.md) | Mais avisos pelo bot do Telegram (atrasada, crítico, tickets, meta) | Back_end + Front_End | Planejada | `feat/feature-009-telegram-mais-avisos` |
-| [010](Feature-010-telegram-atendimento-qr.md) | Atendimento pela conta do Telegram (QR) e envio pelo CRM | Back_end + Front_End + database + infra | Planejada | `feat/feature-010-telegram-*` (uma por etapa) |
+| [010](Feature-010-telegram-atendimento-qr.md) | Atendimento pela conta do Telegram (QR) e envio pelo CRM | Back_end + Front_End + database + infra | Em execução (010.1 validada; 010.2 a seguir) | `feat/feature-010-telegram-qr-conexao` (uma por etapa) |
 
 ## Antes deste padrão
 

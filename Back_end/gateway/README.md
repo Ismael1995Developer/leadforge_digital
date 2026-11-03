@@ -33,6 +33,22 @@ npm run dev               # sobe em http://localhost:8080
 | `WPP_ALLOWED_SESSIONS` | CSV de IDs de sessão permitidos (= espaços: `marketing,solar,myfamily,particular`). |
 | `LOG_LEVEL` | Nível do log pino. |
 
+### Telegram (conta via QR, Feature-010) — opcional
+
+Sem as quatro variáveis abaixo o módulo fica desligado e o GramJS nem é carregado
+(memória e risco zero para as sessões do WhatsApp). Variável inválida desliga o
+módulo e aparece no log só pelo nome.
+
+| Var | Descrição |
+| --- | --- |
+| `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` | App criado pelo dono em my.telegram.org. Segredo (o hash): só neste container. |
+| `TG_SESSION_KEY` | Chave AES-256 (exatamente 32 bytes em base64: `openssl rand -base64 32`) que cifra a sessão em `<WPP_SESSIONS_DIR>/telegram/<espaço>/session.enc`. Fora do volume. Trocar a chave invalida as sessões salvas (reconectar pelo QR). |
+| `TG_ALLOWED_SESSIONS` | CSV dos espaços que podem ter conta do Telegram (ex.: `marketing`). |
+
+Rotas `/telegram/sessions` (`GET` lista, `GET :id/status`, `POST :id/start`,
+`POST :id/password`, `POST :id/logout`, `GET :id/events` SSE). Todas exigem o
+`tenant` (query) ou `tenantId` (corpo); conta de outro tenant responde 404.
+
 ## Rotas (todas exigem `x-gateway-token`, exceto `/health`)
 
 | Método | Rota | Descrição |

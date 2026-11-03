@@ -39,6 +39,7 @@ import { PrecificaSettings } from "./precifica/PrecificaSettings";
 import { HistoricoVersoesSettings } from "./HistoricoVersoesSettings";
 import { HistoricoPrecosSettings } from "./HistoricoPrecosSettings";
 import { WhatsAppSettings } from "./WhatsAppSettings";
+import { TelegramSettings } from "./TelegramSettings";
 import { QuickRepliesSettings } from "./QuickRepliesSettings";
 import { DepartmentsSettings } from "./DepartmentsSettings";
 import { WaFlowsSettings } from "./WaFlowsSettings";
@@ -352,6 +353,15 @@ function buildAdminFeatures(space: SpaceConfig): Feature[] {
       description:
         "Conecte um número por espaço lendo o QR code. Use números dedicados ao atendimento — a conexão é não-oficial e tem risco de bloqueio. A API oficial (Cloud) entra numa fase seguinte.",
       render: () => <WhatsAppSettings />,
+    },
+    {
+      key: "telegram",
+      icon: Plug,
+      iconColor: "text-sky-300",
+      title: "Integração · Telegram",
+      description:
+        "Conecte a conta do Telegram do espaço lendo o QR code (senha de duas etapas, se houver). A sessão fica cifrada no servidor; desconectar revoga o acesso. Atendimento pelo inbox chega na próxima etapa.",
+      render: () => <TelegramSettings />,
     },
     {
       key: "n8n",

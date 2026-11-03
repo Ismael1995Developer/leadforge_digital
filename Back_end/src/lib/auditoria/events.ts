@@ -75,6 +75,9 @@ export const AUDIT_TYPES = [
   "GOAL_CREATED",
   "GOAL_UPDATED",
   "GOAL_ARCHIVED",
+  // Canais de atendimento (conta do Telegram via QR, Feature-010).
+  "CHANNEL_CONNECT_STARTED",
+  "CHANNEL_DISCONNECTED",
 ] as const;
 
 export type AuditType = (typeof AUDIT_TYPES)[number];
@@ -144,6 +147,8 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   GOAL_CREATED: "Meta criada",
   GOAL_UPDATED: "Meta alterada",
   GOAL_ARCHIVED: "Meta arquivada",
+  CHANNEL_CONNECT_STARTED: "Conexão de canal de atendimento iniciada",
+  CHANNEL_DISCONNECTED: "Canal de atendimento desconectado",
 };
 
 /**

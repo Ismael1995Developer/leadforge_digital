@@ -28,6 +28,7 @@
 /api/painel/planejamentos
 /api/painel/financeiro
 /api/painel/whatsapp
+/api/painel/canais
 /api/painel/tickets
 /api/painel/prospect
 /api/pagamentos

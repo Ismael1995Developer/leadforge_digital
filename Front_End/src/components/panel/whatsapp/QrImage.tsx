@@ -3,13 +3,15 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 
-/** Renderiza uma string de QR (Baileys) como imagem. Reutilizável. */
+/** Renderiza uma string de QR (Baileys, Telegram) como imagem. Reutilizável. */
 export function QrImage({
   value,
   size = 216,
+  alt = "QR code do WhatsApp",
 }: {
   value: string;
   size?: number;
+  alt?: string;
 }) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function QrImage({
   return (
     <div className="rounded-2xl bg-white p-3 shadow-lg">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={dataUrl} alt="QR code do WhatsApp" width={size} height={size} />
+      <img src={dataUrl} alt={alt} width={size} height={size} />
     </div>
   );
 }

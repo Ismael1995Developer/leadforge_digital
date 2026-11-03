@@ -3,6 +3,8 @@ import { env } from "./env";
 import { logger } from "./logger";
 import { SessionManager } from "./session-manager";
 import { sendFailure } from "./send-errors";
+import { createTelegramManager } from "./telegram/manager";
+import { registerTelegramRoutes } from "./telegram/routes";
 import type { SessionConfig, SessionEvent, WaMessageSender } from "./types";
 
 const app = Fastify({
@@ -11,6 +13,9 @@ const app = Fastify({
   bodyLimit: 64 * 1024 * 1024, // uploads de mídia (até ~64MB)
 });
 const manager = new SessionManager();
+// Conta do Telegram via QR (Feature-010). Desligada sem TELEGRAM_*/TG_*; nesse
+// caso o GramJS nem é carregado.
+const telegram = createTelegramManager();
 
 // Corpo binário (upload de mídia) → Buffer cru.
 app.addContentTypeParser(
@@ -471,8 +476,12 @@ app.get<{ Params: { id: string } }>("/sessions/:id/events", async (req, reply) =
   });
 });
 
+registerTelegramRoutes(app, telegram);
+
 async function main(): Promise<void> {
   await manager.resume();
+  // Em segundo plano: o Telegram nunca atrasa nem derruba a subida do WhatsApp.
+  void telegram.resume();
   await app.listen({ port: env.port, host: "0.0.0.0" });
   logger.info(
     { port: env.port, sessions: env.allowedSessions },
@@ -494,6 +503,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     // Cancela timers de reconexão e solta os sockets antes de sair — senão um
     // retry agendado disparava no meio do desligamento.
     manager.shutdown();
+    telegram.shutdown();
     void app.close().finally(() => process.exit(0));
   });
 }

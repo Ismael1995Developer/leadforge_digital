@@ -22,6 +22,8 @@ const CHANNELS: ChannelDef[] = [
   { id: "instagram", label: "Direct", icon: FaInstagram, enabled: false },
 ];
 
+type InboxChannel = "whatsapp" | "telegram";
+
 /**
  * Seletor compacto de CANAIS no topo do inbox — substitui o antigo
  * `WhatsAppTabs`, que trocava de ESPAÇO (uma aba por conta/space). Aqui a
@@ -35,10 +37,24 @@ const CHANNELS: ChannelDef[] = [
  * de verdade pra ela (Telegram/Instagram Direct) — até lá ficam desabilitadas
  * com "Em breve", sem nenhum dado/estado fabricado.
  */
-export function ChannelSelector() {
+export function ChannelSelector({
+  active = "whatsapp",
+  telegramEnabled = false,
+  onChange,
+}: {
+  active?: InboxChannel;
+  /** Conta do espaço conectada e o usuário autorizado a atender. */
+  telegramEnabled?: boolean;
+  onChange?: (channel: InboxChannel) => void;
+}) {
   const { activeAccountId, statusOf, unreadOf } = useWhatsApp();
   const st = activeAccountId ? statusInfo(statusOf(activeAccountId)) : null;
   const unread = activeAccountId ? unreadOf(activeAccountId) : 0;
+  const channels = CHANNELS.map((channel) =>
+    channel.id === "telegram"
+      ? { ...channel, enabled: telegramEnabled }
+      : channel,
+  );
 
   return (
     <div
@@ -46,34 +62,42 @@ export function ChannelSelector() {
       aria-label="Canais de atendimento"
       className="flex items-center gap-1 border-b border-white/10 bg-whatsapp-header p-1.5"
     >
-      {CHANNELS.map((channel) => {
+      {channels.map((channel) => {
         const Icon = channel.icon;
+        const selected = channel.id === active && channel.enabled;
         return (
           <button
             key={channel.id}
             type="button"
             role="tab"
-            aria-selected={channel.enabled}
+            aria-selected={selected}
             disabled={!channel.enabled}
             title={
               channel.enabled ? channel.label : `${channel.label} — Em breve`
             }
+            onClick={() => {
+              if (channel.id === "whatsapp" || channel.id === "telegram") {
+                onChange?.(channel.id);
+              }
+            }}
             className={cn(
               "relative flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-400",
-              channel.enabled
+              selected
                 ? "bg-white/10 text-white"
-                : "cursor-not-allowed text-navy-100/30",
+                : channel.enabled
+                  ? "text-white/70 hover:bg-white/5"
+                  : "cursor-not-allowed text-navy-100/30",
             )}
           >
             <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{channel.label}</span>
-            {channel.enabled && st && (
+            {channel.id === "whatsapp" && st && (
               <span
                 className={cn("h-2 w-2 shrink-0 rounded-full", st.dot)}
                 aria-hidden="true"
               />
             )}
-            {channel.enabled && unread > 0 && (
+            {channel.id === "whatsapp" && unread > 0 && (
               <span className="flex h-4 min-w-[1rem] shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white">
                 {unread > 99 ? "99+" : unread}
                 <span className="sr-only"> não lidas</span>

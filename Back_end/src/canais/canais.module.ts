@@ -6,8 +6,9 @@
 
 import { Module } from "@nestjs/common";
 import { TelegramAccountController } from "./telegram-account.controller";
+import { TelegramInboxController } from "./telegram-inbox.controller";
 
 @Module({
-  controllers: [TelegramAccountController],
+  controllers: [TelegramAccountController, TelegramInboxController],
 })
 export class CanaisModule {}

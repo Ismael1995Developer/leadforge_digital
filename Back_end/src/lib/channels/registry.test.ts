@@ -63,7 +63,7 @@ describe("getProviderForAccount", () => {
     expect(provider.accountExternalId).toBe("phone-number-id");
   });
 
-  it("Telegram ainda não tem adaptador: 503, sem cair em outro transporte", () => {
+  it("bot de avisos não envia atendimento", () => {
     expect(() =>
       getProviderForAccount({
         channel: "TELEGRAM",
@@ -72,6 +72,17 @@ describe("getProviderForAccount", () => {
         active: true,
       }),
     ).toThrow(ServiceUnavailableError);
+  });
+
+  it("conta TELEGRAM_MTPROTO usa o adaptador da conta conectada", () => {
+    const provider = getProviderForAccount({
+      channel: "TELEGRAM",
+      provider: "TELEGRAM_MTPROTO",
+      externalId: "marketing",
+      active: true,
+    });
+    expect(provider.provider).toBe("TELEGRAM_MTPROTO");
+    expect(provider.accountExternalId).toBe("marketing");
   });
 
   it("conta desativada é recusada, qualquer que seja o provedor", () => {
@@ -89,6 +100,7 @@ describe("getProviderForAccount", () => {
     ["TELEGRAM", "WHATSAPP_GATEWAY"],
     ["TELEGRAM", "WHATSAPP_CLOUD_API"],
     ["WHATSAPP", "TELEGRAM_BOT_API"],
+    ["WHATSAPP", "TELEGRAM_MTPROTO"],
   ] as const)(
     "canal %s com provedor %s é inconsistente: nunca sai pelo transporte de outro canal",
     (channel, provider) => {

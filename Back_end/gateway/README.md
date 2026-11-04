@@ -44,6 +44,8 @@ módulo e aparece no log só pelo nome.
 | `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` | App criado pelo dono em my.telegram.org. Segredo (o hash): só neste container. |
 | `TG_SESSION_KEY` | Chave AES-256 (exatamente 32 bytes em base64: `openssl rand -base64 32`) que cifra a sessão em `<WPP_SESSIONS_DIR>/telegram/<espaço>/session.enc`. Fora do volume. Trocar a chave invalida as sessões salvas (reconectar pelo QR). |
 | `TG_ALLOWED_SESSIONS` | CSV dos espaços que podem ter conta do Telegram (ex.: `marketing`). |
+| `TG_SYNC_WEBHOOK_URL` | POST do Nest que grava a mensagem (`/api/webhooks/telegram-account`). Sem ela, o texto fica na fila cifrada do volume e o WhatsApp segue. |
+| `TG_SYNC_WEBHOOK_SECRET` | Header `x-tg-sync-secret`. O mesmo valor no container da API. Não é o segredo do bot de avisos. |
 
 Rotas `/telegram/sessions` (`GET` lista, `GET :id/status`, `POST :id/start`,
 `POST :id/password`, `POST :id/logout`, `GET :id/events` SSE). Todas exigem o

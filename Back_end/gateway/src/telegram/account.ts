@@ -11,6 +11,7 @@ import {
   SessionUnreadableError,
   type TelegramSessionStore,
 } from "./session-store";
+import type { TgPrivateText } from "./private-message";
 import type {
   TgAccountError,
   TgAccountState,
@@ -97,6 +98,14 @@ export interface TelegramAccountDeps {
   createClient: TgClientFactory;
   timing?: Partial<TelegramTiming>;
   now?: () => number;
+  /** Grava no Nest. Falha aqui não derruba a conta nem o WhatsApp. */
+  onPrivateMessages?(input: {
+    tenantId: string;
+    accountId: string;
+    messages: TgPrivateText[];
+  }): Promise<void>;
+  /** Logout ou sessão revogada: a fila local não pode mais ser entregue. */
+  onSessionWiped?(): void;
 }
 
 export interface LogoutResult {
@@ -260,6 +269,7 @@ export class TelegramAccount {
       } finally {
         if (client) await client.destroy();
         this.deps.store.wipe();
+        this.deps.onSessionWiped?.();
       }
       this.set({
         status: "disconnected",
@@ -444,6 +454,73 @@ export class TelegramAccount {
       error: undefined,
     });
     this.scheduleHealthCheck();
+    this.armInbox(this.client);
+  }
+
+  /** Escuta o chat e pede o histórico curto. Erro fica neste módulo. */
+  private armInbox(client: TgClientPort | null): void {
+    if (!client) return;
+    const attempt = this.attempt;
+    client.watchPrivateTexts((message) => {
+      if (attempt !== this.attempt) return;
+      this.deliver([message], "live");
+    });
+    void client
+      .recentPrivateTexts()
+      .then((messages) => {
+        if (attempt !== this.attempt) return;
+        for (let i = 0; i < messages.length; i += 50) {
+          this.deliver(messages.slice(i, i + 50), "history");
+        }
+      })
+      .catch((err: unknown) => {
+        logger.warn(
+          { tgSession: this.id, code: classifyTelegramError(err).code },
+          "histórico do Telegram não carregou",
+        );
+      });
+  }
+
+  private deliver(messages: TgPrivateText[], kind: "live" | "history"): void {
+    const tenantId = this.ownerTenant();
+    const sink = this.deps.onPrivateMessages;
+    if (!tenantId || !sink || messages.length === 0) return;
+    const attempt = this.attempt;
+    void sink({ tenantId, accountId: this.id, messages })
+      .then(() => {
+        if (attempt !== this.attempt) return;
+        if (kind === "history") {
+          this.emitter.emit("event", { type: "sync" } satisfies TgEvent);
+          return;
+        }
+        for (const message of messages) {
+          this.emitter.emit("event", {
+            type: "message",
+            peerId: message.peerId,
+            messageId: message.id,
+          } satisfies TgEvent);
+        }
+      })
+      .catch(() => {
+        logger.warn(
+          { tgSession: this.id },
+          "falha ao gravar mensagens do Telegram",
+        );
+      });
+  }
+
+  /** Texto para um usuário já conhecido. Só com a conta conectada. */
+  async sendPrivateText(
+    tenantId: string,
+    peerId: string,
+    text: string,
+  ): Promise<{ id: string; sentAt: number }> {
+    this.assertTenant(tenantId);
+    const client = this.client;
+    if (this.current.status !== "connected" || !client) {
+      throw new TgClientError("NETWORK");
+    }
+    return client.sendPrivateText(peerId, text);
   }
 
   /** Sessão revogada (celular, servidor): apaga o que sobrou e avisa. */
@@ -453,6 +530,7 @@ export class TelegramAccount {
     this.cancelInFlight();
     if (client) void client.destroy();
     this.deps.store.wipe();
+    this.deps.onSessionWiped?.();
     this.set({
       status: "disconnected",
       me: undefined,
@@ -538,7 +616,9 @@ export class TelegramAccount {
         resolve();
       };
       const onEvent = (event: TgEvent) => {
-        if (event.state.status !== "connecting") done();
+        if (event.type === "status" && event.state.status !== "connecting") {
+          done();
+        }
       };
       const timer = setTimeout(done, this.timing.settleMs);
       this.emitter.on("event", onEvent);

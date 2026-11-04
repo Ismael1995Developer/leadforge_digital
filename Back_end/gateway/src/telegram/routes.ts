@@ -4,6 +4,7 @@ import {
   TenantMismatchError,
   type TelegramAccount,
 } from "./account";
+import { TgClientError } from "./client-port";
 import type { TelegramManager } from "./manager";
 import type { TgEvent } from "./types";
 
@@ -32,6 +33,17 @@ const tenantBody = {
   required: ["tenantId"],
   additionalProperties: false,
   properties: { tenantId: tenant },
+} as const;
+
+const sendBody = {
+  type: "object",
+  required: ["tenantId", "peerId", "text"],
+  additionalProperties: false,
+  properties: {
+    tenantId: tenant,
+    peerId: { type: "string", pattern: "^[0-9]{1,20}$" },
+    text: { type: "string", minLength: 1, maxLength: 4096 },
+  },
 } as const;
 
 const passwordBody = {
@@ -78,6 +90,15 @@ export function registerTelegramRoutes(
       return reply.code(409).send({
         error: err.message,
         errorCode: "TG_NOT_WAITING_PASSWORD",
+      });
+    }
+    if (err instanceof TgClientError && err.code === "FLOOD_WAIT") {
+      return reply.code(429).send({
+        error: "O Telegram pediu para esperar antes de enviar.",
+        errorCode: "FLOOD_WAIT",
+        ...(err.retryAfterSeconds
+          ? { retryAfterSeconds: err.retryAfterSeconds }
+          : {}),
       });
     }
     return reply.code(500).send({ error: "Falha no módulo Telegram." });
@@ -141,6 +162,39 @@ export function registerTelegramRoutes(
       try {
         return { ok: true, ...(await acc.logout(req.body.tenantId)) };
       } catch (err) {
+        return requestError(reply, err);
+      }
+    },
+  );
+
+  app.post<
+    IdParams & { Body: { tenantId: string; peerId: string; text: string } }
+  >(
+    "/telegram/sessions/:id/send",
+    { schema: { body: sendBody } },
+    async (req, reply) => {
+      const acc = account(req.params.id, req.body.tenantId, reply);
+      if (!acc) return;
+      if (acc.state().status !== "connected") {
+        return reply.code(409).send({
+          error: "Conta do Telegram desconectada.",
+          errorCode: "TG_NOT_CONNECTED",
+        });
+      }
+      try {
+        const sent = await acc.sendPrivateText(
+          req.body.tenantId,
+          req.body.peerId,
+          req.body.text,
+        );
+        return { message: { id: sent.id, sentAt: sent.sentAt } };
+      } catch (err) {
+        if (err instanceof TgClientError && err.code === "NETWORK") {
+          return reply.code(502).send({
+            error: "Não foi possível enviar. Tente de novo em instantes.",
+            errorCode: "NETWORK",
+          });
+        }
         return requestError(reply, err);
       }
     },

@@ -8,6 +8,7 @@ import { ServiceUnavailableError } from "@backend/lib/api-errors";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import type { WaMessage } from "@backend/lib/whatsapp/types";
 import type { ChannelProvider } from "./provider";
+import { TelegramAccountProvider } from "./providers/telegram-account";
 import { WhatsAppCloudApiProvider } from "./providers/whatsapp-cloud-api";
 import { WhatsAppGatewayProvider } from "./providers/whatsapp-gateway";
 
@@ -43,6 +44,7 @@ const CHANNEL_OF_PROVIDER: Record<ChannelProviderType, ChannelType> = {
   WHATSAPP_GATEWAY: "WHATSAPP",
   WHATSAPP_CLOUD_API: "WHATSAPP",
   TELEGRAM_BOT_API: "TELEGRAM",
+  TELEGRAM_MTPROTO: "TELEGRAM",
 };
 
 /** Os campos da conta que decidem o adaptador. */
@@ -59,7 +61,8 @@ export type ProviderAccount = Pick<
  *
  * Recusa (503) conta desativada e conta cujo provedor não pertence ao canal
  * declarado — uma conversa de um canal nunca sai pelo transporte de outro.
- * Telegram ainda não tem adaptador: a conta existe no schema, o envio não.
+ * O bot de avisos (`TELEGRAM_BOT_API`) não envia atendimento. A conta via QR
+ * (`TELEGRAM_MTPROTO`) envia pelo gateway.
  */
 export function getProviderForAccount(
   account: ProviderAccount,
@@ -79,8 +82,10 @@ export function getProviderForAccount(
       return new WhatsAppCloudApiProvider(account.externalId);
     case "TELEGRAM_BOT_API":
       throw new ServiceUnavailableError(
-        "Envio pelo Telegram ainda não está disponível.",
+        "Envio pelo bot de avisos não faz atendimento.",
       );
+    case "TELEGRAM_MTPROTO":
+      return new TelegramAccountProvider(account.externalId);
     default: {
       const unknown: never = account.provider;
       throw new ServiceUnavailableError(

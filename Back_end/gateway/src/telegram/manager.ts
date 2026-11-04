@@ -1,3 +1,4 @@
+import path from "node:path";
 import { env } from "../env";
 import { logger } from "../logger";
 import { TelegramAccount, type TelegramTiming } from "./account";
@@ -7,13 +8,16 @@ import {
   telegramConfigTouched,
   type TelegramConfig,
 } from "./config";
+import { TelegramDelivery } from "./delivery-queue";
 import { createGramJsFactory } from "./gramjs-client";
+import { postTelegramMessages } from "./sync-client";
 import { TelegramSessionStore } from "./session-store";
 import type { TgAccountState } from "./types";
 
 /** Registro das contas do Telegram (uma por espaço de `TG_ALLOWED_SESSIONS`). */
 export class TelegramManager {
   private accounts = new Map<string, TelegramAccount>();
+  private queues = new Map<string, TelegramDelivery>();
 
   constructor(
     private readonly config: TelegramConfig,
@@ -36,6 +40,14 @@ export class TelegramManager {
       if (!this.createClient || !this.isAllowed(id)) {
         throw new Error("Conta do Telegram não permitida.");
       }
+      const queue = new TelegramDelivery({
+        directory: path.join(this.sessionsDir, "telegram", id),
+        sessionId: id,
+        key: this.config.sessionKey,
+        post: postTelegramMessages,
+      });
+      queue.start();
+      this.queues.set(id, queue);
       account = new TelegramAccount(id, {
         store: new TelegramSessionStore(
           this.sessionsDir,
@@ -44,6 +56,8 @@ export class TelegramManager {
         ),
         createClient: this.createClient,
         timing: this.timing,
+        onPrivateMessages: (input) => queue.submit(input),
+        onSessionWiped: () => queue.discard(),
       });
       this.accounts.set(id, account);
     }
@@ -69,6 +83,7 @@ export class TelegramManager {
 
   shutdown(): void {
     for (const account of this.accounts.values()) account.shutdown();
+    for (const queue of this.queues.values()) queue.shutdown();
   }
 }
 

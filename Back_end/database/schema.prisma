@@ -4813,6 +4813,7 @@ enum ChannelProviderType {
   WHATSAPP_GATEWAY
   WHATSAPP_CLOUD_API
   TELEGRAM_BOT_API
+  TELEGRAM_MTPROTO
 }
 
 enum ChannelConversationStatus {
@@ -4867,6 +4868,8 @@ model Contact {
   externalId        String
   name              String?
   phone             String?
+  /// @usuário do Telegram, sem "@". Exibição — a identidade é `externalId`.
+  handle            String?
   email             String?
   clientId          String?
   legacyWaContactId String?  @unique

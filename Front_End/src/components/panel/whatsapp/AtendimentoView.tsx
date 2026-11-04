@@ -24,6 +24,8 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@frontend/components/ui/Resizable";
+import { fetchTelegramAttendance } from "@backend/lib/telegram/account/client";
+import { TelegramInbox } from "@frontend/components/panel/telegram/TelegramInbox";
 import { useWhatsApp } from "./WhatsAppProvider";
 import { ChannelSelector } from "./ChannelSelector";
 import { ChatList } from "./ChatList";
@@ -44,12 +46,38 @@ export function AtendimentoView() {
     archivedChatsOf,
   } = useWhatsApp();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [channel, setChannel] = useState<"whatsapp" | "telegram">("whatsapp");
+  const [telegramConnected, setTelegramConnected] = useState(false);
   const searchParams = useSearchParams();
 
   useEffect(() => {
     setViewing(true);
     return () => setViewing(false);
   }, [setViewing]);
+
+  useEffect(() => {
+    setChannel("whatsapp");
+  }, [activeAccountId]);
+
+  useEffect(() => {
+    if (!activeAccountId) return;
+    let cancel = false;
+    const tick = () => {
+      fetchTelegramAttendance(activeAccountId)
+        .then((result) => {
+          if (!cancel) setTelegramConnected(result.connected);
+        })
+        .catch(() => {
+          if (!cancel) setTelegramConnected(false);
+        });
+    };
+    tick();
+    const timer = setInterval(tick, 15_000);
+    return () => {
+      cancel = true;
+      clearInterval(timer);
+    };
+  }, [activeAccountId]);
 
   const status = activeAccountId ? statusOf(activeAccountId) : "unknown";
   const connected = status === "connected";
@@ -88,12 +116,21 @@ export function AtendimentoView() {
     // (mesmo padrão de TarefasBoard.tsx).
     <div className="flex h-full min-h-0 flex-col p-1">
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-navy-900/60">
-        <ChannelSelector />
-        {activeAccountId && connected && (
+        <ChannelSelector
+          active={channel}
+          telegramEnabled={telegramConnected || channel === "telegram"}
+          onChange={setChannel}
+        />
+        {channel === "whatsapp" && activeAccountId && connected && (
           <ConnectionBanner account={activeAccountId} />
         )}
         <div className="flex min-h-0 flex-1">
-          {!activeAccountId ? (
+          {channel === "telegram" && activeAccountId ? (
+            <TelegramInbox
+              account={activeAccountId}
+              connected={telegramConnected}
+            />
+          ) : !activeAccountId ? (
             accountsError ? (
               <ErrorState
                 text="Não foi possível carregar as contas de WhatsApp."

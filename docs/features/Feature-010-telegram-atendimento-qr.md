@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                              |
 | ------------ | -------------------------------------------------------------------------------------------------- |
-| Status       | Em execução: 010.1 validada com conta real (R1–R9); 010.2 a seguir                                 |
+| Status       | Em execução: 010.1 validada com conta real; 010.2 e 010.3 no código, sem conta real |
 | Área         | Back_end (gateway, lib, Nest) + Front_End + database + infra                                       |
 | Branch       | uma por etapa: `feat/feature-010-telegram-qr-conexao`, `…-recebimento`, `…-inbox`, `…-vinculo-crm`, `…-envio-crm`, `…-midia` |
 | Criado em    | 2026-11-02                                                                                         |
@@ -347,3 +347,5 @@ repositório não muda até a ativação. Passos:
 | 2026-11-03 | — | Plano revisado com o briefing do dono | — | vínculo com o CRM (nova 010.4), revogação ao desconectar, rate limit, foto do contato; gravação comum sai de `lib/channels/sync.ts` (`ingest.ts` não existia); aguardando aprovação |
 | 2026-11-03 | 010.1 | Conexão por QR: gateway (`src/telegram/`), Nest `api/painel/canais/telegram`, cartão em Configurações | — | aprovada pelo dono com 4 decisões (2FA só quando necessária; gateway só após medir memória; abas por canal; só admin). Sem migration (a `ChannelAccount` entra na 010.2). Auditoria `CHANNEL_CONNECT_STARTED`/`CHANNEL_DISCONNECTED`. Testes: gateway 190, contrato Nest 14, regressão WhatsApp verde. Guard final: dono/Master (`requireTenantAdmin`) |
 | 2026-11-03 | 010.1 | Validação real R1–R9 com conta de teste | — | R1, R3–R9 passaram; R2 não aplicável (conta sem 2FA). Memória da VPS e versão do Compose recebidas. Seguir para 010.2 por decisão do dono |
+| 2026-11-04 | 010.2–010.3 | Recebimento, gravação e chat de texto na Inbox | — | Sem conta real. O dual-write do WhatsApp (`sync.ts`) não foi extraído, para não alterar o caminho que já grava o WhatsApp. Falta ativar na VPS (imagem, segredo `TG_SYNC_WEBHOOK_SECRET`, memória) |
+| 2026-11-04 | 010.2 | Fila local da entrega | — | Falha, timeout e reinício não apagam a mensagem. Arquivo cifrado `outbox.enc` no volume da sessão. O `SyncClient` do WhatsApp não foi reutilizado: é memória, descarta lote antigo e grava outro contrato. Sem conta real |

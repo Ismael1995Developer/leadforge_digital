@@ -18,7 +18,14 @@ import {
 } from "@backend/lib/api-errors";
 import { handleN8nIngest } from "@backend/lib/integracoes/ingest";
 import { logError, logWarn } from "@backend/lib/observability/logger";
+import { NotFoundError } from "@backend/lib/api-errors";
+import { IngestScopeError } from "@backend/lib/channels/ingest";
 import { normalizeBotUsername } from "@backend/lib/telegram/config";
+import {
+  handleTelegramAccountSync,
+  requireTelegramAccountSyncSecret,
+  TG_SYNC_HEADER,
+} from "@backend/lib/telegram/account-sync";
 import {
   handleTelegramUpdate,
   requireTelegramWebhookSecret,
@@ -51,6 +58,28 @@ export class WebhooksController {
 
     const result = await handleN8nIngest(body);
     return { ok: true, result };
+  }
+
+  // ── POST /api/webhooks/telegram-account ─────────────────────────────────
+  // Gateway → Nest. Segredo próprio, diferente do bot de avisos.
+
+  @Post("telegram-account")
+  @HttpCode(200)
+  async telegramAccount(@Req() req: ExpressRequest, @Body() body: unknown) {
+    requireTelegramAccountSyncSecret(req.get(TG_SYNC_HEADER));
+    try {
+      return await handleTelegramAccountSync(body);
+    } catch (error) {
+      if (error instanceof IngestScopeError) {
+        throw new NotFoundError("Conta do Telegram não encontrada.");
+      }
+      await logError({
+        scope: "telegram",
+        action: "account-sync",
+        message: "Falha técnica ao gravar mensagens da conta Telegram.",
+      });
+      throw error;
+    }
   }
 
   // ── POST /api/webhooks/telegram ─────────────────────────────────────────

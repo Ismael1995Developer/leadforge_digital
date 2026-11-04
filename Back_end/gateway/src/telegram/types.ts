@@ -41,4 +41,7 @@ export interface TgAccountState {
   updatedAt: number;
 }
 
-export type TgEvent = { type: "status"; state: TgAccountState };
+export type TgEvent =
+  | { type: "status"; state: TgAccountState }
+  | { type: "message"; peerId: string; messageId: string }
+  | { type: "sync" };

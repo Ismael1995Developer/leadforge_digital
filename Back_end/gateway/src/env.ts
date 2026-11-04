@@ -62,4 +62,8 @@ export const env = {
   // funcionando só com o cache local em store.json, como sempre funcionou).
   syncWebhookUrl: process.env.WPP_SYNC_WEBHOOK_URL,
   syncWebhookSecret: process.env.WPP_SYNC_WEBHOOK_SECRET,
+  // Gravação das mensagens da conta Telegram no Nest. Sem o par, o módulo
+  // segue conectado e o WhatsApp não é afetado — só não persiste o chat.
+  tgSyncWebhookUrl: process.env.TG_SYNC_WEBHOOK_URL,
+  tgSyncWebhookSecret: process.env.TG_SYNC_WEBHOOK_SECRET,
 } as const;

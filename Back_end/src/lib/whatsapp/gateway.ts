@@ -22,6 +22,7 @@ export class GatewayError extends Error {
     public code?: string,
     public retryable?: boolean,
     public state?: SessionState,
+    public retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "GatewayError";
@@ -41,6 +42,7 @@ interface GatewayErrorBody {
   error?: string;
   errorCode?: string;
   retryable?: boolean;
+  retryAfterSeconds?: number;
   state?: SessionState;
 }
 
@@ -52,12 +54,14 @@ async function errorFromResponse(res: Response): Promise<GatewayError> {
   } catch {
     /* corpo não-JSON */
   }
+  const retryAfter = body.retryAfterSeconds;
   return new GatewayError(
     res.status,
     body.error || `Erro ${res.status} do gateway.`,
     body.errorCode,
     body.retryable,
     body.state,
+    typeof retryAfter === "number" && retryAfter > 0 ? retryAfter : undefined,
   );
 }
 

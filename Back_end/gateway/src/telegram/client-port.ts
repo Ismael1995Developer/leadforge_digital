@@ -4,6 +4,7 @@
  * `teleproto`) é reescrever aquele arquivo, não o fluxo de login.
  */
 
+import type { TgPrivateText } from "./private-message";
 import type { TgErrorCode } from "./types";
 
 export interface TgUser {
@@ -31,6 +32,15 @@ export interface TgClientPort {
   saveSession(): string;
   /** Solta socket e timers. Também cancela um login em andamento. */
   destroy(): Promise<void>;
+  /** Mensagens privadas novas (entrada e saída). Não inclui grupo, canal nem bot. */
+  watchPrivateTexts(onMessage: (message: TgPrivateText) => void): void;
+  /** Recorte curto ao conectar: no máximo 50 diálogos × 30 textos. */
+  recentPrivateTexts(): Promise<TgPrivateText[]>;
+  /** Envia texto a um usuário. `FLOOD_WAIT` sobe como `TgClientError`. */
+  sendPrivateText(
+    peerId: string,
+    text: string,
+  ): Promise<{ id: string; sentAt: number }>;
 }
 
 export type TgClientFactory = (session: string) => Promise<TgClientPort>;

@@ -12,6 +12,7 @@ import {
   type TgClientPort,
   type TgUser,
 } from "./client-port";
+import type { TgPrivateText } from "./private-message";
 import type { TelegramConfig } from "./config";
 
 export const USER: TgUser = { id: "777", name: "Conta Teste", username: "conta_teste" };
@@ -20,6 +21,8 @@ export interface FakeBehavior {
   connectError?: unknown;
   getMeError?: unknown;
   logOutError?: unknown;
+  sendError?: unknown;
+  history?: TgPrivateText[];
 }
 
 export class FakeTgClient implements TgClientPort {
@@ -30,6 +33,8 @@ export class FakeTgClient implements TgClientPort {
   private failLogin: ((err: unknown) => void) | null = null;
   /** Sessão que o login "autoriza" (o GramJS devolveria a chave de auth). */
   savedSession = `sessao-secreta-${randomBytes(8).toString("hex")}`;
+  private watcher: ((message: TgPrivateText) => void) | null = null;
+  sent: { peerId: string; text: string }[] = [];
 
   constructor(
     readonly session: string,
@@ -96,7 +101,29 @@ export class FakeTgClient implements TgClientPort {
 
   async destroy(): Promise<void> {
     this.destroyed = true;
+    this.watcher = null;
     this.failLogin?.(new TgClientError("NETWORK"));
+  }
+
+  watchPrivateTexts(onMessage: (message: TgPrivateText) => void): void {
+    this.watcher = onMessage;
+  }
+
+  emitPrivate(message: TgPrivateText): void {
+    this.watcher?.(message);
+  }
+
+  async recentPrivateTexts(): Promise<TgPrivateText[]> {
+    return this.behavior.history ?? [];
+  }
+
+  async sendPrivateText(
+    peerId: string,
+    text: string,
+  ): Promise<{ id: string; sentAt: number }> {
+    if (this.behavior.sendError) throw this.behavior.sendError;
+    this.sent.push({ peerId, text });
+    return { id: "42", sentAt: 1_700_000_000 };
   }
 }
 

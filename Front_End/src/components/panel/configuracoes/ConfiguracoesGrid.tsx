@@ -13,6 +13,7 @@ import {
   FolderKanban,
   History,
   Inbox,
+  Layers,
   ListChecks,
   ListOrdered,
   Mail,
@@ -458,6 +459,16 @@ function buildPersonalFeatures(
       // Esconder o ícone não é o controle de acesso — a rota em si exige
       // requireMasterAdmin() de novo no server component da página. Isso
       // aqui só evita mostrar um link que vai dar 403 pra quem não é master.
+      visible: isMasterAdmin,
+    },
+    {
+      key: "saas",
+      icon: Layers,
+      iconColor: "text-orange-300",
+      title: "Catálogo SaaS",
+      description:
+        "Consulta de produtos, organizações e direitos. Sem publicação nem cobrança. Exclusivo de Administrador Master.",
+      href: "/dashboard/configuracoes/saas",
       visible: isMasterAdmin,
     },
   ].filter((f) => f.visible !== false);

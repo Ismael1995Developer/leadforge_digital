@@ -134,7 +134,8 @@ export async function createUser(
   // ele. O login ainda recusa `kind = AI` antes de comparar (Front_End/src/auth.ts).
   const secret =
     input.kind === "AI" ? randomBytes(32).toString("hex") : input.password;
-  if (!secret) throw new BadRequestError("Senha de no mínimo 6 caracteres");
+  if (!secret)
+    throw new BadRequestError("A senha deve ter ao menos 8 caracteres");
   const password = await bcrypt.hash(secret, 10);
   const spaces = input.role === "admin" ? [] : input.spaces;
   const u = await prisma.$transaction(async (tx) => {
@@ -157,6 +158,9 @@ export async function createUser(
         emailNotifications:
           input.kind === "AI" ? [] : [...new Set(input.emailNotifications)],
         active: input.active,
+        // Conta aberta por um administrador já nasce confirmada. O banco não
+        // tem default: o cadastro público futuro grava null até o link.
+        emailVerifiedAt: new Date(),
       },
     });
     await tx.tenantMembership.create({
@@ -332,10 +336,15 @@ export async function deleteUser(id: string, scope: UserScope): Promise<void> {
 export async function resetUserTwoFactor(
   id: string,
   scope: UserScope,
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+): Promise<{ email: string }> {
+  return prisma.$transaction(async (tx) => {
     const target = await loadTenantMember(scope, id, tx);
     assertCanManage(scope, target);
+    if (target.user.isMasterAdmin) {
+      throw new ForbiddenError(
+        "A recuperação desta conta não está disponível nesta rota.",
+      );
+    }
     await tx.user.update({
       where: { id },
       data: {
@@ -344,6 +353,7 @@ export async function resetUserTwoFactor(
         twoFactorBackupCodes: [],
       },
     });
+    return { email: target.user.email };
   });
 }
 

@@ -15,12 +15,22 @@ function hashToken(token: string): string {
 /** Cria um token de reset para o usuário e retorna o valor cru (p/ o e-mail). */
 export async function createResetToken(userId: string): Promise<string> {
   const token = crypto.randomBytes(32).toString("hex");
-  await prisma.passwordResetToken.create({
-    data: {
-      userId,
-      tokenHash: hashToken(token),
-      expiresAt: new Date(Date.now() + TTL_MS),
-    },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    // O lock serializa dois pedidos do mesmo usuário. Sem ele, os dois
+    // updateMany rodam antes dos inserts e sobram dois links válidos.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+    await tx.passwordResetToken.updateMany({
+      where: { userId, usedAt: null },
+      data: { usedAt: now },
+    });
+    await tx.passwordResetToken.create({
+      data: {
+        userId,
+        tokenHash: hashToken(token),
+        expiresAt: new Date(now.getTime() + TTL_MS),
+      },
+    });
   });
   return token;
 }
@@ -40,9 +50,10 @@ export async function consumeResetToken(token: string): Promise<string | null> {
 
   // Compare-and-swap: duas requisições com o mesmo link não consomem o token
   // as duas — só quem marcar `usedAt` primeiro segue.
+  const now = new Date();
   const claimed = await prisma.passwordResetToken.updateMany({
-    where: { id: record.id, usedAt: null },
-    data: { usedAt: new Date() },
+    where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
+    data: { usedAt: now },
   });
   if (claimed.count !== 1) return null;
   return record.userId;

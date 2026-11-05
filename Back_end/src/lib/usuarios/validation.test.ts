@@ -17,9 +17,9 @@ const messages = (r: {
 describe("createUserSchema — humano × IA", () => {
   it("sem tipo, a conta é HUMANA e exige senha", () => {
     expect(messages(createUserSchema.safeParse(base))).toContain(
-      "Senha de no mínimo 6 caracteres",
+      "A senha deve ter ao menos 8 caracteres",
     );
-    const ok = createUserSchema.parse({ ...base, password: "123456" });
+    const ok = createUserSchema.parse({ ...base, password: "12345678" });
     expect(ok.kind).toBe("HUMAN");
   });
 

@@ -93,6 +93,23 @@ export async function isMasterAdmin(userId: string): Promise<boolean> {
 export async function requireMasterAdmin(): Promise<AuthUser> {
   const user = await requireAuth();
   if (user.via === "api-key") throw new ForbiddenError();
-  if (!(await isMasterAdmin(user.id))) throw new ForbiddenError();
+  const record = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: {
+      role: true,
+      active: true,
+      isMasterAdmin: true,
+      twoFactorEnabled: true,
+    },
+  });
+  const master = Boolean(
+    record?.active && record.role === "admin" && record.isMasterAdmin,
+  );
+  if (!master) throw new ForbiddenError();
+  if (!record?.twoFactorEnabled) {
+    throw new ForbiddenError(
+      "Ative a verificação em duas etapas para continuar.",
+    );
+  }
   return user;
 }

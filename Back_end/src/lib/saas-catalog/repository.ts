@@ -1,0 +1,882 @@
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+import {
+  assertPromotionWindow,
+  assertPublishableOffer,
+  moduleKeysOf,
+  parseCatalogModule,
+  parseOfferSnapshot,
+  PROMOTION_DAY_MS,
+  SaasCatalogError,
+  type OfferSnapshot,
+} from "./publication";
+import { resolveEffectiveRights } from "./resolve";
+import { AuthorizedOrganizationScope } from "./scope";
+import type {
+  AddonGrant,
+  CatalogModule,
+  EffectiveRights,
+  EffectiveRightsInput,
+  PackageSubscription,
+  PaidStanding,
+  PromotionGrant,
+  SaasAdminCatalog,
+  SaasAdminOrganizationDetail,
+  SaasAdminOrganizationList,
+  SaasPackageCode,
+  SaasProductKey,
+} from "./types";
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+const PRODUCT_KEYS: readonly SaasProductKey[] = [
+  "leadforge_flow",
+  "erp_juridico",
+];
+
+const IN_FORCE: readonly PaidStanding[] = [
+  "active",
+  "past_due",
+  "cancel_at_period_end",
+  "read_only",
+];
+
+function asProductKey(value: string): SaasProductKey {
+  if (PRODUCT_KEYS.includes(value as SaasProductKey)) {
+    return value as SaasProductKey;
+  }
+  throw new SaasCatalogError("SCOPE_MISMATCH", "produto fora do catálogo");
+}
+
+function snapshotJson(snapshot: OfferSnapshot): Prisma.InputJsonValue {
+  return snapshot as unknown as Prisma.InputJsonValue;
+}
+
+/**
+ * Persistência do catálogo. Não cria fatura, não chama gateway e não lê
+ * `Tenant`. Quem chama passa uma transação: concessão e evento entram juntos.
+ * O `organizationId` usado é o do escopo já carregado, nunca um corpo de request.
+ */
+export async function insertOrganization(
+  tx: Prisma.TransactionClient,
+  name: string,
+): Promise<{ id: string }> {
+  if (!name.trim()) {
+    throw new SaasCatalogError(
+      "SNAPSHOT_INVALID",
+      "nome da organização ausente",
+    );
+  }
+  return tx.saasOrganization.create({
+    data: { name },
+    select: { id: true },
+  });
+}
+
+export async function insertProduct(
+  tx: Prisma.TransactionClient,
+  input: { key: SaasProductKey; name: string },
+): Promise<{ id: string }> {
+  return tx.saasProduct.create({
+    data: { key: input.key, name: input.name },
+    select: { id: true },
+  });
+}
+
+export async function insertModule(
+  tx: Prisma.TransactionClient,
+  input: { productId: string; key: string; name: string },
+): Promise<{ id: string }> {
+  return tx.saasModule.create({
+    data: input,
+    select: { id: true },
+  });
+}
+
+export async function publishOfferVersion(
+  tx: Prisma.TransactionClient,
+  input: {
+    productId: string;
+    versionNumber: number;
+    limitsApproved: boolean;
+    snapshot: unknown;
+    now: Date;
+  },
+): Promise<{ id: string }> {
+  const snapshot = assertPublishableOffer(input);
+  const modules = await tx.saasModule.findMany({
+    where: { productId: input.productId },
+    select: { key: true },
+  });
+  const known = new Set(modules.map((module) => module.key));
+  for (const key of moduleKeysOf(snapshot)) {
+    if (!known.has(key)) {
+      throw new SaasCatalogError(
+        "SNAPSHOT_INVALID",
+        "snapshot cita módulo que o produto não tem",
+      );
+    }
+  }
+  return tx.saasOfferVersion.create({
+    data: {
+      productId: input.productId,
+      versionNumber: input.versionNumber,
+      limitsApproved: true,
+      publishedAt: input.now,
+      snapshot: snapshotJson(snapshot),
+    },
+    select: { id: true },
+  });
+}
+
+export async function bindOrganizationProduct(
+  tx: Prisma.TransactionClient,
+  input: {
+    scope: AuthorizedOrganizationScope;
+    productKey: SaasProductKey;
+    offerVersionId: string;
+  },
+): Promise<{ id: string }> {
+  const organizationId = input.scope.organizationId;
+  const organization = await tx.saasOrganization.findUnique({
+    where: { id: organizationId },
+    select: { id: true },
+  });
+  if (!organization) {
+    throw new SaasCatalogError("NOT_FOUND", "organização inexistente");
+  }
+  const product = await tx.saasProduct.findUnique({
+    where: { key: input.productKey },
+    select: { id: true },
+  });
+  if (!product) {
+    throw new SaasCatalogError("NOT_FOUND", "produto inexistente");
+  }
+  const version = await tx.saasOfferVersion.findFirst({
+    where: { id: input.offerVersionId, productId: product.id },
+  });
+  if (!version?.limitsApproved || !version.publishedAt) {
+    throw new SaasCatalogError(
+      "LIMITS_NOT_APPROVED",
+      "só uma versão publicada e aprovada pode ser concedida",
+    );
+  }
+  const binding = await tx.saasOrganizationProduct.create({
+    data: {
+      organizationId,
+      productId: product.id,
+      offerVersionId: version.id,
+    },
+    select: { id: true },
+  });
+  await tx.saasGrantEvent.create({
+    data: {
+      organizationId,
+      productId: product.id,
+      kind: "organization_product_bound",
+      payload: { offerVersionId: version.id },
+    },
+  });
+  return binding;
+}
+
+export async function grantInitialPromotion(
+  tx: Prisma.TransactionClient,
+  input: {
+    scope: AuthorizedOrganizationScope;
+    productKey: SaasProductKey;
+    startsAt: Date;
+    endsAt: Date;
+  },
+): Promise<{ id: string }> {
+  const bound = await requireBinding(tx, input.scope, input.productKey);
+  const snapshot = parseOfferSnapshot(bound.offerVersion.snapshot);
+  if (!snapshot.promotion) {
+    throw new SaasCatalogError(
+      "PROMOTION_WINDOW",
+      "a versão concedida não tem promoção",
+    );
+  }
+  assertPromotionWindow(
+    input.startsAt,
+    input.endsAt,
+    snapshot.promotion.durationDays,
+  );
+  const grant = await tx.saasPromotionGrant.create({
+    data: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+    },
+    select: { id: true },
+  });
+  await tx.saasGrantEvent.create({
+    data: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      kind: "promotion_granted",
+      payload: {
+        offerVersionId: bound.offerVersionId,
+        startsAt: input.startsAt.toISOString(),
+        endsAt: input.endsAt.toISOString(),
+      },
+    },
+  });
+  return grant;
+}
+
+export async function assignSimulatedPackage(
+  tx: Prisma.TransactionClient,
+  input: {
+    scope: AuthorizedOrganizationScope;
+    productKey: SaasProductKey;
+    packageCode: Exclude<SaasPackageCode, "free">;
+    standing: PaidStanding;
+    periodEndsAt: Date | null;
+  },
+): Promise<{ id: string }> {
+  const bound = await requireBinding(tx, input.scope, input.productKey);
+  const assignment = await tx.saasPackageAssignment.create({
+    data: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+      packageCode: input.packageCode,
+      standing: input.standing,
+      periodEndsAt: input.periodEndsAt,
+      simulated: true,
+    },
+    select: { id: true },
+  });
+  await tx.saasGrantEvent.create({
+    data: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      kind: "package_assigned",
+      payload: {
+        offerVersionId: bound.offerVersionId,
+        packageCode: input.packageCode,
+        standing: input.standing,
+        simulated: true,
+      },
+    },
+  });
+  return assignment;
+}
+
+export async function grantAddon(
+  tx: Prisma.TransactionClient,
+  input: {
+    scope: AuthorizedOrganizationScope;
+    productKey: SaasProductKey;
+    moduleKey: string;
+    stack: "grant" | "add";
+    metric: string | null;
+    amount: number | null;
+    standing: PaidStanding;
+    periodEndsAt: Date | null;
+    idempotencyKey: string;
+    module: CatalogModule | null;
+  },
+): Promise<{ id: string }> {
+  if (!input.idempotencyKey.trim()) {
+    throw new SaasCatalogError("ADDON_INVALID", "idempotência ausente");
+  }
+  if (input.stack === "grant") {
+    if (!input.module || input.module.key !== input.moduleKey) {
+      throw new SaasCatalogError(
+        "ADDON_INVALID",
+        "concessão de módulo exige o snapshot desse módulo",
+      );
+    }
+    if (input.metric !== null || input.amount !== null) {
+      throw new SaasCatalogError(
+        "ADDON_INVALID",
+        "concessão de módulo não soma métrica",
+      );
+    }
+  } else if (
+    input.module !== null ||
+    !input.metric ||
+    input.amount === null ||
+    input.amount <= 0
+  ) {
+    throw new SaasCatalogError(
+      "ADDON_INVALID",
+      "complemento exige métrica e quantidade",
+    );
+  }
+  const bound = await requireBinding(tx, input.scope, input.productKey);
+  const addon = await tx.saasAddonGrant.create({
+    data: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+      moduleKey: input.moduleKey,
+      stack: input.stack,
+      metric: input.metric,
+      amount: input.amount,
+      standing: input.standing,
+      periodEndsAt: input.periodEndsAt,
+      idempotencyKey: input.idempotencyKey,
+      simulated: true,
+      moduleSnapshot:
+        input.module === null
+          ? undefined
+          : (input.module as unknown as Prisma.InputJsonValue),
+    },
+    select: { id: true },
+  });
+  await tx.saasGrantEvent.create({
+    data: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      kind: "addon_granted",
+      payload: {
+        offerVersionId: bound.offerVersionId,
+        moduleKey: input.moduleKey,
+        stack: input.stack,
+        idempotencyKey: input.idempotencyKey,
+        simulated: true,
+      },
+    },
+  });
+  return addon;
+}
+
+/**
+ * Cria a organização no Free permanente e concede a promoção da versão.
+ *
+ * Uma transação só. A data final sai da duração congelada no snapshot.
+ * A mesma chave devolve a organização já criada e não abre outra promoção.
+ * Não cria pacote, fatura, pagamento nem tenant.
+ */
+export async function provisionFreeOrganization(
+  tx: Prisma.TransactionClient,
+  input: {
+    name: string;
+    productKey: SaasProductKey;
+    offerVersionId: string;
+    idempotencyKey: string;
+    now: Date;
+  },
+): Promise<{ organizationId: string; promotionId: string; created: boolean }> {
+  const idempotencyKey = input.idempotencyKey.trim();
+  if (!idempotencyKey) {
+    throw new SaasCatalogError("SCOPE_MISMATCH", "idempotência ausente");
+  }
+  if (!(input.now instanceof Date) || Number.isNaN(input.now.getTime())) {
+    throw new SaasCatalogError(
+      "PROMOTION_WINDOW",
+      "datas da promoção inválidas",
+    );
+  }
+
+  const lockKey = `saas-provision:${idempotencyKey}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey})::bigint)`;
+
+  const existing = await tx.saasProvision.findUnique({
+    where: { idempotencyKey },
+    include: { product: { select: { key: true, id: true } } },
+  });
+  if (existing) {
+    if (
+      existing.product.key !== input.productKey ||
+      existing.offerVersionId !== input.offerVersionId
+    ) {
+      throw new SaasCatalogError(
+        "SCOPE_MISMATCH",
+        "idempotência já usada em outra concessão",
+      );
+    }
+    const promotion = await tx.saasPromotionGrant.findUnique({
+      where: {
+        organizationId_productId: {
+          organizationId: existing.organizationId,
+          productId: existing.productId,
+        },
+      },
+      select: { id: true },
+    });
+    if (!promotion) {
+      throw new SaasCatalogError("NOT_FOUND", "promoção da concessão ausente");
+    }
+    const packages = await tx.saasPackageAssignment.count({
+      where: {
+        organizationId: existing.organizationId,
+        productId: existing.productId,
+      },
+    });
+    if (packages > 0) {
+      throw new SaasCatalogError(
+        "SCOPE_MISMATCH",
+        "concessão Free não pode ter pacote pago",
+      );
+    }
+    return {
+      organizationId: existing.organizationId,
+      promotionId: promotion.id,
+      created: false,
+    };
+  }
+
+  const product = await tx.saasProduct.findUnique({
+    where: { key: input.productKey },
+    select: { id: true },
+  });
+  if (!product) {
+    throw new SaasCatalogError("NOT_FOUND", "produto inexistente");
+  }
+  const version = await tx.saasOfferVersion.findFirst({
+    where: { id: input.offerVersionId, productId: product.id },
+  });
+  if (!version?.limitsApproved || !version.publishedAt) {
+    throw new SaasCatalogError(
+      "LIMITS_NOT_APPROVED",
+      "só uma versão publicada e aprovada pode ser concedida",
+    );
+  }
+  const snapshot = parseOfferSnapshot(version.snapshot);
+  if (!snapshot.promotion) {
+    throw new SaasCatalogError(
+      "PROMOTION_WINDOW",
+      "a versão concedida não tem promoção",
+    );
+  }
+  const startsAt = input.now;
+  const endsAt = new Date(
+    startsAt.getTime() + snapshot.promotion.durationDays * PROMOTION_DAY_MS,
+  );
+  assertPromotionWindow(startsAt, endsAt, snapshot.promotion.durationDays);
+
+  const organization = await insertOrganization(tx, input.name);
+  await tx.saasProvision.create({
+    data: {
+      idempotencyKey,
+      organizationId: organization.id,
+      productId: product.id,
+      offerVersionId: version.id,
+    },
+  });
+  const scope = AuthorizedOrganizationScope.fromLoadedRow(organization);
+  await bindOrganizationProduct(tx, {
+    scope,
+    productKey: input.productKey,
+    offerVersionId: version.id,
+  });
+  const promotion = await grantInitialPromotion(tx, {
+    scope,
+    productKey: input.productKey,
+    startsAt,
+    endsAt,
+  });
+  await tx.saasGrantEvent.create({
+    data: {
+      organizationId: organization.id,
+      productId: product.id,
+      kind: "free_organization_provisioned",
+      payload: {
+        offerVersionId: version.id,
+        idempotencyKey,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        packageCode: "free",
+      },
+    },
+  });
+  return {
+    organizationId: organization.id,
+    promotionId: promotion.id,
+    created: true,
+  };
+}
+
+/**
+ * Monta o snapshot da organização autorizada e calcula o direito.
+ * Não aceita outro id além do escopo. Não grava nada.
+ */
+export async function loadEffectiveRights(
+  db: Db,
+  scope: AuthorizedOrganizationScope,
+  productKey: SaasProductKey,
+  options: {
+    now: Date;
+    usage?: EffectiveRightsInput["usage"];
+    technicalFlags?: EffectiveRightsInput["technicalFlags"];
+  },
+): Promise<EffectiveRights> {
+  const bound = await requireBinding(db, scope, productKey);
+  if (!bound.offerVersion.limitsApproved || !bound.offerVersion.publishedAt) {
+    throw new SaasCatalogError(
+      "LIMITS_NOT_APPROVED",
+      "versão concedida não está publicada",
+    );
+  }
+  const snapshot = parseOfferSnapshot(bound.offerVersion.snapshot);
+  const promotionRow = await db.saasPromotionGrant.findUnique({
+    where: {
+      organizationId_productId: {
+        organizationId: bound.organizationId,
+        productId: bound.productId,
+      },
+    },
+  });
+  const promotion: PromotionGrant | null =
+    promotionRow && promotionRow.offerVersionId === bound.offerVersionId
+      ? {
+          organizationId: bound.organizationId,
+          productKey,
+          offerVersionId: bound.offerVersionId,
+          startsAt: promotionRow.startsAt,
+          endsAt: promotionRow.endsAt,
+        }
+      : null;
+
+  const packages = await db.saasPackageAssignment.findMany({
+    where: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  const inForce = packages.filter((row) => IN_FORCE.includes(row.standing));
+  if (inForce.length > 1) {
+    throw new SaasCatalogError(
+      "SCOPE_MISMATCH",
+      "mais de um pacote em vigor para a organização",
+    );
+  }
+  const chosen = inForce[0] ?? packages[0] ?? null;
+  if (chosen && !chosen.simulated) {
+    throw new SaasCatalogError(
+      "SCOPE_MISMATCH",
+      "pacote não simulado está fora desta fase",
+    );
+  }
+  const paidPackage: PackageSubscription | null = chosen
+    ? {
+        organizationId: bound.organizationId,
+        productKey,
+        offerVersionId: bound.offerVersionId,
+        packageCode: chosen.packageCode,
+        standing: chosen.standing,
+        periodEndsAt: chosen.periodEndsAt,
+      }
+    : null;
+
+  const addonRows = await db.saasAddonGrant.findMany({
+    where: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+    },
+  });
+  const addons: AddonGrant[] = addonRows.map((row) => {
+    if (!row.simulated) {
+      throw new SaasCatalogError(
+        "SCOPE_MISMATCH",
+        "complemento não simulado está fora desta fase",
+      );
+    }
+    return {
+      organizationId: bound.organizationId,
+      productKey,
+      offerVersionId: bound.offerVersionId,
+      moduleKey: row.moduleKey,
+      stack: row.stack,
+      metric: row.metric,
+      amount: row.amount,
+      standing: row.standing,
+      periodEndsAt: row.periodEndsAt,
+      module:
+        row.stack === "grant" ? parseCatalogModule(row.moduleSnapshot) : null,
+    };
+  });
+
+  return resolveEffectiveRights({
+    organizationId: bound.organizationId,
+    productKey,
+    offer: {
+      id: bound.offerVersionId,
+      productKey,
+      limitsApproved: true,
+      packages: snapshot.packages,
+      promotion: snapshot.promotion,
+    },
+    promotion,
+    paidPackage,
+    addons,
+    usage: options.usage ?? {},
+    technicalFlags: options.technicalFlags,
+    now: options.now,
+  });
+}
+
+async function requireBinding(
+  db: Db,
+  scope: AuthorizedOrganizationScope,
+  productKey: SaasProductKey,
+) {
+  const binding = await db.saasOrganizationProduct.findFirst({
+    where: {
+      organizationId: scope.organizationId,
+      product: { key: productKey },
+    },
+    include: { product: true, offerVersion: true },
+  });
+  if (!binding) {
+    throw new SaasCatalogError(
+      "NOT_FOUND",
+      "organização sem este produto concedido",
+    );
+  }
+  if (binding.organizationId !== scope.organizationId) {
+    throw new SaasCatalogError("SCOPE_MISMATCH", "organização divergente");
+  }
+  asProductKey(binding.product.key);
+  if (binding.product.key !== productKey) {
+    throw new SaasCatalogError("SCOPE_MISMATCH", "produto divergente");
+  }
+  return binding;
+}
+
+function publishedVersion(version: {
+  limitsApproved: boolean;
+  publishedAt: Date | null;
+}): boolean {
+  return version.limitsApproved && version.publishedAt !== null;
+}
+
+/** Catálogo gravado. Não devolve o snapshot comercial. */
+export async function listCatalog(db: Db): Promise<SaasAdminCatalog> {
+  const products = await db.saasProduct.findMany({
+    orderBy: { key: "asc" },
+    select: {
+      key: true,
+      name: true,
+      modules: {
+        orderBy: { key: "asc" },
+        select: { key: true, name: true },
+      },
+      versions: {
+        orderBy: { versionNumber: "asc" },
+        select: {
+          id: true,
+          versionNumber: true,
+          limitsApproved: true,
+          publishedAt: true,
+        },
+      },
+    },
+  });
+  return {
+    products: products.map((product) => ({
+      key: product.key,
+      name: product.name,
+      modules: product.modules,
+      versions: product.versions.map((version) => ({
+        id: version.id,
+        versionNumber: version.versionNumber,
+        limitsApproved: version.limitsApproved,
+        publishedAt: version.publishedAt?.toISOString() ?? null,
+        published: publishedVersion(version),
+      })),
+    })),
+  };
+}
+
+/** Lista organizações com a versão concedida e o fim da promoção gravada. */
+export async function listOrganizations(
+  db: Db,
+  query: {
+    page: number;
+    pageSize: number;
+    q?: string;
+    product?: SaasProductKey;
+  },
+): Promise<SaasAdminOrganizationList> {
+  const where: Prisma.SaasOrganizationWhereInput = {};
+  if (query.q) {
+    where.name = { contains: query.q, mode: "insensitive" };
+  }
+  if (query.product) {
+    where.products = { some: { product: { key: query.product } } };
+  }
+  const [total, rows] = await Promise.all([
+    db.saasOrganization.count({ where }),
+    db.saasOrganization.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+      select: {
+        id: true,
+        name: true,
+        createdAt: true,
+        products: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            productId: true,
+            product: { select: { key: true, name: true } },
+            offerVersion: {
+              select: {
+                versionNumber: true,
+                limitsApproved: true,
+                publishedAt: true,
+              },
+            },
+          },
+        },
+        promotions: {
+          orderBy: { endsAt: "desc" },
+          select: { productId: true, endsAt: true },
+        },
+      },
+    }),
+  ]);
+  return {
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
+    items: rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      createdAt: row.createdAt.toISOString(),
+      products: row.products.map((binding) => ({
+        key: binding.product.key,
+        name: binding.product.name,
+        versionNumber: binding.offerVersion.versionNumber,
+        published: publishedVersion(binding.offerVersion),
+        promotionEndsAt:
+          row.promotions
+            .find((promotion) => promotion.productId === binding.productId)
+            ?.endsAt.toISOString() ?? null,
+      })),
+    })),
+  };
+}
+
+/**
+ * Detalhe administrativo. O direito usa o relógio do servidor.
+ * Pacote ou avulso fora desta fase não derruba a página: o código fica em
+ * `rightsBlocked` e o restante da organização continua visível.
+ */
+export async function getOrganizationAdminView(
+  db: Db,
+  organizationId: string,
+  now: Date,
+): Promise<SaasAdminOrganizationDetail> {
+  const org = await db.saasOrganization.findUnique({
+    where: { id: organizationId },
+    select: { id: true, name: true, createdAt: true },
+  });
+  if (!org) {
+    throw new SaasCatalogError("NOT_FOUND", "organização inexistente");
+  }
+  const [bindings, promotions, packages, addons] = await Promise.all([
+    db.saasOrganizationProduct.findMany({
+      where: { organizationId: org.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        productId: true,
+        product: { select: { key: true, name: true } },
+        offerVersion: {
+          select: {
+            id: true,
+            versionNumber: true,
+            limitsApproved: true,
+            publishedAt: true,
+          },
+        },
+      },
+    }),
+    db.saasPromotionGrant.findMany({
+      where: { organizationId: org.id },
+      orderBy: { startsAt: "asc" },
+      select: { productId: true, startsAt: true, endsAt: true },
+    }),
+    db.saasPackageAssignment.findMany({
+      where: { organizationId: org.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        productId: true,
+        packageCode: true,
+        standing: true,
+        periodEndsAt: true,
+        simulated: true,
+      },
+    }),
+    db.saasAddonGrant.findMany({
+      where: { organizationId: org.id },
+      orderBy: { createdAt: "asc" },
+      select: {
+        productId: true,
+        moduleKey: true,
+        stack: true,
+        standing: true,
+        simulated: true,
+      },
+    }),
+  ]);
+  const scope = AuthorizedOrganizationScope.fromLoadedRow(org);
+  const products: SaasAdminOrganizationDetail["products"] = [];
+  for (const binding of bindings) {
+    const productKey = asProductKey(binding.product.key);
+    let rights: EffectiveRights | null = null;
+    let rightsBlocked: string | null = null;
+    try {
+      rights = await loadEffectiveRights(db, scope, productKey, {
+        usage: {},
+        now,
+      });
+    } catch (error) {
+      if (!(error instanceof SaasCatalogError)) throw error;
+      rightsBlocked = error.code;
+    }
+    products.push({
+      key: productKey,
+      name: binding.product.name,
+      offerVersion: {
+        id: binding.offerVersion.id,
+        versionNumber: binding.offerVersion.versionNumber,
+        limitsApproved: binding.offerVersion.limitsApproved,
+        publishedAt: binding.offerVersion.publishedAt?.toISOString() ?? null,
+        published: publishedVersion(binding.offerVersion),
+      },
+      promotions: promotions
+        .filter((promotion) => promotion.productId === binding.productId)
+        .map((promotion) => ({
+          startsAt: promotion.startsAt.toISOString(),
+          endsAt: promotion.endsAt.toISOString(),
+        })),
+      packages: packages
+        .filter((row) => row.productId === binding.productId)
+        .map((row) => ({
+          packageCode: row.packageCode,
+          standing: row.standing,
+          periodEndsAt: row.periodEndsAt?.toISOString() ?? null,
+          simulated: row.simulated,
+        })),
+      addons: addons
+        .filter((row) => row.productId === binding.productId)
+        .map((row) => ({
+          moduleKey: row.moduleKey,
+          stack: row.stack,
+          standing: row.standing,
+          simulated: row.simulated,
+        })),
+      rights,
+      rightsBlocked,
+    });
+  }
+  return {
+    id: org.id,
+    name: org.name,
+    createdAt: org.createdAt.toISOString(),
+    calculatedAt: now.toISOString(),
+    products,
+  };
+}

@@ -3,6 +3,7 @@
  */
 
 import { z } from "zod";
+import { MIN_PASSWORD_MESSAGE } from "@backend/lib/auth/password-policy";
 import { SPACE_IDS } from "@backend/lib/spaces/config";
 import { USER_EMAIL_NOTIFICATIONS } from "@backend/lib/notificacoes/email-permissions";
 import { isValidIanaTimezone } from "./schedule";
@@ -28,7 +29,7 @@ const MAX_WEEKLY_TARGET_MINUTES = 80 * 60;
 
 export const USER_KINDS = ["HUMAN", "AI"] as const;
 
-const MIN_PASSWORD = "Senha de no mínimo 6 caracteres";
+const MIN_PASSWORD = MIN_PASSWORD_MESSAGE;
 
 /**
  * Criação. `kind` só existe aqui: é definido na criação e nunca trocado
@@ -40,7 +41,7 @@ export const createUserSchema = z
     name: z.string().trim().min(2, "Informe o nome").max(120),
     email: z.string().trim().email("E-mail inválido").max(180),
     kind: z.enum(USER_KINDS).default("HUMAN"),
-    password: z.string().min(6, MIN_PASSWORD).max(200).optional(),
+    password: z.string().min(8, MIN_PASSWORD).max(200).optional(),
     role: z.enum(["admin", "colaborador"]),
     spaces: z.array(spaceEnum).default([]),
     whatsappSpaces: z.array(spaceEnum).default([]),
@@ -85,7 +86,7 @@ export const updateUserSchema = z.object({
   email: z.string().trim().email().max(180).optional(),
   password: z.preprocess(
     (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
-    z.string().min(6, MIN_PASSWORD).max(200).optional(),
+    z.string().min(8, MIN_PASSWORD).max(200).optional(),
   ),
   role: z.enum(["admin", "colaborador"]).optional(),
   spaces: z.array(spaceEnum).optional(),

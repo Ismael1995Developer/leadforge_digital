@@ -8,6 +8,7 @@ const PRIVADOS = [
   "/login",
   "/recuperar-senha",
   "/redefinir-senha",
+  "/verificar-email",
   "/pagamento/",
 ];
 

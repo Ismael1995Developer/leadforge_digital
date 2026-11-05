@@ -17,6 +17,7 @@
 /api/painel/meu-dia
 /api/painel/tarefas
 /api/painel/observabilidade
+/api/painel/saas
 /api/painel/onboarding
 /api/painel/modelos-contrato
 /api/painel/contratos

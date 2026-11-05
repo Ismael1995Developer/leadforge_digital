@@ -78,12 +78,13 @@ exportar dados e excluir em definitivo.
 
 ## 6. Autorização, tenant e espaço
 
-| Regra                                                                                                     | Estado                                                           |
-| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Toda leitura e escrita filtra `tenantId` **e** `space`                                                    | Vigente como regra (`CLAUDE.md`); conferir em toda consulta nova |
-| Fluxo sem sessão (público, webhook, cron, máquina) passa `spaceOverride`; nunca cai no espaço padrão      | Vigente como regra                                               |
-| Chave de API: tenant da chave, espaço pelo header `X-LeadForge-Space` dentre os do agente, nunca o padrão | Vigente (`lib/auth/request-principal.ts`)                        |
-| Preço, total, desconto, permissão e status são recalculados no servidor                                   | Vigente como regra                                               |
+| Regra                                                                                                            | Estado                                                           |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Toda leitura e escrita filtra `tenantId` **e** `space`                                                           | Vigente como regra (`CLAUDE.md`); conferir em toda consulta nova |
+| Fluxo sem sessão (público, webhook, cron, máquina) passa `spaceOverride`; nunca cai no espaço padrão             | Vigente como regra                                               |
+| Chave de API: tenant da chave, espaço pelo header `X-LeadForge-Space` dentre os do agente, nunca o padrão        | Vigente (`lib/auth/request-principal.ts`)                        |
+| Sessão: espaço da aba pelo mesmo header, só dentre os permitidos ao usuário; senão o cookie `lf_space` (Bug-009) | Vigente (`lib/spaces/server.ts`, `lib/spaces/tab-space.ts`)      |
+| Preço, total, desconto, permissão e status são recalculados no servidor                                          | Vigente como regra                                               |
 
 ## 7. Rotas públicas, webhooks e integrações
 

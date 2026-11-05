@@ -28,6 +28,7 @@ import { prisma } from "@backend/lib/prisma";
 import { TooManyRequestsError } from "@backend/lib/api-errors";
 import { rateLimit } from "@backend/lib/rate-limit";
 import { API_KEY_PATTERN, hashApiKey } from "./api-key-format";
+import { SPACE_HEADER } from "@backend/lib/spaces/config";
 
 export type PrincipalVia = "session" | "api-key";
 
@@ -43,7 +44,7 @@ export interface RequestPrincipal {
 }
 
 /** Espaço da chamada por chave (só dentre os espaços do agente). */
-export const API_SPACE_HEADER = "x-leadforge-space";
+export const API_SPACE_HEADER = SPACE_HEADER;
 
 /** Por chave, em memória (por instância — ver `lib/rate-limit.ts`). */
 export const API_KEY_RATE_LIMIT = { max: 300, windowMs: 60_000 };

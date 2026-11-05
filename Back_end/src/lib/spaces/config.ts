@@ -13,6 +13,13 @@ import type { TaskStatus } from "@prisma/client";
 
 export const SPACE_COOKIE = "lf_space";
 
+/**
+ * Espaço escolhido por quem chama: o da aba do painel (Bug-009 — cada aba no
+ * seu espaço) ou o do agente por chave de API. Sempre validado contra os
+ * espaços permitidos no servidor (`lib/spaces/server.ts`).
+ */
+export const SPACE_HEADER = "x-leadforge-space";
+
 export type SpaceId = "marketing" | "solar" | "myfamily" | "particular";
 
 /**

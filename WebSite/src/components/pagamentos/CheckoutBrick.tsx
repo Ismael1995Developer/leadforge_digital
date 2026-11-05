@@ -235,8 +235,14 @@ export function CheckoutBrick({
       initMercadoPago(PUBLIC_KEY, { locale: "pt-BR" });
       mpInitialized = true;
     }
-    // Device fingerprint do MP — o script leva um instante pra popular o global;
-    // injetar já no mount dá tempo de estar pronto no clique de pagar.
+    // Device fingerprint do MP. NÃO é redundante com o initMercadoPago() acima
+    // — o SDK V2 faz seu PRÓPRIO profiling internamente, mas só o correlaciona
+    // quando o navegador chama mercadopago.com diretamente (ex.: tokenizar
+    // cartão). Pix e boleto nunca fazem essa chamada (o pedido é criado
+    // inteiramente no backend via Orders API) — sem o security.js (que expõe
+    // window.MP_DEVICE_SESSION_ID pra mandarmos como X-Meli-Session-Id), o MP
+    // não teria sinal de dispositivo nesses dois métodos. Confirmado testando:
+    // sem esse script, MP_DEVICE_SESSION_ID fica null mesmo com o SDK V2 ativo.
     loadMercadoPagoSecurity();
     setReady(true);
   }, []);

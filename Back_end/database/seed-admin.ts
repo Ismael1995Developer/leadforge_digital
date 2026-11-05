@@ -82,6 +82,7 @@ export async function seedAdmin(
         name: input.name ?? "Ismael Correia",
         password: hash,
         role: "admin",
+        emailVerifiedAt: new Date(),
       },
     });
     await tx.tenantMembership.create({

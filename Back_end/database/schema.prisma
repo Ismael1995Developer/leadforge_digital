@@ -58,10 +58,15 @@ model User {
   /// mexer só num status visual deixaria o cookie continuar valendo.
   /// Revoga TODAS as sessões do usuário — o JWT não carrega dispositivo.
   sessionsValidFrom    DateTime?
+  /// Posse do e-mail confirmada. Sem default no banco: uma conta nova nasce
+  /// sem confirmação. O backfill das contas antigas (createdAt) permanece.
+  /// O painel grava a data ao criar a conta. Login recusa null.
+  emailVerifiedAt      DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
-  passwordResetTokens PasswordResetToken[]
+  passwordResetTokens       PasswordResetToken[]
+  emailVerificationTokens   EmailVerificationToken[]
   telegramLinkTokens  TelegramLinkToken[]
   // Uma jornada POR ESPAÇO (Fase 8.4) — não é mais 1:1 com o usuário.
   schedules           WorkSchedule[]
@@ -558,6 +563,20 @@ model NotificationDelivery {
 // Token de redefinição de senha (Fase 2 — login seguro).
 // Guarda só o HASH do token (o valor real só viaja no e-mail).
 model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Confirmação de posse do e-mail. Só o hash do link fica gravado.
+model EmailVerificationToken {
   id        String    @id @default(cuid())
   userId    String
   tokenHash String    @unique
@@ -6891,4 +6910,216 @@ model EmailDeliveryQueue {
   @@unique([tenantId, space, idempotencyKey])
   @@index([tenantId, space, status, scheduledFor])
   @@index([status, scheduledFor])
+}
+
+// ---------- Catálogo SaaS (organizações independentes do tenant operacional) ----------
+//
+// Estas tabelas NÃO são o tenant `leadforge`, nem Client, nem Invoice.
+// Não há tenantId de propósito: o padrão da agência não pode virar cliente
+// SaaS por omissão. Cobrança real não entra aqui. Pacote pago nesta fase é
+// simulado (`simulated = true`, exigido também no banco).
+
+enum SaasPaidStanding {
+  active
+  past_due
+  cancel_at_period_end
+  read_only
+  suspended
+  ended
+  refunded
+}
+
+enum SaasPackageCode {
+  plus
+  premium
+}
+
+enum SaasAddonStack {
+  grant
+  add
+}
+
+/// Cliente do ecossistema SaaS. Não é `Tenant` e não recebe fatura por esta tabela.
+model SaasOrganization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  products           SaasOrganizationProduct[]
+  promotions         SaasPromotionGrant[]
+  packageAssignments SaasPackageAssignment[]
+  addonGrants        SaasAddonGrant[]
+  events             SaasGrantEvent[]
+  provisions         SaasProvision[]
+}
+
+/// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
+model SaasProduct {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  name      String
+  createdAt DateTime @default(now())
+
+  modules            SaasModule[]
+  versions           SaasOfferVersion[]
+  bindings           SaasOrganizationProduct[]
+  promotions         SaasPromotionGrant[]
+  packageAssignments SaasPackageAssignment[]
+  addonGrants        SaasAddonGrant[]
+  events             SaasGrantEvent[]
+  provisions         SaasProvision[]
+}
+
+model SaasModule {
+  id        String   @id @default(cuid())
+  productId String
+  key       String
+  name      String
+  createdAt DateTime @default(now())
+
+  product SaasProduct @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([productId, key])
+}
+
+/// Snapshot comercial. Sem `updatedAt`: depois de publicado, a linha não muda.
+/// `limitsApproved = false` não pode levar `publishedAt` (check na migration).
+model SaasOfferVersion {
+  id             String    @id @default(cuid())
+  productId      String
+  versionNumber  Int
+  limitsApproved Boolean
+  publishedAt    DateTime?
+  snapshot       Json
+  createdAt      DateTime  @default(now())
+
+  product            SaasProduct               @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  bindings           SaasOrganizationProduct[]
+  promotions         SaasPromotionGrant[]
+  packageAssignments SaasPackageAssignment[]
+  addonGrants        SaasAddonGrant[]
+  provisions         SaasProvision[]
+
+  @@unique([productId, versionNumber])
+}
+
+/// Versão concedida à organização. Trocar a versão é outra concessão, não um update.
+model SaasOrganizationProduct {
+  id             String   @id @default(cuid())
+  organizationId String
+  productId      String
+  offerVersionId String
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([organizationId, productId])
+  @@index([productId])
+  @@index([offerVersionId])
+}
+
+/// Uma promoção por organização e produto. `endsAt` fica gravado; a duração
+/// da versão nova não reescreve concessão já feita.
+model SaasPromotionGrant {
+  id             String   @id @default(cuid())
+  organizationId String
+  productId      String
+  offerVersionId String
+  startsAt       DateTime
+  endsAt         DateTime
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([organizationId, productId])
+  @@index([productId])
+  @@index([offerVersionId])
+}
+
+/// Pacote pago fictício. `simulated` é obrigatório nesta fase: não há fatura.
+/// Um único pacote em vigor por organização e produto (índice parcial na migration).
+model SaasPackageAssignment {
+  id             String           @id @default(cuid())
+  organizationId String
+  productId      String
+  offerVersionId String
+  packageCode    SaasPackageCode
+  standing       SaasPaidStanding
+  periodEndsAt   DateTime?
+  simulated      Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, productId])
+  @@index([productId])
+  @@index([offerVersionId])
+}
+
+/// Complemento. `idempotencyKey` impede repetir a mesma concessão.
+/// Um `grant` em vigor por módulo (índice parcial na migration). `add` soma métrica.
+model SaasAddonGrant {
+  id             String           @id @default(cuid())
+  organizationId String
+  productId      String
+  offerVersionId String
+  moduleKey      String
+  stack          SaasAddonStack
+  metric         String?
+  amount         Int?
+  standing       SaasPaidStanding
+  periodEndsAt   DateTime?
+  idempotencyKey String           @unique
+  simulated      Boolean          @default(true)
+  moduleSnapshot Json?
+  createdAt      DateTime         @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, productId])
+  @@index([productId])
+  @@index([offerVersionId])
+}
+
+/// Histórico append-only. A migration recusa UPDATE e DELETE fora de manutenção.
+model SaasGrantEvent {
+  id             String   @id @default(cuid())
+  organizationId String
+  productId      String
+  kind           String
+  payload        Json
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, productId, createdAt])
+  @@index([productId])
+}
+
+/// Provisão Free + promoção. A chave impede repetir a concessão.
+/// Update e delete seguem a mesma trava das outras concessões.
+model SaasProvision {
+  id             String   @id @default(cuid())
+  idempotencyKey String   @unique
+  organizationId String
+  productId      String
+  offerVersionId String
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId])
+  @@index([productId])
+  @@index([offerVersionId])
 }

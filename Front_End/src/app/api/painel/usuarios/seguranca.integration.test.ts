@@ -25,6 +25,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@backend/lib/email/sender", () => ({
+  sendEmail: vi.fn(async () => ({ success: true })),
+}));
 const cookieStore = { value: undefined as string | undefined };
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -785,6 +788,27 @@ describe("DEFAULT_TENANT_ID definido e VAZIO: falha, sem escolher outro tenant",
     sessao(master);
 
     expect((await listar()).status).toBe(500);
+  });
+
+  it("desligar o 2FA de um Master é recusado e o fator permanece", async () => {
+    const alvoMaster = await alvo([[TA, "member"]], { master: true });
+    const ator = await usuario({
+      role: "admin",
+      master: true,
+      tenants: [[TA, "owner"]],
+    });
+    sessao(ator, TA);
+
+    const res = await desligar2fa(
+      req("POST", alvoMaster.id, "/2fa/disable"),
+      ctx(alvoMaster.id),
+    );
+
+    expect(res.status).toBe(403);
+    const depois = await prisma.user.findUniqueOrThrow({
+      where: { id: alvoMaster.id },
+    });
+    expect(depois.twoFactorEnabled).toBe(true);
   });
 
   it("quem TEM vínculo não passa pelo padrão: segue funcionando com a variável vazia", async () => {

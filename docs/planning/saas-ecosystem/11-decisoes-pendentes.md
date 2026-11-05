@@ -1,0 +1,59 @@
+# 11 — Decisões pendentes
+
+Quem decide é o proprietário. D1 e D2 foram definidas nesta atualização. As outras linhas seguem **DECISÃO PENDENTE**. A coluna "Sugestão" não é escolha feita, salvo onde a situação diz "Definida".
+
+## Bloqueiam a Fase 2 (cobrar plano)
+
+| # | Decisão | Situação | Por que importa |
+| --- | --- | --- | --- |
+| D1 | Free permanente, com promoção de 90 dias que volta ao Free, sem cobrança e sem exclusão | **Definida** pelo proprietário em 2026-11-04. Implementação continua **PROPOSTO** | O ciclo atual cobra no fim do teste de 7 dias. Esse ciclo não é o Free |
+| D2 | Tratamento do excesso depois da promoção | **Definida** na forma: não cobrar, não apagar, bloquear crescimento e manter leitura/exportação. Os números de cota de cada produto seguem **DECISÃO PENDENTE** em D6 | Evita transformar o fim da promoção em suspensão |
+| D3 | Provedor da assinatura | Não escolher até a planilha de taxas (Mercado Pago já usado no avulso, Stripe, Asaas, Pagar.me, Efí) | O doc do LegisPro já cita Mercado Pago; isso não vale sozinho para o ecossistema |
+| D4 | Estorno | 7 dias no primeiro pagamento pago; depois só exceção manual | `Payment` já tem status `refunded`, sem política |
+| D5 | NFS-e | Definir emissor e obrigação antes do primeiro Plus pago | Não há emissão neste repositório |
+| D6 | Preços iniciais dos pacotes e tetos da matriz em `12-catalogo-modular.md` | Flow 149 / 399; ERP 197 / 497; anual −15%; cotas sugeridas na matriz. Tudo editável e versionado | Número de proposta, não de tabela publicada |
+| D20 | Módulos vendidos sozinhos ou em pacote, sem preço por função pequena | **Definida** em 2026-11-04. Catálogo proposto em `12` e `14` | Evita dezenas de SKUs de R$ 9 |
+
+## Bloqueiam a fronteira jurídica
+
+| # | Decisão | Sugestão | Por que importa |
+| --- | --- | --- | --- |
+| D7 | Repositório do ERP | `legispro`, API e links; legado só consulta | Há três pastas. A estratégia vizinha já separa legado, SaaS e site piloto |
+| D8 | Nome comercial | Manter LegisPro até ordem contrária | "ERP Jurídico" neste plano é o papel, não necessariamente a marca |
+| D9 | Controlador dos dados do processo | Escritório controlador; software como operador. Texto com advogado | Engenharia não fecha base legal |
+| D10 | Backup e cifra na VPS | Confirmar runbook, teste de restore e quem tem disco, nos dois bancos | SEC-011 confirma existência, não o ensaio |
+| D11 | Mesma VPS ou host separado para o LegisPro | Banco separado de qualquer forma; host separado se a medição não tiver folga | Capacidade não foi medida em 2026-11-04 |
+
+## Podem esperar o MVP interno
+
+| # | Decisão | Sugestão |
+| --- | --- | --- |
+| D12 | SSO | Adiar. Link de curta duração e login local em cada produto |
+| D13 | Client Hub cobrado à parte | Não cobrar. O Hub acompanha serviço de agência |
+| D14 | 2FA obrigatório no Hub no primeiro release | Senha de 8 e convite de uso único no MVP; 2FA na fase comercial se SEC-002 ainda estiver aberta para o admin |
+| D24 | Base do acesso assistido do Master ao Hub | **DECISÃO PENDENTE.** Sugestão: cláusula do contrato de serviço ou consentimento do titular no Hub, gravados antes da primeira sessão. A proposta em `cybersecurity/acesso-assistido-hub.md` não abre suporte sem esse registro |
+| D23 | Prazo de 2FA para admin antigo e se o colaborador entra nessa obrigação | Proposta em `cybersecurity/contas-saas.md`: master obrigatório no Ciclo 3; cliente Free pode adiar uma vez; contas antigas não são bloqueadas por este documento. O prazo e o colaborador continuam **DECISÃO PENDENTE** (SEC-002) |
+| D15 | Desconto automático para quem já é cliente da agência | Desligado no default. Regra no admin, com vínculo a `Client` e contrato ativo |
+| D16 | IA no Premium | Fora. O plano SaaS vigente exige pedido explícito para ligar IA |
+| D17 | Portal do cliente do advogado (cliente da parte) | Fora do LegisPro nesta onda. Não misturar com o Client Hub |
+| D18 | Fatura de assinatura | Estender `Invoice` com origem e chave única de período, em vez de um segundo contas a receber |
+| D19 | Multi-tenant para vender o Flow a outras agências | Projeto futuro, separado do congelamento dos Tickets MyFamily |
+| D21 | Upgrade no meio do ciclo | Cobrar a diferença só depois de comparar o provedor; até lá, a faixa nova vale no próximo período |
+| D22 | Desconto do pacote contra a soma dos avulsos | Pacote mais barato que comprar os módulos um a um; percentual na versão |
+
+## Já assumido para este documento (pode ser revogado)
+
+| Assunto | Posição usada aqui | Status |
+| --- | --- | --- |
+| Free permanente + promoção de 90 dias | Definido em 2026-11-04. Não é o `TRIAL` de 7 dias | regra de produto; código ainda não existe |
+| Módulo avulso ou pacote, sem preço por função | Definido em 2026-11-04 (D20) | catálogo em `12`–`15`; código ainda não existe |
+| Não implementar neste passo | Só Markdown em `docs/planning/saas-ecosystem` | cumprido nesta atualização |
+| Não unir bancos | Cada produto com o seu Postgres | **PROPOSTO** |
+| Não criar assinatura de fornecedor novo | Reusar gateway, fila, token, ciclo e entitlement | **PROPOSTO** |
+| Não desenvolver no `legispro-legacy` | Feature jurídica nova só em `legispro` | **PROPOSTO**, alinhado ao `REPOSITORY_STRATEGY.md` do vizinho |
+| Tickets MyFamily | Continuam single-tenant `leadforge` | **EXISTENTE** como decisão de 2026-09-21 |
+| API pública da Fase 7 antiga | Continua removida | **EXISTENTE** no `PLANO-EVOLUCAO-SAAS.md` |
+
+## Próximo passo
+
+Responder D3 e D7 por escrito neste arquivo. D1, D2 e D20 já estão definidas. Com D7 dá para abrir o primeiro `Feature-NNN` só da etapa M1 (versão comercial e resolvedor, sem página pública e sem fatura). D3 continua bloqueando a etapa M6. D6 e D22 podem esperar o admin em rascunho.

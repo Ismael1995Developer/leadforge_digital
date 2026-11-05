@@ -124,6 +124,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [010](Bug-010-recorrente-dia-31-deriva.md) | Série recorrente do dia 31 fica presa no dia 28 | S3 | Corrigido no código | `fix/bug-010-recorrente-dia-31` |
 | [011](Bug-011-telegram-avisos-producao.md) | Bot de avisos do Telegram configurado, mas sem funcionar em produção | S3 | Em análise (código corrigido; diagnóstico em produção com o dono) | `fix/bug-011-telegram-producao` |
 | [012](Bug-012-telegram-perde-mensagem-sem-webhook.md) | Mensagem privada do Telegram se perdia se o webhook falhasse | S2 | Corrigido no código | `feat/feature-010-telegram-qr-conexao` |
+| [013](Bug-013-email-verificado-por-default.md) | Conta nova nascia com e-mail confirmado e dois links podiam valer juntos | S2 | Corrigido no código | working tree, sem commit |
 
 ## Antes deste padrão
 

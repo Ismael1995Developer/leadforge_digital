@@ -7,7 +7,22 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 // Testa a impressão digital do gate (scripts/gate-fingerprint.sh) num
 // repositório Git descartável: execução real do script, sem mock. Não toca o
 // repositório do projeto nem banco.
-const SCRIPT = join(__dirname, "gate-fingerprint.sh").replace(/\\/g, "/");
+// O bash do PATH nesta máquina pode ser o WSL. Ele não abre `C:/...`
+// (sai 127, stdout vazio). `wslpath` devolve `/mnt/<disco>/...`. No Linux
+// não há letra de disco e o caminho do teste permanece o do próprio sistema.
+function scriptParaBash(abs: string): string {
+  const forward = abs.replace(/\\/g, "/");
+  if (!/^[A-Za-z]:\//.test(forward)) return forward;
+  const uname = spawnSync("bash", ["-c", "uname -a"], { encoding: "utf8" });
+  if (!(uname.stdout || "").toLowerCase().includes("microsoft")) return forward;
+  const translated = spawnSync("wsl.exe", ["wslpath", "-u", forward], {
+    encoding: "utf8",
+  });
+  const mnt = translated.status === 0 ? translated.stdout.trim() : "";
+  return mnt.startsWith("/mnt/") ? mnt : forward;
+}
+
+const SCRIPT = scriptParaBash(join(__dirname, "gate-fingerprint.sh"));
 const raiz = mkdtempSync(join(tmpdir(), "gate-fp-"));
 const env = { ...process.env, GIT_INDEX_FILE: undefined };
 

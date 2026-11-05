@@ -1,11 +1,26 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 
+/** O loader do Node descarta o shebang. O transformador do Vitest o mantém e o `#` quebra o parse. Não altera o arquivo. */
+function tirarShebangDoPortao() {
+  return {
+    name: "shebang-do-portao",
+    transform(code: string, id: string) {
+      const norm = id.replace(/\\/g, "/");
+      if (!norm.endsWith("/scripts/ci-verde.mjs") || !code.startsWith("#!")) {
+        return null;
+      }
+      return { code: code.replace(/^#![^\n]*\n/, ""), map: null };
+    },
+  };
+}
+
 // O gateway (Back_end/gateway/) é um pacote Node/CommonJS totalmente separado, com seu
 // próprio vitest.config.ts e devDependency de vitest (mesmo padrão de exclusão
 // já aplicado no tsconfig/eslint/prettier da raiz) — sem isto, `npm test` na
 // raiz também recolhia (e rodava de novo) os testes do gateway.
 export default defineConfig({
+  plugins: [tirarShebangDoPortao()],
   resolve: {
     // Espelha o path alias "@/*" -> "./Front_End/src/*" do tsconfig.json — o Next.js
     // resolve isso sozinho (webpack/turbopack), mas o vitest não lê tsconfig

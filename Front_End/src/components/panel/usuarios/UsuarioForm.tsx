@@ -350,7 +350,7 @@ export function UsuarioForm({
             className={inputCls}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder={isEdit ? "••••••••" : "Mínimo 6 caracteres"}
+            placeholder={isEdit ? "••••••••" : "Mínimo 8 caracteres"}
             autoComplete="new-password"
           />
         </div>

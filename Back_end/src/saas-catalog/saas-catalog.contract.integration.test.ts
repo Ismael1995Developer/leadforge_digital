@@ -1,0 +1,402 @@
+/**
+ * Contrato Nest da consulta SaaS (Feature-012): master, admin de tenant,
+ * colaborador e anônimo. Banco descartável `_test` / `_ci`.
+ *
+ * node scripts/run-with-test-env.mjs npx vitest run Back_end/src/saas-catalog/saas-catalog.contract.integration.test.ts --maxWorkers=1
+ */
+import "reflect-metadata";
+import { randomUUID } from "crypto";
+import { Prisma } from "@prisma/client";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { requireTestDatabaseUrl } from "../../../test/guard-database";
+
+requireTestDatabaseUrl();
+
+vi.mock("@/auth", () => ({
+  auth: vi.fn(() => {
+    throw new Error("NextAuth consultado dentro do backend NestJS");
+  }),
+}));
+
+import { type INestApplication } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import request from "supertest";
+import { encode } from "next-auth/jwt";
+import { prisma } from "@backend/lib/prisma";
+import {
+  assignSimulatedPackage,
+  grantAddon,
+  insertModule,
+  insertProduct,
+  provisionFreeOrganization,
+  publishOfferVersion,
+} from "@backend/lib/saas-catalog/repository";
+import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
+import type { CatalogModule } from "@backend/lib/saas-catalog/types";
+import { AppModule } from "../app.module";
+
+const SEGREDO = "segredo-contrato-saas-somente-local";
+const BASE = "/api/painel/saas";
+const DAY = 24 * 60 * 60 * 1000;
+const RUN = `m3${Date.now()}`;
+const crm = (openDeals: number): CatalogModule => ({
+  key: "flow.crm",
+  features: ["deal"],
+  write: true,
+  limits: { openDeals },
+});
+
+const criados: string[] = [];
+let app: INestApplication;
+let productId = "";
+let ativaId = "";
+let encerradaId = "";
+let masterCookie = "";
+let masterId = "";
+let tenantsBefore = 0;
+let invoicesBefore = 0;
+let paymentsBefore = 0;
+const segredoOriginal = process.env.AUTH_SECRET;
+
+function offerSnapshot() {
+  return {
+    packages: {
+      free: [crm(10)],
+      plus: [crm(100)],
+      premium: [crm(1000)],
+    },
+    promotion: { durationDays: 90, modules: [crm(1000)] },
+  };
+}
+
+async function purgeProduct(id: string) {
+  const bindings = await prisma.saasOrganizationProduct.findMany({
+    where: { productId: id },
+    select: { organizationId: true },
+  });
+  const ids = [
+    ...new Set(
+      [
+        ativaId,
+        encerradaId,
+        ...bindings.map((row) => row.organizationId),
+      ].filter(Boolean),
+    ),
+  ];
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('saas.maintenance', 'on', true)`;
+    await tx.saasProvision.deleteMany({ where: { productId: id } });
+    await tx.saasGrantEvent.deleteMany({ where: { productId: id } });
+    await tx.saasAddonGrant.deleteMany({ where: { productId: id } });
+    await tx.saasPackageAssignment.deleteMany({ where: { productId: id } });
+    await tx.saasPromotionGrant.deleteMany({ where: { productId: id } });
+    await tx.saasOrganizationProduct.deleteMany({ where: { productId: id } });
+    if (ids.length > 0) {
+      await tx.saasOrganization.deleteMany({ where: { id: { in: ids } } });
+    }
+    await tx.saasOfferVersion.deleteMany({ where: { productId: id } });
+    await tx.saasModule.deleteMany({ where: { productId: id } });
+    await tx.saasProduct.delete({ where: { id } });
+  });
+}
+
+async function pessoa(
+  role: "admin" | "colaborador",
+  opts: { master?: boolean } = {},
+) {
+  const user = await prisma.user.create({
+    data: {
+      email: `${randomUUID()}@saas-painel.test`,
+      password: "x",
+      name: `Pessoa SaaS ${role}`,
+      role,
+      kind: "HUMAN",
+      spaces: ["marketing"],
+      isMasterAdmin: opts.master === true,
+      twoFactorEnabled: opts.master === true,
+    },
+  });
+  if (!opts.master) criados.push(user.id);
+  const valor = await encode({
+    token: { id: user.id },
+    secret: SEGREDO,
+    salt: "authjs.session-token",
+  });
+  return {
+    id: user.id,
+    cookie: `authjs.session-token=${valor}; lf_space=marketing`,
+  };
+}
+
+const http = () => request(app.getHttpServer());
+
+beforeAll(async () => {
+  process.env.AUTH_SECRET = SEGREDO;
+  tenantsBefore = await prisma.tenant.count();
+  invoicesBefore = await prisma.invoice.count();
+  paymentsBefore = await prisma.payment.count();
+
+  const existing = await prisma.saasProduct.findUnique({
+    where: { key: "erp_juridico" },
+  });
+  if (existing && !existing.name.startsWith("m3")) {
+    throw new Error(
+      "erp_juridico já existe fora deste teste. A suíte não apaga essa linha.",
+    );
+  }
+  if (existing) await purgeProduct(existing.id);
+
+  const seeded = await prisma.$transaction(async (tx) => {
+    const product = await insertProduct(tx, {
+      key: "erp_juridico",
+      name: `${RUN} ERP`,
+    });
+    await insertModule(tx, {
+      productId: product.id,
+      key: "flow.crm",
+      name: "CRM",
+    });
+    const version = await publishOfferVersion(tx, {
+      productId: product.id,
+      versionNumber: 1,
+      limitsApproved: true,
+      snapshot: offerSnapshot(),
+      now: new Date(),
+    });
+    const encerrada = await provisionFreeOrganization(tx, {
+      name: `${RUN} encerrada`,
+      productKey: "erp_juridico",
+      offerVersionId: version.id,
+      idempotencyKey: `${RUN}-encerrada`,
+      now: new Date(Date.now() - 200 * DAY),
+    });
+    const ativa = await provisionFreeOrganization(tx, {
+      name: `${RUN} ativa`,
+      productKey: "erp_juridico",
+      offerVersionId: version.id,
+      idempotencyKey: `${RUN}-ativa`,
+      now: new Date(),
+    });
+    const scope = AuthorizedOrganizationScope.fromLoadedRow({
+      id: ativa.organizationId,
+    });
+    await assignSimulatedPackage(tx, {
+      scope,
+      productKey: "erp_juridico",
+      packageCode: "plus",
+      standing: "active",
+      periodEndsAt: null,
+    });
+    await grantAddon(tx, {
+      scope,
+      productKey: "erp_juridico",
+      moduleKey: "flow.crm",
+      stack: "add",
+      metric: "openDeals",
+      amount: 5,
+      standing: "active",
+      periodEndsAt: null,
+      idempotencyKey: `${RUN}-addon`,
+      module: null,
+    });
+    return {
+      productId: product.id,
+      ativaId: ativa.organizationId,
+      encerradaId: encerrada.organizationId,
+    };
+  });
+  productId = seeded.productId;
+  ativaId = seeded.ativaId;
+  encerradaId = seeded.encerradaId;
+  await prisma.saasOfferVersion.create({
+    data: {
+      productId,
+      versionNumber: 2,
+      limitsApproved: false,
+      snapshot: { secretQuota: 99999 } as Prisma.InputJsonValue,
+    },
+  });
+
+  const master = await pessoa("admin", { master: true });
+  masterCookie = master.cookie;
+  masterId = master.id;
+
+  const modulo = await Test.createTestingModule({
+    imports: [AppModule],
+  }).compile();
+  app = modulo.createNestApplication({ logger: false });
+  await app.init();
+}, 120_000);
+
+afterEach(async () => {
+  const ids = criados.splice(0).filter((id) => id !== masterId);
+  if (ids.length === 0) return;
+  await prisma.user.deleteMany({ where: { id: { in: ids } } });
+});
+
+afterAll(async () => {
+  await app?.close();
+  if (productId) await purgeProduct(productId);
+  const users = [...criados, masterId].filter(Boolean);
+  if (users.length > 0) {
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+  }
+  expect(await prisma.tenant.count()).toBe(tenantsBefore);
+  expect(await prisma.invoice.count()).toBe(invoicesBefore);
+  expect(await prisma.payment.count()).toBe(paymentsBefore);
+  process.env.AUTH_SECRET = segredoOriginal;
+}, 60_000);
+
+describe("Nest saas — acesso", () => {
+  it("anônimo recebe 401 no catálogo, na lista e no detalhe", async () => {
+    expect((await http().get(`${BASE}/catalogo`)).status).toBe(401);
+    expect((await http().get(`${BASE}/organizacoes`)).status).toBe(401);
+    expect((await http().get(`${BASE}/organizacoes/${ativaId}`)).status).toBe(
+      401,
+    );
+  });
+
+  it("colaborador e admin de tenant recebem 403 sem distinguir id existente", async () => {
+    for (const role of ["colaborador", "admin"] as const) {
+      const { cookie } = await pessoa(role);
+      for (const path of [
+        `${BASE}/catalogo`,
+        `${BASE}/organizacoes`,
+        `${BASE}/organizacoes/${ativaId}`,
+        `${BASE}/organizacoes/org_missing_00000001`,
+      ]) {
+        const res = await http().get(path).set("Cookie", cookie);
+        expect(res.status).toBe(403);
+        expect(JSON.stringify(res.body)).not.toContain(RUN);
+      }
+    }
+  });
+
+  it("POST no catálogo não grava", async () => {
+    const antes = await prisma.saasOrganization.count();
+    const res = await http()
+      .post(`${BASE}/catalogo`)
+      .set("Cookie", masterCookie)
+      .send({ name: "nao-pode" });
+    expect(res.status).toBe(404);
+    expect(await prisma.saasOrganization.count()).toBe(antes);
+  });
+});
+
+describe("Nest saas — consulta do master", () => {
+  it("lista o catálogo com rascunho e sem o snapshot", async () => {
+    const res = await http()
+      .get(`${BASE}/catalogo`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    const product = res.body.products.find(
+      (row: { key: string }) => row.key === "erp_juridico",
+    );
+    expect(
+      product.versions.map(
+        (row: { versionNumber: number; published: boolean }) => ({
+          versionNumber: row.versionNumber,
+          published: row.published,
+        }),
+      ),
+    ).toEqual([
+      { versionNumber: 1, published: true },
+      { versionNumber: 2, published: false },
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain("secretQuota");
+    expect(JSON.stringify(res.body)).not.toContain("openDeals");
+  });
+
+  it("filtra, pagina e recusa página inválida", async () => {
+    const invalida = await http()
+      .get(`${BASE}/organizacoes?page=0`)
+      .set("Cookie", masterCookie);
+    expect(invalida.status).toBe(400);
+
+    const grande = await http()
+      .get(`${BASE}/organizacoes?pageSize=51`)
+      .set("Cookie", masterCookie);
+    expect(grande.status).toBe(400);
+
+    const outra = await http()
+      .get(`${BASE}/organizacoes?q=${RUN}&product=leadforge_flow`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(outra.body.total).toBe(0);
+
+    const primeira = await http()
+      .get(`${BASE}/organizacoes?q=${RUN}&page=1&pageSize=1`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    const segunda = await http()
+      .get(`${BASE}/organizacoes?q=${RUN}&page=2&pageSize=1`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(primeira.body.total).toBe(2);
+    expect(segunda.body.total).toBe(2);
+    expect(primeira.body.items).toHaveLength(1);
+    expect(segunda.body.items).toHaveLength(1);
+    expect(primeira.body.items[0].id).not.toBe(segunda.body.items[0].id);
+    const nomes = [primeira.body.items[0].name, segunda.body.items[0].name];
+    expect(nomes.some((nome: string) => nome.includes("ativa"))).toBe(true);
+    expect(nomes.some((nome: string) => nome.includes("encerrada"))).toBe(true);
+
+    const busca = await http()
+      .get(`${BASE}/organizacoes?q=${encodeURIComponent(RUN + " ativa")}`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(busca.body.items).toHaveLength(1);
+    expect(busca.body.items[0].products[0].published).toBe(true);
+    expect(busca.body.items[0].products[0].promotionEndsAt).toEqual(
+      expect.any(String),
+    );
+  });
+
+  it("detalhe calcula o direito no servidor e esconde dado pessoal", async () => {
+    const res = await http()
+      .get(`${BASE}/organizacoes/${ativaId}?now=2099-01-01`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    const raw = JSON.stringify(res.body);
+    expect(raw).not.toContain("leadforge");
+    expect(raw).not.toMatch(/"email"|"tenantId"|"invoiceId"|"document"/);
+    expect(res.body.products[0].packages[0]).toMatchObject({
+      packageCode: "plus",
+      simulated: true,
+    });
+    expect(res.body.products[0].addons[0]).toMatchObject({
+      moduleKey: "flow.crm",
+      simulated: true,
+    });
+    expect(res.body.products[0].rights.generatesInvoice).toBe(false);
+    expect(res.body.products[0].rights.paidPackageApplies).toBe(true);
+    expect(res.body.products[0].rights.promotionApplies).toBe(false);
+    expect(
+      new Date(res.body.products[0].promotions[0].endsAt).getTime(),
+    ).toBeGreaterThan(Date.now());
+    expect(res.body.calculatedAt).not.toContain("2099");
+
+    const velha = await http()
+      .get(`${BASE}/organizacoes/${encerradaId}?now=2099-01-01`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(velha.body.products[0].rights.promotionApplies).toBe(false);
+    expect(velha.body.calculatedAt).not.toContain("2099");
+    expect(
+      new Date(velha.body.products[0].promotions[0].endsAt).getTime(),
+    ).toBeLessThan(Date.now());
+
+    const ausente = await http()
+      .get(`${BASE}/organizacoes/org_missing_00000001`)
+      .set("Cookie", masterCookie);
+    expect(ausente.status).toBe(404);
+  });
+});

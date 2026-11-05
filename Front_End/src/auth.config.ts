@@ -4,9 +4,26 @@ import {
   shortSessionExpiry,
 } from "@backend/lib/monitoramento/revocation";
 
+/** Cookie de sessão explícito. `secure` só em HTTPS, para o login local continuar. */
+export function sessionCookieOptions(
+  url = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? "",
+) {
+  const secure = url.startsWith("https://");
+  return {
+    name: `${secure ? "__Secure-" : ""}authjs.session-token`,
+    options: {
+      httpOnly: true,
+      sameSite: "lax" as const,
+      path: "/",
+      secure,
+    },
+  };
+}
+
 export const authConfig: NextAuthConfig = {
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
+  cookies: { sessionToken: sessionCookieOptions() },
   providers: [],
   callbacks: {
     authorized({ auth, request }) {

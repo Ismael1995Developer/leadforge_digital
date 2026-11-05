@@ -42,6 +42,7 @@ export function SegurancaCard({
   // disable
   const [disabling, setDisabling] = useState(false);
   const [password, setPassword] = useState("");
+  const [disableCode, setDisableCode] = useState("");
 
   const startSetup = async () => {
     setBusy(true);
@@ -91,13 +92,15 @@ export function SegurancaCard({
       const res = await fetch("/api/painel/conta/2fa/disable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password, code: disableCode }),
       });
       const j = await res.json();
-      if (!res.ok) throw new Error(j.error || "Senha incorreta.");
+      if (!res.ok)
+        throw new Error(j.error || "Não foi possível desativar a verificação.");
       setEnabled(false);
       setDisabling(false);
       setPassword("");
+      setDisableCode("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro.");
     } finally {
@@ -194,7 +197,7 @@ export function SegurancaCard({
               ) : (
                 <div className="space-y-2 rounded-lg border border-white/10 p-3">
                   <p className="text-xs text-navy-100/60">
-                    Confirme sua senha para desativar:
+                    Confirme a senha e um código do autenticador ou de backup.
                   </p>
                   <input
                     type="password"
@@ -202,12 +205,21 @@ export function SegurancaCard({
                     placeholder="Sua senha"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                  <input
+                    className={inputCls}
+                    placeholder="Código"
+                    value={disableCode}
+                    onChange={(e) => setDisableCode(e.target.value)}
+                    autoComplete="one-time-code"
+                    inputMode="text"
                   />
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={confirmDisable}
-                      disabled={busy || !password}
+                      disabled={busy || !password || !disableCode.trim()}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/80 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                     >
                       {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

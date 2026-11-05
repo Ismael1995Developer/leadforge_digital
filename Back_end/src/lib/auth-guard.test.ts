@@ -93,10 +93,24 @@ describe("requireMasterAdmin — matriz de segurança (Fase 7.6)", () => {
       role: "admin",
       active: true,
       isMasterAdmin: true,
+      twoFactorEnabled: true,
     });
     await expect(requireMasterAdmin()).resolves.toMatchObject({
       id: "user-1",
     });
+  });
+
+  it("master ativo sem 2FA → 403 e não recebe dado de rota master", async () => {
+    authMock.mockResolvedValue(session({ role: "admin" }));
+    findUnique.mockResolvedValue({
+      role: "admin",
+      active: true,
+      isMasterAdmin: true,
+      twoFactorEnabled: false,
+    });
+    await expect(requireMasterAdmin()).rejects.toThrow(
+      "Ative a verificação em duas etapas para continuar.",
+    );
   });
 
   it("usuário INATIVO com flag master → ForbiddenError (403)", async () => {
@@ -127,7 +141,12 @@ describe("requireMasterAdmin — matriz de segurança (Fase 7.6)", () => {
     await expect(requireMasterAdmin()).rejects.toBeInstanceOf(ForbiddenError);
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: "user-1" },
-      select: { role: true, active: true, isMasterAdmin: true },
+      select: {
+        role: true,
+        active: true,
+        isMasterAdmin: true,
+        twoFactorEnabled: true,
+      },
     });
   });
 });

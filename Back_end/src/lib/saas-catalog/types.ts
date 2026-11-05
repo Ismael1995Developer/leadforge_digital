@@ -1,0 +1,197 @@
+/**
+ * Tipos do catálogo comercial SaaS.
+ *
+ * O resolvedor continua puro: estes tipos não abrem banco nem emitem fatura.
+ * A persistência mora em `repository.ts`. O trial de 7 dias do ciclo de vida
+ * não entra aqui. Cotas de `draft-catalog.ts` não estão aprovadas (decisão D6)
+ * e não podem ser publicadas.
+ */
+
+export type SaasProductKey = "leadforge_flow" | "erp_juridico";
+
+export type SaasPackageCode = "free" | "plus" | "premium";
+
+/** Situação de um item pago. Dados de teste no M1; nenhum gateway é chamado. */
+export type PaidStanding =
+  | "active"
+  | "past_due"
+  | "cancel_at_period_end"
+  | "read_only"
+  | "suspended"
+  | "ended"
+  | "refunded";
+
+/** Métrica nomeada. Função interna do módulo não entra aqui. */
+export type LimitMap = Record<string, number>;
+
+export interface CatalogModule {
+  key: string;
+  /** Funções cobertas pelo módulo. Não têm preço próprio. */
+  features: readonly string[];
+  /** false = leitura (ex.: marketing no Plus). */
+  write: boolean;
+  limits: LimitMap;
+}
+
+export interface CommercialOfferVersion {
+  id: string;
+  productKey: SaasProductKey;
+  /** D6: enquanto false, os números são rascunho e não autorizam cobrança. */
+  limitsApproved: boolean;
+  packages: Record<SaasPackageCode, readonly CatalogModule[]>;
+  /** Benefícios extras da promoção. Duração congelada na concessão, não aqui. */
+  promotion: {
+    durationDays: number;
+    modules: readonly CatalogModule[];
+  } | null;
+}
+
+export interface PromotionGrant {
+  organizationId: string;
+  productKey: SaasProductKey;
+  offerVersionId: string;
+  startsAt: Date;
+  endsAt: Date;
+}
+
+export interface PackageSubscription {
+  organizationId: string;
+  productKey: SaasProductKey;
+  offerVersionId: string;
+  packageCode: Exclude<SaasPackageCode, "free">;
+  standing: PaidStanding;
+  /** Fim do período pago ou da carência. `past_due` e cancelamento usam esta data. */
+  periodEndsAt: Date | null;
+}
+
+export interface AddonGrant {
+  organizationId: string;
+  productKey: SaasProductKey;
+  offerVersionId: string;
+  moduleKey: string;
+  /**
+   * `grant`: liga o módulo se ele ainda não estiver no direito.
+   * Não aumenta cota de módulo que o pacote já inclui.
+   * `add`: soma `amount` na métrica. Complemento de usuário, arquivo ou conexão.
+   */
+  stack: "grant" | "add";
+  metric: string | null;
+  amount: number | null;
+  standing: PaidStanding;
+  periodEndsAt: Date | null;
+  /** Módulo avulso que não está no pacote. Ignorado quando `stack` é `add`. */
+  module: CatalogModule | null;
+}
+
+/**
+ * Kill switch do módulo.
+ *
+ * `block_create` suspende crescimento: leitura e exportação autorizadas
+ * continuam. `emergency` é incidente técnico e corta também leitura e
+ * exportação. Ausência não concede módulo.
+ */
+export type TechnicalModuleFlag = "block_create" | "emergency";
+
+export interface EffectiveRightsInput {
+  organizationId: string;
+  productKey: SaasProductKey;
+  offer: CommercialOfferVersion;
+  promotion: PromotionGrant | null;
+  paidPackage: PackageSubscription | null;
+  addons: readonly AddonGrant[];
+  /** Consumo atual por módulo e métrica. O cliente não informa isso ao resolver. */
+  usage: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  technicalFlags?: Readonly<Record<string, TechnicalModuleFlag>>;
+  now: Date;
+}
+
+export interface ResolvedModule {
+  moduleKey: string;
+  access: "operate" | "read_export";
+  write: boolean;
+  limits: LimitMap;
+  used: LimitMap;
+  overQuota: boolean;
+  canCreate: boolean;
+  canRead: boolean;
+  canExport: boolean;
+  killedByFlag: boolean;
+  sources: readonly string[];
+}
+
+export interface SaasAdminCatalogVersion {
+  id: string;
+  versionNumber: number;
+  limitsApproved: boolean;
+  publishedAt: string | null;
+  published: boolean;
+}
+
+export interface SaasAdminCatalogProduct {
+  key: string;
+  name: string;
+  modules: { key: string; name: string }[];
+  versions: SaasAdminCatalogVersion[];
+}
+
+export interface SaasAdminCatalog {
+  products: SaasAdminCatalogProduct[];
+}
+
+export interface SaasAdminOrganizationListItem {
+  id: string;
+  name: string;
+  createdAt: string;
+  products: {
+    key: string;
+    name: string;
+    versionNumber: number;
+    published: boolean;
+    promotionEndsAt: string | null;
+  }[];
+}
+
+export interface SaasAdminOrganizationList {
+  page: number;
+  pageSize: number;
+  total: number;
+  items: SaasAdminOrganizationListItem[];
+}
+
+export interface SaasAdminOrganizationDetail {
+  id: string;
+  name: string;
+  createdAt: string;
+  calculatedAt: string;
+  products: {
+    key: string;
+    name: string;
+    offerVersion: SaasAdminCatalogVersion;
+    promotions: { startsAt: string; endsAt: string }[];
+    packages: {
+      packageCode: string;
+      standing: string;
+      periodEndsAt: string | null;
+      simulated: boolean;
+    }[];
+    addons: {
+      moduleKey: string;
+      stack: string;
+      standing: string;
+      simulated: boolean;
+    }[];
+    rights: EffectiveRights | null;
+    rightsBlocked: string | null;
+  }[];
+}
+
+export interface EffectiveRights {
+  organizationId: string;
+  productKey: SaasProductKey;
+  offerVersionId: string;
+  promotionApplies: boolean;
+  paidPackageApplies: boolean;
+  /** Esta função nunca emite cobrança. Promoção não gera fatura. */
+  generatesInvoice: false;
+  modules: readonly ResolvedModule[];
+}

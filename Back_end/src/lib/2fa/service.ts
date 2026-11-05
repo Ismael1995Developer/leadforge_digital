@@ -62,6 +62,31 @@ export async function hashBackupCodes(codes: string[]): Promise<string[]> {
   return Promise.all(codes.map((c) => bcrypt.hash(normalizeBackupCode(c), 10)));
 }
 
+/**
+ * Confere TOTP ou um código de backup. Não grava. O backup aceito sai da
+ * lista devolvida; o TOTP devolve a lista intacta. Código errado não revela
+ * qual dos dois falhou.
+ */
+export async function acceptSecondFactor(
+  user: { twoFactorSecret: string | null; twoFactorBackupCodes: string[] },
+  code: string,
+): Promise<{ ok: true; backupCodes: string[] } | { ok: false }> {
+  const raw = code.trim();
+  if (!raw) return { ok: false };
+  if (user.twoFactorSecret) {
+    const secret = decryptTotpSecret(user.twoFactorSecret);
+    if (secret && verifyTotp(secret, raw)) {
+      return { ok: true, backupCodes: user.twoFactorBackupCodes };
+    }
+  }
+  const idx = await matchBackupCode(user.twoFactorBackupCodes, raw);
+  if (idx < 0) return { ok: false };
+  return {
+    ok: true,
+    backupCodes: user.twoFactorBackupCodes.filter((_, i) => i !== idx),
+  };
+}
+
 /** Índice do código de backup que casa (para consumir), ou -1. */
 export async function matchBackupCode(
   hashed: string[],

@@ -62,6 +62,7 @@ async function pessoa(opts: { master?: boolean } = {}) {
       kind: "HUMAN",
       spaces: [SPACE],
       isMasterAdmin: Boolean(opts.master),
+      twoFactorEnabled: Boolean(opts.master),
     },
   });
   criados.users.push(user.id);

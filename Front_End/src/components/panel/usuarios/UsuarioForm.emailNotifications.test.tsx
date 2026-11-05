@@ -63,7 +63,7 @@ describe("UsuarioForm — notificações por e-mail", () => {
     expect(ociosa).toHaveAttribute("aria-checked", "false");
 
     fillBasics();
-    fireEvent.change(screen.getByPlaceholderText("Mínimo 6 caracteres"), {
+    fireEvent.change(screen.getByPlaceholderText("Mínimo 8 caracteres"), {
       target: { value: "segredo1" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Administrador" }));

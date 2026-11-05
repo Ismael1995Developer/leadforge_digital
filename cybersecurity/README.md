@@ -5,10 +5,12 @@ Esta pasta **não contém código**: os controles ficam junto da camada que
 protegem (mover guard de rota para fora do app quebraria o build). Ela existe
 para responder "quem protege o quê" e servir de checklist de revisão.
 
-| Documento                    | Responde                                                                                                                                                                                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`padrao-de-seguranca.md`** | como cada controle tem de se comportar (2FA, sessão, senha, operações sensíveis, webhooks, segredos, cabeçalhos), o que já é vigente, as lacunas `SEC-NNN` e o roteiro de análise de uma mudança. **Leitura obrigatória** antes de mexer em segurança |
-| `README.md` (este)           | onde cada controle está no código e o checklist rápido de revisão                                                                                                                                                                                     |
+| Documento                     | Responde                                                                                                                                                                                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`padrao-de-seguranca.md`**  | como cada controle tem de se comportar (2FA, sessão, senha, operações sensíveis, webhooks, segredos, cabeçalhos), o que já é vigente, as lacunas `SEC-NNN` e o roteiro de análise de uma mudança. **Leitura obrigatória** antes de mexer em segurança |
+| **`contas-saas.md`**          | cadastro Free público, verificação de e-mail, recuperação, 2FA do master e do cliente, e o momento em que a organização e os 90 dias nascem. Prepara o Ciclo 3; não autoriza código                                                                   |
+| **`acesso-assistido-hub.md`** | **PROPOSTA.** Master com 2FA consulta o Client Hub de uma organização em leitura, sem sessão do cliente e sem dado financeiro. Não autoriza código                                                                                                    |
+| `README.md` (este)            | onde cada controle está no código e o checklist rápido de revisão                                                                                                                                                                                     |
 
 ## Controles e localização
 

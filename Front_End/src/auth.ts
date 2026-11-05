@@ -170,6 +170,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         });
         if (!user) return recusar();
         if (!user.active) return recusar(); // acesso desligado
+        if (!user.emailVerifiedAt) return recusar();
         // Conta de IA nunca entra pela tela: o acesso dela é por chave de API.
         // Mesma resposta de senha errada, registrada como LOGIN_FAILED.
         if (!canLoginWithPassword(user))

@@ -126,7 +126,10 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [012](Bug-012-telegram-perde-mensagem-sem-webhook.md) | Mensagem privada do Telegram se perdia se o webhook falhasse | S2 | Corrigido no código | `feat/feature-010-telegram-qr-conexao` |
 | [013](Bug-013-email-verificado-por-default.md) | Conta nova nascia com e-mail confirmado e dois links podiam valer juntos | S2 | Corrigido no código | working tree, sem commit |
 | [014](Bug-014-redirect-cadastro-porta-3000.md) | Redirect do cadastro Free ia para a porta 3000 | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
+| [015](Bug-015-convite-hub-com-vinculo.md) | Segundo convite do Hub ignorava o vínculo aceito | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
+| [016](Bug-016-hub-revisao-e-cancelado.md) | Hub não distinguia a revisão atual nem ocultava cancelado | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 | [017](Bug-017-gate-alcanca-repositorios-aninhados.md) | Gate alcançava repositórios aninhados (ERPs) e o ship os commitaria como gitlink | S2 | Corrigido no código (exclusões + trava) | `feat/feature-013-cadastro-free`, sem commit |
+| [018](Bug-018-hub-nao-atualiza-apos-aceite.md) | Hub não atualizava a tela depois do aceite e da decisão | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 | [019](Bug-019-cartao-2fa-ilegivel-no-cadastro.md) | Cartão de 2FA ilegível no painel do cadastro | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 | [020](Bug-020-cadastro-nao-ve-2fa-ativado.md) | Painel do cadastro não via o 2FA recém-ativado | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 

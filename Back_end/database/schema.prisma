@@ -727,6 +727,8 @@ model Client {
   /// outro domínio, sem relação nenhuma com ProjectPlan).
   projectPlans              ProjectPlan[]
   billingRuns               BillingRun[]
+  hubInvites                ClientHubInvite[]
+  hubLinks                  ClientHubLink[]
 
   @@index([tenantId, space, status])
   @@index([tenantId, space, googleMapsPlaceId])
@@ -5328,6 +5330,7 @@ model ProjectPlan {
   risks              ProjectPlanRisk[]
   dependencies       ProjectPlanDependency[]
   planningApprovals  ProjectPlanningApproval[]
+  hubDecisions       ClientHubDecision[]
 
   /// Template usado na CRIAÇÃO (Fase C2.2) — referência histórica, soft-FK.
   /// NÃO é vínculo vivo: mudar o template depois não altera este projeto, que
@@ -6952,6 +6955,8 @@ model SaasOrganization {
   addonGrants        SaasAddonGrant[]
   events             SaasGrantEvent[]
   provisions         SaasProvision[]
+  hubInvites         ClientHubInvite[]
+  hubLinks           ClientHubLink[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -7148,4 +7153,76 @@ model RateLimitBucket {
   resetAt DateTime
 
   @@index([resetAt])
+}
+
+/// Convite de uso único que associa uma organização SaaS a um cliente da
+/// agência. O token cru não fica aqui. E-mail e nome não escolhem o par.
+model ClientHubInvite {
+  id             String    @id @default(cuid())
+  organizationId String
+  clientId       String
+  tenantId       String
+  space          String
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  createdById    String
+  acceptedAt     DateTime?
+  acceptedById   String?
+  revokedAt      DateTime?
+  revokedById    String?
+  createdAt      DateTime  @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  link         ClientHubLink?
+  events       ClientHubAudit[]
+
+  @@index([organizationId])
+  @@index([clientId])
+}
+
+/// Vínculo aceito. Uma organização e um cliente, cada um no máximo uma vez.
+model ClientHubLink {
+  id             String   @id @default(cuid())
+  organizationId String   @unique
+  clientId       String   @unique
+  tenantId       String
+  space          String
+  inviteId       String   @unique
+  acceptedById   String
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  client       Client           @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  invite       ClientHubInvite  @relation(fields: [inviteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+/// Trilha de criação, aceitação e revogação. Só entra linha nova.
+model ClientHubAudit {
+  id        String   @id @default(cuid())
+  inviteId  String
+  kind      String
+  actorId   String
+  createdAt DateTime @default(now())
+
+  invite ClientHubInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([inviteId, createdAt])
+}
+
+/// Decisão da entrega visível. Uma por projeto e revisão. Não grava preço.
+model ClientHubDecision {
+  id             String   @id @default(cuid())
+  projectPlanId  String
+  organizationId String
+  version        Int
+  decision       String
+  comment        String?
+  actorId        String
+  createdAt      DateTime @default(now())
+
+  projectPlan ProjectPlan @relation(fields: [projectPlanId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([projectPlanId, version])
+  @@index([organizationId])
 }

@@ -56,6 +56,9 @@ REPORT_FILE="$REPORT_DIR/erros.md"
 # arquivos que o check-fast aprovou.
 # shellcheck source=scripts/gate-fingerprint.sh
 source "$ROOT_DIR/scripts/gate-fingerprint.sh"
+# Trava de gitlink: repositório aninhado não entra no commit (Bug-017).
+# shellcheck source=scripts/guard-gitlinks.sh
+source "$ROOT_DIR/scripts/guard-gitlinks.sh"
 
 # Versão de Node de referência (a do CI e do Dockerfile). Diferença só avisa:
 # nada nos testes exige a mesma major, e o aviso não reprova o gate.
@@ -322,6 +325,10 @@ if [ -z "$(git status --porcelain)" ]; then
   echo "Nada para commitar (working tree limpa)."
   exit 0
 fi
+
+# Antes de tocar o índice: repositório Git aninhado viraria gitlink no
+# `git add -A` e seguiria no commit e no push com só um aviso do Git.
+guard_gitlinks || exit 1
 
 git add -A
 echo ""

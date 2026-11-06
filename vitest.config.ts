@@ -54,6 +54,9 @@ export default defineConfig({
       "e2e/**",
       ".worktrees/**",
       ".backups/**",
+      // Repositórios jurídicos locais, com Git próprio (Bug-017).
+      "erp-juridico/**",
+      "legispro/**",
       "**/*.smtp-real.test.ts",
     ],
     // Proteção fail-closed contra teste de integração rodando num banco

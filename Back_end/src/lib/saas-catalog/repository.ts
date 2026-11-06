@@ -10,6 +10,13 @@ import {
   SaasCatalogError,
   type OfferSnapshot,
 } from "./publication";
+import {
+  NEVER_PAID_STATUSES,
+  projectSubscription,
+  type SubscriptionProjection,
+  type SubscriptionRow,
+} from "../saas-billing/standing";
+import { isTerminal } from "../saas-billing/state-machine";
 import { resolveEffectiveRights } from "./resolve";
 import { AuthorizedOrganizationScope } from "./scope";
 import type {
@@ -556,7 +563,7 @@ export async function loadEffectiveRights(
       "pacote não simulado está fora desta fase",
     );
   }
-  const paidPackage: PackageSubscription | null = chosen
+  const simulatedPackage: PackageSubscription | null = chosen
     ? {
         organizationId: bound.organizationId,
         productKey,
@@ -566,6 +573,22 @@ export async function loadEffectiveRights(
         periodEndsAt: chosen.periodEndsAt,
       }
     : null;
+
+  // Assinatura real (Feature-015): só linha financeira gravada vale, e o
+  // estado efetivo segue o relógio, não só o que o job já gravou.
+  const subscription = await loadSubscriptionProjection(
+    db,
+    bound,
+    productKey,
+    options.now,
+  );
+  if (subscription.paidPackage && inForce.length > 0) {
+    throw new SaasCatalogError(
+      "SCOPE_MISMATCH",
+      "assinatura real e pacote simulado ao mesmo tempo",
+    );
+  }
+  const paidPackage = subscription.paidPackage ?? simulatedPackage;
 
   const addonRows = await db.saasAddonGrant.findMany({
     where: {
@@ -611,8 +634,99 @@ export async function loadEffectiveRights(
     addons,
     usage: options.usage ?? {},
     technicalFlags: options.technicalFlags,
+    promotionForfeited: subscription.promotionForfeited,
+    endedPaidPackage: subscription.endedPackage,
     now: options.now,
   });
+}
+
+/** Assinaturas da organização nesta versão: a viva manda; o histórico dá D2/D25. */
+async function loadSubscriptionProjection(
+  db: Db,
+  bound: { organizationId: string; productId: string; offerVersionId: string },
+  productKey: SaasProductKey,
+  now: Date,
+): Promise<SubscriptionProjection> {
+  const rows = await db.saasSubscription.findMany({
+    where: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  const toRow = (row: (typeof rows)[number]): SubscriptionRow => ({
+    organizationId: row.organizationId,
+    offerVersionId: row.offerVersionId,
+    status: row.status,
+    suspensionReason: row.suspensionReason,
+    packageCode: row.packageCode,
+    pendingPackageCode: row.pendingPackageCode,
+    currentPeriodStart: row.currentPeriodStart,
+    currentPeriodEnd: row.currentPeriodEnd,
+  });
+  const liveRow = rows.find((row) => !isTerminal(row.status));
+  // Só vale linha financeira confiável: período vigente coberto por cobrança
+  // paga (o banco também exige isso). Sem ela, a assinatura não concede nada.
+  const trusted =
+    liveRow &&
+    (NEVER_PAID_STATUSES.includes(liveRow.status) ||
+      (liveRow.currentPeriodStart !== null &&
+        liveRow.currentPeriodEnd !== null &&
+        (await db.saasCharge.count({
+          where: {
+            subscriptionId: liveRow.id,
+            periodStart: liveRow.currentPeriodStart,
+            periodEnd: liveRow.currentPeriodEnd,
+            status: {
+              in: ["paid", "partially_refunded", "charged_back", "refunded"],
+            },
+          },
+        })) > 0))
+      ? liveRow
+      : undefined;
+  const live = trusted;
+  const projected = projectSubscription(
+    live ? toRow(live) : null,
+    productKey,
+    now,
+  );
+  // Histórico: a promoção só deixa de valer com ativação paga (D25), e o
+  // último pacote que terminou continua em leitura e exportação (D2).
+  const everPaid = rows.some(
+    (row) => !NEVER_PAID_STATUSES.includes(row.status),
+  );
+  const lastEnded = rows.find((row) =>
+    ["ended", "refunded"].includes(row.status),
+  );
+  // D2 no downgrade: quem já pagou Premium e hoje opera menos continua lendo
+  // e exportando o que era só do Premium.
+  const paidPremium = await db.saasCharge.count({
+    where: {
+      organizationId: bound.organizationId,
+      packageCode: "premium",
+      status: {
+        in: ["paid", "refunded", "partially_refunded", "charged_back"],
+      },
+      subscription: {
+        productId: bound.productId,
+        offerVersionId: bound.offerVersionId,
+      },
+    },
+  });
+  const operating = projected.paidPackage?.packageCode ?? null;
+  const ended =
+    operating === "premium"
+      ? null
+      : paidPremium > 0
+        ? "premium"
+        : (projected.endedPackage ??
+          (projected.paidPackage ? null : (lastEnded?.packageCode ?? null)));
+  return {
+    paidPackage: projected.paidPackage,
+    promotionForfeited: projected.promotionForfeited || everPaid,
+    endedPackage: ended,
+  };
 }
 
 async function requireBinding(

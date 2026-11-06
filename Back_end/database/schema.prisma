@@ -6955,6 +6955,7 @@ model SaasOrganization {
   addonGrants        SaasAddonGrant[]
   events             SaasGrantEvent[]
   provisions         SaasProvision[]
+  subscriptions      SaasSubscription[]
   hubInvites         ClientHubInvite[]
   hubLinks           ClientHubLink[]
 }
@@ -6974,6 +6975,7 @@ model SaasProduct {
   addonGrants        SaasAddonGrant[]
   events             SaasGrantEvent[]
   provisions         SaasProvision[]
+  subscriptions      SaasSubscription[]
 }
 
 model SaasModule {
@@ -7005,6 +7007,7 @@ model SaasOfferVersion {
   packageAssignments SaasPackageAssignment[]
   addonGrants        SaasAddonGrant[]
   provisions         SaasProvision[]
+  subscriptions      SaasSubscription[]
 
   @@unique([productId, versionNumber])
 }
@@ -7225,4 +7228,290 @@ model ClientHubDecision {
 
   @@unique([projectPlanId, version])
   @@index([organizationId])
+}
+
+// ---------- Assinatura SaaS (Feature-015, D18) ----------
+//
+// Cobrança de software independente da agência: nada aqui aponta para
+// Invoice, Payment, Client ou Tenant, e nenhuma linha daqui concede direito
+// (quem concede é SaasPackageAssignment, lido por loadEffectiveRights). O
+// Free não tem assinatura nem cobrança. Valores em centavos inteiros de BRL.
+// Regras de integridade (checks, índices parciais, triggers) na migration.
+
+enum SaasSubscriptionStatus {
+  pending_payment
+  active
+  past_due
+  cancel_at_period_end
+  read_only
+  suspended
+  ended
+  refunded
+  abandoned
+}
+
+enum SaasBillingCycle {
+  monthly
+  yearly
+}
+
+enum SaasChargeStatus {
+  open
+  paid
+  void
+  expired
+  refunded
+  partially_refunded
+  charged_back
+}
+
+/// Por que a assinatura está suspensa. Só `delinquency` encerra sozinha e só
+/// ela reativa com pagamento; chargeback e suspensão administrativa esperam
+/// decisão humana.
+enum SaasSuspensionReason {
+  delinquency
+  chargeback
+  admin
+}
+
+enum SaasAttemptStatus {
+  initiated
+  pending
+  approved
+  rejected
+  cancelled
+  expired
+  refunded
+  partially_refunded
+  charged_back
+}
+
+enum SaasWebhookStatus {
+  received
+  processed
+  ignored
+  failed
+}
+
+enum SaasReconciliationKind {
+  payment_after_terminal
+  payment_while_cancelling
+  payment_blocked_review
+  payment_on_closed_charge
+  payment_after_period
+  payment_not_applied
+  amount_mismatch
+  unknown_attempt
+  unknown_status
+  chargeback_review
+  partial_refund_review
+  non_current_reversal_review
+  webhook_processing_failed
+}
+
+enum SaasReconciliationStatus {
+  open
+  resolved
+}
+
+enum SaasBillingEventSource {
+  provider_webhook
+  job
+  customer
+  admin
+}
+
+/// Uma assinatura paga por organização e produto (índice parcial na migration).
+/// `holderUserId` não tem FK de propósito: o histórico financeiro sobrevive à
+/// remoção do usuário. O preço vem do snapshot da versão (sem valor aqui).
+model SaasSubscription {
+  id                 String                 @id @default(cuid())
+  organizationId     String
+  productId          String
+  offerVersionId     String
+  holderUserId       String
+  packageCode        SaasPackageCode
+  billingCycle       SaasBillingCycle
+  /// Downgrade agendado para o fim do período (só premium para plus). O
+  /// pacote vigente não muda dentro de um período já cobrado.
+  pendingPackageCode SaasPackageCode?
+  /// Preenchido se, e somente se, o estado é `suspended` (check na migration).
+  suspensionReason   SaasSuspensionReason?
+  status             SaasSubscriptionStatus @default(pending_payment)
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  consentQuoteHash   String
+  consentAt          DateTime
+  idempotencyKey     String                 @unique
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  organization SaasOrganization   @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct        @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion   @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  charges      SaasCharge[]
+  events       SaasBillingEvent[]
+  attempts     SaasPaymentAttempt[]
+  reconciliationItems SaasReconciliationItem[]
+  adminActions SaasAdminAction[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, productId])
+  @@index([productId])
+  @@index([offerVersionId])
+  @@index([holderUserId])
+}
+
+/// Cobrança de um período. Valor, moeda, período e linhas congelados na
+/// criação (trigger). `organizationId` repete o da assinatura por FK composta:
+/// uma cobrança não pode apontar para assinatura de outra organização.
+model SaasCharge {
+  id             String           @id @default(cuid())
+  subscriptionId String
+  organizationId String
+  /// Pacote e ciclo do período cobrado, congelados na cobrança.
+  packageCode    SaasPackageCode
+  billingCycle   SaasBillingCycle
+  periodStart    DateTime
+  periodEnd      DateTime
+  dueAt          DateTime
+  amountCents    Int
+  currency       String           @default("BRL")
+  lines          Json
+  status         SaasChargeStatus @default(open)
+  paidAt         DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  subscription SaasSubscription   @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+  events       SaasBillingEvent[]
+  attempts     SaasPaymentAttempt[]
+  reconciliationItems SaasReconciliationItem[]
+
+  @@unique([subscriptionId, periodStart])
+  @@unique([id, subscriptionId])
+  @@index([organizationId])
+  @@index([status, dueAt])
+}
+
+/// Diário financeiro e caixa de entrada de eventos. Só entra linha nova.
+/// `dedupKey` único: o mesmo evento repetido não grava duas vezes. Nunca
+/// guarda payload cru: só o digest e campos seguros.
+model SaasBillingEvent {
+  id             String                  @id @default(cuid())
+  subscriptionId String?
+  chargeId       String?
+  source         SaasBillingEventSource
+  dedupKey       String                  @unique
+  type           String
+  fromStatus     SaasSubscriptionStatus?
+  toStatus       SaasSubscriptionStatus?
+  payloadDigest  String?
+  safeFields     Json                    @default("{}")
+  actorUserId    String?
+  createdAt      DateTime                @default(now())
+
+  subscription SaasSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  charge       SaasCharge?       @relation(fields: [chargeId, subscriptionId], references: [id, subscriptionId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([subscriptionId, createdAt])
+  @@index([chargeId])
+}
+
+/// Tentativa de pagamento de uma cobrança no provedor (no ciclo atual, só o
+/// simulado). `externalId` nasce nulo: a tentativa é gravada antes da chamada
+/// externa e a chave de idempotência torna a repetição segura. Nunca guarda
+/// payload do provedor.
+model SaasPaymentAttempt {
+  id             String            @id @default(cuid())
+  chargeId       String
+  subscriptionId String
+  organizationId String
+  provider       String
+  externalId     String?
+  idempotencyKey String            @unique
+  status         SaasAttemptStatus @default(initiated)
+  amountCents    Int
+  currency       String            @default("BRL")
+  failureCode    String?
+  lastCheckedAt  DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  charge       SaasCharge       @relation(fields: [chargeId, subscriptionId], references: [id, subscriptionId], onDelete: Restrict, onUpdate: Cascade)
+  subscription SaasSubscription @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+  reconciliationItems SaasReconciliationItem[]
+
+  @@unique([provider, externalId])
+  @@index([chargeId, status])
+  @@index([status, lastCheckedAt])
+}
+
+/// Caixa de entrada de eventos do provedor. Guarda só o necessário para
+/// deduplicar e auditar (identificador, tipo, instante e digest); o corpo cru
+/// nunca é gravado. Recebimento e processamento são passos separados.
+model SaasWebhookEvent {
+  id                 String            @id @default(cuid())
+  provider           String
+  eventId            String
+  externalId         String
+  eventType          String
+  eventTimestamp     DateTime
+  payloadDigest      String
+  status             SaasWebhookStatus @default(received)
+  processingAttempts Int               @default(0)
+  failureCode        String?
+  receivedAt         DateTime          @default(now())
+  processedAt        DateTime?
+
+  reconciliationItems SaasReconciliationItem[]
+
+  @@unique([provider, eventId])
+  @@index([status, receivedAt])
+}
+
+/// Pendência de conciliação: algo que o dinheiro ou o provedor disseram e o
+/// sistema não aplicou sozinho (pagamento depois do fim, chargeback, valor
+/// divergente...). Só um humano resolve; nada aqui reativa assinatura.
+model SaasReconciliationItem {
+  id              String                   @id @default(cuid())
+  kind            SaasReconciliationKind
+  status          SaasReconciliationStatus @default(open)
+  subscriptionId  String?
+  chargeId        String?
+  attemptId       String?
+  webhookEventId  String?
+  dedupKey        String                   @unique
+  detail          Json                     @default("{}")
+  createdAt       DateTime                 @default(now())
+  resolvedAt      DateTime?
+  resolvedByUserId String?
+  resolutionNote  String?
+
+  subscription SaasSubscription?  @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  charge       SaasCharge?        @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  attempt      SaasPaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  webhookEvent SaasWebhookEvent?  @relation(fields: [webhookEventId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([status, kind])
+  @@index([subscriptionId])
+}
+
+/// Autorização administrativa de reintegração (Feature-015, auditoria). Só
+/// vale com um Master admin ativo como autor e um motivo; o banco consome uma
+/// vez ao reativar uma assinatura suspensa por chargeback ou por admin.
+/// `actorUserId` não tem FK de propósito: o livro SaaS não depende da tabela
+/// global de usuários, e o gatilho confere o autor na inserção.
+model SaasAdminAction {
+  id             String    @id @default(cuid())
+  subscriptionId String
+  action         String
+  actorUserId    String
+  reason         String
+  createdAt      DateTime  @default(now())
+  consumedAt     DateTime?
+
+  subscription SaasSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([subscriptionId])
 }

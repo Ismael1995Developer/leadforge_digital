@@ -1,0 +1,789 @@
+/**
+ * Persistência das assinaturas SaaS (Feature-015.2).
+ *
+ * Tudo roda em transação do chamador, sob `pg_advisory_xact_lock` por
+ * assinatura: o estado é relido depois da trava, cada evento tem chave de
+ * deduplicação e o banco confere de novo as transições legais, o preço do
+ * snapshot e a imutabilidade do que já foi cobrado. Não chama provedor, não
+ * cria Invoice/Payment e não concede direito: a leitura dos direitos
+ * (`loadEffectiveRights`) é quem projeta a assinatura. Falha de uma etapa
+ * secundária nunca desfaz a ação principal do cliente.
+ */
+
+import { createHash } from "node:crypto";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { parseOfferSnapshot } from "../saas-catalog/publication";
+import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
+import type { SaasProductKey } from "../saas-catalog/types";
+import { effectiveSaasBillingMode } from "./mode";
+import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
+import { DEFAULT_BILLING_POLICY, type BillingPolicy } from "./policy";
+import { assertChargeConsistent, priceCharge } from "./pricing";
+import {
+  isTerminal,
+  LIVE_STATUSES,
+  nextDueEvent,
+  renewalChargeDue,
+  transition,
+  type RejectReason,
+  type SubscriptionEvent,
+  type SubscriptionState,
+  type TransitionEffect,
+} from "./state-machine";
+import {
+  SaasBillingError,
+  type SaasBillingCycle,
+  type SaasPricedPackageCode,
+} from "./types";
+import type { SubscribeInput } from "./validation";
+
+type Tx = Prisma.TransactionClient;
+type EventSource = "provider_webhook" | "job" | "customer" | "admin";
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+export async function lockSubscription(tx: Tx, subscriptionId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saas-sub:${subscriptionId}`}))`;
+}
+
+function toState(row: {
+  status: SubscriptionState["status"];
+  suspensionReason: SubscriptionState["suspensionReason"];
+  packageCode: SaasPricedPackageCode;
+  pendingPackageCode: SaasPricedPackageCode | null;
+  currentPeriodStart: Date | null;
+  currentPeriodEnd: Date | null;
+}): SubscriptionState {
+  return {
+    status: row.status,
+    suspensionReason: row.suspensionReason,
+    packageCode: row.packageCode,
+    pendingPackageCode: row.pendingPackageCode,
+    currentPeriodStart: row.currentPeriodStart,
+    currentPeriodEnd: row.currentPeriodEnd,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Assinar: assinatura pendente + primeira cobrança. Não concede direito.
+// ---------------------------------------------------------------------------
+
+export interface CreateIntentInput {
+  scope: AuthorizedOrganizationScope;
+  holderUserId: string;
+  /** Corpo já validado por `subscribeInputSchema` (sem valor, moeda ou desconto). */
+  request: SubscribeInput;
+  /** Chave que o cliente repete no duplo clique; vira a chave de idempotência. */
+  requestKey: string;
+  now: Date;
+  policy?: BillingPolicy;
+}
+
+export async function createSubscriptionIntent(
+  tx: Tx,
+  input: CreateIntentInput,
+) {
+  const policy = input.policy ?? DEFAULT_BILLING_POLICY;
+  const organizationId = input.scope.organizationId;
+  const productKey: SaasProductKey = input.request.productKey;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saas-sub-intent:${organizationId}:${productKey}`}))`;
+
+  const binding = await tx.saasOrganizationProduct.findFirst({
+    where: { organizationId, product: { key: productKey } },
+    include: { product: true, offerVersion: true },
+  });
+  if (!binding) {
+    throw new SaasBillingError("NOT_BOUND", "organização sem este produto");
+  }
+  const version = binding.offerVersion;
+  if (!version.limitsApproved || !version.publishedAt) {
+    throw new SaasBillingError(
+      "VERSION_NOT_PUBLISHED",
+      "a versão da oferta não está publicada",
+    );
+  }
+
+  const idempotencyKey = sha256(
+    `saas-subscribe:${organizationId}:${binding.productId}:${input.requestKey}`,
+  );
+  const existing = await tx.saasSubscription.findUnique({
+    where: { idempotencyKey },
+    include: { charges: { orderBy: { periodStart: "asc" }, take: 1 } },
+  });
+  if (existing) {
+    if (
+      existing.packageCode !== input.request.packageCode ||
+      existing.billingCycle !== input.request.billingCycle
+    ) {
+      throw new SaasBillingError(
+        "IDEMPOTENCY_CONFLICT",
+        "a mesma chave foi usada com outro pacote ou ciclo",
+      );
+    }
+    return {
+      created: false as const,
+      subscription: existing,
+      charge: existing.charges[0] ?? null,
+    };
+  }
+
+  const live = await tx.saasSubscription.findFirst({
+    where: {
+      organizationId,
+      productId: binding.productId,
+      status: { in: [...LIVE_STATUSES] },
+    },
+    select: { id: true },
+  });
+  if (live) {
+    throw new SaasBillingError(
+      "ALREADY_SUBSCRIBED",
+      "já existe assinatura em andamento para este produto",
+    );
+  }
+
+  // Preço só do snapshot congelado da versão, no servidor.
+  const priced = priceCharge(
+    parseOfferSnapshot(version.snapshot),
+    input.request.packageCode,
+    input.request.billingCycle,
+  );
+  assertChargeConsistent(priced);
+  const period = firstPeriod(input.now, input.request.billingCycle);
+  const dueAt = new Date(
+    input.now.getTime() + policy.firstChargeDueDays * 24 * 60 * 60 * 1000,
+  );
+  const quoteHash = sha256(
+    JSON.stringify({
+      organizationId,
+      productId: binding.productId,
+      offerVersionId: version.id,
+      packageCode: input.request.packageCode,
+      billingCycle: input.request.billingCycle,
+      amountCents: priced.amountCents,
+      currency: priced.currency,
+    }),
+  );
+
+  const subscription = await tx.saasSubscription.create({
+    data: {
+      organizationId,
+      productId: binding.productId,
+      offerVersionId: version.id,
+      holderUserId: input.holderUserId,
+      packageCode: input.request.packageCode,
+      billingCycle: input.request.billingCycle,
+      consentQuoteHash: quoteHash,
+      consentAt: input.now,
+      idempotencyKey,
+    },
+  });
+  const charge = await tx.saasCharge.create({
+    data: {
+      subscriptionId: subscription.id,
+      organizationId,
+      packageCode: input.request.packageCode,
+      billingCycle: input.request.billingCycle,
+      periodStart: period.start,
+      periodEnd: period.end,
+      dueAt,
+      amountCents: priced.amountCents,
+      currency: priced.currency,
+      lines: priced.lines.map((line) => ({ ...line })),
+    },
+  });
+  await tx.saasBillingEvent.create({
+    data: {
+      subscriptionId: subscription.id,
+      chargeId: charge.id,
+      source: "customer",
+      dedupKey: `customer:subscribe:${idempotencyKey}`,
+      type: "subscription_requested",
+      toStatus: "pending_payment",
+      actorUserId: input.holderUserId,
+      safeFields: {
+        packageCode: input.request.packageCode,
+        billingCycle: input.request.billingCycle,
+        amountCents: priced.amountCents,
+        currency: priced.currency,
+      },
+    },
+  });
+  return { created: true as const, subscription, charge };
+}
+
+// ---------------------------------------------------------------------------
+// Aplicar um evento: trava, relê, transição pura, grava tudo junto.
+// ---------------------------------------------------------------------------
+
+export type EventRequest =
+  | {
+      type: "PAYMENT_CONFIRMED";
+      chargeId: string;
+      /** Valor que o provedor confirmou; precisa ser igual ao da cobrança. */
+      confirmedAmountCents: number;
+      confirmedCurrency: string;
+    }
+  | { type: "REFUND_CONFIRMED"; chargeId?: string }
+  | { type: "CHARGEBACK"; chargeId?: string }
+  | Exclude<
+      SubscriptionEvent,
+      | { type: "PAYMENT_CONFIRMED" }
+      | { type: "REFUND_CONFIRMED" }
+      | { type: "CHARGEBACK" }
+    >;
+
+export interface ApplyEventInput {
+  subscriptionId: string;
+  event: EventRequest;
+  now: Date;
+  source: EventSource;
+  /** Chave única do evento (`provider:eventId`, `job:...`, `cust:...`). */
+  dedupKey: string;
+  actorUserId?: string | null;
+  /** Motivo escrito da decisão humana (obrigatório em `ADMIN_REINSTATE`). */
+  reason?: string;
+  policy?: BillingPolicy;
+}
+
+export type ApplyRejectReason =
+  | RejectReason
+  | "charge_not_open"
+  | "amount_mismatch"
+  | "payment_not_evidenced"
+  | "charge_not_current";
+
+type ReconciliationKind =
+  | "payment_after_terminal"
+  | "payment_while_cancelling"
+  | "payment_blocked_review"
+  | "payment_on_closed_charge"
+  | "payment_after_period"
+  | "payment_not_applied"
+  | "amount_mismatch"
+  | "unknown_attempt"
+  | "unknown_status"
+  | "chargeback_review"
+  | "partial_refund_review"
+  | "non_current_reversal_review"
+  | "webhook_processing_failed";
+
+const PAYMENT_REJECTION_KIND: Partial<
+  Record<ApplyRejectReason, ReconciliationKind>
+> = {
+  cancellation_pending: "payment_while_cancelling",
+  suspension_requires_review: "payment_blocked_review",
+  charge_not_open: "payment_on_closed_charge",
+  period_already_elapsed: "payment_after_period",
+  amount_mismatch: "amount_mismatch",
+};
+
+/**
+ * Abre uma pendência de conciliação, uma vez por `dedupKey`. Só guarda
+ * identificadores e motivo (nunca payload do provedor).
+ */
+export async function openReconciliationItem(
+  tx: Tx,
+  item: {
+    kind: ReconciliationKind;
+    dedupKey: string;
+    subscriptionId?: string | null;
+    chargeId?: string | null;
+    attemptId?: string | null;
+    webhookEventId?: string | null;
+    detail?: Prisma.InputJsonObject;
+  },
+): Promise<void> {
+  await tx.saasReconciliationItem.createMany({
+    data: [
+      {
+        kind: item.kind,
+        dedupKey: item.dedupKey,
+        subscriptionId: item.subscriptionId ?? null,
+        chargeId: item.chargeId ?? null,
+        attemptId: item.attemptId ?? null,
+        webhookEventId: item.webhookEventId ?? null,
+        detail: item.detail ?? {},
+      },
+    ],
+    skipDuplicates: true,
+  });
+}
+
+export type ApplyResult =
+  | { outcome: "applied"; status: SubscriptionState["status"]; eventId: string }
+  | { outcome: "duplicate"; eventId: string }
+  | { outcome: "rejected"; reason: ApplyRejectReason; eventId: string };
+
+const EFFECT_KIND: Record<TransitionEffect, string> = {
+  package_activated: "subscription_package_activated",
+  package_renewed: "subscription_package_renewed",
+  package_changed: "subscription_package_changed",
+  package_ended: "subscription_package_ended",
+  promotion_forfeited: "promotion_forfeited",
+};
+
+export async function applySubscriptionEvent(
+  tx: Tx,
+  input: ApplyEventInput,
+): Promise<ApplyResult> {
+  const policy = input.policy ?? DEFAULT_BILLING_POLICY;
+  await lockSubscription(tx, input.subscriptionId);
+
+  const duplicate = await tx.saasBillingEvent.findUnique({
+    where: { dedupKey: input.dedupKey },
+    select: { id: true },
+  });
+  if (duplicate) return { outcome: "duplicate", eventId: duplicate.id };
+
+  const sub = await tx.saasSubscription.findUnique({
+    where: { id: input.subscriptionId },
+  });
+  if (!sub) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  const state = toState(sub);
+  const request = input.event;
+
+  const reject = async (
+    reason: ApplyRejectReason,
+    chargeId: string | null,
+  ): Promise<ApplyResult> => {
+    const row = await tx.saasBillingEvent.create({
+      data: {
+        subscriptionId: sub.id,
+        chargeId,
+        source: input.source,
+        dedupKey: input.dedupKey,
+        type: `rejected:${reason}`,
+        fromStatus: sub.status,
+        toStatus: sub.status,
+        actorUserId: input.actorUserId ?? null,
+        safeFields: { requested: request.type },
+      },
+      select: { id: true },
+    });
+    // Dinheiro que chegou e não foi aplicado nunca some em silêncio: vira
+    // pendência de conciliação para um humano decidir. Nada é reativado.
+    if (request.type === "PAYMENT_CONFIRMED") {
+      await openReconciliationItem(tx, {
+        kind: isTerminal(sub.status)
+          ? "payment_after_terminal"
+          : (PAYMENT_REJECTION_KIND[reason] ?? "payment_not_applied"),
+        dedupKey: `recon:${input.dedupKey}`,
+        subscriptionId: sub.id,
+        chargeId,
+        detail: { reason, subscriptionStatus: sub.status },
+      });
+    }
+    // Estorno ou chargeback que não pôde ser aplicado à assinatura (cobrança de
+    // período antigo, ou assinatura já terminal): fica o histórico na cobrança
+    // e a pendência para um humano. A assinatura atual não é tocada.
+    if (
+      (request.type === "REFUND_CONFIRMED" || request.type === "CHARGEBACK") &&
+      (reason === "charge_not_current" || reason === "terminal")
+    ) {
+      if (chargeId) {
+        await tx.saasCharge.updateMany({
+          where: { id: chargeId, status: "paid" },
+          data: {
+            status:
+              request.type === "REFUND_CONFIRMED" ? "refunded" : "charged_back",
+          },
+        });
+      }
+      await openReconciliationItem(tx, {
+        kind: "non_current_reversal_review",
+        dedupKey: `recon:${input.dedupKey}`,
+        subscriptionId: sub.id,
+        chargeId,
+        detail: {
+          reason,
+          reversal: request.type,
+          subscriptionStatus: sub.status,
+        },
+      });
+    }
+    return { outcome: "rejected", reason, eventId: row.id };
+  };
+
+  // Eventos que citam uma cobrança: ela precisa ser desta assinatura.
+  const chargeId =
+    "chargeId" in request && request.chargeId ? request.chargeId : null;
+  const charge = chargeId
+    ? await tx.saasCharge.findFirst({
+        where: { id: chargeId, subscriptionId: sub.id },
+      })
+    : null;
+  if (chargeId && !charge) {
+    throw new SaasBillingError("CHARGE_NOT_FOUND", "cobrança inexistente");
+  }
+
+  let event: SubscriptionEvent;
+  if (request.type === "PAYMENT_CONFIRMED") {
+    if (!charge) {
+      throw new SaasBillingError("CHARGE_NOT_FOUND", "cobrança inexistente");
+    }
+    if (charge.status !== "open") return reject("charge_not_open", charge.id);
+    if (
+      request.confirmedAmountCents !== charge.amountCents ||
+      request.confirmedCurrency !== charge.currency
+    ) {
+      return reject("amount_mismatch", charge.id);
+    }
+    // Sem tentativa aprovada do mesmo valor não há evidência de pagamento: o
+    // banco também recusa marcar a cobrança como paga.
+    const evidence = await tx.saasPaymentAttempt.count({
+      where: {
+        chargeId: charge.id,
+        status: {
+          in: ["approved", "refunded", "partially_refunded", "charged_back"],
+        },
+        externalId: { not: null },
+        amountCents: charge.amountCents,
+        currency: charge.currency,
+      },
+    });
+    if (evidence === 0) return reject("payment_not_evidenced", charge.id);
+    event = {
+      type: "PAYMENT_CONFIRMED",
+      charge: {
+        packageCode: charge.packageCode,
+        periodStart: charge.periodStart,
+        periodEnd: charge.periodEnd,
+      },
+    };
+  } else if (
+    request.type === "REFUND_CONFIRMED" ||
+    request.type === "CHARGEBACK"
+  ) {
+    // A identidade da cobrança é preservada: só a cobrança do período vigente
+    // mexe na assinatura. Qualquer outra vira histórico e conciliação.
+    if (charge) {
+      const isCurrent =
+        sub.currentPeriodStart !== null &&
+        sub.currentPeriodEnd !== null &&
+        charge.periodStart.getTime() === sub.currentPeriodStart.getTime() &&
+        charge.periodEnd.getTime() === sub.currentPeriodEnd.getTime();
+      if (!isCurrent) return reject("charge_not_current", charge.id);
+    }
+    event = { type: request.type };
+  } else {
+    event = request;
+  }
+
+  const result = transition(state, event, input.now, policy);
+  if (result.outcome === "rejected") {
+    return reject(result.reason, charge?.id ?? null);
+  }
+
+  const next = result.next;
+  // Reintegração é decisão humana comprovável: autor e motivo gravados antes,
+  // e o banco consome a autorização ao reativar (uso único).
+  if (event.type === "ADMIN_REINSTATE") {
+    const reason = input.reason?.trim() ?? "";
+    if (!input.actorUserId || reason.length < 10) {
+      throw new SaasBillingError(
+        "ADMIN_AUTHORIZATION_REQUIRED",
+        "reintegração exige autor e motivo escrito",
+      );
+    }
+    await tx.saasAdminAction.create({
+      data: {
+        subscriptionId: sub.id,
+        action: "reinstate",
+        actorUserId: input.actorUserId,
+        reason,
+      },
+    });
+  }
+  // A cobrança paga vem antes: o banco só aceita período novo na assinatura
+  // quando a cobrança que o cobre já está paga.
+  if (event.type === "PAYMENT_CONFIRMED" && charge) {
+    await tx.saasCharge.update({
+      where: { id: charge.id },
+      data: { status: "paid", paidAt: input.now },
+    });
+  }
+  await tx.saasSubscription.update({
+    where: { id: sub.id },
+    data: {
+      status: next.status,
+      suspensionReason: next.suspensionReason,
+      packageCode: next.packageCode,
+      pendingPackageCode: next.pendingPackageCode,
+      currentPeriodStart: next.currentPeriodStart,
+      currentPeriodEnd: next.currentPeriodEnd,
+    },
+  });
+
+  if (charge?.status === "paid") {
+    if (event.type === "REFUND_CONFIRMED") {
+      await tx.saasCharge.update({
+        where: { id: charge.id },
+        data: { status: "refunded" },
+      });
+    } else if (event.type === "CHARGEBACK") {
+      await tx.saasCharge.update({
+        where: { id: charge.id },
+        data: { status: "charged_back" },
+      });
+    }
+  }
+  // Fim da assinatura: o que ainda estava aberto não pode ser pago depois.
+  if (isTerminal(next.status)) {
+    await tx.saasCharge.updateMany({
+      where: { subscriptionId: sub.id, status: "open" },
+      data: { status: event.type === "CHARGE_EXPIRED" ? "expired" : "void" },
+    });
+  }
+
+  const row = await tx.saasBillingEvent.create({
+    data: {
+      subscriptionId: sub.id,
+      chargeId: charge?.id ?? null,
+      source: input.source,
+      dedupKey: input.dedupKey,
+      type: event.type.toLowerCase(),
+      fromStatus: sub.status,
+      toStatus: next.status,
+      actorUserId: input.actorUserId ?? null,
+      safeFields: {
+        effects: result.effects,
+        packageCode: next.packageCode,
+        pendingPackageCode: next.pendingPackageCode,
+        periodEnd: next.currentPeriodEnd?.toISOString() ?? null,
+      },
+    },
+    select: { id: true },
+  });
+  for (const effect of result.effects) {
+    await tx.saasGrantEvent.create({
+      data: {
+        organizationId: sub.organizationId,
+        productId: sub.productId,
+        kind: EFFECT_KIND[effect],
+        payload: {
+          subscriptionId: sub.id,
+          packageCode: next.packageCode,
+          billingEventId: row.id,
+        },
+      },
+    });
+  }
+  return { outcome: "applied", status: next.status, eventId: row.id };
+}
+
+// ---------------------------------------------------------------------------
+// Rotina periódica (job `saas-assinaturas`): só com SAAS_BILLING_MODE=simulated.
+// ---------------------------------------------------------------------------
+
+async function createRenewalCharge(
+  tx: Tx,
+  subscriptionId: string,
+): Promise<"created" | "exists"> {
+  const sub = await tx.saasSubscription.findUniqueOrThrow({
+    where: { id: subscriptionId },
+    include: { offerVersion: true },
+  });
+  if (!sub.currentPeriodStart) return "exists";
+  const first = await tx.saasCharge.findFirst({
+    where: { subscriptionId },
+    orderBy: { periodStart: "asc" },
+    select: { periodStart: true },
+  });
+  if (!first) return "exists";
+  const period = nextPeriod(
+    anchorFromFirstStart(first.periodStart),
+    sub.billingCycle as SaasBillingCycle,
+    sub.currentPeriodStart,
+  );
+  const already = await tx.saasCharge.findFirst({
+    where: { subscriptionId, periodStart: period.start },
+    select: { id: true },
+  });
+  if (already) return "exists";
+
+  const packageCode = sub.pendingPackageCode ?? sub.packageCode;
+  const priced = priceCharge(
+    parseOfferSnapshot(sub.offerVersion.snapshot),
+    packageCode,
+    sub.billingCycle,
+  );
+  assertChargeConsistent(priced);
+  const charge = await tx.saasCharge.create({
+    data: {
+      subscriptionId,
+      organizationId: sub.organizationId,
+      packageCode,
+      billingCycle: sub.billingCycle,
+      periodStart: period.start,
+      periodEnd: period.end,
+      dueAt: period.start,
+      amountCents: priced.amountCents,
+      currency: priced.currency,
+      lines: priced.lines.map((line) => ({ ...line })),
+    },
+  });
+  await tx.saasBillingEvent.create({
+    data: {
+      subscriptionId,
+      chargeId: charge.id,
+      source: "job",
+      dedupKey: `job:renewal-charge:${subscriptionId}:${period.start.toISOString()}`,
+      type: "renewal_charge_created",
+      safeFields: {
+        packageCode,
+        amountCents: priced.amountCents,
+        periodStart: period.start.toISOString(),
+      },
+    },
+  });
+  return "created";
+}
+
+export interface CycleStepSummary {
+  events: number;
+  renewalCharges: number;
+}
+
+/** Uma assinatura, uma transação. Reexecutar não duplica evento nem cobrança. */
+export async function processSubscriptionCycle(
+  tx: Tx,
+  subscriptionId: string,
+  now: Date,
+  policy: BillingPolicy = DEFAULT_BILLING_POLICY,
+): Promise<CycleStepSummary> {
+  await lockSubscription(tx, subscriptionId);
+  const summary: CycleStepSummary = { events: 0, renewalCharges: 0 };
+
+  const initial = await tx.saasSubscription.findUnique({
+    where: { id: subscriptionId },
+  });
+  if (!initial || isTerminal(initial.status)) return summary;
+
+  // Primeira cobrança vencida sem pagamento: a assinatura é abandonada.
+  if (initial.status === "pending_payment") {
+    const open = await tx.saasCharge.findFirst({
+      where: { subscriptionId, status: "open", dueAt: { lte: now } },
+      select: { id: true },
+    });
+    if (open) {
+      const result = await applySubscriptionEvent(tx, {
+        subscriptionId,
+        event: { type: "CHARGE_EXPIRED" },
+        now,
+        source: "job",
+        dedupKey: `job:charge-expired:${open.id}`,
+        policy,
+      });
+      if (result.outcome === "applied") summary.events += 1;
+    }
+    return summary;
+  }
+
+  for (let step = 0; step < 8; step += 1) {
+    const row = await tx.saasSubscription.findUniqueOrThrow({
+      where: { id: subscriptionId },
+    });
+    const due = nextDueEvent(toState(row), now, policy);
+    if (!due || !row.currentPeriodEnd) break;
+    const result = await applySubscriptionEvent(tx, {
+      subscriptionId,
+      event: due as EventRequest,
+      now,
+      source: "job",
+      dedupKey: `job:${due.type.toLowerCase()}:${subscriptionId}:${row.currentPeriodEnd.toISOString()}`,
+      policy,
+    });
+    if (result.outcome !== "applied") break;
+    summary.events += 1;
+  }
+
+  const current = await tx.saasSubscription.findUniqueOrThrow({
+    where: { id: subscriptionId },
+  });
+  const hasOpen =
+    (await tx.saasCharge.count({
+      where: { subscriptionId, status: "open" },
+    })) > 0;
+  if (renewalChargeDue(toState(current), now, hasOpen, policy)) {
+    if ((await createRenewalCharge(tx, subscriptionId)) === "created") {
+      summary.renewalCharges += 1;
+    }
+  }
+  return summary;
+}
+
+export interface SubscriptionJobResult {
+  mode: "off" | "simulated";
+  ran: boolean;
+  processed: number;
+  events: number;
+  renewalCharges: number;
+  failures: string[];
+}
+
+/**
+ * Job `saas-assinaturas`. Com `SAAS_BILLING_MODE` ausente ou diferente de
+ * `simulated` não abre transação, não lê e não grava nada. Ainda não está no
+ * agendador (`agendador/jobs.ts`) nem tem rota de cron: ligar o relógio é um
+ * passo deliberado, depois da 015.3.
+ */
+export async function runSubscriptionJob(
+  db: PrismaClient,
+  options: {
+    now?: Date;
+    mode?: "off" | "simulated";
+    policy?: BillingPolicy;
+    limit?: number;
+    /** Reprocessa só estas assinaturas (operação manual e testes). */
+    onlySubscriptionIds?: readonly string[];
+  } = {},
+): Promise<SubscriptionJobResult> {
+  const mode = effectiveSaasBillingMode(options.mode);
+  const result: SubscriptionJobResult = {
+    mode,
+    ran: false,
+    processed: 0,
+    events: 0,
+    renewalCharges: 0,
+    failures: [],
+  };
+  if (mode !== "simulated") return result;
+
+  const now = options.now ?? new Date();
+  const candidates = await db.saasSubscription.findMany({
+    where: {
+      status: { in: [...LIVE_STATUSES] },
+      ...(options.onlySubscriptionIds
+        ? { id: { in: [...options.onlySubscriptionIds] } }
+        : {}),
+    },
+    select: { id: true },
+    orderBy: { updatedAt: "asc" },
+    take: options.limit ?? 200,
+  });
+  result.ran = true;
+  for (const { id } of candidates) {
+    try {
+      const step = await db.$transaction(
+        (tx) => processSubscriptionCycle(tx, id, now, options.policy),
+        { timeout: 20_000 },
+      );
+      result.processed += 1;
+      result.events += step.events;
+      result.renewalCharges += step.renewalCharges;
+    } catch (error) {
+      // Uma assinatura com problema não para as outras nem derruba o job.
+      result.failures.push(
+        `${id}: ${error instanceof Error ? error.name : "erro"}`,
+      );
+    }
+  }
+  return result;
+}

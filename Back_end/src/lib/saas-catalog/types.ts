@@ -21,6 +21,31 @@ export type PaidStanding =
   | "ended"
   | "refunded";
 
+/** Ciclo de cobrança da assinatura paga. O Free não tem ciclo nem preço. */
+export type SaasBillingCycle = "monthly" | "yearly";
+
+/** Só Plus e Premium têm preço. */
+export type SaasPricedPackageCode = Exclude<SaasPackageCode, "free">;
+
+/**
+ * `internal_test`: valores de teste interno (D6), nunca tabela de venda.
+ * `approved`: preço comercial aprovado pelo proprietário (ainda não existe).
+ */
+export type OfferPricingStage = "internal_test" | "approved";
+
+/** Centavos inteiros de BRL. Sem decimal, sem float. */
+export interface PackagePrice {
+  monthlyCents: number;
+  yearlyCents?: number;
+}
+
+/** Preço congelado na versão da oferta. Opcional: versões antigas não têm. */
+export interface OfferPricing {
+  stage: OfferPricingStage;
+  currency: "BRL";
+  packages: Partial<Record<SaasPricedPackageCode, PackagePrice>>;
+}
+
 /** Métrica nomeada. Função interna do módulo não entra aqui. */
 export type LimitMap = Record<string, number>;
 
@@ -102,6 +127,17 @@ export interface EffectiveRightsInput {
   /** Consumo atual por módulo e métrica. O cliente não informa isso ao resolver. */
   usage: Readonly<Record<string, Readonly<Record<string, number>>>>;
   technicalFlags?: Readonly<Record<string, TechnicalModuleFlag>>;
+  /**
+   * D25: houve assinatura paga ativada. A promoção não aplica mais, mesmo
+   * dentro da janela concedida. Ausente = como antes (nada muda).
+   */
+  promotionForfeited?: boolean;
+  /**
+   * D2: pacote cujo direito de operar acabou (suspensão, fim, estorno). Os
+   * módulos dele que não operam por outra fonte ficam em leitura e
+   * exportação, sem criar. Ausente = como antes.
+   */
+  endedPaidPackage?: Exclude<SaasPackageCode, "free"> | null;
   now: Date;
 }
 

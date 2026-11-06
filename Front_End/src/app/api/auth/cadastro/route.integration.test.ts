@@ -1,0 +1,226 @@
+/**
+ * Cadastro público. Banco `_test` / `_ci`. Não envia SMTP real.
+ *
+ * node scripts/run-with-test-env.mjs npx vitest run Front_End/src/app/api/auth/cadastro/route.integration.test.ts --maxWorkers=1
+ */
+
+import { randomUUID } from "crypto";
+import bcrypt from "bcryptjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@backend/lib/email/sender", () => ({
+  sendEmail: vi.fn(async () => ({ success: true })),
+}));
+
+import { prisma } from "@backend/lib/prisma";
+import { sendEmail } from "@backend/lib/email/sender";
+import { requireTestDatabaseUrl } from "../../../../../../test/guard-database";
+import { POST } from "./route";
+
+requireTestDatabaseUrl();
+
+const ids: string[] = [];
+
+function post(body: unknown, ip: string) {
+  return POST(
+    new NextRequest("http://localhost/api/auth/cadastro", {
+      method: "POST",
+      headers: {
+        "cf-connecting-ip": ip,
+        "x-forwarded-for": "198.51.100.99",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+function enable() {
+  process.env.SAAS_PUBLIC_SIGNUP = "1";
+  process.env.TURNSTILE_SECRET_KEY = "segredo-de-teste";
+  process.env.TRUSTED_PROXY = "cloudflare";
+  process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
+}
+
+afterEach(async () => {
+  delete process.env.SAAS_PUBLIC_SIGNUP;
+  delete process.env.TURNSTILE_SECRET_KEY;
+  delete process.env.TRUSTED_PROXY;
+  delete process.env.NEXT_PUBLIC_BASE_URL;
+  vi.mocked(sendEmail).mockClear();
+  if (ids.length === 0) return;
+  await prisma.emailVerificationToken.deleteMany({
+    where: { userId: { in: ids } },
+  });
+  await prisma.saasSignupDraft.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.user.deleteMany({ where: { id: { in: ids.splice(0) } } });
+});
+
+describe("POST /api/auth/cadastro", () => {
+  it("flag desligada responde 404 e não grava", async () => {
+    delete process.env.SAAS_PUBLIC_SIGNUP;
+    const email = `${randomUUID()}@cadastro.test`;
+    const res = await post(
+      {
+        organizationName: "Oficina",
+        email,
+        password: "senha-longa",
+      },
+      "203.0.113.10",
+    );
+    expect(res.status).toBe(404);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  });
+
+  it("sem Turnstile recusa e não grava", async () => {
+    process.env.SAAS_PUBLIC_SIGNUP = "1";
+    delete process.env.TURNSTILE_SECRET_KEY;
+    const email = `${randomUUID()}@cadastro.test`;
+    const res = await post(
+      {
+        organizationName: "Oficina",
+        email,
+        password: "senha-longa",
+      },
+      "203.0.113.11",
+    );
+    expect(res.status).toBe(403);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  });
+
+  it("recusa organizationId e não grava", async () => {
+    enable();
+    const email = `${randomUUID()}@cadastro.test`;
+    const res = await post(
+      {
+        organizationName: "Oficina",
+        email,
+        password: "senha-longa",
+        organizationId: "org-cliente",
+      },
+      "203.0.113.12",
+    );
+    expect(res.status).toBe(400);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  });
+
+  it("cria conta pendente, sem organização, e o segundo submit não duplica", async () => {
+    enable();
+    const email = `${randomUUID()}@cadastro.test`;
+    const invoices = await prisma.invoice.count();
+    const payments = await prisma.payment.count();
+    const tenants = await prisma.tenant.count();
+    const orgs = await prisma.saasOrganization.count();
+    const ip = "203.0.113.20";
+    const body = {
+      organizationName: "Oficina Norte",
+      email,
+      password: "senha-longa",
+    };
+    const first = await post(body, ip);
+    const second = await post(body, ip);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true });
+    expect(await second.json()).toEqual({ ok: true });
+
+    const users = await prisma.user.findMany({ where: { email } });
+    expect(users).toHaveLength(1);
+    const user = users[0];
+    ids.push(user.id);
+    expect(user.emailVerifiedAt).toBeNull();
+    expect(user.role).toBe("colaborador");
+    expect(user.isMasterAdmin).toBe(false);
+    expect(user.spaces).toEqual([]);
+    expect(await bcrypt.compare("senha-longa", user.password)).toBe(true);
+    expect(
+      await prisma.tenantMembership.count({ where: { userId: user.id } }),
+    ).toBe(0);
+    const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(draft.productKey).toBe("leadforge_flow");
+    expect(draft.organizationName).toBe("Oficina Norte");
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
+    expect(html).toContain(
+      "https://leadforgedigital.com.br/verificar-email?token=",
+    );
+    expect(html).not.toContain("http://localhost");
+    expect(await prisma.saasOrganization.count()).toBe(orgs);
+    expect(await prisma.invoice.count()).toBe(invoices);
+    expect(await prisma.payment.count()).toBe(payments);
+    expect(await prisma.tenant.count()).toBe(tenants);
+  });
+
+  it("não reescreve conta da agência e responde o mesmo corpo", async () => {
+    enable();
+    const email = `${randomUUID()}@cadastro.test`;
+    const hash = await bcrypt.hash("senha-agencia-123", 12);
+    const user = await prisma.user.create({
+      data: {
+        email,
+        password: hash,
+        name: "Agência",
+        role: "admin",
+        emailVerifiedAt: new Date(),
+      },
+    });
+    ids.push(user.id);
+    const res = await post(
+      {
+        organizationName: "Invasão",
+        email,
+        password: "outra-senha-123",
+      },
+      "203.0.113.30",
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    const depois = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+    });
+    expect(depois.password).toBe(hash);
+    expect(depois.role).toBe("admin");
+    expect(depois.emailVerifiedAt).not.toBeNull();
+    expect(
+      await prisma.saasSignupDraft.findUnique({ where: { userId: user.id } }),
+    ).toBeNull();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("a sexta chamada do mesmo IP responde 429 sem dizer se a conta existe", async () => {
+    enable();
+    const ip = `198.51.100.${(randomUUID().charCodeAt(0) % 200) + 20}`;
+    for (let i = 0; i < 5; i++) {
+      const email = `${randomUUID()}@cadastro.test`;
+      const res = await post(
+        { organizationName: "Oficina", email, password: "senha-longa" },
+        ip,
+      );
+      expect(res.status).toBe(200);
+      const created = await prisma.user.findUnique({
+        where: { email },
+        select: { id: true },
+      });
+      if (created) ids.push(created.id);
+    }
+    const blocked = await post(
+      {
+        organizationName: "Oficina",
+        email: `${randomUUID()}@cadastro.test`,
+        password: "senha-longa",
+      },
+      ip,
+    );
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({
+      error: "Muitas tentativas. Tente novamente mais tarde.",
+    });
+    const bucket = await prisma.rateLimitBucket.findUnique({
+      where: { key: `signup-ip:${ip}` },
+    });
+    expect(bucket?.count).toBeGreaterThanOrEqual(5);
+  });
+});

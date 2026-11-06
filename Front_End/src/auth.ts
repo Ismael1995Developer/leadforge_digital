@@ -5,10 +5,11 @@ import { z } from "zod";
 import { authConfig } from "./auth.config";
 import { prisma } from "@backend/lib/prisma";
 import {
-  rateLimit,
-  resetRateLimit,
-  peekRateLimit,
-} from "@backend/lib/rate-limit";
+  consumeSharedRateLimit,
+  peekSharedRateLimit,
+  resetSharedRateLimit,
+} from "@backend/lib/rate-limit-store";
+import { trustedClientIp } from "@backend/lib/public-origin";
 import {
   verifyTotp,
   decryptTotpSecret,
@@ -23,6 +24,7 @@ import { shouldRecheck } from "@backend/lib/monitoramento/revocation";
 import { revalidateSessionToken } from "@backend/lib/auth/session-claims";
 import { recordAccess } from "@backend/lib/monitoramento/access";
 import { recordActivity } from "@backend/lib/auditoria/repository";
+import { signupSessionBlocksAgencyTenant } from "@backend/lib/saas-signup/isolation";
 import { getDefaultTenantId } from "@backend/lib/tenant/context";
 import { canLoginWithPassword } from "@backend/lib/usuarios/types";
 
@@ -144,16 +146,30 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         };
 
-        // Anti força-bruta: bloqueia após muitas tentativas (por e-mail).
+        // Anti força-bruta: bloqueia após muitas tentativas (por e-mail e, se
+        // houver proxy confiável, também por IP).
         const key = `login:${parsed.data.email.toLowerCase()}`;
-        if (!rateLimit(key, 8, 15 * 60 * 1000).ok) return recusar();
+        if (!(await consumeSharedRateLimit(key, 8, 15 * 60 * 1000)).ok) {
+          return recusar();
+        }
+        const loginIp = request ? trustedClientIp(request) : "direct";
+        if (
+          loginIp !== "direct" &&
+          !(
+            await consumeSharedRateLimit(
+              `login-ip:${loginIp}`,
+              20,
+              15 * 60 * 1000,
+            )
+          ).ok
+        ) {
+          return recusar();
+        }
 
         // Anti-bot (Cloudflare Turnstile) — no-op se não configurado no .env.
-        const ip =
-          request?.headers.get("cf-connecting-ip") ||
-          request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-          undefined;
-        if (!(await verifyTurnstile(parsed.data.turnstileToken, ip))) {
+        const remoteIp =
+          loginIp === "direct" || loginIp === "untrusted" ? undefined : loginIp;
+        if (!(await verifyTurnstile(parsed.data.turnstileToken, remoteIp))) {
           return recusar();
         }
 
@@ -187,7 +203,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           const trusted = trustToken
             ? verifyTrustToken(trustToken, user.id)
             : false;
-          const risky = peekRateLimit(key) >= 3;
+          const risky = (await peekSharedRateLimit(key)) >= 3;
 
           if (!trusted || risky) {
             const code = (parsed.data.token ?? "").replace(/\s+/g, "");
@@ -219,31 +235,35 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
         }
 
-        resetRateLimit(key); // sucesso → zera o contador
+        await resetSharedRateLimit(key); // sucesso → zera o contador do e-mail
         await prisma.user.update({
           where: { id: user.id },
           data: { lastLoginAt: new Date() },
         });
 
-        const tenantId =
-          user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId();
-        await Promise.all([
-          recordAccess({
-            tenantId,
-            kind: "LOGIN_SUCCESS",
-            userId: user.id,
-            ...origem(),
-          }),
-          recordActivity({
-            tenantId,
-            userId: user.id,
-            actorName: user.name,
-            type: "LOGIN",
-            module: "acesso",
-            entity: "User",
-            entityId: user.id,
-          }),
-        ]);
+        const blocksAgency = await signupSessionBlocksAgencyTenant(user.id);
+        const tenantId = blocksAgency
+          ? null
+          : (user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId());
+        if (tenantId) {
+          await Promise.all([
+            recordAccess({
+              tenantId,
+              kind: "LOGIN_SUCCESS",
+              userId: user.id,
+              ...origem(),
+            }),
+            recordActivity({
+              tenantId,
+              userId: user.id,
+              actorName: user.name,
+              type: "LOGIN",
+              module: "acesso",
+              entity: "User",
+              entityId: user.id,
+            }),
+          ]);
+        }
 
         return {
           id: user.id,
@@ -252,7 +272,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           role: user.role,
           spaces: user.spaces,
           whatsappSpaces: user.whatsappSpaces,
-          tenantId: user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId(),
+          ...(tenantId ? { tenantId } : { saasSignup: true as const }),
           stayConnected: parsed.data.stayConnected !== "false",
         };
       },

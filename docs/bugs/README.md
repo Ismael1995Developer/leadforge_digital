@@ -125,7 +125,10 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [011](Bug-011-telegram-avisos-producao.md) | Bot de avisos do Telegram configurado, mas sem funcionar em produção | S3 | Em análise (código corrigido; diagnóstico em produção com o dono) | `fix/bug-011-telegram-producao` |
 | [012](Bug-012-telegram-perde-mensagem-sem-webhook.md) | Mensagem privada do Telegram se perdia se o webhook falhasse | S2 | Corrigido no código | `feat/feature-010-telegram-qr-conexao` |
 | [013](Bug-013-email-verificado-por-default.md) | Conta nova nascia com e-mail confirmado e dois links podiam valer juntos | S2 | Corrigido no código | working tree, sem commit |
+| [014](Bug-014-redirect-cadastro-porta-3000.md) | Redirect do cadastro Free ia para a porta 3000 | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 | [017](Bug-017-gate-alcanca-repositorios-aninhados.md) | Gate alcançava repositórios aninhados (ERPs) e o ship os commitaria como gitlink | S2 | Corrigido no código (exclusões + trava) | `feat/feature-013-cadastro-free`, sem commit |
+| [019](Bug-019-cartao-2fa-ilegivel-no-cadastro.md) | Cartão de 2FA ilegível no painel do cadastro | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
+| [020](Bug-020-cadastro-nao-ve-2fa-ativado.md) | Painel do cadastro não via o 2FA recém-ativado | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 
 ## Antes deste padrão
 

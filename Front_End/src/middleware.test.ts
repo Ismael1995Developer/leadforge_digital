@@ -10,7 +10,7 @@
  * capturado; e NENHUMA decisão depende do Host (o roteamento white-label por
  * domínio próprio foi removido — o formulário mora só no domínio LeadForge).
  */
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 // middleware.ts importa `next-auth` no top-level pra compor a guarda de
@@ -22,7 +22,10 @@ vi.mock("next-auth", () => ({
   default: vi.fn(() => ({ auth: vi.fn() })),
 }));
 
-import { ticketsVanityPathResponse } from "./middleware";
+import {
+  signupDashboardRedirect,
+  ticketsVanityPathResponse,
+} from "./middleware";
 
 const MAIN_HOST = "leadforgedigital.com.br";
 const WWW_HOST = "www.leadforgedigital.com.br";
@@ -149,5 +152,73 @@ describe("nenhuma decisão depende do Host (roteamento white-label removido)", (
     expect(new URL(rewriteTarget(res!) as string).pathname).toBe(
       "/abrir-chamado/myfamily",
     );
+  });
+});
+
+describe("signupDashboardRedirect", () => {
+  const savedBase = process.env.NEXT_PUBLIC_BASE_URL;
+  const savedAuth = process.env.AUTH_URL;
+  const savedNext = process.env.NEXTAUTH_URL;
+
+  afterEach(() => {
+    if (savedBase === undefined) delete process.env.NEXT_PUBLIC_BASE_URL;
+    else process.env.NEXT_PUBLIC_BASE_URL = savedBase;
+    if (savedAuth === undefined) delete process.env.AUTH_URL;
+    else process.env.AUTH_URL = savedAuth;
+    if (savedNext === undefined) delete process.env.NEXTAUTH_URL;
+    else process.env.NEXTAUTH_URL = savedNext;
+  });
+
+  it("manda a conta do cadastro para a origem autorizada", () => {
+    process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
+    const res = signupDashboardRedirect(
+      true,
+      req(MAIN_HOST, "/dashboard/financeiro"),
+    );
+    expect(res?.status).toBeGreaterThanOrEqual(300);
+    expect(res?.status).toBeLessThan(400);
+    expect(res?.headers.get("location")).toBe(
+      "https://leadforgedigital.com.br/cadastro/painel",
+    );
+  });
+
+  it("não troca o loopback pela origem interna nem por um Host alheio", () => {
+    process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
+    const request = new NextRequest("http://localhost:3000/dashboard", {
+      headers: { host: "127.0.0.1:3108" },
+    });
+    const local = signupDashboardRedirect(true, request);
+    expect(local?.headers.get("location")).toBe(
+      "http://127.0.0.1:3108/cadastro/painel",
+    );
+    const foreign = signupDashboardRedirect(
+      true,
+      req("evil.example", "/dashboard"),
+    );
+    expect(foreign?.headers.get("location")).toBe(
+      "https://leadforgedigital.com.br/cadastro/painel",
+    );
+    expect(foreign?.headers.get("location")).not.toContain("evil.example");
+  });
+
+  it("sem origem configurada, Host alheio não redireciona", () => {
+    delete process.env.NEXT_PUBLIC_BASE_URL;
+    delete process.env.AUTH_URL;
+    delete process.env.NEXTAUTH_URL;
+    const res = signupDashboardRedirect(
+      true,
+      req("evil.example", "/dashboard"),
+    );
+    expect(res?.status).toBe(404);
+    expect(res?.headers.get("location")).toBeNull();
+  });
+
+  it("não desvia a conta da agência nem uma rota fora do painel", () => {
+    expect(
+      signupDashboardRedirect(false, req(MAIN_HOST, "/dashboard")),
+    ).toBeNull();
+    expect(
+      signupDashboardRedirect(true, req(MAIN_HOST, "/cadastro")),
+    ).toBeNull();
   });
 });

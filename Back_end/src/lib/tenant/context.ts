@@ -1,4 +1,6 @@
+import { ForbiddenError } from "@backend/lib/api-errors";
 import { prisma } from "@backend/lib/prisma";
+import { signupSessionBlocksAgencyTenant } from "@backend/lib/saas-signup/isolation";
 import type { ChannelProviderType } from "@prisma/client";
 
 // O valor mora em `./default` (arquivo-folha, sem Prisma nem NextAuth) e é
@@ -15,6 +17,10 @@ export async function getCurrentTenantId(): Promise<string> {
     "@backend/lib/auth/request-principal"
   );
   const principal = await getRequestPrincipal();
+  const sessionUserId = principal?.via === "session" ? principal.id : undefined;
+  if (sessionUserId && (await signupSessionBlocksAgencyTenant(sessionUserId))) {
+    throw new ForbiddenError("Esta conta não acessa os módulos da agência.");
+  }
   if (principal?.tenantId) return principal.tenantId;
 
   const userId = principal?.via === "session" ? principal.id : undefined;

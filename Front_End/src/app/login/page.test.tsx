@@ -32,6 +32,12 @@ describe("página /login", () => {
     expect(redirect).toHaveBeenCalledWith("/dashboard");
   });
 
+  it("conta do cadastro Free vai para a área dela, não para o painel da agência", async () => {
+    auth.mockResolvedValue({ user: { id: "u1", saasSignup: true } });
+    await expect(LoginPage()).rejects.toThrow("NEXT_REDIRECT:/cadastro/painel");
+    expect(redirect).toHaveBeenCalledWith("/cadastro/painel");
+  });
+
   it("sem sessão (ou revogada/vencida — auth() devolve null), mostra o formulário", async () => {
     auth.mockResolvedValue(null);
     const page = await LoginPage();

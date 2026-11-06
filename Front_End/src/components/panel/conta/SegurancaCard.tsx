@@ -19,12 +19,17 @@ const inputCls =
 export function SegurancaCard({
   enabled: initialEnabled,
   backupCount,
+  onEnabledChange,
 }: {
   email: string;
   enabled: boolean;
   backupCount: number;
+  /** Avisa a tela que depende do 2FA (o cadastro libera a organização). */
+  onEnabledChange?: (enabled: boolean) => void;
 }) {
   const [enabled, setEnabled] = useState(initialEnabled);
+  // A prop é a leitura do servidor; depois de ativar, os códigos novos valem.
+  const [remaining, setRemaining] = useState(backupCount);
   const [step, setStep] = useState<Step>("view");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,8 +81,10 @@ export function SegurancaCard({
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Código inválido.");
       setCodes(j.backupCodes ?? []);
+      setRemaining((j.backupCodes ?? []).length);
       setStep("codes");
       setEnabled(true);
+      onEnabledChange?.(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro.");
     } finally {
@@ -98,6 +105,8 @@ export function SegurancaCard({
       if (!res.ok)
         throw new Error(j.error || "Não foi possível desativar a verificação.");
       setEnabled(false);
+      setRemaining(0);
+      onEnabledChange?.(false);
       setDisabling(false);
       setPassword("");
       setDisableCode("");
@@ -159,7 +168,8 @@ export function SegurancaCard({
           <h2 className="text-base font-semibold text-white">
             Verificação em duas etapas
           </h2>
-          <p className="text-xs text-navy-100/50">
+          {/* /60 = 5,4:1 sobre o cartão (a /50 dava 4,2:1, abaixo do AA). */}
+          <p className="text-xs text-navy-100/60">
             {enabled
               ? "Ativada — o login pede um código do app autenticador."
               : "Proteja sua conta com um código além da senha."}
@@ -179,7 +189,7 @@ export function SegurancaCard({
           {enabled ? (
             <>
               <p className="text-sm text-navy-100/60">
-                Você tem <strong className="text-white">{backupCount}</strong>{" "}
+                Você tem <strong className="text-white">{remaining}</strong>{" "}
                 código(s) de backup restante(s).
               </p>
               {!disabling ? (
@@ -278,7 +288,7 @@ export function SegurancaCard({
           )}
 
           <div>
-            <p className="mb-1 text-xs text-navy-100/40">Código manual:</p>
+            <p className="mb-1 text-xs text-navy-100/60">Código manual:</p>
             <button
               type="button"
               onClick={copySecret}
@@ -347,7 +357,8 @@ export function SegurancaCard({
               </span>
             ))}
           </div>
-          <div className="flex gap-2">
+          {/* flex-wrap: em 360 px o Concluir saía da borda do cartão. */}
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={copyCodes}
@@ -371,7 +382,7 @@ export function SegurancaCard({
             <button
               type="button"
               onClick={() => setStep("view")}
-              className="ml-auto rounded-lg bg-emerald-500/80 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+              className="ml-auto rounded-lg bg-emerald-500/80 px-4 py-1.5 text-xs font-semibold text-navy-950 hover:bg-emerald-500"
             >
               Concluir
             </button>

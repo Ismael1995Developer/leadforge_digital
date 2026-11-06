@@ -40,9 +40,25 @@ Upgrade para Plus ou Premium recalcula o direito na confirmação do pagamento e
 
 Cliente que era pagante e atrasa segue a régua de inadimplência em [06-billing-e-assinaturas.md](06-billing-e-assinaturas.md). Essa régua não se aplica a quem só voltou ao Free.
 
+## Matriz INTERNAL_TEST (2026-11-05)
+
+Aprovação preliminar do proprietário para teste interno. Não substitui a grade comercial abaixo e não autoriza preço, página pública nem versão publicada.
+
+| | Free | Plus | Premium |
+| --- | --- | --- | --- |
+| Usuários | 1 | 3 | 10 |
+| Negócios | 10 | 200 | 1.000 |
+| Armazenamento | 100 MB | 2 GB | 10 GB |
+| CRM, projetos, analytics | básicos | completos | completos; analytics avançado |
+| WhatsApp | não | 1 conexão | até 3 conexões |
+| Automações | não | 100 / mês | 1.000 / mês |
+| IA | complemento, fora do pacote | complemento, fora do pacote | complemento, fora do pacote |
+
+A promoção de 90 dias usa os benefícios Plus elegíveis, sem WhatsApp, sem IA e sem consumo externo faturável. A fixture mora em `Back_end/src/lib/saas-signup/internal-offer.ts` e o teste que a publica também a apaga.
+
 ## Grades sugeridas (primeira versão)
 
-Valores mensais por produto, faturamento mensal. Anual com desconto é configuração, sugerido em 15% e sujeito a decisão. Sem taxa de setup no software.
+Valores mensais por produto, faturamento mensal. Anual com desconto é configuração, sugerido em 15% e sujeito a decisão. Sem taxa de setup no software. Estes preços continuam proposta, não tabela de venda.
 
 ### LeadForge Flow
 

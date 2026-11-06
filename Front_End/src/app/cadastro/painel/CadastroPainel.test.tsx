@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CadastroPainel } from "./CadastroPainel";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const pendente = {
+  organizationName: "Oficina",
+  productKey: "leadforge_flow",
+  emailVerified: true,
+  twoFactorEnabled: false,
+  backupCodesRemaining: 0,
+  deferred: false,
+  endsAt: null,
+  promotionApplies: false,
+  services: [] as [],
+};
+
+describe("CadastroPainel", () => {
+  // Regressão (Bug-019): o SegurancaCard usa as cores do painel escuro
+  // (título `text-white`). No fundo claro do cadastro, o título "Verificação
+  // em duas etapas" ficava branco sobre branco e a descrição quase sumia.
+  it("mostra o cartão de 2FA sobre a superfície escura para a qual ele foi desenhado", () => {
+    render(
+      <CadastroPainel initial={pendente} email="pessoa@example.invalid" />,
+    );
+    const titulo = screen.getByRole("heading", {
+      name: "Verificação em duas etapas",
+    });
+    expect(titulo.closest(".bg-navy-950")).not.toBeNull();
+  });
+
+  it("sem 2FA nem adiamento oferece adiar e não oferece criar a organização", () => {
+    render(
+      <CadastroPainel initial={pendente} email="pessoa@example.invalid" />,
+    );
+    expect(screen.getByRole("button", { name: "Adiar uma vez" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Criar organização" }),
+    ).toBeNull();
+  });
+
+  // Regressão (Bug-020): o SegurancaCard ativava o 2FA só no próprio estado.
+  // O painel continuava com `twoFactorEnabled: false`, oferecia "Adiar uma
+  // vez" e escondia "Criar organização" até recarregar a página.
+  it("depois de ativar o 2FA oferece criar a organização sem recarregar", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const body = url.endsWith("/2fa/setup")
+        ? { qr: "data:image/png;base64,AA", secret: "JBSWY3DPEHPK3PXP" }
+        : { backupCodes: ["AAAA-BBBB"] };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <CadastroPainel initial={pendente} email="pessoa@example.invalid" />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ativar 2FA" }));
+    fireEvent.change(await screen.findByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar e ativar" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Criar organização" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Adiar uma vez" })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Bug-020 (segunda face): o cartão dizia "0 código(s) de backup" logo
+    // depois de entregar os códigos.
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    expect(backupLine().textContent).toContain("Você tem 1 código(s)");
+  });
+
+  it("mostra quantos códigos de backup restam para quem já ativou o 2FA", () => {
+    render(
+      <CadastroPainel
+        initial={{
+          ...pendente,
+          twoFactorEnabled: true,
+          backupCodesRemaining: 5,
+        }}
+        email="pessoa@example.invalid"
+      />,
+    );
+    expect(backupLine().textContent).toContain("Você tem 5 código(s)");
+  });
+});
+
+function backupLine(): HTMLElement {
+  return screen.getByText(
+    (_, el) =>
+      el?.tagName === "P" && /^Você tem \d+ código/.test(el.textContent ?? ""),
+  );
+}

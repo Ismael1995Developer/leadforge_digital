@@ -83,6 +83,7 @@ model User {
   laborCostRates      LaborCostRate[]
   billableRates       BillableRate[]
   apiKeys             UserApiKey[]
+  signupDraft         SaasSignupDraft?
 }
 
 /// Chave de acesso à API de um agente de IA (`User.kind = AI`) — a IA não
@@ -7122,4 +7123,29 @@ model SaasProvision {
   @@index([organizationId])
   @@index([productId])
   @@index([offerVersionId])
+}
+
+/// Intenção do cadastro público, antes da organização existir.
+/// O browser não escolhe organização, data nem chave de idempotência.
+/// Some junto com o usuário. Não cria tenant, fatura nem promoção.
+model SaasSignupDraft {
+  id                  String    @id @default(cuid())
+  userId              String    @unique
+  organizationName    String
+  productKey          String
+  twoFactorDeferredAt DateTime?
+  createdAt           DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+/// Contador de limite compartilhado entre processos. A chave é a operação
+/// (login, cadastro, recuperação, reenvio) mais e-mail ou IP. Não é dado de
+/// negócio. Linhas vencidas são apagadas aos poucos.
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }

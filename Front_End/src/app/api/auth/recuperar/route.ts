@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@backend/lib/prisma";
 import { createResetToken } from "@backend/lib/auth/reset";
 import { sendEmail } from "@backend/lib/email";
-import { rateLimit } from "@backend/lib/rate-limit";
-import { getClientIp } from "@backend/lib/api";
+import {
+  authorizedEmailOrigin,
+  trustedClientIp,
+} from "@backend/lib/public-origin";
+import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +31,11 @@ function resetEmailHtml(link: string): string {
 
 /** POST /api/auth/recuperar — envia e-mail de redefinição (sem revelar se o e-mail existe). */
 export async function POST(req: NextRequest) {
-  const limit = rateLimit(`reset:${getClientIp(req)}`, 5, 15 * 60 * 1000);
+  const limit = await consumeSharedRateLimit(
+    `reset:${trustedClientIp(req)}`,
+    5,
+    15 * 60 * 1000,
+  );
   if (!limit.ok) {
     return NextResponse.json(
       { error: "Muitas tentativas. Tente novamente mais tarde." },
@@ -50,19 +57,19 @@ export async function POST(req: NextRequest) {
     // disparar quantos e-mails de redefinição quisesse para a mesma conta.
     // Conta antes de buscar o usuário e responde a genérica de sempre — o
     // limite não pode revelar se o e-mail existe.
-    if (!rateLimit(`reset-email:${email}`, 3, 60 * 60 * 1000).ok) {
+    if (
+      !(await consumeSharedRateLimit(`reset-email:${email}`, 3, 60 * 60 * 1000))
+        .ok
+    ) {
       return generic;
     }
 
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) return generic;
 
+    const base = authorizedEmailOrigin();
+    if (!base) return generic;
     const token = await createResetToken(user.id);
-    const base = (
-      process.env.NEXT_PUBLIC_BASE_URL ||
-      new URL(req.url).origin ||
-      ""
-    ).replace(/\/+$/, "");
     const link = `${base}/redefinir-senha?token=${token}`;
 
     await sendEmail({

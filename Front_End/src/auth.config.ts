@@ -40,6 +40,8 @@ export const authConfig: NextAuthConfig = {
         token.whatsappSpaces =
           (user as { whatsappSpaces?: string[] }).whatsappSpaces ?? [];
         token.tenantId = (user as { tenantId?: string }).tenantId;
+        token.saasSignup =
+          (user as { saasSignup?: boolean }).saasSignup === true;
         // "Permanecer conectado" desmarcado → prazo fixo gravado no token.
         // Fica aqui, e não em `auth.ts`, para o middleware aplicar a mesma
         // régua. Sem a informação, vale a sessão longa (comportamento antigo).
@@ -68,6 +70,8 @@ export const authConfig: NextAuthConfig = {
         (token.whatsappSpaces as string[]) ?? [];
       (session.user as { tenantId?: string }).tenantId =
         token.tenantId as string;
+      (session.user as { saasSignup?: boolean }).saasSignup =
+        token.saasSignup === true;
       return session;
     },
   },

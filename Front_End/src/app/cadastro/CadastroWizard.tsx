@@ -1,0 +1,232 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { ProgressBar } from "@/components/panel/shared/ProgressBar";
+
+const STEPS = ["Organização", "Acesso", "E-mail", "Segurança"] as const;
+
+export function CadastroWizard() {
+  const [step, setStep] = useState(1);
+  const [organizationName, setOrganizationName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    fetch("/api/turnstile")
+      .then((response) => (response.ok ? response.json() : { siteKey: null }))
+      .then((json: { siteKey?: string | null }) =>
+        setSiteKey(json.siteKey ?? null),
+      )
+      .catch(() => setSiteKey(null));
+  }, []);
+
+  const submit = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/cadastro", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          organizationName,
+          email,
+          password,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setTurnstileReset((value) => value + 1);
+        setError(json.error ?? "Não foi possível concluir o cadastro.");
+        return;
+      }
+      setStep(3);
+    } catch {
+      setError("Não foi possível concluir o cadastro.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-8 text-foreground">
+      <div className="mx-auto w-full max-w-lg">
+        <Card>
+          <CardHeader className="space-y-4">
+            <p className="text-sm text-muted-foreground">Etapa {step} de 4</p>
+            <ol className="flex flex-wrap gap-2">
+              {STEPS.map((label, index) => {
+                const current = index + 1 === step;
+                return (
+                  <li key={label} aria-current={current ? "step" : undefined}>
+                    <Badge variant={current ? "secondary" : "default"}>
+                      {label}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ol>
+            <ProgressBar
+              percent={(step / 4) * 100}
+              label="Progresso do cadastro"
+              valueText={`Etapa ${step} de 4`}
+            />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!mounted ? <Skeleton className="h-11 w-full" /> : null}
+            {mounted && step === 1 ? (
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setStep(2);
+                }}
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="organizacao">Nome da organização</Label>
+                  <Input
+                    id="organizacao"
+                    name="organizationName"
+                    autoComplete="organization"
+                    value={organizationName}
+                    aria-invalid={error ? true : undefined}
+                    onChange={(event) =>
+                      setOrganizationName(event.target.value)
+                    }
+                    required
+                    minLength={2}
+                    maxLength={120}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant="primaryContrast"
+                  className="w-full"
+                >
+                  Continuar
+                </Button>
+              </form>
+            ) : null}
+
+            {mounted && step === 2 ? (
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submit();
+                }}
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="email">E-mail</Label>
+                  <Input
+                    id="email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "cadastro-erro" : undefined}
+                    onChange={(event) => setEmail(event.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="senha">Senha</Label>
+                  <Input
+                    id="senha"
+                    name="password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby="senha-ajuda"
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                    minLength={8}
+                  />
+                  <p id="senha-ajuda" className="text-sm text-muted-foreground">
+                    Mínimo de 8 caracteres. Sem cartão.
+                  </p>
+                </div>
+                {siteKey ? (
+                  <TurnstileWidget
+                    siteKey={siteKey}
+                    onToken={setTurnstileToken}
+                    resetKey={turnstileReset}
+                  />
+                ) : null}
+                {error ? (
+                  <p
+                    id="cadastro-erro"
+                    role="alert"
+                    className="text-sm text-red-600"
+                  >
+                    {error}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setError(null);
+                      setStep(1);
+                    }}
+                  >
+                    Voltar
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primaryContrast"
+                    disabled={loading}
+                  >
+                    {loading ? "Enviando…" : "Criar conta"}
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {mounted && step === 3 ? (
+              <div className="space-y-3">
+                <h1 className="text-xl font-semibold">Confirme seu e-mail</h1>
+                <p className="text-sm text-muted-foreground">
+                  Se o endereço puder receber a mensagem, enviamos um link. A
+                  organização ainda não existe e a promoção não começou.
+                </p>
+                <p className="text-sm">
+                  Depois de confirmar, entre e continue em{" "}
+                  <a className="underline" href="/cadastro/painel">
+                    /cadastro/painel
+                  </a>
+                  .
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setStep(2)}
+                >
+                  Voltar
+                </Button>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+    </main>
+  );
+}

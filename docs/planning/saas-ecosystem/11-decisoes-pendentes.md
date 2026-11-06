@@ -11,7 +11,7 @@ Quem decide é o proprietário. D1 e D2 foram definidas nesta atualização. As 
 | D3 | Provedor da assinatura | Não escolher até a planilha de taxas (Mercado Pago já usado no avulso, Stripe, Asaas, Pagar.me, Efí) | O doc do LegisPro já cita Mercado Pago; isso não vale sozinho para o ecossistema |
 | D4 | Estorno | 7 dias no primeiro pagamento pago; depois só exceção manual | `Payment` já tem status `refunded`, sem política |
 | D5 | NFS-e | Definir emissor e obrigação antes do primeiro Plus pago | Não há emissão neste repositório |
-| D6 | Preços iniciais dos pacotes e tetos da matriz em `12-catalogo-modular.md` | Flow 149 / 399; ERP 197 / 497; anual −15%; cotas sugeridas na matriz. Tudo editável e versionado | Número de proposta, não de tabela publicada |
+| D6 | Preços iniciais dos pacotes e tetos da matriz em `12-catalogo-modular.md` | **INTERNAL_TEST em 2026-11-05.** Free: 1 usuário, 10 negócios, 100 MB, CRM/projetos/analytics básicos, sem WhatsApp, automação ou IA. Plus: 3 usuários, 200 negócios, 2 GB, módulos completos, 1 WhatsApp e 100 automações/mês. Premium: 10 usuários, 1.000 negócios, 10 GB, analytics avançado, 3 WhatsApp e 1.000 automações/mês. IA fica complemento. Promoção: 90 dias no teto Plus, sem WhatsApp, IA ou consumo externo. Sem preço e sem publicação | Aprovação preliminar da cota de teste. Preço comercial e publicação continuam pendentes |
 | D20 | Módulos vendidos sozinhos ou em pacote, sem preço por função pequena | **Definida** em 2026-11-04. Catálogo proposto em `12` e `14` | Evita dezenas de SKUs de R$ 9 |
 
 ## Bloqueiam a fronteira jurídica

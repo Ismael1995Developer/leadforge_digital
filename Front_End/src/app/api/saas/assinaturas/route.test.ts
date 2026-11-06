@@ -1,0 +1,191 @@
+/**
+ * Borda HTTP das rotas de assinatura SaaS (Feature-015.4): sessão, CSRF e
+ * mapeamento de erros. O serviço é simulado; a regra de negócio é testada em
+ * `self-service.integration.test.ts`.
+ */
+
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const requireSessionAuth = vi.fn();
+const subscribe = vi.fn();
+const getStatus = vi.fn();
+const getQuote = vi.fn();
+const simulatePayment = vi.fn();
+
+vi.mock("@backend/lib/auth-guard", () => ({
+  requireSessionAuth: () => requireSessionAuth(),
+}));
+vi.mock("@backend/lib/saas-billing/self-service", async () => {
+  const actual = await vi.importActual<
+    typeof import("@backend/lib/saas-billing/self-service")
+  >("@backend/lib/saas-billing/self-service");
+  return {
+    ...actual,
+    subscribe: (...args: unknown[]) => subscribe(...args),
+    getStatus: (...args: unknown[]) => getStatus(...args),
+    getQuote: (...args: unknown[]) => getQuote(...args),
+    simulatePayment: (...args: unknown[]) => simulatePayment(...args),
+  };
+});
+
+import { UnauthorizedError } from "@backend/lib/api";
+import { SaasBillingError } from "@backend/lib/saas-billing/types";
+import { GET as quoteGet } from "./cotacao/route";
+import { GET, POST } from "./route";
+import { POST as simulatePost } from "./simulacao/route";
+
+const ORIGIN = "http://localhost:3000";
+
+function post(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): NextRequest {
+  return new NextRequest(`${ORIGIN}${url}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: ORIGIN,
+      "sec-fetch-site": "same-origin",
+      "idempotency-key": "chave-de-teste-0001",
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  requireSessionAuth.mockResolvedValue({ id: "user-1", via: "session" });
+});
+
+describe("POST /api/saas/assinaturas", () => {
+  it("sem sessão responde 401 e não chama o serviço", async () => {
+    requireSessionAuth.mockRejectedValue(new UnauthorizedError());
+    const res = await POST(post("/api/saas/assinaturas", {}));
+    expect(res.status).toBe(401);
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it("recusa pedido cross-site, sem Origin ou sem JSON antes de olhar a sessão", async () => {
+    const cases: Record<string, string>[] = [
+      { "sec-fetch-site": "cross-site" },
+      { origin: "https://mal.example.test" },
+      { "content-type": "text/plain" },
+    ];
+    for (const headers of cases) {
+      const res = await POST(post("/api/saas/assinaturas", {}, headers));
+      expect(res.status).toBe(403);
+    }
+    const noOrigin = new NextRequest(`${ORIGIN}/api/saas/assinaturas`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect((await POST(noOrigin)).status).toBe(403);
+    expect(requireSessionAuth).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it("repassa corpo e Idempotency-Key; 201 ao criar, 200 ao repetir, sem cache", async () => {
+    subscribe.mockResolvedValueOnce({
+      created: true,
+      subscription: { id: "s" },
+    });
+    const created = await POST(post("/api/saas/assinaturas", { a: 1 }));
+    expect(created.status).toBe(201);
+    expect(created.headers.get("cache-control")).toBe("no-store");
+    expect(subscribe).toHaveBeenCalledWith(
+      "user-1",
+      { body: { a: 1 }, idempotencyKey: "chave-de-teste-0001" },
+      expect.objectContaining({ now: expect.any(Date) }),
+    );
+    subscribe.mockResolvedValueOnce({
+      created: false,
+      subscription: { id: "s" },
+    });
+    expect((await POST(post("/api/saas/assinaturas", { a: 1 }))).status).toBe(
+      200,
+    );
+  });
+
+  it("traduz os erros do serviço sem vazar detalhe", async () => {
+    subscribe.mockRejectedValueOnce(
+      new SaasBillingError("QUOTE_EXPIRED", "a cotação venceu"),
+    );
+    const expired = await POST(post("/api/saas/assinaturas", {}));
+    expect(expired.status).toBe(410);
+    expect(await expired.json()).toEqual({
+      error: "a cotação venceu",
+      code: "QUOTE_EXPIRED",
+    });
+
+    subscribe.mockRejectedValueOnce(
+      new SaasBillingError("BILLING_DISABLED", "x"),
+    );
+    const off = await POST(post("/api/saas/assinaturas", {}));
+    expect(off.status).toBe(404);
+    expect(await off.json()).toEqual({
+      error: "Não encontrado.",
+      code: "NOT_FOUND",
+    });
+
+    subscribe.mockRejectedValueOnce(new Error("senha do banco: abc123"));
+    const boom = await POST(post("/api/saas/assinaturas", {}));
+    expect(boom.status).toBe(500);
+    expect(JSON.stringify(await boom.json())).not.toContain("abc123");
+  });
+});
+
+describe("GET e simulação", () => {
+  it("GET de status e cotação exigem sessão", async () => {
+    requireSessionAuth.mockRejectedValue(new UnauthorizedError());
+    expect((await GET()).status).toBe(401);
+    const res = await quoteGet(
+      new NextRequest(`${ORIGIN}/api/saas/assinaturas/cotacao?productKey=x`),
+    );
+    expect(res.status).toBe(401);
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(getQuote).not.toHaveBeenCalled();
+  });
+
+  it("a cotação repassa só os três parâmetros", async () => {
+    getQuote.mockResolvedValueOnce({ quote: {}, quoteHash: "h" });
+    const res = await quoteGet(
+      new NextRequest(
+        `${ORIGIN}/api/saas/assinaturas/cotacao?productKey=leadforge_flow&packageCode=plus&billingCycle=monthly&organizationId=outra&amountCents=1`,
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(getQuote).toHaveBeenCalledWith(
+      "user-1",
+      {
+        productKey: "leadforge_flow",
+        packageCode: "plus",
+        billingCycle: "monthly",
+      },
+      expect.anything(),
+    );
+  });
+
+  it("a simulação também passa pelo CSRF e pela sessão", async () => {
+    const cross = await simulatePost(
+      post(
+        "/api/saas/assinaturas/simulacao",
+        {},
+        { "sec-fetch-site": "cross-site" },
+      ),
+    );
+    expect(cross.status).toBe(403);
+    expect(simulatePayment).not.toHaveBeenCalled();
+    simulatePayment.mockResolvedValueOnce({ outcome: "pending" });
+    const ok = await simulatePost(
+      post("/api/saas/assinaturas/simulacao", {
+        subscriptionId: "abcdefgh12",
+        result: "pending",
+      }),
+    );
+    expect(ok.status).toBe(200);
+  });
+});

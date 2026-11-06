@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                      |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
-| Status       | Em execução: 015.1, 015.2 e 015.3 implementadas (sem commit)                                               |
+| Status       | Em execução: 015.1 a 015.4 implementadas (015.1–015.3 commitadas; 015.4 em PR)                                               |
 | Área         | Back_end / database (Front_End só no incremento 4)                                                         |
 | Branch       | `feat/feature-015-assinaturas-saas` (criada a partir de `29f9a19c`)                                  |
 | Criado em    | 2026-11-06                                                                                                 |
@@ -254,6 +254,58 @@ cliente são validados na **015.4**, na borda da API do titular. A única FK
 lógica nova é a de `SaasAdminAction.actorUserId`, conferida por gatilho na
 inserção (Master admin humano e ativo), sem FK física.
 
+### 015.4 — APIs do titular em modo simulado
+
+Sem tela e sem migration. Tudo atrás de `SAAS_BILLING_MODE=simulated` e fora de
+produção: com o padrão (`off`), as quatro rotas respondem 404 (`NOT_FOUND`).
+Nenhuma rota de webhook, nenhum checkout real, nenhum Mercado Pago, nenhum job.
+
+| Rota | Método | Para quê | Exige |
+| ---- | ------ | -------- | ----- |
+| `/api/saas/assinaturas/cotacao` | GET | cotação do servidor para pacote e ciclo (`productKey`, `packageCode`, `billingCycle`) | sessão, e-mail verificado |
+| `/api/saas/assinaturas` | GET | assinaturas da organização do titular, cobrança aberta e resumo de direitos | sessão, e-mail verificado |
+| `/api/saas/assinaturas` | POST | contrata: assinatura `pending_payment` e a 1ª cobrança, **sem direito** | sessão, e-mail verificado, 2FA ativo, `Idempotency-Key`, CSRF |
+| `/api/saas/assinaturas/simulacao` | POST | resposta do provedor FALSO (`approved`/`pending`/`rejected`) à cobrança aberta | idem contratar |
+
+Autenticação e autorização (`holder.ts`): sessão de login (nunca chave de API);
+usuário ativo, humano, não Master; e-mail verificado; 2FA ativo para contratar
+e simular (consultar não exige). A organização vem do vínculo do cadastro Free
+(`organizationIdForUser`), nunca do corpo. A assinatura de outra organização
+responde como inexistente. Limite de requisições por usuário e por rota
+(`consumeSharedRateLimit`). CSRF (`request-guard.ts`): corpo `application/json`,
+`Origin` igual a uma origem configurada (loopback só fora de produção) e nenhum
+`Sec-Fetch-Site` cross-site.
+
+Cotação e consentimento (`quote.ts`): o servidor monta a cotação do snapshot
+congelado da versão da organização e devolve `quoteHash` (SHA-256 sobre
+organização, produto, versão, pacote, ciclo, valor, moeda, versão dos termos e
+emissão) e a emissão. Ao contratar, o navegador devolve hash, emissão e
+`consent.accepted: true` com a versão dos termos; o servidor refaz a cotação e
+compara em tempo constante. Vence em 15 minutos; cotação vencida, de outra
+organização, de outra versão ou com valor diferente é recusada (`QUOTE_EXPIRED`,
+`QUOTE_MISMATCH`). O hash vira o `consentQuoteHash` e a versão dos termos vai
+para a trilha. O valor da cobrança sempre sai de `priceCharge`; o corpo não
+aceita valor, moeda, desconto nem organização (schema estrito). A versão dos
+termos (`internal-test-2026-11`) é de teste interno, não é texto comercial.
+
+Replay e concorrência: `Idempotency-Key` obrigatória (16–100 caracteres seguros)
+vira a chave de idempotência da assinatura; repetir devolve a mesma, a mesma
+chave com outro pacote ou outra cotação é `IDEMPOTENCY_CONFLICT`; duas
+contratações com chaves diferentes na mesma organização e produto: uma vence, a
+outra recebe `ALREADY_SUBSCRIBED` (lock advisory + índice parcial). Cotação
+vencida exige nova cotação e nova chave.
+
+Simulação: usa o provedor falso do registro e o mesmo caminho da conciliação
+(`startPayment` + `reconcileAttempts` → `applyProviderState`); nenhum atalho
+concede direito. `pending` e `rejected` não ativam; só `approved` com valor
+igual ativa, e o direito aparece em `loadEffectiveRights`. Repetir `approved`
+não paga duas vezes (`no_open_charge`).
+
+Pendências desta fase: sem tela; sem oferta publicada com preço em banco real
+(a cotação responde "oferta indisponível"); o provedor falso é em memória, então
+a simulação só vale no processo que a atendeu; os termos reais e o texto de
+consentimento ficam para a revisão jurídica.
+
 ## 7. Dados e migrations
 
 Migrations apenas aditivas, uma por incremento. Nenhuma altera `Invoice`,
@@ -287,7 +339,7 @@ erro, sucesso; contraste AA; ação destrutiva (cancelar) com confirmação.
 | 015.1 | Fundação: schema aditivo, preço no snapshot, `priceCharge` puro | `schema.prisma`, migration, `lib/saas-catalog/publication.ts`, `lib/saas-billing/{types,pricing,validation}.ts` | Médio | migration aditiva; snapshot antigo válido; unique de assinatura viva e de `periodStart` testados; zero alteração em agência |
 | 015.2 (feita) | Máquina de estados, períodos, direitos, job `saas-assinaturas` | `lib/saas-billing/{state-machine,periods,repository}.ts`, `resolve.ts`, `agendador/jobs.ts` | Alto | toda transição testada; job idempotente; volta ao Free sem perder dado |
 | 015.3 (feita) | Provedor fake, webhook, inbox, reconciliação | `lib/saas-billing/provider/*`, `webhook.ts`, `reconcile.ts`, `src/saas-billing/*`, `env.ts` | Alto | ciclo completo em teste; replay e corrida sem efeito duplo; zero linha em `Invoice`/`Payment` |
-| 015.4 | API do titular e telas | a definir no início | Médio | — |
+| 015.4 (feita, só API) | API do titular em modo simulado | `lib/saas-billing/{holder,quote,request-guard,self-service}.ts`, `Front_End/src/app/api/saas/assinaturas/*` | Médio | rotas dark por padrão; telas ficam para depois |
 | 015.5 | Mudança de plano e complementos | a definir | Alto | depende da D21 |
 | 015.6 | Publicação controlada de versão e troca de versão | a definir | Alto | cadastro Free funciona num banco real |
 | 015.7 | Estorno e chargeback | a definir | Alto | depende da D4 |
@@ -325,3 +377,4 @@ com relógio injetado. Nada toca SMTP real, Mercado Pago real ou `leadforge_dev`
 | 2026-11-06 | 015.2 | Migration `20261106180000_saas_subscription_state_machine` (com `down.sql`): `pendingPackageCode`, pacote e ciclo congelados na cobrança, transições legais, período que não recua, preço igual ao snapshot, período novo só com cobrança paga; `lib/saas-billing` (`state-machine`, `calendar`, `periods`, `policy`, `mode`, `standing`, `repository`); resolvedor com `promotionForfeited` e `endedPaidPackage`; `loadEffectiveRights` projeta a assinatura | — | Sem commit. Job existe mas não está no agendador. Complementos (D26) e upgrade (D21) fora. Banco só descartável |
 | 2026-11-06 | 015.3 | Migration `20261106230000_saas_payment_simulation` (com `down.sql`): `suspensionReason`, `SaasPaymentAttempt`, `SaasWebhookEvent`, `SaasReconciliationItem`; `provider/{types,fake,registry}.ts`, `payments.ts`, `webhook.ts`; separação inadimplência, chargeback e administrativa; `ADMIN_REINSTATE`; pendência de conciliação para pagamento não aplicado | — | Sem commit. Receptor é função, sem rota HTTP; nenhum job no agendador; sem Mercado Pago. Primeiro período: análise documentada, sem alteração. Banco só descartável |
 | 2026-11-07 | Auditoria 015.1–015.3 | Migration `20261107120000_saas_billing_audit_hardening` (com `down.sql`): livro sem desvio de `DELETE`/`TRUNCATE`, matriz de status da cobrança com evidência de pagamento, reativação com período pago ou `SaasAdminAction`; `effectiveSaasBillingMode`; M2 (cobrança não vigente) e B2 (webhook esgotado) no código; testes de regressão; pré-condições e privilégios documentados | — | Sem commit. Aplicadas as 4 migrations só no `leadforge_test`. 015.4 não iniciada |
+| 2026-11-07 | 015.4 | Rotas `/api/saas/assinaturas` (cotação, status, contratar, simular): titular com e-mail verificado e 2FA, organização do servidor, cotação com hash e aceite, CSRF, idempotência e limite por usuário; provedor falso só em `simulated` fora de produção | — | Sem migration, sem tela, sem webhook público. `SAAS_BILLING_MODE=off` mantém as rotas em 404 |

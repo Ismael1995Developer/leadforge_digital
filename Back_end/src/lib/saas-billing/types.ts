@@ -30,7 +30,10 @@ export type SaasBillingErrorCode =
   | "BILLING_DISABLED"
   | "CHARGE_NOT_OPEN"
   | "PROVIDER_ERROR"
-  | "ADMIN_AUTHORIZATION_REQUIRED";
+  | "ADMIN_AUTHORIZATION_REQUIRED"
+  | "QUOTE_EXPIRED"
+  | "QUOTE_MISMATCH"
+  | "TERMS_NOT_ACCEPTED";
 
 export class SaasBillingError extends Error {
   readonly code: SaasBillingErrorCode;

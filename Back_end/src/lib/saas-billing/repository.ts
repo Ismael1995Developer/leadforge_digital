@@ -76,6 +76,13 @@ export interface CreateIntentInput {
   request: SubscribeInput;
   /** Chave que o cliente repete no duplo clique; vira a chave de idempotência. */
   requestKey: string;
+  /**
+   * Hash da cotação que o titular viu e aceitou (já conferido pelo chamador
+   * contra o preço do servidor). Ausente: o hash é calculado aqui.
+   */
+  consentQuoteHash?: string;
+  /** Dados curtos do aceite (versão dos termos, emissão) para a trilha. */
+  consentMeta?: Record<string, string>;
   now: Date;
   policy?: BillingPolicy;
 }
@@ -114,7 +121,9 @@ export async function createSubscriptionIntent(
   if (existing) {
     if (
       existing.packageCode !== input.request.packageCode ||
-      existing.billingCycle !== input.request.billingCycle
+      existing.billingCycle !== input.request.billingCycle ||
+      (input.consentQuoteHash !== undefined &&
+        existing.consentQuoteHash !== input.consentQuoteHash)
     ) {
       throw new SaasBillingError(
         "IDEMPOTENCY_CONFLICT",
@@ -174,7 +183,7 @@ export async function createSubscriptionIntent(
       holderUserId: input.holderUserId,
       packageCode: input.request.packageCode,
       billingCycle: input.request.billingCycle,
-      consentQuoteHash: quoteHash,
+      consentQuoteHash: input.consentQuoteHash ?? quoteHash,
       consentAt: input.now,
       idempotencyKey,
     },
@@ -207,6 +216,7 @@ export async function createSubscriptionIntent(
         billingCycle: input.request.billingCycle,
         amountCents: priced.amountCents,
         currency: priced.currency,
+        ...(input.consentMeta ?? {}),
       },
     },
   });

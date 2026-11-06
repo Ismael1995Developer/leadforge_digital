@@ -1,0 +1,408 @@
+/**
+ * APIs do titular para contratar uma assinatura SaaS em modo SIMULADO
+ * (Feature-015.4).
+ *
+ * - Tudo fica atrás de `SAAS_BILLING_MODE=simulated` e fora de produção: com o
+ *   padrão (`off`) nenhuma operação existe (resposta 404 na borda).
+ * - A organização vem do vínculo do usuário autenticado, nunca do corpo.
+ * - O valor sai de `priceCharge` sobre o snapshot da versão; o navegador só
+ *   devolve o hash da cotação que viu e o aceite dos termos.
+ * - A confirmação de pagamento usa o provedor falso e o mesmo caminho do
+ *   webhook e da conciliação (`reconcileAttempts`): nenhum atalho concede
+ *   direito. Sem rede, sem Mercado Pago, sem rota pública de webhook.
+ */
+
+import { Prisma } from "@prisma/client";
+import { prisma } from "@backend/lib/prisma";
+import { consumeSharedRateLimit } from "../rate-limit-store";
+import { loadEffectiveRights } from "../saas-catalog/repository";
+import { HolderError, resolveHolder, type Holder } from "./holder";
+import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
+import { reconcileAttempts, startPayment } from "./payments";
+import { FakeSaasBillingProvider } from "./provider/fake";
+import { getSaasBillingProvider } from "./provider/registry";
+import {
+  buildQuote,
+  SUBSCRIPTION_TERMS_VERSION,
+  verifyPresentedQuote,
+} from "./quote";
+import { createSubscriptionIntent } from "./repository";
+import { SaasBillingError } from "./types";
+import {
+  idempotencyKeySchema,
+  simulateRequestSchema,
+  subscribeInputSchema,
+  subscribeRequestSchema,
+} from "./validation";
+
+interface Context {
+  now: Date;
+  mode?: SaasBillingMode;
+}
+
+function assertEnabled(mode: SaasBillingMode | undefined): void {
+  if (effectiveSaasBillingMode(mode) !== "simulated") {
+    throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  }
+}
+
+async function limit(key: string, max: number): Promise<void> {
+  const result = await consumeSharedRateLimit(key, max, 60_000);
+  if (!result.ok) {
+    throw new HolderError(
+      "RATE_LIMITED",
+      "Muitas tentativas. Tente novamente mais tarde.",
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Visões (nunca expõem titular, hash interno, chave de idempotência ou payload)
+// ---------------------------------------------------------------------------
+
+export interface ChargeView {
+  id: string;
+  status: string;
+  amountCents: number;
+  currency: string;
+  dueAt: string;
+  periodStart: string;
+  periodEnd: string;
+}
+
+export interface SubscriptionView {
+  id: string;
+  productKey: string;
+  packageCode: string;
+  pendingPackageCode: string | null;
+  billingCycle: string;
+  status: string;
+  currentPeriodStart: string | null;
+  currentPeriodEnd: string | null;
+  createdAt: string;
+  openCharge: ChargeView | null;
+}
+
+type SubscriptionRow = Prisma.SaasSubscriptionGetPayload<{
+  include: { product: { select: { key: true } }; charges: true };
+}>;
+
+function chargeView(charge: SubscriptionRow["charges"][number]): ChargeView {
+  return {
+    id: charge.id,
+    status: charge.status,
+    amountCents: charge.amountCents,
+    currency: charge.currency,
+    dueAt: charge.dueAt.toISOString(),
+    periodStart: charge.periodStart.toISOString(),
+    periodEnd: charge.periodEnd.toISOString(),
+  };
+}
+
+function subscriptionView(row: SubscriptionRow): SubscriptionView {
+  const open = row.charges.find((charge) => charge.status === "open");
+  return {
+    id: row.id,
+    productKey: row.product.key,
+    packageCode: row.packageCode,
+    pendingPackageCode: row.pendingPackageCode,
+    billingCycle: row.billingCycle,
+    status: row.status,
+    currentPeriodStart: row.currentPeriodStart?.toISOString() ?? null,
+    currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    openCharge: open ? chargeView(open) : null,
+  };
+}
+
+const withProductAndCharges = {
+  product: { select: { key: true } },
+  charges: { orderBy: { periodStart: "desc" as const }, take: 3 },
+} satisfies Prisma.SaasSubscriptionInclude;
+
+// ---------------------------------------------------------------------------
+// Cotação
+// ---------------------------------------------------------------------------
+
+export async function getQuote(
+  userId: string,
+  rawRequest: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const request = subscribeInputSchema.parse(rawRequest);
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  await limit(`saas-quote:${userId}`, 30);
+  const { quote, hash } = await buildQuote(
+    prisma,
+    holder.scope,
+    request,
+    context.now,
+  );
+  return {
+    quote: {
+      productKey: quote.productKey,
+      packageCode: quote.packageCode,
+      billingCycle: quote.billingCycle,
+      amountCents: quote.amountCents,
+      currency: quote.currency,
+      termsVersion: quote.termsVersion,
+      issuedAt: quote.issuedAt,
+      expiresAt: quote.expiresAt,
+    },
+    quoteHash: hash,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Contratar (cria a assinatura pendente e a primeira cobrança, sem direito)
+// ---------------------------------------------------------------------------
+
+export async function subscribe(
+  userId: string,
+  input: { body: unknown; idempotencyKey: unknown },
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const body = subscribeRequestSchema.parse(input.body);
+  const requestKey = idempotencyKeySchema.parse(input.idempotencyKey);
+  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  await limit(`saas-subscribe:${userId}`, 10);
+
+  if (body.consent.termsVersion !== SUBSCRIPTION_TERMS_VERSION) {
+    throw new SaasBillingError(
+      "TERMS_NOT_ACCEPTED",
+      "os termos aceitos não são os vigentes",
+    );
+  }
+  const request = {
+    productKey: body.productKey,
+    packageCode: body.packageCode,
+    billingCycle: body.billingCycle,
+  };
+  await verifyPresentedQuote(
+    prisma,
+    holder.scope,
+    request,
+    { hash: body.quote.hash, issuedAt: body.quote.issuedAt },
+    context.now,
+  );
+
+  try {
+    const result = await prisma.$transaction((tx) =>
+      createSubscriptionIntent(tx, {
+        scope: holder.scope,
+        holderUserId: holder.userId,
+        request,
+        requestKey,
+        consentQuoteHash: body.quote.hash,
+        consentMeta: {
+          termsVersion: body.consent.termsVersion,
+          quoteIssuedAt: body.quote.issuedAt,
+        },
+        now: context.now,
+      }),
+    );
+    const row = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: result.subscription.id },
+      include: withProductAndCharges,
+    });
+    return { created: result.created, subscription: subscriptionView(row) };
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      // Corrida que o lock não pegou: o índice parcial segurou a segunda.
+      throw new SaasBillingError(
+        "ALREADY_SUBSCRIBED",
+        "já existe assinatura em andamento para este produto",
+      );
+    }
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Consulta
+// ---------------------------------------------------------------------------
+
+async function rightsSummary(holder: Holder, row: SubscriptionRow, now: Date) {
+  try {
+    const rights = await loadEffectiveRights(
+      prisma,
+      holder.scope,
+      row.product.key as "leadforge_flow" | "erp_juridico",
+      { now },
+    );
+    return {
+      paidPackageApplies: rights.paidPackageApplies,
+      promotionApplies: rights.promotionApplies,
+      generatesInvoice: rights.generatesInvoice,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getStatus(userId: string, context: Context) {
+  assertEnabled(context.mode);
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  const rows = await prisma.saasSubscription.findMany({
+    where: { organizationId: holder.organizationId },
+    include: withProductAndCharges,
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  const latest = rows[0];
+  return {
+    organization: { name: holder.organizationName },
+    subscriptions: rows.map(subscriptionView),
+    rights: latest ? await rightsSummary(holder, latest, context.now) : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Simulação de pagamento (provedor falso; só modo simulated, fora de produção)
+// ---------------------------------------------------------------------------
+
+export async function simulatePayment(
+  userId: string,
+  rawBody: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const body = simulateRequestSchema.parse(rawBody);
+  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  await limit(`saas-simulate:${userId}`, 10);
+
+  // A assinatura precisa ser da organização do titular; outra some como inexistente.
+  const subscription = await prisma.saasSubscription.findFirst({
+    where: { id: body.subscriptionId, organizationId: holder.organizationId },
+    include: withProductAndCharges,
+  });
+  if (!subscription) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  const charge = await prisma.saasCharge.findFirst({
+    where: {
+      subscriptionId: subscription.id,
+      organizationId: holder.organizationId,
+      status: "open",
+    },
+  });
+  if (!charge) {
+    return {
+      outcome: "no_open_charge" as const,
+      subscription: subscriptionView(subscription),
+    };
+  }
+
+  const provider = getSaasBillingProvider(context.mode);
+  if (!(provider instanceof FakeSaasBillingProvider)) {
+    throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  }
+  const started = await startPayment(prisma, {
+    subscriptionId: subscription.id,
+    chargeId: charge.id,
+    provider,
+    now: context.now,
+    mode: context.mode,
+  });
+  if (started.outcome === "provider_error") {
+    throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");
+  }
+  const attempt = await prisma.saasPaymentAttempt.findUniqueOrThrow({
+    where: { id: started.attemptId },
+  });
+  if (body.result !== "pending") {
+    // O provedor falso vive na memória do processo: recria a cobrança (mesma
+    // chave, mesmo identificador) se o processo reiniciou depois da tentativa.
+    await provider.createCharge({
+      chargeId: charge.id,
+      amountCents: attempt.amountCents,
+      currency: "BRL",
+      description: `Assinatura SaaS ${charge.id}`,
+      idempotencyKey: attempt.idempotencyKey,
+      expiresAt: charge.dueAt,
+    });
+    provider.setStatus(
+      provider.externalIdFor(attempt.idempotencyKey),
+      body.result,
+    );
+  }
+  await reconcileAttempts(prisma, {
+    provider,
+    now: context.now,
+    mode: context.mode,
+    onlyAttemptIds: [attempt.id],
+  });
+  const fresh = await prisma.saasSubscription.findUniqueOrThrow({
+    where: { id: subscription.id },
+    include: withProductAndCharges,
+  });
+  return {
+    outcome: body.result,
+    subscription: subscriptionView(fresh),
+    rights: await rightsSummary(holder, fresh, context.now),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Erros para a borda HTTP
+// ---------------------------------------------------------------------------
+
+const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
+  BILLING_DISABLED: 404,
+  SUBSCRIPTION_NOT_FOUND: 404,
+  NOT_BOUND: 409,
+  VERSION_NOT_PUBLISHED: 409,
+  PRICING_ABSENT: 409,
+  PRICE_NOT_AVAILABLE: 409,
+  ALREADY_SUBSCRIBED: 409,
+  IDEMPOTENCY_CONFLICT: 409,
+  CHARGE_NOT_OPEN: 409,
+  QUOTE_MISMATCH: 409,
+  QUOTE_EXPIRED: 410,
+  TERMS_NOT_ACCEPTED: 400,
+  PROVIDER_ERROR: 502,
+};
+
+const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([
+  "NOT_BOUND",
+  "VERSION_NOT_PUBLISHED",
+  "PRICING_ABSENT",
+  "PRICE_NOT_AVAILABLE",
+]);
+
+/** Resposta segura: mensagem curta e código, sem detalhe interno. */
+export function describeBillingError(
+  error: unknown,
+): { status: number; body: { error: string; code: string } } | null {
+  if (error instanceof HolderError) {
+    return {
+      status: error.status,
+      body: { error: error.message, code: error.code },
+    };
+  }
+  if (error instanceof SaasBillingError) {
+    const status = BILLING_STATUS[error.code];
+    if (status === undefined) return null;
+    const message = UNAVAILABLE_OFFER.has(error.code)
+      ? "Esta oferta não está disponível."
+      : error.code === "BILLING_DISABLED"
+        ? "Não encontrado."
+        : error.message;
+    return {
+      status,
+      body: {
+        error: message,
+        code: error.code === "BILLING_DISABLED" ? "NOT_FOUND" : error.code,
+      },
+    };
+  }
+  return null;
+}

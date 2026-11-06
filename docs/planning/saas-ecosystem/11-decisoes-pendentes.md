@@ -36,10 +36,13 @@ Quem decide é o proprietário. D1 e D2 foram definidas nesta atualização. As 
 | D15 | Desconto automático para quem já é cliente da agência | Desligado no default. Regra no admin, com vínculo a `Client` e contrato ativo |
 | D16 | IA no Premium | Fora. O plano SaaS vigente exige pedido explícito para ligar IA |
 | D17 | Portal do cliente do advogado (cliente da parte) | Fora do LegisPro nesta onda. Não misturar com o Client Hub |
-| D18 | Fatura de assinatura | Estender `Invoice` com origem e chave única de período, em vez de um segundo contas a receber |
+| D18 | Fatura de assinatura | **Definida em 2026-11-06 (Ciclo 5):** faturamento SaaS em tabelas independentes da agência (`SaasSubscription`, `SaasCharge`, `SaasPaymentAttempt`, `SaasBillingEvent`). Substitui a sugestão de estender `Invoice`: ela exigiria exclusão em pelo menos seis leitores de receita e carregaria `Client` e tenant fixo. Detalhe em `docs/features/Feature-015-assinaturas-saas.md` |
 | D19 | Multi-tenant para vender o Flow a outras agências | Projeto futuro, separado do congelamento dos Tickets MyFamily |
 | D21 | Upgrade no meio do ciclo | Cobrar a diferença só depois de comparar o provedor; até lá, a faixa nova vale no próximo período |
 | D22 | Desconto do pacote contra a soma dos avulsos | Pacote mais barato que comprar os módulos um a um; percentual na versão |
+| D25 | Quando a promoção de 90 dias termina ao assinar | **Definida em 2026-11-06 (Ciclo 5):** só quando a assinatura paga for efetivamente ativada (pagamento confirmado). Cobrança pendente no checkout nunca encerra a promoção |
+| D26 | Ciclo dos complementos | **Definida em 2026-11-06 (Ciclo 5):** acompanham o período principal da assinatura, sem proporcionalidade até a D21 ser aprovada |
+| D27 | Fuso das datas de assinatura | **Definida em 2026-11-06 (Ciclo 5):** data comercial (vencimento, régua, virada de período) em America/Sao_Paulo; todo instante persistido em UTC |
 
 ## Já assumido para este documento (pode ser revogado)
 

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
 import { maskPhone } from "@backend/lib/shared/masks";
 import { trackFbqEvent } from "@backend/lib/tracking";
+import { useModalFocus } from "./useModalFocus";
 
 type PersonType = "PF" | "CNPJ";
 
@@ -44,6 +45,9 @@ export function LeadDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Foco entra no diálogo, fica preso nele e volta a quem abriu ao fechar.
+  useModalFocus(isOpen, panelRef, done);
 
   // Fecha com ESC e bloqueia o scroll do body quando aberto.
   useEffect(() => {
@@ -120,7 +124,9 @@ export function LeadDialog({
       aria-labelledby="lead-dialog-title"
     >
       <div
-        className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl"
+        ref={panelRef}
+        tabIndex={-1}
+        className="relative w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -154,6 +160,7 @@ export function LeadDialog({
             </p>
             <button
               type="button"
+              data-autofocus
               onClick={onClose}
               className="mt-5 inline-flex items-center justify-center rounded-lg bg-orange-500 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-600"
             >
@@ -164,6 +171,7 @@ export function LeadDialog({
           <form onSubmit={submit} className="space-y-3 px-6 py-5">
             <Field label="Nome completo" required>
               <input
+                data-autofocus
                 value={data.nome}
                 onChange={(e) => set("nome", e.target.value)}
                 placeholder="Como você se chama?"
@@ -205,9 +213,10 @@ export function LeadDialog({
                     key={p}
                     type="button"
                     onClick={() => set("personType", p)}
+                    aria-pressed={data.personType === p}
                     className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
                       data.personType === p
-                        ? "border-orange-400 bg-orange-50 text-orange-700"
+                        ? "border-orange-400 bg-orange-50 text-orange-800"
                         : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
                     }`}
                   >
@@ -259,7 +268,7 @@ export function LeadDialog({
               Enviar solicitação
             </button>
 
-            <p className="text-center text-[11px] text-gray-400">
+            <p className="text-center text-[11px] text-gray-600">
               Ao enviar, você concorda em ser contatado por nossa equipe.
             </p>
           </form>

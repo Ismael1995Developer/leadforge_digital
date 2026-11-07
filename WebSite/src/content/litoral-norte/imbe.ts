@@ -299,25 +299,26 @@ export const SITES_IMBE: PaginaServicoLocal = {
 export const CRM_IMBE: PaginaServicoLocal = {
   servico: "crm",
   localidade: IMBE,
-  atualizadoEm: "2026-10-20",
+  atualizadoEm: "2026-11-07",
   titulo: "WhatsApp com IA em Imbé para Quem Atende Sozinho",
   descricao:
-    "LeadForge Flow para pequenos negócios de Imbé: a IA responde no WhatsApp enquanto você trabalha e organiza cada contato no CRM.",
+    "CRM com WhatsApp e IA — LeadForge Digital para pequenos negócios de Imbé: a IA responde no WhatsApp enquanto você trabalha e organiza cada contato.",
   h1: "WhatsApp com IA em Imbé para quem atende e trabalha ao mesmo tempo",
   hero: [
-    "O LeadForge Flow é para o pequeno negócio de Imbé em que a mesma pessoa faz o serviço e responde o WhatsApp. A inteligência artificial atende as mensagens enquanto você trabalha, tira as dúvidas comuns e deixa cada contato anotado no CRM.",
+    "O CRM com WhatsApp e IA — LeadForge Digital é para o pequeno negócio de Imbé em que a mesma pessoa faz o serviço e responde o WhatsApp. A inteligência artificial atende as mensagens enquanto você trabalha, tira as dúvidas comuns e deixa cada contato anotado no CRM.",
     "A implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos. Funciona pelo navegador, com o seu número de sempre.",
   ],
   contexto: {
     titulo: "Quando não dá para largar o serviço para responder",
     paragrafos: [
       "Para quem atende sozinho ou com uma equipe pequena em Imbé, cada mensagem que chega no meio de um serviço é uma escolha: parar para responder ou deixar o cliente esperando.",
-      "Com o LeadForge Flow, a IA responde na hora o que é sempre igual, como horário, endereço, serviços e área atendida, e pergunta o que você precisa saber para dar o preço. Quando você termina o serviço, a conversa está no CRM, organizada.",
+      "No CRM com WhatsApp e IA, a IA responde na hora o que é sempre igual, como horário, endereço, serviços e área atendida, e pergunta o que você precisa saber para dar o preço. Quando você termina o serviço, a conversa está no CRM, organizada.",
       "Os contatos ficam guardados com a origem e a etapa de cada um, inclusive os de Tramandaí, se você atende os dois lados da ponte. Nada se perde no meio das conversas do celular.",
     ],
   },
   calendario: {
-    titulo: "Como o LeadForge Flow acompanha o ano de um negócio em Imbé",
+    titulo:
+      "Como o CRM com WhatsApp e IA acompanha o ano de um negócio em Imbé",
     fases: [
       {
         fase: "Implantação",
@@ -410,7 +411,8 @@ export const CRM_IMBE: PaginaServicoLocal = {
   ],
   perguntas: [
     {
-      pergunta: "Alguém precisa vir até Imbé para configurar o LeadForge Flow?",
+      pergunta:
+        "Alguém precisa vir até Imbé para configurar o CRM com WhatsApp e IA?",
       resposta:
         "Não. Tudo é feito a distância pela LeadForge, a partir de Caxias do Sul, com onboarding e suporte incluídos. Você só precisa de um navegador.",
     },

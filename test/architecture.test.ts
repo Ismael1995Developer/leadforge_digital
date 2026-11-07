@@ -342,7 +342,6 @@ describe("WebSite não depende do Front_End", () => {
     "WebSite/src/components/sections/Projects.tsx",
     "WebSite/src/components/sections/Publico.tsx",
     "WebSite/src/components/sections/ServicosSection.tsx",
-    "WebSite/src/components/sections/WhatsAppIaSection.tsx",
     "WebSite/src/components/shared/AppProviders.tsx",
     "WebSite/src/components/shared/ProjecaoTrafego.tsx",
     "WebSite/src/components/templates/AtendimentoRegionalTemplate.tsx",

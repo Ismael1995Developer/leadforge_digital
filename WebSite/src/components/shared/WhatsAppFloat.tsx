@@ -10,10 +10,17 @@ import { MetaContactLink } from "./MetaContactLink";
  * content/plataforma.ts (fonte única). Aparece após 2s pra não competir
  * com o carregamento inicial.
  */
-export function WhatsAppFloat() {
+export function WhatsAppFloat({
+  mensagem = "Olá! Vim pelo site da LeadForge e quero saber mais sobre os serviços.",
+  source = "whatsapp_float",
+}: {
+  /** Mensagem inicial; a página de produto passa a dela. */
+  mensagem?: string;
+  /** Origem do evento de contato (rastreio). */
+  source?: string;
+} = {}) {
   const [isVisible, setIsVisible] = useState(false);
-  const defaultMessage =
-    "Olá! Vim pelo site da LeadForge e quero saber mais sobre os serviços.";
+  const defaultMessage = mensagem;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -29,7 +36,7 @@ export function WhatsAppFloat() {
 
   return (
     <MetaContactLink
-      source="whatsapp_float"
+      source={source}
       href={whatsappUrl}
       target="_blank"
       rel="noopener noreferrer"

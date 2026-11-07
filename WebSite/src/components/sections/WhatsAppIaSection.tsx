@@ -1,130 +1,123 @@
 import Link from "next/link";
-import { SectionLink } from "../shared/SectionLink";
-import { Container } from "@frontend/components/ui/Container";
-import { Section } from "@frontend/components/ui/Section";
 import {
-  Sparkles,
-  Bot,
-  FileText,
-  Radar,
-  Workflow,
-  BarChart3,
-  MessagesSquare,
   ArrowRight,
-  Check,
-  ShieldCheck,
-  Megaphone,
+  BriefcaseBusiness,
+  ContactRound,
+  KanbanSquare,
+  Gauge,
+  MessagesSquare,
 } from "lucide-react";
-import { PLATAFORMA, RECURSOS, type Recurso } from "../../content/plataforma";
-import { ArteWhatsApp } from "../plataforma/ArteWhatsApp";
+import { Container } from "@website/components/ui/Container";
+import { Section } from "@website/components/ui/Section";
+import { FLOW } from "@website/content/leadforge-flow";
+import { FlowPreview } from "./leadforge-flow/FlowPreview";
 
-const ICONS: Record<Recurso["icon"], React.ElementType> = {
-  radar: Radar,
-  workflow: Workflow,
-  bot: Bot,
-  filetext: FileText,
-  barchart: BarChart3,
-  messages: MessagesSquare,
-  users: MessagesSquare,
-  zap: Sparkles,
-  shield: ShieldCheck,
-  megaphone: Megaphone,
-};
+const DESTAQUES = [
+  {
+    icone: ContactRound,
+    titulo: "CRM",
+    texto: "Contatos e histórico de cada cliente em uma ficha só.",
+  },
+  {
+    icone: BriefcaseBusiness,
+    titulo: "Gestão comercial",
+    texto: "Rotina de vendas e retornos acompanhada em um só ambiente.",
+  },
+  {
+    icone: KanbanSquare,
+    titulo: "Organização",
+    texto: "Funil de vendas visual: cada oportunidade na etapa certa.",
+  },
+  {
+    icone: Gauge,
+    titulo: "Produtividade",
+    texto: "Modelos de mensagem e retornos para a equipe atender mais rápido.",
+  },
+] as const;
 
 /**
- * Section da home focada na ferramenta de IA para WhatsApp (LeadForge Flow).
- * Apresenta o agente de IA + CRM e leva para a página de captura.
+ * Seção da home do LeadForge Flow (CRM e organização comercial). Fica em
+ * poucas frases e leva à landing `/leadforge-flow`; o detalhe de WhatsApp e IA
+ * mora em `/crm-whatsapp-ia`, para as duas páginas não disputarem a mesma busca.
  */
 export function WhatsAppIaSection() {
   return (
-    <Section background="navy" className="relative overflow-hidden">
-      {/* brilho de fundo */}
-      <div className="pointer-events-none absolute -right-32 top-0 h-96 w-96 rounded-full bg-green-500/10 blur-3xl" />
-      <div className="pointer-events-none absolute -left-32 bottom-0 h-96 w-96 rounded-full bg-cyan-500/10 blur-3xl" />
-
+    <Section
+      background="navy"
+      className="relative overflow-hidden"
+      id="leadforge-flow"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-32 top-0 h-96 w-96 rounded-full bg-cyan-500/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-32 bottom-0 h-96 w-96 rounded-full bg-orange-500/10 blur-3xl"
+      />
       <Container className="relative z-10">
-        <div className="grid items-center gap-12 lg:grid-cols-2">
-          {/* Coluna texto */}
+        <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
           <div>
-            <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-green-400/30 bg-green-400/10 px-4 py-2 text-sm font-semibold text-green-300">
-              <Sparkles className="h-4 w-4" />
-              {PLATAFORMA.nome} · produto da LeadForge Digital
-            </span>
-
-            <h2 className="mb-5 text-3xl font-extrabold leading-tight text-white sm:text-4xl lg:text-5xl">
-              Cansado de perder vendas no{" "}
-              <span className="text-green-400">WhatsApp</span>?
+            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-1.5 text-sm font-semibold text-cyan-200">
+              {FLOW.nome} · SaaS de CRM e gestão comercial
+            </p>
+            <h2 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+              O CRM que organiza a{" "}
+              <span className="bg-gradient-to-r from-cyan-300 to-orange-300 bg-clip-text text-transparent">
+                rotina comercial
+              </span>{" "}
+              da sua empresa
             </h2>
-
-            {/* Definição direta (GEO/IAO: responde a intenção no 1º parágrafo) */}
-            <p className="mb-6 text-lg leading-relaxed text-navy-100/80">
-              O <strong className="text-white">{PLATAFORMA.nome}</strong> é a
-              plataforma da LeadForge Digital que une{" "}
-              <strong className="text-white">
-                WhatsApp, inteligência artificial e CRM
-              </strong>{" "}
-              em um só lugar. Um agente de IA atende, responde e qualifica seus
-              leads 24h por dia — e ainda preenche o CRM sozinho.
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-navy-100/85">
+              O <strong className="text-white">{FLOW.nome}</strong> reúne
+              contatos, funil de vendas e atendimento em um só lugar, para a
+              equipe saber o estado de cada oportunidade e o próximo passo. É
+              uma plataforma SaaS em preparação comercial: o caminho hoje é a
+              demonstração.
             </p>
 
-            <ul className="mb-8 space-y-2.5">
-              {[
-                "IA respondendo no WhatsApp 24h por dia",
-                "Leads organizados em um funil de vendas",
-                "Menos trabalho manual, mais conversões",
-              ].map((item) => (
-                <li key={item} className="flex items-center gap-3">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-green-500/20">
-                    <Check className="h-3.5 w-3.5 text-green-400" />
-                  </span>
-                  <span className="text-navy-100/90">{item}</span>
+            <ul className="mt-8 grid gap-4 sm:grid-cols-2">
+              {DESTAQUES.map((item) => (
+                <li
+                  key={item.titulo}
+                  className="rounded-2xl border border-white/15 bg-white/[0.06] p-4 transition-colors hover:border-cyan-300/40 motion-reduce:transition-none"
+                >
+                  <item.icone
+                    aria-hidden="true"
+                    className="mb-2 h-5 w-5 text-cyan-300"
+                  />
+                  <h3 className="text-sm font-bold text-white">
+                    {item.titulo}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-navy-100/80">
+                    {item.texto}
+                  </p>
                 </li>
               ))}
             </ul>
 
-            <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Link
-                href="/crm-whatsapp-ia"
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-7 py-3 text-base font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]"
+                href={FLOW.path}
+                className="group inline-flex items-center justify-center gap-2 rounded-lg bg-orange-700 px-6 py-3.5 whitespace-nowrap text-base font-bold text-white shadow-lg shadow-orange-900/30 transition-all hover:-translate-y-0.5 hover:bg-orange-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none motion-reduce:hover:translate-y-0"
               >
-                Conhecer o {PLATAFORMA.nome}
-                <ArrowRight className="h-5 w-5" />
+                Conhecer o {FLOW.nome}
+                <ArrowRight
+                  aria-hidden="true"
+                  className="h-5 w-5 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                />
               </Link>
-              <SectionLink
-                href="/crm-whatsapp-ia"
-                section="planos"
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-7 py-3 text-base font-semibold text-white transition-colors hover:bg-white/10"
+              <Link
+                href={FLOW.paginaWhatsapp}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/30 px-6 py-3.5 whitespace-nowrap text-base font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
               >
-                Ver planos e testar grátis
-              </SectionLink>
+                <MessagesSquare aria-hidden="true" className="h-5 w-5" />
+                Oferta de CRM com WhatsApp e IA
+              </Link>
             </div>
           </div>
 
-          {/* Coluna visual: arte da plataforma (placeholder até a arte ser definida) */}
-          <ArteWhatsApp />
-        </div>
-
-        {/* Recursos */}
-        <div className="mt-16 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {RECURSOS.map((r) => {
-            const Icon = ICONS[r.icon];
-            return (
-              <div
-                key={r.titulo}
-                className="rounded-2xl border border-white/10 bg-white/5 p-6 transition-all duration-300 hover:border-green-400/30 hover:bg-white/10"
-              >
-                <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-green-500/20 to-cyan-500/20">
-                  <Icon className="h-6 w-6 text-green-300" />
-                </div>
-                <h3 className="mb-2 text-lg font-bold text-white">
-                  {r.titulo}
-                </h3>
-                <p className="text-sm leading-relaxed text-navy-100/70">
-                  {r.descricao}
-                </p>
-              </div>
-            );
-          })}
+          <FlowPreview />
         </div>
       </Container>
     </Section>

@@ -1,0 +1,13 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { LeadforgeFlowView } from "@website/views/LeadforgeFlowView";
+import { FLOW, FLOW_SEO } from "@website/content/leadforge-flow";
+---
+<BaseLayout
+  absoluteTitle={true}
+  title={FLOW_SEO.title}
+  description={FLOW_SEO.description}
+  canonical={FLOW.path}
+>
+  <LeadforgeFlowView client:load />
+</BaseLayout>

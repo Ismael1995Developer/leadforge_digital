@@ -7,7 +7,7 @@ import {
   paginasDoServico,
 } from "@website/content/litoral-norte";
 
-/** WhatsApp com IA (LeadForge Flow) numa localidade do Litoral Norte gaúcho. */
+/** CRM com WhatsApp e IA numa localidade do Litoral Norte gaúcho. */
 
 type Params = { params: Promise<{ cidade: string }> };
 

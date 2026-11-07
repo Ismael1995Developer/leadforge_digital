@@ -16,9 +16,9 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   // Sem a marca no fim: o template do layout raiz já anexa "| LeadForge Digital".
-  title: "LeadForge Flow: CRM com IA no WhatsApp",
+  title: "CRM com WhatsApp e IA",
   description:
-    "LeadForge Flow, produto da LeadForge Digital: WhatsApp, inteligência artificial e CRM integrados. A IA responde, qualifica leads 24h e preenche o CRM sozinha. Teste 7 dias grátis.",
+    "CRM com WhatsApp e IA da LeadForge Digital: WhatsApp, inteligência artificial e CRM integrados. A IA responde, qualifica leads 24h e preenche o CRM sozinha. Teste 7 dias grátis.",
   keywords: [
     "CRM para WhatsApp",
     "IA no WhatsApp",
@@ -36,14 +36,14 @@ export const metadata: Metadata = {
     locale: "pt_BR",
     siteName: "LeadForge Digital",
     url: `${BASE_URL}${PAGE_PATH}`,
-    title: "LeadForge Flow: CRM com IA no WhatsApp | LeadForge Digital",
+    title: "CRM com WhatsApp e IA | LeadForge Digital",
     description:
       "WhatsApp + IA + CRM em uma só plataforma. A IA atende e qualifica seus leads 24h por dia. Teste 7 dias grátis.",
     images: ["/og-image.jpg"],
   },
   twitter: {
     card: "summary_large_image",
-    title: "LeadForge Flow: CRM com IA no WhatsApp | LeadForge Digital",
+    title: "CRM com WhatsApp e IA | LeadForge Digital",
     description:
       "WhatsApp + IA + CRM em uma só plataforma. A IA atende e qualifica seus leads 24h por dia. Teste 7 dias grátis.",
     images: ["/og-image.jpg"],
@@ -54,7 +54,7 @@ export default function CrmWhatsappIaPage() {
   return (
     <>
       <HeaderHome />
-      <CrmWhatsappIaBody />
+      <CrmWhatsappIaBody notaFlow />
       {/* Fora do CrmWhatsappIaBody de propósito: o mesmo corpo serve a landing
           de anúncio (/crm-whatsapp-ia-lp), que não deve ganhar estes links.
           O último bloco do corpo já é "muted" e traz o próprio respiro de

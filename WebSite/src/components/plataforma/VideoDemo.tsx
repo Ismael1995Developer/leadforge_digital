@@ -51,13 +51,13 @@ export function VideoDemo({
       <DialogContent className="max-w-3xl border-white/10 bg-navy-950 p-0">
         <DialogTitle className="sr-only">
           {videoDemoTitle ||
-            "Demonstração: LeadForge Flow atendendo no WhatsApp"}
+            "Demonstração: CRM com WhatsApp e IA atendendo no WhatsApp"}
         </DialogTitle>
         <div className="aspect-video w-full overflow-hidden rounded-2xl">
           {open && isEmbedVideoUrl(effectiveUrl) ? (
             <iframe
               src={effectiveUrl}
-              title={videoDemoTitle || "Demonstração LeadForge Flow"}
+              title={videoDemoTitle || "Demonstração do CRM com WhatsApp e IA"}
               allow="fullscreen"
               className="h-full w-full"
             />

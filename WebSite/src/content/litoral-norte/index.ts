@@ -97,8 +97,8 @@ export const SERVICOS_LOCAIS: Record<ServicoLocalId, ServicoLocalConfig> = {
     projecao: false,
   },
   crm: {
-    nomeCurto: "WhatsApp com IA (LeadForge Flow)",
-    tituloBeneficios: "O que você ganha com o LeadForge Flow",
+    nomeCurto: "CRM com WhatsApp e IA",
+    tituloBeneficios: "O que você ganha com o CRM com WhatsApp e IA",
     hub: {
       titulo: "WhatsApp com IA no Litoral Norte gaúcho",
       texto:
@@ -107,11 +107,11 @@ export const SERVICOS_LOCAIS: Record<ServicoLocalId, ServicoLocalConfig> = {
     rotuloOrigem: "WhatsApp com IA",
     serviceType: "Atendimento no WhatsApp com inteligência artificial e CRM",
     mensagemWhatsapp: (local) =>
-      `Olá! Vim pela página de WhatsApp com IA em ${local} e quero conhecer o LeadForge Flow.`,
+      `Olá! Vim pela página de WhatsApp com IA em ${local} e quero conhecer o CRM com WhatsApp e IA da LeadForge.`,
     ctaFinal: {
       titulo: "Atenda todo mundo, inclusive no pico do verão",
       texto: (deLocal) =>
-        `Veja como o LeadForge Flow funcionaria no atendimento de empresas ${deLocal}: a IA responde, qualifica e registra cada contato no CRM.`,
+        `Veja como o CRM com WhatsApp e IA funcionaria no atendimento de empresas ${deLocal}: a IA responde, qualifica e registra cada contato no CRM.`,
     },
     projecao: false,
   },

@@ -77,7 +77,7 @@ export function CookieBanner() {
                     configurar suas preferências. Consulte também nossa{" "}
                     <a
                       href="/politicas/privacidade"
-                      className="font-medium text-orange-600 underline underline-offset-2 hover:text-orange-700"
+                      className="font-medium text-orange-700 underline underline-offset-2 hover:text-orange-800"
                     >
                       Política de Privacidade
                     </a>

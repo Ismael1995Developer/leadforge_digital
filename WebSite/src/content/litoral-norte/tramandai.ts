@@ -309,25 +309,25 @@ export const SITES_TRAMANDAI: PaginaServicoLocal = {
 export const CRM_TRAMANDAI: PaginaServicoLocal = {
   servico: "crm",
   localidade: TRAMANDAI,
-  atualizadoEm: "2026-10-20",
+  atualizadoEm: "2026-11-07",
   titulo: "WhatsApp com IA para Lojas e Serviços em Tramandaí",
   descricao:
-    "LeadForge Flow para empresas de Tramandaí: a IA responde no WhatsApp enquanto a equipe atende no balcão, e cada contato fica registrado no CRM.",
+    "CRM com WhatsApp e IA — LeadForge Digital para empresas de Tramandaí: a IA responde no WhatsApp enquanto a equipe atende no balcão e registra cada contato.",
   h1: "WhatsApp com IA em Tramandaí para atender o balcão e o celular ao mesmo tempo",
   hero: [
-    "O LeadForge Flow coloca uma inteligência artificial no WhatsApp de lojas, oficinas, clínicas e prestadores de Tramandaí. Enquanto a equipe atende quem está na frente dela, a IA responde as mensagens, tira dúvidas e registra cada contato no CRM.",
+    "O CRM com WhatsApp e IA — LeadForge Digital coloca uma inteligência artificial no WhatsApp de lojas, oficinas, clínicas e prestadores de Tramandaí. Enquanto a equipe atende quem está na frente dela, a IA responde as mensagens, tira dúvidas e registra cada contato no CRM.",
     "A implantação é feita a distância pela LeadForge, a partir de Caxias do Sul, com onboarding e suporte incluídos, e usa o mesmo número de WhatsApp da empresa.",
   ],
   contexto: {
     titulo: "Quando o balcão e o WhatsApp disputam a mesma pessoa",
     paragrafos: [
       "Se quem atende no balcão é a mesma pessoa que responde o WhatsApp, os dois chamam ao mesmo tempo nos horários de movimento. Alguém espera, e no celular quem espera demais pode desistir e chamar outra empresa.",
-      "Com o LeadForge Flow, a IA responde na hora as perguntas mais comuns, como horário, endereço, serviços e formas de pagamento, e coleta o que a equipe precisa para dar sequência, como o modelo do carro na oficina ou o horário preferido na clínica.",
+      "Usando o CRM com WhatsApp e IA, a IA responde na hora as perguntas mais comuns, como horário, endereço, serviços e formas de pagamento, e coleta o que a equipe precisa para dar sequência, como o modelo do carro na oficina ou o horário preferido na clínica.",
       "Cada conversa vira um contato no CRM, com a origem registrada. Assim dá para saber quantos clientes chegaram pelo anúncio, pelo site ou por indicação em Tramandaí.",
     ],
   },
   calendario: {
-    titulo: "O LeadForge Flow no dia a dia de uma empresa de Tramandaí",
+    titulo: "O CRM com WhatsApp e IA no dia a dia de uma empresa de Tramandaí",
     fases: [
       {
         fase: "Implantação",
@@ -425,7 +425,7 @@ export const CRM_TRAMANDAI: PaginaServicoLocal = {
   perguntas: [
     {
       pergunta:
-        "Preciso de técnico em Tramandaí para instalar o LeadForge Flow?",
+        "Preciso de técnico em Tramandaí para instalar o CRM com WhatsApp e IA?",
       resposta:
         "Não. A plataforma funciona pelo navegador, e a implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos.",
     },
@@ -442,7 +442,7 @@ export const CRM_TRAMANDAI: PaginaServicoLocal = {
     {
       pergunta: "Serve para uma loja com só duas pessoas?",
       resposta:
-        "Serve. O LeadForge Flow é feito para pequenos negócios que atendem pelo WhatsApp, e a IA ajuda justamente quando ninguém está livre para responder.",
+        "Serve. O CRM com WhatsApp e IA é feito para pequenos negócios que atendem pelo WhatsApp, e a IA ajuda justamente quando ninguém está livre para responder.",
     },
     {
       pergunta: "Consigo ver quais clientes vieram dos anúncios?",

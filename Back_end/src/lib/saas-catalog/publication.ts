@@ -1,6 +1,7 @@
 import type {
   CatalogModule,
   LimitMap,
+  AddonOffer,
   OfferPricing,
   PackagePrice,
   SaasPackageCode,
@@ -18,7 +19,9 @@ export type SaasCatalogErrorCode =
   | "SCOPE_MISMATCH"
   | "NOT_FOUND"
   | "ADDON_INVALID"
-  | "PRICING_INVALID";
+  | "PRICING_INVALID"
+  | "RELEASE_FORBIDDEN"
+  | "RELEASE_INVALID";
 
 export class SaasCatalogError extends Error {
   readonly code: SaasCatalogErrorCode;
@@ -163,7 +166,114 @@ export function parseOfferPricing(value: unknown): OfferPricing {
   if (Object.keys(packages).length === 0) {
     throw new SaasCatalogError("PRICING_INVALID", "preço sem pacote");
   }
-  return { stage, currency: "BRL", packages };
+  if (value.addons == null) return { stage, currency: "BRL", packages };
+  return {
+    stage,
+    currency: "BRL",
+    packages,
+    addons: parseAddons(value.addons),
+  };
+}
+
+const ADDON_KEY = /^[a-z][a-z0-9_]{1,59}$/;
+const ADDON_FIELDS = new Set([
+  "stack",
+  "moduleKey",
+  "metric",
+  "amount",
+  "module",
+  "packages",
+  "monthlyCents",
+  "yearlyCents",
+]);
+
+/** Complementos precificados da versão. Campo desconhecido é recusado. */
+function parseAddons(value: unknown): Record<string, AddonOffer> {
+  if (!isRecord(value)) {
+    throw new SaasCatalogError("PRICING_INVALID", "complementos inválidos");
+  }
+  const addons: Record<string, AddonOffer> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!ADDON_KEY.test(key) || !isRecord(raw)) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `complemento inválido: ${key}`,
+      );
+    }
+    for (const field of Object.keys(raw)) {
+      if (!ADDON_FIELDS.has(field)) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `campo de complemento desconhecido: ${field}`,
+        );
+      }
+    }
+    if (raw.stack !== "grant" && raw.stack !== "add") {
+      throw new SaasCatalogError("PRICING_INVALID", `${key}.stack inválido`);
+    }
+    if (typeof raw.moduleKey !== "string" || raw.moduleKey.length === 0) {
+      throw new SaasCatalogError("PRICING_INVALID", `${key}.moduleKey ausente`);
+    }
+    if (
+      !Array.isArray(raw.packages) ||
+      raw.packages.length === 0 ||
+      new Set(raw.packages).size !== raw.packages.length ||
+      raw.packages.some(
+        (code) => !PRICED_PACKAGES.includes(code as SaasPricedPackageCode),
+      )
+    ) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `${key}.packages precisa listar Plus e/ou Premium`,
+      );
+    }
+    const addon: AddonOffer = {
+      stack: raw.stack,
+      moduleKey: raw.moduleKey,
+      packages: [...(raw.packages as SaasPricedPackageCode[])],
+      monthlyCents: parsePriceCents(raw.monthlyCents, `${key}.monthlyCents`),
+    };
+    if (raw.yearlyCents !== undefined) {
+      addon.yearlyCents = parsePriceCents(
+        raw.yearlyCents,
+        `${key}.yearlyCents`,
+      );
+    }
+    if (raw.stack === "add") {
+      if (
+        typeof raw.metric !== "string" ||
+        raw.metric.length === 0 ||
+        typeof raw.amount !== "number" ||
+        !Number.isSafeInteger(raw.amount) ||
+        raw.amount <= 0 ||
+        raw.module !== undefined
+      ) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `${key}: complemento de cota exige métrica e quantidade`,
+        );
+      }
+      addon.metric = raw.metric;
+      addon.amount = raw.amount;
+    } else {
+      if (raw.metric !== undefined || raw.amount !== undefined) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `${key}: módulo avulso não leva métrica`,
+        );
+      }
+      const catalogModule = parseCatalogModule(raw.module);
+      if (catalogModule.key !== raw.moduleKey) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `${key}: módulo diferente de moduleKey`,
+        );
+      }
+      addon.module = catalogModule;
+    }
+    addons[key] = addon;
+  }
+  return addons;
 }
 
 /** Lê o JSON congelado da versão. Recusa forma que o resolvedor não entende. */
@@ -218,6 +328,9 @@ export function moduleKeysOf(snapshot: OfferSnapshot): string[] {
     ...snapshot.packages.premium,
     ...(snapshot.promotion?.modules ?? []),
   ].map((module) => module.key);
+  for (const addon of Object.values(snapshot.pricing?.addons ?? {})) {
+    keys.push(addon.moduleKey);
+  }
   return [...new Set(keys)];
 }
 

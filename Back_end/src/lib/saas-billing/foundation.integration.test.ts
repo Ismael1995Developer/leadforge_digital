@@ -247,6 +247,7 @@ function chargeData(
   assertChargeConsistent(priced);
   return {
     subscriptionId,
+    offerVersionId: pricedVersion,
     organizationId,
     packageCode: "plus" as const,
     billingCycle: "monthly" as const,

@@ -25,17 +25,36 @@ import {
   insertModule,
   insertOrganization,
   insertProduct,
+  loadEffectiveRights,
   publishOfferVersion,
 } from "../saas-catalog/repository";
+import { moduleByKey } from "../saas-catalog/resolve";
+import { AuthorizedOrganizationScope } from "../saas-catalog/scope";
 import type { CatalogModule } from "../saas-catalog/types";
 import {
   provisionIdempotencyKey,
   SIGNUP_PRODUCT_KEY,
 } from "../saas-signup/key";
-import { enableLedgerCleanup } from "./ledger-test-support";
+import {
+  approvePayment,
+  disableTriggersForTest,
+  enableLedgerCleanup,
+} from "./ledger-test-support";
+import {
+  cancelPlanChange,
+  scheduleAddon,
+  scheduleAddonRemoval,
+  schedulePlanChange,
+} from "./changes";
+import {
+  getChangeQuote,
+  changeQuoteHash,
+  requestChange,
+} from "./change-service";
 import { resetSaasBillingProviderForTests } from "./provider/registry";
 import { SaasBillingError } from "./types";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
+import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
   describeBillingError,
   getQuote,
@@ -77,6 +96,25 @@ const snapshotWith = (plus: number, premium: number) => ({
       plus: { monthlyCents: plus, yearlyCents: plus * 10 },
       premium: { monthlyCents: premium },
     },
+    // Preços fictícios, só de teste (D26): cota somada e módulo avulso só Premium.
+    addons: {
+      extra_cases: {
+        stack: "add",
+        moduleKey: "erp.processos",
+        metric: "openCases",
+        amount: 50,
+        monthlyCents: 500,
+        yearlyCents: 5000,
+        packages: ["plus", "premium"],
+      },
+      extra_module: {
+        stack: "grant",
+        moduleKey: "erp.extra_mod",
+        monthlyCents: 700,
+        packages: ["premium"],
+        module: mod("erp.extra_mod", { items: 3 }),
+      },
+    },
   },
 });
 
@@ -103,6 +141,12 @@ async function purge(id: string) {
     });
     const subIds = subs.map((row) => row.id);
     await tx.saasReconciliationItem.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.saasSubscriptionAddon.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.saasSubscriptionChange.deleteMany({
       where: { subscriptionId: { in: subIds } },
     });
     await tx.saasPaymentAttempt.deleteMany({
@@ -145,7 +189,7 @@ beforeAll(async () => {
   if (existing) await purge(existing.id);
   const created = await prisma.$transaction(async (tx) => {
     const product = await insertProduct(tx, { key: KEY, name: `${RUN}-erp` });
-    for (const key of ["erp.processos", "erp.premium_only"]) {
+    for (const key of ["erp.processos", "erp.premium_only", "erp.extra_mod"]) {
       await insertModule(tx, { productId: product.id, key, name: key });
     }
     const one = await publishOfferVersion(tx, {
@@ -777,5 +821,2004 @@ describe("respostas de erro", () => {
     expect(
       describeBillingError(new SaasBillingError("AMOUNT_INVALID", "x")),
     ).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature-015.5: mudança de plano (D21) e complementos (D26)
+// ---------------------------------------------------------------------------
+
+const NOW_RENEW = new Date("2032-02-05T12:00:00.000Z");
+const NOW_RENEW_2 = new Date("2032-03-05T12:00:00.000Z");
+const PERIOD_2_END = "2032-03-10T03:00:00.000Z";
+
+const jobAt = (subscriptionId: string, now: Date) =>
+  runSubscriptionJob(prisma, {
+    now,
+    mode: "simulated",
+    onlySubscriptionIds: [subscriptionId],
+  });
+
+const rightsOf = (organizationId: string, now: Date) =>
+  loadEffectiveRights(
+    prisma,
+    AuthorizedOrganizationScope.fromLoadedRow({ id: organizationId }),
+    KEY,
+    { now },
+  );
+
+async function simulate(
+  userId: string,
+  subscriptionId: string,
+  result: "approved" | "pending" | "rejected",
+  now: Date,
+) {
+  return simulatePayment(userId, { subscriptionId, result }, { ...ctx, now });
+}
+
+/** Titular com assinatura paga e ativa (período 1: 10/01 a 10/02). */
+async function activeHolder(
+  suffix: string,
+  packageCode: "plus" | "premium" = "plus",
+  options: Parameters<typeof holder>[1] = {},
+) {
+  const h = await holder(suffix, options);
+  const { body } = await proposal(h.userId, packageCode);
+  const created = await sub(h.userId, body);
+  const subscriptionId = created.subscription.id;
+  if (options.twoFactor !== false) {
+    await simulate(h.userId, subscriptionId, "approved", NOW0);
+  }
+  return { ...h, subscriptionId };
+}
+
+async function changeQuoteFor(
+  userId: string,
+  subscriptionId: string,
+  action: "plan_change" | "addon_add",
+  target: string,
+  now = NOW0,
+) {
+  return getChangeQuote(
+    userId,
+    { subscriptionId, action, target },
+    { ...ctx, now },
+  );
+}
+
+/** Corpo válido para mudar de plano ou contratar complemento. */
+async function commercialChange(
+  userId: string,
+  subscriptionId: string,
+  action: "plan_change" | "addon_add",
+  target: string,
+  now = NOW0,
+) {
+  const quoted = await changeQuoteFor(
+    userId,
+    subscriptionId,
+    action,
+    target,
+    now,
+  );
+  const proof = {
+    quote: { hash: quoted.quoteHash, issuedAt: quoted.quote.issuedAt },
+    consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+  };
+  return {
+    quoted,
+    body:
+      action === "plan_change"
+        ? { action, subscriptionId, toPackage: target, ...proof }
+        : { action, subscriptionId, addonKey: target, ...proof },
+  };
+}
+
+const change = (
+  userId: string,
+  body: unknown,
+  key = nextKey("chg"),
+  now = NOW0,
+) => requestChange(userId, { body, idempotencyKey: key }, { ...ctx, now });
+
+/** Renovação: o job cria a cobrança do próximo período e o titular a paga. */
+async function renew(userId: string, subscriptionId: string, now: Date) {
+  await jobAt(subscriptionId, now);
+  return simulate(userId, subscriptionId, "approved", now);
+}
+
+const subRow = (id: string) =>
+  prisma.saasSubscription.findUniqueOrThrow({ where: { id } });
+
+describe("mudança de plano (D21): só no próximo período", () => {
+  it("upgrade agendado vale na renovação paga e não toca cobrança nem direito do período vigente", async () => {
+    const h = await activeHolder("up", "plus");
+    const periodBefore = await subRow(h.subscriptionId);
+    const quoted = await changeQuoteFor(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    expect(quoted.quote).toMatchObject({
+      fromPackage: "plus",
+      lineAmountCents: 3000,
+      nextRenewalCents: 3000,
+      effectivePeriodStart: periodBefore.currentPeriodEnd?.toISOString(),
+    });
+
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    const requested = await change(h.userId, body);
+    expect(requested).toMatchObject({ created: true, action: "plan_change" });
+
+    // período vigente intacto: pacote, cobrança paga e direitos
+    const scheduled = await subRow(h.subscriptionId);
+    expect(scheduled).toMatchObject({
+      packageCode: "plus",
+      pendingPackageCode: "premium",
+    });
+    expect(scheduled.currentPeriodEnd).toEqual(periodBefore.currentPeriodEnd);
+    const firstCharge = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    expect(firstCharge).toMatchObject({
+      amountCents: 1000,
+      status: "paid",
+      packageCode: "plus",
+    });
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW0), "erp.premium_only"),
+    ).toBeUndefined();
+
+    // histórico auditável e consulta da mudança pendente
+    const ledger = await prisma.saasSubscriptionChange.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    expect(ledger).toMatchObject({
+      kind: "plan_change",
+      status: "scheduled",
+      fromPackage: "plus",
+      toPackage: "premium",
+      requestedByUserId: h.userId,
+      offerVersionId: v1,
+      consentQuoteHash: body.quote.hash,
+    });
+    expect(ledger.effectivePeriodStart).toEqual(periodBefore.currentPeriodEnd);
+    const status = await getStatus(h.userId, ctx);
+    expect(status.subscriptions[0].pendingChange).toEqual({
+      toPackage: "premium",
+      effectivePeriodStart: periodBefore.currentPeriodEnd?.toISOString(),
+    });
+    expect(status.subscriptions[0].changes[0]).toMatchObject({
+      kind: "plan_change",
+      status: "scheduled",
+    });
+    expect(JSON.stringify(status)).not.toMatch(
+      /requestedByUserId|consentQuoteHash|idempotencyKey/,
+    );
+
+    // a cobrança do próximo período nasce com o destino e o preço do servidor
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal).toMatchObject({
+      packageCode: "premium",
+      amountCents: 3000,
+    });
+    // sem pagamento confirmado o direito do destino não existe
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      packageCode: "plus",
+    });
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW),
+        "erp.premium_only",
+      ),
+    ).toBeUndefined();
+
+    const paid = await simulate(
+      h.userId,
+      h.subscriptionId,
+      "approved",
+      NOW_RENEW,
+    );
+    expect(paid.subscription).toMatchObject({
+      packageCode: "premium",
+      pendingChange: null,
+      status: "active",
+    });
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW),
+        "erp.premium_only",
+      )?.access,
+    ).toBe("operate");
+    expect(
+      await prisma.saasSubscriptionChange.findUniqueOrThrow({
+        where: { id: ledger.id },
+      }),
+    ).toMatchObject({ status: "applied", resolvedChargeId: renewal.id });
+    // a cobrança anterior continua com o preço congelado
+    expect(
+      (
+        await prisma.saasCharge.findUniqueOrThrow({
+          where: { id: firstCharge.id },
+        })
+      ).amountCents,
+    ).toBe(1000);
+    expect(
+      await prisma.saasGrantEvent.count({
+        where: {
+          organizationId: h.organizationId,
+          kind: "subscription_package_changed",
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("downgrade agendado e confirmado preserva dados e histórico (D2)", async () => {
+    const h = await activeHolder("down", "premium");
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "plus",
+    );
+    await change(h.userId, body);
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      packageCode: "premium",
+      pendingPackageCode: "plus",
+    });
+    // até pagar, o Premium segue operando
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW0), "erp.premium_only")
+        ?.access,
+    ).toBe("operate");
+
+    await renew(h.userId, h.subscriptionId, NOW_RENEW);
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      packageCode: "plus",
+      pendingPackageCode: null,
+    });
+    const after = await rightsOf(h.organizationId, NOW_RENEW);
+    // nada é apagado: o que só o Premium tinha fica em leitura e exportação
+    expect(moduleByKey(after, "erp.premium_only")?.access).toBe("read_export");
+    expect(moduleByKey(after, "erp.processos")?.limits.openCases).toBe(100);
+    const charges = await prisma.saasCharge.findMany({
+      where: { subscriptionId: h.subscriptionId },
+      orderBy: { periodStart: "asc" },
+    });
+    expect(
+      charges.map((c) => [c.packageCode, c.amountCents, c.status]),
+    ).toEqual([
+      ["premium", 3000, "paid"],
+      ["plus", 1000, "paid"],
+    ]);
+    expect(
+      (
+        await prisma.saasSubscriptionChange.findFirstOrThrow({
+          where: { subscriptionId: h.subscriptionId, kind: "plan_change" },
+        })
+      ).status,
+    ).toBe("applied");
+  });
+
+  it("pagamento pendente, recusado ou em atraso não libera o plano novo e a régua segue", async () => {
+    const h = await activeHolder("falha", "plus");
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await change(h.userId, body);
+    await jobAt(h.subscriptionId, NOW_RENEW);
+
+    for (const result of ["pending", "rejected"] as const) {
+      const out = await simulate(h.userId, h.subscriptionId, result, NOW_RENEW);
+      expect(out.subscription).toMatchObject({
+        packageCode: "plus",
+        pendingChange: { toPackage: "premium" },
+      });
+    }
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW),
+        "erp.premium_only",
+      ),
+    ).toBeUndefined();
+
+    // o período acaba sem pagamento: régua existente, sem direito novo
+    await jobAt(h.subscriptionId, new Date("2032-02-11T12:00:00Z"));
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      status: "past_due",
+      packageCode: "plus",
+      pendingPackageCode: "premium",
+    });
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, new Date("2032-02-11T12:00:00Z")),
+        "erp.premium_only",
+      ),
+    ).toBeUndefined();
+    await jobAt(h.subscriptionId, new Date("2032-02-17T12:00:00Z"));
+    expect((await subRow(h.subscriptionId)).status).toBe("suspended");
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, new Date("2032-02-17T12:00:00Z")),
+        "erp.premium_only",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("desfazer o agendamento mantém o plano e fica no histórico; novo agendamento é permitido", async () => {
+    const h = await activeHolder("cancela", "premium");
+    const first = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "plus",
+    );
+    await change(h.userId, first.body);
+    await change(h.userId, {
+      action: "plan_change_cancel",
+      subscriptionId: h.subscriptionId,
+    });
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      packageCode: "premium",
+      pendingPackageCode: null,
+    });
+    const history = await prisma.saasSubscriptionChange.findMany({
+      where: { subscriptionId: h.subscriptionId },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(history.map((c) => [c.kind, c.status])).toEqual([
+      ["plan_change", "cancelled"],
+      ["plan_change_cancel", "applied"],
+    ]);
+    // não há o que desfazer de novo
+    await expect(
+      change(h.userId, {
+        action: "plan_change_cancel",
+        subscriptionId: h.subscriptionId,
+      }),
+    ).rejects.toMatchObject({ code: "NO_CHANGE" });
+    const again = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "plus",
+    );
+    await expect(change(h.userId, again.body)).resolves.toMatchObject({
+      created: true,
+    });
+  });
+
+  it("repetir o pedido com a mesma chave não duplica; a mesma chave com outra cotação é conflito", async () => {
+    const h = await activeHolder("idem", "plus");
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    const key = nextKey("same");
+    const first = await change(h.userId, body, key);
+    const again = await change(h.userId, body, key);
+    expect(again).toMatchObject({ created: false, changeId: first.changeId });
+    expect(
+      await prisma.saasSubscriptionChange.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+    const later = new Date(NOW0.getTime() + 1000);
+    const other = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+      later,
+    );
+    await expect(
+      change(h.userId, other.body, key, later),
+    ).rejects.toMatchObject({
+      code: "IDEMPOTENCY_CONFLICT",
+    });
+    // mesmo plano que o vigente: nada a mudar
+    await expect(
+      changeQuoteFor(h.userId, h.subscriptionId, "plan_change", "plus"),
+    ).rejects.toMatchObject({ code: "NO_CHANGE" });
+  });
+
+  it("duas solicitações simultâneas geram um único agendamento", async () => {
+    const h = await activeHolder("corrida-plano", "plus");
+    const a = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    const b = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    const results = await Promise.allSettled([
+      change(h.userId, a.body, nextKey("pa")),
+      change(h.userId, b.body, nextKey("pb")),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(
+      (results.find((r) => r.status === "rejected") as PromiseRejectedResult)
+        .reason,
+    ).toMatchObject({
+      code: "CHANGE_ALREADY_SCHEDULED",
+    });
+    expect(
+      await prisma.saasSubscriptionChange.count({
+        where: {
+          subscriptionId: h.subscriptionId,
+          kind: "plan_change",
+          status: "scheduled",
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasSubscription.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(1);
+  });
+
+  it("depois que a cobrança do próximo período existe, a mudança fica travada", async () => {
+    const h = await activeHolder("travada", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await expect(
+      changeQuoteFor(
+        h.userId,
+        h.subscriptionId,
+        "plan_change",
+        "premium",
+        NOW_RENEW,
+      ),
+    ).rejects.toMatchObject({ code: "CHANGE_LOCKED" });
+    await expect(
+      changeQuoteFor(
+        h.userId,
+        h.subscriptionId,
+        "addon_add",
+        "extra_cases",
+        NOW_RENEW,
+      ),
+    ).rejects.toMatchObject({ code: "CHANGE_LOCKED" });
+    // pago o período, o seguinte volta a aceitar pedidos
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+      NOW_RENEW,
+    );
+    await expect(
+      change(h.userId, body, nextKey("ok"), NOW_RENEW),
+    ).resolves.toMatchObject({
+      created: true,
+      effectivePeriodStart: PERIOD_2_END,
+    });
+  });
+});
+
+describe("complementos (D26)", () => {
+  it("incompatível ou desconhecido é recusado; sem assinatura paga não há complemento", async () => {
+    const plus = await activeHolder("addon-compat", "plus");
+    await expect(
+      changeQuoteFor(
+        plus.userId,
+        plus.subscriptionId,
+        "addon_add",
+        "extra_module",
+      ),
+    ).rejects.toMatchObject({ code: "ADDON_INCOMPATIBLE" });
+    await expect(
+      changeQuoteFor(
+        plus.userId,
+        plus.subscriptionId,
+        "addon_add",
+        "nao_existe",
+      ),
+    ).rejects.toMatchObject({ code: "ADDON_UNKNOWN" });
+
+    // organização sem assinatura (apenas Free) e assinatura ainda pendente
+    const free = await holder("addon-free");
+    await expect(
+      changeQuoteFor(
+        free.userId,
+        "sub-que-nao-existe",
+        "addon_add",
+        "extra_cases",
+      ),
+    ).rejects.toMatchObject({ code: "SUBSCRIPTION_NOT_FOUND" });
+    const pending = await holder("addon-pendente");
+    const created = await sub(
+      pending.userId,
+      (await proposal(pending.userId, "plus")).body,
+    );
+    await expect(
+      changeQuoteFor(
+        pending.userId,
+        created.subscription.id,
+        "addon_add",
+        "extra_cases",
+      ),
+    ).rejects.toMatchObject({ code: "CHANGE_NOT_ALLOWED" });
+    // e o banco recusa por baixo do pano
+    await expect(
+      prisma.saasSubscriptionAddon.create({
+        data: {
+          subscriptionId: created.subscription.id,
+          organizationId: pending.organizationId,
+          productId,
+          offerVersionId: v1,
+          addonKey: "extra_cases",
+          effectiveFromPeriodStart: new Date("2032-02-10T03:00:00Z"),
+          changeId: "x",
+        },
+      }),
+    ).rejects.toThrow(/saas_addon_needs_paid_subscription/);
+  });
+
+  it("complemento não pago não dá direito; pago entra com a renovação e acompanha o período", async () => {
+    const h = await activeHolder("addon-ciclo", "plus");
+    const { body, quoted } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    expect(quoted.quote).toMatchObject({
+      lineAmountCents: 500,
+      nextRenewalCents: 1500,
+    });
+    await expect(change(h.userId, body)).resolves.toMatchObject({
+      created: true,
+    });
+
+    // agendado: sem direito e sem cobrança no período vigente
+    const row = await prisma.saasSubscriptionAddon.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    expect(row).toMatchObject({ addonKey: "extra_cases", status: "scheduled" });
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW0), "erp.processos")
+        ?.limits.openCases,
+    ).toBe(100);
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+
+    // cobrança do próximo período traz a linha; ainda sem pagamento, sem direito
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal.amountCents).toBe(1500);
+    expect(
+      (renewal.lines as { code: string; amountCents: number }[]).map((l) => [
+        l.code,
+        l.amountCents,
+      ]),
+    ).toEqual([
+      ["plus.monthly", 1000],
+      ["addon.extra_cases.monthly", 500],
+    ]);
+    await simulate(h.userId, h.subscriptionId, "rejected", NOW_RENEW);
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+          where: { id: row.id },
+        })
+      ).status,
+    ).toBe("scheduled");
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
+        ?.limits.openCases,
+    ).toBe(100);
+
+    // pago: o complemento vale e o limite soma
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    expect(
+      await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+        where: { id: row.id },
+      }),
+    ).toMatchObject({ status: "active" });
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
+        ?.limits.openCases,
+    ).toBe(150);
+    expect(
+      await prisma.saasSubscriptionChange.findUniqueOrThrow({
+        where: { id: row.changeId },
+      }),
+    ).toMatchObject({ status: "applied" });
+
+    // duplicar o mesmo complemento é recusado
+    await expect(
+      changeQuoteFor(
+        h.userId,
+        h.subscriptionId,
+        "addon_add",
+        "extra_cases",
+        NOW_RENEW,
+      ),
+    ).resolves.toBeDefined();
+    const dup = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+      NOW_RENEW,
+    );
+    await expect(
+      change(h.userId, dup.body, nextKey("dup"), NOW_RENEW),
+    ).rejects.toMatchObject({
+      code: "ADDON_ALREADY_CONTRACTED",
+    });
+
+    // remoção: segue valendo até o fim do período pago, sai da próxima cobrança
+    await change(
+      h.userId,
+      {
+        action: "addon_remove",
+        subscriptionId: h.subscriptionId,
+        addonKey: "extra_cases",
+      },
+      nextKey("rm"),
+      NOW_RENEW,
+    );
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+          where: { id: row.id },
+        })
+      ).status,
+    ).toBe("removal_scheduled");
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
+        ?.limits.openCases,
+    ).toBe(150);
+    await jobAt(h.subscriptionId, NOW_RENEW_2);
+    const third = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(third.amountCents).toBe(1000);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW_2);
+    const ended = await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(ended.status).toBe("ended");
+    expect(ended.endsAt).not.toBeNull();
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW_2),
+        "erp.processos",
+      )?.limits.openCases,
+    ).toBe(100);
+    // histórico preservado: contratação e remoção
+    const history = await prisma.saasSubscriptionChange.findMany({
+      where: { subscriptionId: h.subscriptionId, addonKey: "extra_cases" },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(history.map((c) => [c.kind, c.status])).toEqual([
+      ["addon_add", "applied"],
+      ["addon_remove", "applied"],
+    ]);
+  });
+
+  it("cancelar antes da cobrança desfaz o agendamento; duas contratações simultâneas geram uma", async () => {
+    const h = await activeHolder("addon-cancela", "plus");
+    const first = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, first.body);
+    await change(h.userId, {
+      action: "addon_remove",
+      subscriptionId: h.subscriptionId,
+      addonKey: "extra_cases",
+    });
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findFirstOrThrow({
+          where: { subscriptionId: h.subscriptionId },
+        })
+      ).status,
+    ).toBe("cancelled");
+    await expect(
+      change(h.userId, {
+        action: "addon_remove",
+        subscriptionId: h.subscriptionId,
+        addonKey: "extra_cases",
+      }),
+    ).rejects.toMatchObject({ code: "ADDON_NOT_CONTRACTED" });
+
+    const a = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    const b = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    const results = await Promise.allSettled([
+      change(h.userId, a.body, nextKey("aa")),
+      change(h.userId, b.body, nextKey("ab")),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(
+      (results.find((r) => r.status === "rejected") as PromiseRejectedResult)
+        .reason,
+    ).toMatchObject({
+      code: "ADDON_ALREADY_CONTRACTED",
+    });
+    expect(
+      await prisma.saasSubscriptionAddon.count({
+        where: {
+          subscriptionId: h.subscriptionId,
+          status: { in: ["scheduled", "active", "removal_scheduled"] },
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("mudar de plano com complemento incompatível exige remover antes", async () => {
+    const h = await activeHolder("addon-troca", "premium");
+    const addon = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_module",
+    );
+    await change(h.userId, addon.body);
+    await expect(
+      changeQuoteFor(h.userId, h.subscriptionId, "plan_change", "plus"),
+    ).rejects.toMatchObject({ code: "ADDON_INCOMPATIBLE" });
+    // a remoção do complemento ainda não pago libera a mudança
+    await change(h.userId, {
+      action: "addon_remove",
+      subscriptionId: h.subscriptionId,
+      addonKey: "extra_module",
+    });
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "plus",
+    );
+    await expect(change(h.userId, body)).resolves.toMatchObject({
+      created: true,
+    });
+    // e com a mudança agendada, o complemento só Premium já não se contrata
+    await expect(
+      changeQuoteFor(h.userId, h.subscriptionId, "addon_add", "extra_module"),
+    ).rejects.toMatchObject({ code: "ADDON_INCOMPATIBLE" });
+  });
+
+  it("falha na renovação: o complemento e o plano novo não chegam, e na leitura o complemento para", async () => {
+    const h = await activeHolder("addon-falha", "plus");
+    const addon = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, addon.body);
+    await renew(h.userId, h.subscriptionId, NOW_RENEW);
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
+        ?.limits.openCases,
+    ).toBe(150);
+
+    // próximo período sem pagamento: 11/03 atraso, 15/03 leitura
+    await jobAt(h.subscriptionId, NOW_RENEW_2);
+    const readOnlyAt = new Date("2032-03-15T12:00:00Z");
+    await jobAt(h.subscriptionId, readOnlyAt);
+    expect((await subRow(h.subscriptionId)).status).toBe("read_only");
+    const view = await rightsOf(h.organizationId, readOnlyAt);
+    // em leitura não há crescimento: o complemento (+50) para, o pacote fica
+    expect(moduleByKey(view, "erp.processos")?.limits.openCases).toBe(100);
+    // nada foi apagado
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findFirstOrThrow({
+          where: { subscriptionId: h.subscriptionId },
+        })
+      ).status,
+    ).toBe("active");
+    expect(
+      await prisma.saasSubscriptionChange.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+  });
+
+  it("assinatura encerrada fecha agendamentos e complementos sem apagar o histórico", async () => {
+    const h = await activeHolder("addon-fim", "plus");
+    const addon = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, addon.body);
+    const plan = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await change(h.userId, plan.body);
+    const charge = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "paid" },
+    });
+    await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: h.subscriptionId,
+        event: { type: "REFUND_CONFIRMED", chargeId: charge.id },
+        now: NOW0,
+        source: "admin",
+        dedupKey: nextKey("refund"),
+      }),
+    );
+    expect((await subRow(h.subscriptionId)).status).toBe("refunded");
+    const rows = await prisma.saasSubscriptionChange.findMany({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    expect(rows.every((c) => c.status === "cancelled")).toBe(true);
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findFirstOrThrow({
+          where: { subscriptionId: h.subscriptionId },
+        })
+      ).status,
+    ).toBe("cancelled");
+  });
+});
+
+describe("mudanças: segurança e isolamento", () => {
+  it("IDOR, preço adulterado, campos do navegador, 2FA e modo desligado", async () => {
+    const owner = await activeHolder("chg-dono", "plus");
+    const intruder = await activeHolder("chg-intruso", "plus");
+    const { body } = await commercialChange(
+      owner.userId,
+      owner.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+
+    // assinatura de outra organização some como inexistente (cotação e pedido)
+    await expect(
+      changeQuoteFor(
+        intruder.userId,
+        owner.subscriptionId,
+        "plan_change",
+        "premium",
+      ),
+    ).rejects.toMatchObject({ code: "SUBSCRIPTION_NOT_FOUND" });
+    await expect(change(intruder.userId, body)).rejects.toMatchObject({
+      code: "SUBSCRIPTION_NOT_FOUND",
+    });
+    await expect(
+      change(intruder.userId, {
+        action: "addon_remove",
+        subscriptionId: owner.subscriptionId,
+        addonKey: "extra_cases",
+      }),
+    ).rejects.toMatchObject({ code: "SUBSCRIPTION_NOT_FOUND" });
+    await expect(
+      change(intruder.userId, {
+        action: "plan_change_cancel",
+        subscriptionId: owner.subscriptionId,
+      }),
+    ).rejects.toMatchObject({ code: "SUBSCRIPTION_NOT_FOUND" });
+
+    // cotação de outra organização apresentada pelo titular, hash trocado e valor forjado
+    const theirs = await commercialChange(
+      intruder.userId,
+      intruder.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await expect(
+      change(owner.userId, { ...body, quote: theirs.body.quote }),
+    ).rejects.toMatchObject({ code: "QUOTE_MISMATCH" });
+    const forged = changeQuoteHash({
+      organizationId: owner.organizationId,
+      productId,
+      offerVersionId: v1,
+      subscriptionId: owner.subscriptionId,
+      action: "plan_change",
+      target: "premium",
+      fromPackage: "plus",
+      effectivePeriodStart: (
+        await subRow(owner.subscriptionId)
+      ).currentPeriodEnd!.toISOString(),
+      lineAmountCents: 1,
+      nextRenewalCents: 1,
+      currency: "BRL",
+      termsVersion: SUBSCRIPTION_TERMS_VERSION,
+      issuedAt: body.quote.issuedAt,
+      expiresAt: "",
+    });
+    await expect(
+      change(owner.userId, { ...body, quote: { ...body.quote, hash: forged } }),
+    ).rejects.toMatchObject({ code: "QUOTE_MISMATCH" });
+    await expect(
+      change(
+        owner.userId,
+        body,
+        nextKey("late"),
+        new Date(NOW0.getTime() + QUOTE_TTL_MS + 1000),
+      ),
+    ).rejects.toMatchObject({ code: "QUOTE_EXPIRED" });
+    await expect(
+      change(owner.userId, {
+        ...body,
+        consent: { accepted: true, termsVersion: "antigos" },
+      }),
+    ).rejects.toMatchObject({ code: "TERMS_NOT_ACCEPTED" });
+
+    // o navegador não manda preço, desconto, moeda nem organização
+    for (const extra of [
+      { amountCents: 1 },
+      { discountCents: 100 },
+      { currency: "BRL" },
+      { organizationId: intruder.organizationId },
+    ]) {
+      await expect(
+        change(owner.userId, { ...body, ...extra }),
+      ).rejects.toThrow();
+    }
+    await expect(
+      change(owner.userId, {
+        ...body,
+        consent: { accepted: false, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      requestChange(owner.userId, { body, idempotencyKey: "curta" }, ctx),
+    ).rejects.toThrow();
+
+    // sem 2FA não muda; com o modo desligado nada existe
+    const noTwoFactor = await holder("chg-sem-2fa", { twoFactor: false });
+    await expect(change(noTwoFactor.userId, body)).rejects.toMatchObject({
+      code: "TWO_FACTOR_REQUIRED",
+    });
+    await expect(
+      requestChange(
+        owner.userId,
+        { body, idempotencyKey: nextKey("off") },
+        { now: NOW0, mode: "off" },
+      ),
+    ).rejects.toMatchObject({ code: "BILLING_DISABLED" });
+    vi.stubEnv("NODE_ENV", "production");
+    await expect(
+      getChangeQuote(
+        owner.userId,
+        {
+          subscriptionId: owner.subscriptionId,
+          action: "plan_change",
+          target: "premium",
+        },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: "BILLING_DISABLED" });
+    vi.unstubAllEnvs();
+
+    // nada foi gravado em nome do titular nem tocou a agência
+    expect(
+      await prisma.saasSubscriptionChange.count({
+        where: { subscriptionId: owner.subscriptionId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.saasSubscription.findUniqueOrThrow({
+        where: { id: owner.subscriptionId },
+      }),
+    ).toMatchObject({ pendingPackageCode: null });
+    expect(await prisma.invoice.count()).toBe(invoicesBefore);
+    expect(await prisma.payment.count()).toBe(paymentsBefore);
+    expect(await prisma.tenant.count()).toBe(tenantsBefore);
+  });
+
+  it("o banco recusa por baixo do pano: linha sem contratação, preço, compatibilidade, apagar e reescrever", async () => {
+    const h = await activeHolder("chg-banco", "plus");
+    const s = await subRow(h.subscriptionId);
+    const next = new Date(
+      s.currentPeriodEnd!.getTime() + 30 * 24 * 60 * 60 * 1000,
+    );
+    const lines = (code: string, amount: number) => [
+      { code: "plus.monthly", description: "x", amountCents: 1000 },
+      { code, description: "x", amountCents: amount },
+    ];
+    const charge = (code: string, amount: number, extra = {}) =>
+      prisma.saasCharge.create({
+        data: {
+          subscriptionId: h.subscriptionId,
+          offerVersionId: v1,
+          organizationId: h.organizationId,
+          packageCode: "plus",
+          billingCycle: "monthly",
+          periodStart: s.currentPeriodEnd!,
+          periodEnd: next,
+          dueAt: s.currentPeriodEnd!,
+          amountCents: 1000 + amount,
+          lines: lines(code, amount),
+          ...extra,
+        },
+      });
+    // linha de complemento não contratado
+    await expect(charge("addon.extra_cases.monthly", 500)).rejects.toThrow(
+      /saas_charge_addon_not_contracted/,
+    );
+    const add = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, add.body);
+    await expect(charge("addon.extra_cases.monthly", 499)).rejects.toThrow(
+      /saas_charge_addon_price_mismatch/,
+    );
+    await expect(charge("addon.extra_cases.yearly", 500)).rejects.toThrow(
+      /saas_charge_addon_invalid/,
+    );
+    await expect(charge("addon.inexistente.monthly", 500)).rejects.toThrow(
+      /saas_charge_addon_invalid/,
+    );
+    // preço do pacote continua sendo o do snapshot, com ou sem complemento
+    await expect(
+      prisma.saasCharge.create({
+        data: {
+          subscriptionId: h.subscriptionId,
+          offerVersionId: v1,
+          organizationId: h.organizationId,
+          packageCode: "plus",
+          billingCycle: "monthly",
+          periodStart: s.currentPeriodEnd!,
+          periodEnd: next,
+          dueAt: s.currentPeriodEnd!,
+          amountCents: 1200,
+          lines: lines("addon.extra_cases.monthly", 500).map((l, i) =>
+            i === 0 ? { ...l, amountCents: 700 } : l,
+          ),
+        },
+      }),
+    ).rejects.toThrow(/saas_charge_price_mismatch/);
+
+    const row = await prisma.saasSubscriptionAddon.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    await expect(
+      prisma.saasSubscriptionAddon.update({
+        where: { id: row.id },
+        data: { status: "active", startedAt: NOW0 },
+      }),
+    ).rejects.toThrow(/saas_addon_unpaid/);
+    await expect(
+      prisma.saasSubscriptionAddon.update({
+        where: { id: row.id },
+        data: { addonKey: "outro" },
+      }),
+    ).rejects.toThrow(/saas_addon_frozen/);
+    await expect(
+      prisma.saasSubscriptionAddon.create({
+        data: {
+          subscriptionId: h.subscriptionId,
+          organizationId: h.organizationId,
+          productId,
+          offerVersionId: v1,
+          addonKey: "extra_cases",
+          effectiveFromPeriodStart: s.currentPeriodEnd!,
+          changeId: "y",
+        },
+      }),
+    ).rejects.toThrow(
+      /Unique constraint|saasSubscriptionAddon_live_key|duplicate/i,
+    );
+    await expect(
+      prisma.$executeRawUnsafe(
+        `DELETE FROM "SaasSubscriptionAddon" WHERE "id" = $1`,
+        row.id,
+      ),
+    ).rejects.toThrow(/saas_ledger_immutable/);
+    await expect(
+      prisma.$executeRawUnsafe(
+        `TRUNCATE TABLE "SaasSubscriptionChange" CASCADE`,
+      ),
+    ).rejects.toThrow(/saas_ledger_immutable/);
+    const ledger = await prisma.saasSubscriptionChange.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    await expect(
+      prisma.saasSubscriptionChange.update({
+        where: { id: ledger.id },
+        data: { addonKey: "outro" },
+      }),
+    ).rejects.toThrow(/saas_change_frozen/);
+    await prisma.saasSubscriptionChange.update({
+      where: { id: ledger.id },
+      data: { status: "cancelled", resolvedAt: NOW0 },
+    });
+    await expect(
+      prisma.saasSubscriptionChange.update({
+        where: { id: ledger.id },
+        data: { status: "scheduled", resolvedAt: null },
+      }),
+    ).rejects.toThrow(/saas_change_resolved_is_final/);
+    // pacote agendado igual ao vigente é recusado pela restrição
+    await expect(
+      prisma.saasSubscription.update({
+        where: { id: h.subscriptionId },
+        data: { pendingPackageCode: "plus" },
+      }),
+    ).rejects.toThrow(/pending_differs|check/i);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Correções da auditoria 015.5 (A1–A5): cada teste reproduz o achado
+// ---------------------------------------------------------------------------
+
+const counts = async (subscriptionId: string) => ({
+  changes: await prisma.saasSubscriptionChange.count({
+    where: { subscriptionId },
+  }),
+  events: await prisma.saasBillingEvent.count({ where: { subscriptionId } }),
+  addons: await prisma.saasSubscriptionAddon.count({
+    where: { subscriptionId },
+  }),
+});
+
+const customerEvent = (
+  subscriptionId: string,
+  type: "CANCEL_REQUESTED" | "CANCEL_REVOKED",
+  now: Date,
+) =>
+  prisma.$transaction((tx) =>
+    applySubscriptionEvent(tx, {
+      subscriptionId,
+      event: { type },
+      now,
+      source: "customer",
+      dedupKey: nextKey(`evt-${type}`),
+    }),
+  );
+
+describe("A1: plano agendado desfeito com complemento que só cabe no destino", () => {
+  it("é recusado sem escrita parcial e libera depois de remover o complemento", async () => {
+    const h = await activeHolder("a1", "plus");
+    const plan = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await change(h.userId, plan.body);
+    const addon = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_module",
+    );
+    await change(h.userId, addon.body);
+
+    const before = await counts(h.subscriptionId);
+    await expect(
+      change(h.userId, {
+        action: "plan_change_cancel",
+        subscriptionId: h.subscriptionId,
+      }),
+    ).rejects.toMatchObject({ code: "ADDON_INCOMPATIBLE" });
+    expect(await counts(h.subscriptionId)).toEqual(before);
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      pendingPackageCode: "premium",
+    });
+    expect(
+      (
+        await prisma.saasSubscriptionChange.findFirstOrThrow({
+          where: { subscriptionId: h.subscriptionId, kind: "plan_change" },
+        })
+      ).status,
+    ).toBe("scheduled");
+
+    await change(h.userId, {
+      action: "addon_remove",
+      subscriptionId: h.subscriptionId,
+      addonKey: "extra_module",
+    });
+    await expect(
+      change(h.userId, {
+        action: "plan_change_cancel",
+        subscriptionId: h.subscriptionId,
+      }),
+    ).resolves.toMatchObject({ created: true });
+    // e a renovação sai normal
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    expect(
+      (
+        await prisma.saasCharge.findFirstOrThrow({
+          where: { subscriptionId: h.subscriptionId, status: "open" },
+        })
+      ).amountCents,
+    ).toBe(1000);
+  });
+
+  it("renovação que não pode ser cobrada vira pendência auditável, uma por período, e não derruba o job", async () => {
+    const h = await activeHolder("a1-renova", "plus");
+    const plan = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await change(h.userId, plan.body);
+    const addon = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_module",
+    );
+    await change(h.userId, addon.body);
+    // estado incoerente forçado por SQL direto (o pacote agendado e o registro
+    // do agendamento somem juntos; o banco exige que andem juntos)
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        `UPDATE "SaasSubscriptionChange" SET "status" = 'cancelled', "resolvedAt" = now() WHERE "subscriptionId" = $1 AND "kind" = 'plan_change'`,
+        h.subscriptionId,
+      );
+      await tx.saasSubscription.update({
+        where: { id: h.subscriptionId },
+        data: { pendingPackageCode: null },
+      });
+    });
+
+    for (let round = 0; round < 2; round += 1) {
+      const result = await jobAt(h.subscriptionId, NOW_RENEW);
+      expect(result.failures).toEqual([]);
+      expect(result.renewalCharges).toBe(0);
+    }
+    const items = await prisma.saasReconciliationItem.findMany({
+      where: {
+        subscriptionId: h.subscriptionId,
+        kind: "renewal_charge_failed",
+      },
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      status: "open",
+      detail: { code: "ADDON_INCOMPATIBLE" },
+    });
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+  });
+});
+
+describe("A2: cancelar a assinatura com plano agendado", () => {
+  it("fecha o registro do agendamento, mantém o histórico coerente e não trava o índice", async () => {
+    const h = await activeHolder("a2", "plus");
+    const plan = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await change(h.userId, plan.body);
+
+    await customerEvent(h.subscriptionId, "CANCEL_REQUESTED", NOW0);
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      status: "cancel_at_period_end",
+      pendingPackageCode: null,
+    });
+    const closed = await prisma.saasSubscriptionChange.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, kind: "plan_change" },
+    });
+    expect(closed.status).toBe("cancelled");
+    expect(closed.resolvedAt).not.toBeNull();
+
+    await customerEvent(h.subscriptionId, "CANCEL_REVOKED", NOW0);
+    const status = await getStatus(h.userId, ctx);
+    expect(status.subscriptions[0].pendingChange).toBeNull();
+    expect(status.subscriptions[0].changes.map((c) => c.status)).toEqual([
+      "cancelled",
+    ]);
+
+    // o índice de um agendamento por assinatura está livre
+    const again = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await expect(
+      change(h.userId, again.body, nextKey("again")),
+    ).resolves.toMatchObject({ created: true });
+  });
+});
+
+describe("A3: período vencido ainda não processado pelo job", () => {
+  it("recusa na cotação e na execução; nada é gravado", async () => {
+    const h = await activeHolder("a3", "plus");
+    const late = new Date("2032-02-12T12:00:00.000Z");
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
+
+    for (const [action, target] of [
+      ["plan_change", "premium"],
+      ["addon_add", "extra_cases"],
+    ] as const) {
+      await expect(
+        getChangeQuote(
+          h.userId,
+          { subscriptionId: h.subscriptionId, action, target },
+          { ...ctx, now: late },
+        ),
+      ).rejects.toMatchObject({ code: "CHANGE_NOT_ALLOWED" });
+    }
+    const hash = "a".repeat(64);
+    const base = {
+      subscriptionId: h.subscriptionId,
+      organizationId: h.organizationId,
+      actorUserId: h.userId,
+      requestKey: nextKey("late"),
+      now: late,
+    };
+    for (const run of [
+      (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
+        schedulePlanChange(tx, {
+          ...base,
+          toPackage: "premium",
+          consentQuoteHash: hash,
+        }),
+      (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
+        scheduleAddon(tx, {
+          ...base,
+          addonKey: "extra_cases",
+          consentQuoteHash: hash,
+        }),
+      (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
+        scheduleAddonRemoval(tx, { ...base, addonKey: "extra_cases" }),
+      (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) =>
+        cancelPlanChange(tx, base),
+    ]) {
+      await expect(prisma.$transaction(run)).rejects.toMatchObject({
+        code: "CHANGE_NOT_ALLOWED",
+      });
+    }
+    expect(await counts(h.subscriptionId)).toMatchObject({
+      changes: 0,
+      addons: 0,
+    });
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      pendingPackageCode: null,
+    });
+  });
+});
+
+describe("A4: idempotência persistida antes da cotação", () => {
+  it("repetir pedido já aplicado, com cotação vencida e período renovado, devolve o original sem escrever", async () => {
+    const h = await activeHolder("a4", "plus");
+    const { body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    const key = nextKey("a4");
+    const first = await change(h.userId, body, key);
+    await renew(h.userId, h.subscriptionId, NOW_RENEW);
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      packageCode: "premium",
+    });
+    const before = await counts(h.subscriptionId);
+
+    for (const at of [
+      NOW0,
+      NOW_RENEW,
+      new Date(NOW0.getTime() + 3 * QUOTE_TTL_MS),
+    ]) {
+      await expect(change(h.userId, body, key, at)).resolves.toMatchObject({
+        created: false,
+        changeId: first.changeId,
+        effectivePeriodStart: expect.any(String),
+      });
+    }
+    expect(await counts(h.subscriptionId)).toEqual(before);
+
+    // mesma chave com outra cotação (hash) é conflito, mesmo depois de aplicado
+    const forged = { ...body, quote: { ...body.quote, hash: "b".repeat(64) } };
+    await expect(change(h.userId, forged, key)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_CONFLICT",
+    });
+    // e outra organização com a mesma chave nunca enxerga o resultado
+    const intruder = await activeHolder("a4-intruso", "plus");
+    await expect(
+      change(
+        intruder.userId,
+        { ...body, subscriptionId: intruder.subscriptionId },
+        key,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("cancelar complemento ainda agendado fica registrado com a chave e o replay devolve o mesmo resultado", async () => {
+    const h = await activeHolder("a4-addon", "plus");
+    const add = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, add.body);
+    const removal = {
+      action: "addon_remove" as const,
+      subscriptionId: h.subscriptionId,
+      addonKey: "extra_cases",
+    };
+    const key = nextKey("a4rm");
+    const first = await change(h.userId, removal, key);
+    expect(first.created).toBe(true);
+    const before = await counts(h.subscriptionId);
+    await expect(change(h.userId, removal, key)).resolves.toMatchObject({
+      created: false,
+      changeId: first.changeId,
+    });
+    expect(await counts(h.subscriptionId)).toEqual(before);
+
+    const history = await prisma.saasSubscriptionChange.findMany({
+      where: { subscriptionId: h.subscriptionId },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(history.map((c) => [c.kind, c.status])).toEqual([
+      ["addon_add", "cancelled"],
+      ["addon_remove", "applied"],
+    ]);
+    expect(history[1].requestedByUserId).toBe(h.userId);
+    // chave diferente, sem complemento vivo: não há o que remover
+    await expect(
+      change(h.userId, removal, nextKey("a4rm2")),
+    ).rejects.toMatchObject({ code: "ADDON_NOT_CONTRACTED" });
+  });
+});
+
+describe("A5: complemento ativo sem linha na cobrança paga", () => {
+  async function withActiveAddon(suffix: string) {
+    const h = await activeHolder(suffix, "plus");
+    const add = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, add.body);
+    await renew(h.userId, h.subscriptionId, NOW_RENEW);
+    const row = await prisma.saasSubscriptionAddon.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    expect(row.status).toBe("active");
+    expect(
+      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
+        ?.limits.openCases,
+    ).toBe(150);
+    const s = await subRow(h.subscriptionId);
+    // cobrança do período 3 criada à mão, sem a linha do complemento
+    const third = await prisma.saasCharge.create({
+      data: {
+        subscriptionId: h.subscriptionId,
+        offerVersionId: v1,
+        organizationId: h.organizationId,
+        packageCode: "plus",
+        billingCycle: "monthly",
+        periodStart: s.currentPeriodEnd!,
+        periodEnd: new Date(s.currentPeriodEnd!.getTime() + 30 * DAY),
+        dueAt: s.currentPeriodEnd!,
+        amountCents: 1000,
+        lines: [{ code: "plus.monthly", description: "x", amountCents: 1000 }],
+      },
+    });
+    await approvePayment(prisma, third.id);
+    return { h, row, third };
+  }
+
+  it("a aplicação encerra o complemento com trilha e pendência, sem conceder direito indevido", async () => {
+    const { h, row, third } = await withActiveAddon("a5-app");
+    const result = await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: h.subscriptionId,
+        event: {
+          type: "PAYMENT_CONFIRMED",
+          chargeId: third.id,
+          confirmedAmountCents: 1000,
+          confirmedCurrency: "BRL",
+        },
+        now: NOW_RENEW_2,
+        source: "admin",
+        dedupKey: nextKey("a5pay"),
+      }),
+    );
+    expect(result.outcome).toBe("applied");
+    const ended = await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(ended.status).toBe("ended");
+    expect(ended.endsAt).toEqual(third.periodStart);
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW_2),
+        "erp.processos",
+      )?.limits.openCases,
+    ).toBe(100);
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: {
+          subscriptionId: h.subscriptionId,
+          kind: "addon_not_covered",
+          chargeId: third.id,
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: {
+          subscriptionId: h.subscriptionId,
+          type: "addon_ended_uncovered",
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("o banco recusa pagar a cobrança com complemento ativo descoberto (SQL direto)", async () => {
+    const { h, row, third } = await withActiveAddon("a5-sql");
+    await expect(
+      prisma.saasCharge.update({
+        where: { id: third.id },
+        data: { status: "paid", paidAt: NOW_RENEW_2 },
+      }),
+    ).rejects.toThrow(/saas_charge_addon_coverage/);
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: third.id } }))
+        .status,
+    ).toBe("open");
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+          where: { id: row.id },
+        })
+      ).status,
+    ).toBe("active");
+    void h;
+  });
+});
+
+describe("concorrência: renovação x mudança x estorno, em ordens forçadas", () => {
+  const linesOf = async (subscriptionId: string) =>
+    (
+      await prisma.saasCharge.findMany({
+        where: { subscriptionId, status: "open" },
+      })
+    ).flatMap((c) => (c.lines as { code: string }[]).map((l) => l.code));
+
+  it("mudança antes da renovação entra na cobrança; depois dela fica travada", async () => {
+    const early = await activeHolder("conc-antes", "plus");
+    const a = await commercialChange(
+      early.userId,
+      early.subscriptionId,
+      "addon_add",
+      "extra_cases",
+      NOW_RENEW,
+    );
+    await change(early.userId, a.body, nextKey("c1"), NOW_RENEW);
+    // a cotação do plano já reflete o complemento contratado (total previsto)
+    const p = await commercialChange(
+      early.userId,
+      early.subscriptionId,
+      "plan_change",
+      "premium",
+      NOW_RENEW,
+    );
+    expect(p.quoted.quote.nextRenewalCents).toBe(3500);
+    await change(early.userId, p.body, nextKey("c2"), NOW_RENEW);
+    await jobAt(early.subscriptionId, NOW_RENEW);
+    expect(await linesOf(early.subscriptionId)).toEqual([
+      "premium.monthly",
+      "addon.extra_cases.monthly",
+    ]);
+
+    const late = await activeHolder("conc-depois", "plus");
+    const a2 = await commercialChange(
+      late.userId,
+      late.subscriptionId,
+      "addon_add",
+      "extra_cases",
+      NOW_RENEW,
+    );
+    const p2 = await commercialChange(
+      late.userId,
+      late.subscriptionId,
+      "plan_change",
+      "premium",
+      NOW_RENEW,
+    );
+    await jobAt(late.subscriptionId, NOW_RENEW);
+    await expect(
+      change(late.userId, a2.body, nextKey("c3"), NOW_RENEW),
+    ).rejects.toMatchObject({ code: "CHANGE_LOCKED" });
+    await expect(
+      change(late.userId, p2.body, nextKey("c4"), NOW_RENEW),
+    ).rejects.toMatchObject({ code: "CHANGE_LOCKED" });
+    expect(await linesOf(late.subscriptionId)).toEqual(["plus.monthly"]);
+    expect(await counts(late.subscriptionId)).toMatchObject({
+      changes: 0,
+      addons: 0,
+    });
+  });
+
+  it("job e mudanças em paralelo terminam coerentes, nas duas ordens possíveis", async () => {
+    const outcomes = new Set<string>();
+    for (let round = 0; round < 6; round += 1) {
+      const h = await activeHolder(`conc-par-${round}`, "plus");
+      const a = await commercialChange(
+        h.userId,
+        h.subscriptionId,
+        "addon_add",
+        "extra_cases",
+        NOW_RENEW,
+      );
+      const p = await commercialChange(
+        h.userId,
+        h.subscriptionId,
+        "plan_change",
+        "premium",
+        NOW_RENEW,
+      );
+      // alterna quem larga primeiro
+      const jobFirst = round % 2 === 0;
+      const run = [
+        () => jobAt(h.subscriptionId, NOW_RENEW),
+        () => change(h.userId, a.body, nextKey("pa"), NOW_RENEW),
+        () => change(h.userId, p.body, nextKey("pp"), NOW_RENEW),
+      ];
+      if (!jobFirst) run.reverse();
+      const results = await Promise.allSettled(run.map((fn) => fn()));
+      for (const r of results) {
+        if (r.status === "rejected") {
+          expect(["CHANGE_LOCKED", "CHANGE_ALREADY_SCHEDULED"]).toContain(
+            (r.reason as { code?: string }).code,
+          );
+        }
+      }
+      const sub = await subRow(h.subscriptionId);
+      const lines = await linesOf(h.subscriptionId);
+      const addonLive = await prisma.saasSubscriptionAddon.count({
+        where: {
+          subscriptionId: h.subscriptionId,
+          status: { in: ["scheduled", "active"] },
+        },
+      });
+      const charge = await prisma.saasCharge.findFirstOrThrow({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      });
+      // a cobrança bate com o que está contratado e com o pacote efetivo
+      expect(lines.some((c) => c.startsWith("addon."))).toBe(addonLive > 0);
+      expect(charge.packageCode).toBe(
+        sub.pendingPackageCode ?? sub.packageCode,
+      );
+      expect(charge.amountCents).toBe(
+        (charge.packageCode === "premium" ? 3000 : 1000) +
+          (addonLive > 0 ? 500 : 0),
+      );
+      outcomes.add(`${lines.length}:${sub.pendingPackageCode ?? "-"}`);
+    }
+    expect(outcomes.size).toBeGreaterThan(0);
+  });
+
+  it("estorno da cobrança vigente e mudança em paralelo não deixam agendamento solto", async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const h = await activeHolder(`conc-estorno-${round}`, "plus");
+      const p = await commercialChange(
+        h.userId,
+        h.subscriptionId,
+        "plan_change",
+        "premium",
+      );
+      const charge = await prisma.saasCharge.findFirstOrThrow({
+        where: { subscriptionId: h.subscriptionId, status: "paid" },
+      });
+      const refund = () =>
+        prisma.$transaction((tx) =>
+          applySubscriptionEvent(tx, {
+            subscriptionId: h.subscriptionId,
+            event: { type: "REFUND_CONFIRMED", chargeId: charge.id },
+            now: NOW0,
+            source: "admin",
+            dedupKey: nextKey("refund"),
+          }),
+        );
+      const run = [refund, () => change(h.userId, p.body, nextKey("rp"))];
+      if (round % 2 === 1) run.reverse();
+      const results = await Promise.allSettled(run.map((fn) => fn()));
+      for (const r of results) {
+        if (r.status === "rejected") {
+          expect(["CHANGE_NOT_ALLOWED", "SUBSCRIPTION_NOT_FOUND"]).toContain(
+            (r.reason as { code?: string }).code,
+          );
+        }
+      }
+      expect((await subRow(h.subscriptionId)).status).toBe("refunded");
+      expect(
+        await prisma.saasSubscriptionChange.count({
+          where: { subscriptionId: h.subscriptionId, status: "scheduled" },
+        }),
+      ).toBe(0);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature-015.6.1: versão na cobrança, histórico entre versões e reforço A6
+// ---------------------------------------------------------------------------
+
+/** Simula o estado de uma troca futura de versão (só em banco de teste). */
+async function moveBindingTo(organizationId: string, versionId: string) {
+  await prisma.$transaction(async (tx) => {
+    await disableTriggersForTest(tx);
+    await tx.saasOrganizationProduct.updateMany({
+      where: { organizationId, productId },
+      data: { offerVersionId: versionId },
+    });
+    await tx.saasPromotionGrant.updateMany({
+      where: { organizationId, productId },
+      data: { offerVersionId: versionId },
+    });
+  });
+}
+
+describe("cobrança registra a versão que deu o preço", () => {
+  it("toda cobrança leva a versão da assinatura, congelada, também na renovação", async () => {
+    const h = await activeHolder("ver-cobranca", "plus");
+    await renew(h.userId, h.subscriptionId, NOW_RENEW);
+    const charges = await prisma.saasCharge.findMany({
+      where: { subscriptionId: h.subscriptionId },
+    });
+    expect(charges).toHaveLength(2);
+    expect(charges.every((c) => c.offerVersionId === v1)).toBe(true);
+
+    const s = await subRow(h.subscriptionId);
+    const next = new Date(s.currentPeriodEnd!.getTime() + 30 * DAY);
+    const data = {
+      subscriptionId: h.subscriptionId,
+      organizationId: h.organizationId,
+      packageCode: "plus" as const,
+      billingCycle: "monthly" as const,
+      periodStart: s.currentPeriodEnd!,
+      periodEnd: next,
+      dueAt: s.currentPeriodEnd!,
+      amountCents: 1000,
+      lines: [{ code: "plus.monthly", description: "x", amountCents: 1000 }],
+    };
+    // versão diferente da assinatura (ainda não há troca): recusada, mesmo existindo
+    await expect(
+      prisma.saasCharge.create({ data: { ...data, offerVersionId: v2 } }),
+    ).rejects.toThrow(/saas_charge_version_mismatch/);
+    await expect(
+      prisma.saasCharge.create({
+        data: { ...data, offerVersionId: "versao-inexistente" },
+      }),
+    ).rejects.toThrow(/saas_charge_version_mismatch|foreign key|P2003/i);
+    // a versão de uma cobrança não muda depois
+    await expect(
+      prisma.saasCharge.update({
+        where: { id: charges[0].id },
+        data: { offerVersionId: v2 },
+      }),
+    ).rejects.toThrow(/saas_charge_frozen/);
+    // com a versão certa e o preço dela, passa
+    await expect(
+      prisma.saasCharge.create({ data: { ...data, offerVersionId: v1 } }),
+    ).resolves.toMatchObject({ offerVersionId: v1 });
+  });
+});
+
+describe("histórico por organização e produto, direito só da versão vinculada", () => {
+  it("promoção não reabre e o D2 continua depois que o vínculo muda de versão", async () => {
+    const paid = await activeHolder("ver-historico", "premium");
+    const control = await holder("ver-controle");
+    const charge = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: paid.subscriptionId, status: "paid" },
+    });
+    await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: paid.subscriptionId,
+        event: { type: "REFUND_CONFIRMED", chargeId: charge.id },
+        now: NOW0,
+        source: "admin",
+        dedupKey: nextKey("hist-refund"),
+      }),
+    );
+    expect((await subRow(paid.subscriptionId)).status).toBe("refunded");
+    const at = new Date(NOW0.getTime() + DAY);
+
+    // antes da troca: promoção encerrada pelo pagamento anterior
+    const before = await rightsOf(paid.organizationId, at);
+    expect(before.promotionApplies).toBe(false);
+
+    await moveBindingTo(paid.organizationId, v2);
+    await moveBindingTo(control.organizationId, v2);
+
+    const after = await rightsOf(paid.organizationId, at);
+    // D25: o pagamento da versão anterior continua valendo
+    expect(after.promotionApplies).toBe(false);
+    expect(after.paidPackageApplies).toBe(false);
+    // D2: o que só o Premium tinha segue em leitura e exportação
+    expect(moduleByKey(after, "erp.premium_only")?.access).toBe("read_export");
+    // controle: quem nunca pagou continua com a promoção, na nova versão
+    expect((await rightsOf(control.organizationId, at)).promotionApplies).toBe(
+      true,
+    );
+  });
+
+  it("assinatura viva de outra versão não concede direito: falha fechada", async () => {
+    const h = await activeHolder("ver-viva", "premium");
+    expect((await rightsOf(h.organizationId, NOW0)).paidPackageApplies).toBe(
+      true,
+    );
+    await moveBindingTo(h.organizationId, v2);
+    await expect(rightsOf(h.organizationId, NOW0)).rejects.toMatchObject({
+      code: "SCOPE_MISMATCH",
+    });
+  });
+
+  it("sem troca de versão nada muda: assinatura, complemento e promoção iguais", async () => {
+    const h = await activeHolder("ver-regressao", "plus");
+    const add = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, add.body);
+    await renew(h.userId, h.subscriptionId, NOW_RENEW);
+    const rights = await rightsOf(h.organizationId, NOW_RENEW);
+    expect(rights.paidPackageApplies).toBe(true);
+    expect(rights.promotionApplies).toBe(false);
+    expect(moduleByKey(rights, "erp.processos")?.limits.openCases).toBe(150);
+    expect(rights.generatesInvoice).toBe(false);
+  });
+});
+
+describe("A6: pacote agendado e registro de mudança andam juntos", () => {
+  it("pacote pendente sem registro agendado, e registro sem pacote pendente, são recusados no commit", async () => {
+    const h = await activeHolder("a6", "plus");
+    await expect(
+      prisma.saasSubscription.update({
+        where: { id: h.subscriptionId },
+        data: { pendingPackageCode: "premium" },
+      }),
+    ).rejects.toThrow(/saas_pending_without_change/);
+
+    const plan = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "plan_change",
+      "premium",
+    );
+    await change(h.userId, plan.body);
+    // zerar o pendente deixando o registro aberto
+    await expect(
+      prisma.saasSubscription.update({
+        where: { id: h.subscriptionId },
+        data: { pendingPackageCode: null },
+      }),
+    ).rejects.toThrow(/saas_change_without_pending/);
+    // registro agendado de plano sem pendente (outra assinatura sem agendamento)
+    const other = await activeHolder("a6-sem-pendente", "plus");
+    const s = await subRow(other.subscriptionId);
+    await expect(
+      prisma.saasSubscriptionChange.create({
+        data: {
+          subscriptionId: other.subscriptionId,
+          organizationId: other.organizationId,
+          offerVersionId: v1,
+          kind: "plan_change",
+          fromPackage: "plus",
+          toPackage: "premium",
+          requestedByUserId: other.userId,
+          requestedAt: NOW0,
+          effectivePeriodStart: s.currentPeriodEnd!,
+          consentQuoteHash: "a".repeat(64),
+          idempotencyKey: nextKey("a6-sql"),
+        },
+      }),
+    ).rejects.toThrow(/saas_change_without_pending/);
+    // o estado legítimo segue de pé
+    expect(await subRow(h.subscriptionId)).toMatchObject({
+      pendingPackageCode: "premium",
+    });
+  });
+
+  it("complemento só aponta para registro de mudança que existe", async () => {
+    const h = await activeHolder("a6-fk", "plus");
+    const s = await subRow(h.subscriptionId);
+    await expect(
+      prisma.saasSubscriptionAddon.create({
+        data: {
+          subscriptionId: h.subscriptionId,
+          organizationId: h.organizationId,
+          productId,
+          offerVersionId: v1,
+          addonKey: "extra_cases",
+          effectiveFromPeriodStart: s.currentPeriodEnd!,
+          changeId: "registro-que-nao-existe",
+        },
+      }),
+    ).rejects.toThrow(/foreign key|P2003|changeId/i);
+  });
+
+  it("fluxos legítimos em paralelo (agendar, desfazer, cancelar a assinatura) não travam nem se contradizem", async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const h = await activeHolder(`a6-par-${round}`, "plus");
+      const plan = await commercialChange(
+        h.userId,
+        h.subscriptionId,
+        "plan_change",
+        "premium",
+      );
+      const results = await Promise.allSettled([
+        change(h.userId, plan.body, nextKey("par-a")),
+        customerEvent(h.subscriptionId, "CANCEL_REQUESTED", NOW0),
+        change(
+          h.userId,
+          { action: "plan_change_cancel", subscriptionId: h.subscriptionId },
+          nextKey("par-b"),
+        ),
+      ]);
+      for (const r of results) {
+        if (r.status === "rejected") {
+          const code = (r.reason as { code?: string }).code;
+          expect([
+            "NO_CHANGE",
+            "CHANGE_NOT_ALLOWED",
+            "CHANGE_ALREADY_SCHEDULED",
+          ]).toContain(code);
+        }
+      }
+      const sub = await subRow(h.subscriptionId);
+      const scheduled = await prisma.saasSubscriptionChange.count({
+        where: {
+          subscriptionId: h.subscriptionId,
+          kind: "plan_change",
+          status: "scheduled",
+        },
+      });
+      expect(scheduled).toBe(sub.pendingPackageCode ? 1 : 0);
+    }
   });
 });

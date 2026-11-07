@@ -50,3 +50,66 @@ export const simulateRequestSchema = z
   .strict();
 
 export type SimulateRequest = z.infer<typeof simulateRequestSchema>;
+
+const subscriptionIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/);
+const addonKeySchema = z.string().regex(/^[a-z][a-z0-9_]{1,59}$/);
+const quoteProofSchema = z
+  .object({ hash, issuedAt: z.string().datetime({ offset: true }) })
+  .strict();
+const consentSchema = z
+  .object({
+    accepted: z.literal(true),
+    termsVersion: z.string().min(1).max(60),
+  })
+  .strict();
+
+/**
+ * Pedido de mudança de plano ou de complemento (D21, D26). Nunca carrega valor,
+ * moeda, desconto nem organização: a cotação é refeita no servidor. Remover e
+ * desfazer não mudam preço e não levam cotação.
+ */
+export const changeRequestSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("plan_change"),
+      subscriptionId: subscriptionIdSchema,
+      toPackage: z.enum(PRICED_PACKAGE_CODES),
+      quote: quoteProofSchema,
+      consent: consentSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("plan_change_cancel"),
+      subscriptionId: subscriptionIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("addon_add"),
+      subscriptionId: subscriptionIdSchema,
+      addonKey: addonKeySchema,
+      quote: quoteProofSchema,
+      consent: consentSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("addon_remove"),
+      subscriptionId: subscriptionIdSchema,
+      addonKey: addonKeySchema,
+    })
+    .strict(),
+]);
+
+export type ChangeRequest = z.infer<typeof changeRequestSchema>;
+
+export const changeQuoteQuerySchema = z
+  .object({
+    subscriptionId: subscriptionIdSchema,
+    action: z.enum(["plan_change", "addon_add"]),
+    target: addonKeySchema,
+  })
+  .strict();
+
+export type ChangeQuoteQuery = z.infer<typeof changeQuoteQuerySchema>;

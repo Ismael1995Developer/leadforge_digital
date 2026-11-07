@@ -11,8 +11,9 @@
  *   caminho encerra a promoção;
  * - estados terminais (`ended`, `refunded`, `abandoned`) nunca reabrem;
  * - estorno é só um evento: a janela e o valor (D4) são decisão de quem chama;
- * - upgrade é sempre recusado (D21 pendente); downgrade só premium para plus
- *   e só no fim do período, sem crédito.
+ * - D21: mudança de plano (upgrade ou downgrade entre Plus e Premium) é só
+ *   agendada e vale no próximo período, sem proporcionalidade; os direitos do
+ *   destino só chegam com a cobrança do destino paga.
  */
 
 import { addCivilDays, commercialDate, commercialMidnight } from "./calendar";
@@ -90,13 +91,12 @@ export type SubscriptionEvent =
   | { type: "CANCEL_REQUESTED" }
   | { type: "CANCEL_REVOKED" }
   | { type: "PERIOD_END_REACHED" }
-  | { type: "DOWNGRADE_SCHEDULED"; to: SaasPricedPackageCode }
-  | { type: "DOWNGRADE_CLEARED" }
+  | { type: "PLAN_CHANGE_SCHEDULED"; to: SaasPricedPackageCode }
+  | { type: "PLAN_CHANGE_CLEARED" }
   | { type: "REFUND_CONFIRMED" }
   | { type: "CHARGEBACK" }
   | { type: "ADMIN_SUSPEND" }
-  | { type: "ADMIN_REINSTATE" }
-  | { type: "UPGRADE_REQUESTED" };
+  | { type: "ADMIN_REINSTATE" };
 
 export type SubscriptionEventType = SubscriptionEvent["type"];
 
@@ -121,10 +121,9 @@ export type RejectReason =
   | "already_suspended"
   | "suspension_requires_review"
   | "manual_review_required"
-  | "not_a_downgrade"
+  | "not_a_change"
   | "already_scheduled"
-  | "nothing_scheduled"
-  | "upgrade_not_available_d21";
+  | "nothing_scheduled";
 
 export type TransitionResult =
   | {
@@ -160,7 +159,6 @@ export function renewalWindowStart(
 }
 
 const REFUNDABLE: readonly SubscriptionStatus[] = PAID_STATUSES;
-const TIER: Record<SaasPricedPackageCode, number> = { plus: 1, premium: 2 };
 
 export function transition(
   state: SubscriptionState,
@@ -312,21 +310,18 @@ export function transition(
           ])
         : rejected("not_due_yet");
 
-    case "DOWNGRADE_SCHEDULED": {
+    case "PLAN_CHANGE_SCHEDULED": {
       if (state.status !== "active") return rejected("invalid_transition");
-      if (TIER[event.to] > TIER[state.packageCode]) {
-        return rejected("upgrade_not_available_d21");
-      }
-      if (TIER[event.to] === TIER[state.packageCode]) {
-        return rejected("not_a_downgrade");
-      }
+      if (event.to === state.packageCode) return rejected("not_a_change");
       if (state.pendingPackageCode === event.to) {
         return rejected("already_scheduled");
       }
+      // Vale para a cobrança do próximo período; um agendamento diferente
+      // substitui o anterior (o histórico fica no registro da mudança).
       return applied(state, { pendingPackageCode: event.to });
     }
 
-    case "DOWNGRADE_CLEARED":
+    case "PLAN_CHANGE_CLEARED":
       return state.pendingPackageCode === null
         ? rejected("nothing_scheduled")
         : applied(state, { pendingPackageCode: null });
@@ -382,9 +377,6 @@ export function transition(
         state.suspensionReason !== "delinquency"
         ? applied(state, { status: "active", suspensionReason: null })
         : rejected("invalid_transition");
-
-    case "UPGRADE_REQUESTED":
-      return rejected("upgrade_not_available_d21");
   }
 }
 

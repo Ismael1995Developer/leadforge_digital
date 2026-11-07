@@ -1,0 +1,380 @@
+/**
+ * APIs do titular para mudar de plano e de complementos (Feature-015.5), em
+ * modo SIMULADO. Reutiliza os guardas da 015.4: titular com e-mail verificado
+ * e 2FA (`resolveHolder`), modo simulado fora de produção, limite por usuário,
+ * idempotência por operação e cotação com hash refeita no servidor.
+ *
+ * A organização vem do titular autenticado. A assinatura citada precisa ser
+ * dela; a de outra organização responde como inexistente. Preço, desconto,
+ * moeda e organização enviados pelo navegador são recusados.
+ */
+
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { PrismaClient } from "@prisma/client";
+import { prisma } from "@backend/lib/prisma";
+import { consumeSharedRateLimit } from "../rate-limit-store";
+import { parseOfferSnapshot } from "../saas-catalog/publication";
+import {
+  cancelPlanChange,
+  findRecordedChange,
+  scheduleAddon,
+  scheduleAddonRemoval,
+  schedulePlanChange,
+} from "./changes";
+import { HolderError, resolveHolder } from "./holder";
+import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
+import { priceAddonLine, priceCharge, priceChargeWithAddons } from "./pricing";
+import { QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
+import { SaasBillingError, type SaasPricedPackageCode } from "./types";
+import {
+  changeQuoteQuerySchema,
+  changeRequestSchema,
+  idempotencyKeySchema,
+} from "./validation";
+
+interface Context {
+  now: Date;
+  mode?: SaasBillingMode;
+}
+
+const CLOCK_SKEW_MS = 60 * 1000;
+
+function assertEnabled(mode: SaasBillingMode | undefined): void {
+  if (effectiveSaasBillingMode(mode) !== "simulated") {
+    throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  }
+}
+
+async function limit(key: string, max: number): Promise<void> {
+  const result = await consumeSharedRateLimit(key, max, 60_000);
+  if (!result.ok) {
+    throw new HolderError(
+      "RATE_LIMITED",
+      "Muitas tentativas. Tente novamente mais tarde.",
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cotação da mudança
+// ---------------------------------------------------------------------------
+
+export interface ChangeQuote {
+  organizationId: string;
+  productId: string;
+  offerVersionId: string;
+  subscriptionId: string;
+  action: "plan_change" | "addon_add";
+  target: string;
+  fromPackage: SaasPricedPackageCode;
+  /** Primeiro dia do período em que a mudança passa a valer. */
+  effectivePeriodStart: string;
+  /** Preço do destino (pacote ou complemento) no ciclo da assinatura. */
+  lineAmountCents: number;
+  /** Total previsto da próxima cobrança, já com a mudança. */
+  nextRenewalCents: number;
+  currency: "BRL";
+  termsVersion: string;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export function changeQuoteHash(quote: ChangeQuote): string {
+  const canonical = JSON.stringify([
+    quote.organizationId,
+    quote.productId,
+    quote.offerVersionId,
+    quote.subscriptionId,
+    quote.action,
+    quote.target,
+    quote.fromPackage,
+    quote.effectivePeriodStart,
+    quote.lineAmountCents,
+    quote.nextRenewalCents,
+    quote.currency,
+    quote.termsVersion,
+    quote.issuedAt,
+  ]);
+  return createHash("sha256")
+    .update(`saas-change-quote:v1:${canonical}`)
+    .digest("hex");
+}
+
+async function buildChangeQuote(
+  db: Pick<
+    PrismaClient,
+    "saasSubscription" | "saasSubscriptionAddon" | "saasCharge"
+  >,
+  organizationId: string,
+  query: {
+    subscriptionId: string;
+    action: ChangeQuote["action"];
+    target: string;
+  },
+  issuedAt: Date,
+): Promise<{ quote: ChangeQuote; hash: string }> {
+  const sub = await db.saasSubscription.findFirst({
+    where: { id: query.subscriptionId, organizationId },
+    include: { offerVersion: true },
+  });
+  if (!sub) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  if (sub.status !== "active" || !sub.currentPeriodEnd) {
+    throw new SaasBillingError(
+      "CHANGE_NOT_ALLOWED",
+      "só uma assinatura ativa e paga pode mudar de plano ou de complemento",
+    );
+  }
+  if (issuedAt.getTime() >= sub.currentPeriodEnd.getTime()) {
+    throw new SaasBillingError(
+      "CHANGE_NOT_ALLOWED",
+      "o período pago terminou; regularize o pagamento antes de mudar",
+    );
+  }
+  if (
+    (await db.saasCharge.count({
+      where: { subscriptionId: sub.id, status: "open" },
+    })) > 0
+  ) {
+    throw new SaasBillingError(
+      "CHANGE_LOCKED",
+      "a renovação já foi cobrada; a mudança só pode ser pedida depois do pagamento",
+    );
+  }
+  const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
+  const charged = (
+    await db.saasSubscriptionAddon.findMany({
+      where: {
+        subscriptionId: sub.id,
+        status: { in: ["scheduled", "active"] },
+      },
+      select: { addonKey: true },
+    })
+  ).map((row) => row.addonKey);
+
+  let line: number;
+  let next: number;
+  if (query.action === "plan_change") {
+    if (query.target !== "plus" && query.target !== "premium") {
+      throw new SaasBillingError("PRICE_NOT_AVAILABLE", "plano inexistente");
+    }
+    if (query.target === sub.packageCode) {
+      throw new SaasBillingError("NO_CHANGE", "o plano pedido já é o vigente");
+    }
+    line = priceCharge(snapshot, query.target, sub.billingCycle).amountCents;
+    // Lança ADDON_INCOMPATIBLE se algum complemento não couber no destino.
+    next = priceChargeWithAddons(
+      snapshot,
+      query.target,
+      sub.billingCycle,
+      charged,
+    ).amountCents;
+  } else {
+    const effective = sub.pendingPackageCode ?? sub.packageCode;
+    line = priceAddonLine(
+      snapshot,
+      query.target,
+      effective,
+      sub.billingCycle,
+    ).amountCents;
+    next = priceChargeWithAddons(snapshot, effective, sub.billingCycle, [
+      ...charged,
+      query.target,
+    ]).amountCents;
+  }
+  const quote: ChangeQuote = {
+    organizationId,
+    productId: sub.productId,
+    offerVersionId: sub.offerVersionId,
+    subscriptionId: sub.id,
+    action: query.action,
+    target: query.target,
+    fromPackage: sub.packageCode,
+    effectivePeriodStart: sub.currentPeriodEnd.toISOString(),
+    lineAmountCents: line,
+    nextRenewalCents: next,
+    currency: "BRL",
+    termsVersion: SUBSCRIPTION_TERMS_VERSION,
+    issuedAt: issuedAt.toISOString(),
+    expiresAt: new Date(issuedAt.getTime() + QUOTE_TTL_MS).toISOString(),
+  };
+  return { quote, hash: changeQuoteHash(quote) };
+}
+
+function sameHash(a: string, b: string): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+export async function getChangeQuote(
+  userId: string,
+  rawQuery: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const query = changeQuoteQuerySchema.parse(rawQuery);
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  await limit(`saas-change-quote:${userId}`, 30);
+  const { quote, hash } = await buildChangeQuote(
+    prisma,
+    holder.organizationId,
+    query,
+    context.now,
+  );
+  return {
+    quote: {
+      subscriptionId: quote.subscriptionId,
+      action: quote.action,
+      target: quote.target,
+      fromPackage: quote.fromPackage,
+      effectivePeriodStart: quote.effectivePeriodStart,
+      lineAmountCents: quote.lineAmountCents,
+      nextRenewalCents: quote.nextRenewalCents,
+      currency: quote.currency,
+      termsVersion: quote.termsVersion,
+      issuedAt: quote.issuedAt,
+      expiresAt: quote.expiresAt,
+    },
+    quoteHash: hash,
+  };
+}
+
+async function verifyChangeQuote(
+  organizationId: string,
+  query: {
+    subscriptionId: string;
+    action: ChangeQuote["action"];
+    target: string;
+  },
+  presented: { hash: string; issuedAt: string },
+  now: Date,
+): Promise<ChangeQuote> {
+  const issued = new Date(presented.issuedAt);
+  if (Number.isNaN(issued.getTime())) {
+    throw new SaasBillingError("QUOTE_MISMATCH", "cotação não confere");
+  }
+  const age = now.getTime() - issued.getTime();
+  if (age > QUOTE_TTL_MS || age < -CLOCK_SKEW_MS) {
+    throw new SaasBillingError("QUOTE_EXPIRED", "a cotação venceu");
+  }
+  const { quote, hash } = await buildChangeQuote(
+    prisma,
+    organizationId,
+    query,
+    issued,
+  );
+  if (!sameHash(hash, presented.hash)) {
+    throw new SaasBillingError("QUOTE_MISMATCH", "cotação não confere");
+  }
+  return quote;
+}
+
+// ---------------------------------------------------------------------------
+// Pedidos
+// ---------------------------------------------------------------------------
+
+export async function requestChange(
+  userId: string,
+  input: { body: unknown; idempotencyKey: unknown },
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const body = changeRequestSchema.parse(input.body);
+  const requestKey = idempotencyKeySchema.parse(input.idempotencyKey);
+  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  await limit(`saas-change:${userId}`, 10);
+
+  const base = {
+    subscriptionId: body.subscriptionId,
+    organizationId: holder.organizationId,
+    actorUserId: holder.userId,
+    requestKey,
+    now: context.now,
+  };
+
+  // Pedido já registrado com esta chave: devolve o resultado original, sem
+  // validar cotação nem escrever. Payload diferente com a mesma chave é conflito.
+  const recorded = await findRecordedChange(
+    prisma,
+    base,
+    body.action === "plan_change"
+      ? "plan"
+      : body.action === "plan_change_cancel"
+        ? "plan-cancel"
+        : body.action === "addon_add"
+          ? "addon-add"
+          : "addon-remove",
+    body.action === "plan_change"
+      ? body.toPackage
+      : body.action === "plan_change_cancel"
+        ? "-"
+        : body.addonKey,
+  );
+  if (recorded) {
+    if ("quote" in body && recorded.consentQuoteHash !== body.quote.hash) {
+      throw new SaasBillingError(
+        "IDEMPOTENCY_CONFLICT",
+        "a mesma chave foi usada com outro pedido",
+      );
+    }
+    return {
+      action: body.action,
+      created: false,
+      changeId: recorded.id,
+      effectivePeriodStart: recorded.effectivePeriodStart.toISOString(),
+    };
+  }
+
+  if (body.action === "plan_change_cancel") {
+    const result = await prisma.$transaction((tx) =>
+      cancelPlanChange(tx, base),
+    );
+    return { action: body.action, ...result };
+  }
+  if (body.action === "addon_remove") {
+    const result = await prisma.$transaction((tx) =>
+      scheduleAddonRemoval(tx, { ...base, addonKey: body.addonKey }),
+    );
+    return { action: body.action, ...result };
+  }
+
+  // Mudanças que alteram preço: termos vigentes e cotação refeita no servidor.
+  if (body.consent.termsVersion !== SUBSCRIPTION_TERMS_VERSION) {
+    throw new SaasBillingError(
+      "TERMS_NOT_ACCEPTED",
+      "os termos aceitos não são os vigentes",
+    );
+  }
+  const target = body.action === "plan_change" ? body.toPackage : body.addonKey;
+  const quote = await verifyChangeQuote(
+    holder.organizationId,
+    { subscriptionId: body.subscriptionId, action: body.action, target },
+    { hash: body.quote.hash, issuedAt: body.quote.issuedAt },
+    context.now,
+  );
+  const commercial = {
+    ...base,
+    consentQuoteHash: body.quote.hash,
+    consentMeta: {
+      termsVersion: body.consent.termsVersion,
+      quoteIssuedAt: quote.issuedAt,
+      lineAmountCents: String(quote.lineAmountCents),
+      nextRenewalCents: String(quote.nextRenewalCents),
+    },
+  };
+  const result = await prisma.$transaction((tx) =>
+    body.action === "plan_change"
+      ? schedulePlanChange(tx, { ...commercial, toPackage: body.toPackage })
+      : scheduleAddon(tx, { ...commercial, addonKey: body.addonKey }),
+  );
+  return {
+    action: body.action,
+    ...result,
+    effectivePeriodStart: quote.effectivePeriodStart,
+  };
+}

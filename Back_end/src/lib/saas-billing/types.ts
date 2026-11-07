@@ -33,7 +33,15 @@ export type SaasBillingErrorCode =
   | "ADMIN_AUTHORIZATION_REQUIRED"
   | "QUOTE_EXPIRED"
   | "QUOTE_MISMATCH"
-  | "TERMS_NOT_ACCEPTED";
+  | "TERMS_NOT_ACCEPTED"
+  | "ADDON_UNKNOWN"
+  | "ADDON_INCOMPATIBLE"
+  | "ADDON_ALREADY_CONTRACTED"
+  | "ADDON_NOT_CONTRACTED"
+  | "CHANGE_NOT_ALLOWED"
+  | "CHANGE_LOCKED"
+  | "CHANGE_ALREADY_SCHEDULED"
+  | "NO_CHANGE";
 
 export class SaasBillingError extends Error {
   readonly code: SaasBillingErrorCode;

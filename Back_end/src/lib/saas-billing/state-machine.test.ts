@@ -52,14 +52,13 @@ const EVENTS: SubscriptionEvent[] = [
   { type: "CANCEL_REQUESTED" },
   { type: "CANCEL_REVOKED" },
   { type: "PERIOD_END_REACHED" },
-  { type: "DOWNGRADE_SCHEDULED", to: "plus" },
-  { type: "DOWNGRADE_SCHEDULED", to: "premium" },
-  { type: "DOWNGRADE_CLEARED" },
+  { type: "PLAN_CHANGE_SCHEDULED", to: "plus" },
+  { type: "PLAN_CHANGE_SCHEDULED", to: "premium" },
+  { type: "PLAN_CHANGE_CLEARED" },
   { type: "REFUND_CONFIRMED" },
   { type: "CHARGEBACK" },
   { type: "ADMIN_SUSPEND" },
   { type: "ADMIN_REINSTATE" },
-  { type: "UPGRADE_REQUESTED" },
 ];
 
 // Espelho das transições que o banco aceita (migration …state_machine).
@@ -134,17 +133,22 @@ describe("invariantes da máquina de estados", () => {
     }
   });
 
-  it("upgrade é sempre recusado enquanto a D21 está pendente", () => {
+  it("mudança de plano só é agendada em assinatura ativa, nunca no período vigente (D21)", () => {
     for (const status of SUBSCRIPTION_STATUSES) {
       const result = transition(
         stateOf(status, { packageCode: "plus" }),
-        { type: "DOWNGRADE_SCHEDULED", to: "premium" },
+        { type: "PLAN_CHANGE_SCHEDULED", to: "premium" },
         MID,
       );
-      expect(result.outcome).toBe("rejected");
-      expect(
-        transition(stateOf(status), { type: "UPGRADE_REQUESTED" }, MID).outcome,
-      ).toBe("rejected");
+      if (status === "active") {
+        expect(result).toMatchObject({
+          outcome: "applied",
+          next: { packageCode: "plus", pendingPackageCode: "premium" },
+          effects: [],
+        });
+      } else {
+        expect(result.outcome).toBe("rejected");
+      }
     }
   });
 });
@@ -294,10 +298,10 @@ describe("transições principais", () => {
     ).toEqual({ outcome: "rejected", reason: "period_already_elapsed" });
   });
 
-  it("downgrade só premium → plus, agendado, e a renovação aplica", () => {
+  it("downgrade e upgrade são agendados e a renovação paga os aplica", () => {
     const scheduled = transition(
       stateOf("active"),
-      { type: "DOWNGRADE_SCHEDULED", to: "plus" },
+      { type: "PLAN_CHANGE_SCHEDULED", to: "plus" },
       MID,
     );
     if (scheduled.outcome !== "applied") throw new Error("esperado applied");
@@ -309,17 +313,17 @@ describe("transições principais", () => {
     expect(
       transition(
         scheduled.next,
-        { type: "DOWNGRADE_SCHEDULED", to: "plus" },
+        { type: "PLAN_CHANGE_SCHEDULED", to: "plus" },
         MID,
       ),
     ).toEqual({ outcome: "rejected", reason: "already_scheduled" });
     expect(
       transition(
         stateOf("active", { packageCode: "plus" }),
-        { type: "DOWNGRADE_SCHEDULED", to: "plus" },
+        { type: "PLAN_CHANGE_SCHEDULED", to: "plus" },
         MID,
       ),
-    ).toEqual({ outcome: "rejected", reason: "not_a_downgrade" });
+    ).toEqual({ outcome: "rejected", reason: "not_a_change" });
 
     const renewed = transition(
       scheduled.next,
@@ -350,11 +354,46 @@ describe("transições principais", () => {
       ),
     ).toEqual({ outcome: "rejected", reason: "charge_package_mismatch" });
     expect(
-      transition(scheduled.next, { type: "DOWNGRADE_CLEARED" }, MID),
+      transition(scheduled.next, { type: "PLAN_CHANGE_CLEARED" }, MID),
     ).toMatchObject({ outcome: "applied", next: { pendingPackageCode: null } });
     expect(
-      transition(stateOf("active"), { type: "DOWNGRADE_CLEARED" }, MID),
+      transition(stateOf("active"), { type: "PLAN_CHANGE_CLEARED" }, MID),
     ).toEqual({ outcome: "rejected", reason: "nothing_scheduled" });
+
+    // upgrade: o direito do destino só chega com a cobrança do destino paga
+    const upgrade = transition(
+      stateOf("active", { packageCode: "plus" }),
+      { type: "PLAN_CHANGE_SCHEDULED", to: "premium" },
+      MID,
+    );
+    if (upgrade.outcome !== "applied") throw new Error("esperado applied");
+    expect(upgrade.next.packageCode).toBe("plus");
+    expect(
+      transition(
+        upgrade.next,
+        {
+          type: "PAYMENT_CONFIRMED",
+          charge: charge({
+            packageCode: "premium",
+            periodStart: P1,
+            periodEnd: P2,
+          }),
+        },
+        MID,
+      ),
+    ).toMatchObject({
+      outcome: "applied",
+      next: { packageCode: "premium", pendingPackageCode: null },
+      effects: ["package_renewed", "package_changed"],
+    });
+    // um agendamento diferente substitui o anterior
+    expect(
+      transition(
+        scheduled.next,
+        { type: "PLAN_CHANGE_SCHEDULED", to: "premium" },
+        MID,
+      ),
+    ).toEqual({ outcome: "rejected", reason: "not_a_change" });
   });
 
   it("estorno é evento definido: pago → refunded; sem pagamento, recusado", () => {

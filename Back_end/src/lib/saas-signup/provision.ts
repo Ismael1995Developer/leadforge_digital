@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { provisionFreeOrganization } from "@backend/lib/saas-catalog/repository";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
+import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 
 import { SignupFlowError } from "./errors";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
@@ -83,12 +84,15 @@ async function concludeInTransaction(
     where: { idempotencyKey },
     select: { offerVersionId: true },
   });
+  // Quem já foi provisionado mantém a versão de origem. Quem chega agora recebe
+  // só a versão LIBERADA para o cadastro; publicar uma versão não a libera.
   const offerVersionId =
-    existing?.offerVersionId ?? (await latestPublishedVersionId(tx));
+    existing?.offerVersionId ??
+    (await currentSignupRelease(tx, SIGNUP_PRODUCT_KEY))?.offerVersionId;
   if (!offerVersionId) {
     throw new SaasCatalogError(
       "LIMITS_NOT_APPROVED",
-      "não há versão publicada",
+      "nenhuma versão liberada para o cadastro",
     );
   }
 
@@ -112,24 +116,6 @@ async function concludeInTransaction(
     endsAt: promotion.endsAt.toISOString(),
     organizationName: draft.organizationName,
   };
-}
-
-async function latestPublishedVersionId(tx: Tx): Promise<string | null> {
-  const product = await tx.saasProduct.findUnique({
-    where: { key: SIGNUP_PRODUCT_KEY },
-    select: { id: true },
-  });
-  if (!product) return null;
-  const version = await tx.saasOfferVersion.findFirst({
-    where: {
-      productId: product.id,
-      limitsApproved: true,
-      publishedAt: { not: null },
-    },
-    orderBy: { versionNumber: "desc" },
-    select: { id: true },
-  });
-  return version?.id ?? null;
 }
 
 /** Leitura do próprio usuário. Não devolve cota, preço nem id de organização. */

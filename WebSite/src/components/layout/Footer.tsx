@@ -15,7 +15,8 @@ const footerLinks = {
       href: "/servicos/desenvolvimento-moderno",
     },
     { name: "Sites em WordPress", href: "/servicos/wordpress" },
-    { name: "CRM com IA no WhatsApp", href: "/crm-whatsapp-ia" },
+    { name: "LeadForge Flow: CRM e gestão comercial", href: "/leadforge-flow" },
+    { name: "CRM com WhatsApp e IA", href: "/crm-whatsapp-ia" },
     { name: "Todos os serviços", href: "/servicos" },
   ],
   links: [

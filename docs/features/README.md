@@ -69,6 +69,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [013](Feature-013-cadastro-free.md) | Cadastro Free público, desligado por padrão | Back_end + Front_End + database | Em execução | `feat/feature-013-cadastro-free` |
 | [014](Feature-014-client-hub.md) | Client Hub: vínculo, decisão e página | Back_end + Front_End + database | Em execução (014.1–014.3, sem commit) | `feat/feature-013-cadastro-free` (branch própria pendente) |
 | [015](Feature-015-assinaturas-saas.md) | Assinaturas SaaS (Ciclo 5): Plus, Premium e complementos, cobrança independente da agência | Back_end + database | Planejada | `feat/feature-015-assinaturas-saas` (a criar) |
+| [016](Feature-016-landing-leadforge-flow.md) | Landing page do LeadForge Flow e seção da home | WebSite + rota Next | Em execução (sem commit) | `feat/feature-016-landing-leadforge-flow` |
 
 ## Antes deste padrão
 

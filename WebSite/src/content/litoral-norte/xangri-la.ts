@@ -311,20 +311,20 @@ export const SITES_XANGRI_LA: PaginaServicoLocal = {
 export const CRM_XANGRI_LA: PaginaServicoLocal = {
   servico: "crm",
   localidade: XANGRI_LA,
-  atualizadoEm: "2026-10-20",
+  atualizadoEm: "2026-11-07",
   titulo: "WhatsApp com IA em Xangri-Lá: Orçamentos e Pedidos",
   descricao:
-    "LeadForge Flow para empresas de Xangri-Lá e Atlântida: a IA responde no WhatsApp, coleta os dados do pedido ou do orçamento e organiza tudo no CRM.",
+    "CRM com WhatsApp e IA — LeadForge Digital para Xangri-Lá e Atlântida: a IA responde no WhatsApp, coleta os dados do pedido ou do orçamento e organiza tudo.",
   h1: "WhatsApp com IA em Xangri-Lá para receber pedidos e orçamentos completos",
   hero: [
-    "O LeadForge Flow coloca uma inteligência artificial no WhatsApp da sua empresa em Xangri-Lá ou Atlântida. Ela responde as primeiras perguntas, pede as informações que faltam, como endereço, serviço e data, e entrega o pedido organizado no CRM para a sua equipe.",
+    "O CRM com WhatsApp e IA — LeadForge Digital coloca uma inteligência artificial no WhatsApp da sua empresa em Xangri-Lá ou Atlântida. Ela responde as primeiras perguntas, pede as informações que faltam, como endereço, serviço e data, e entrega o pedido organizado no CRM para a sua equipe.",
     "A plataforma é implantada a distância pela LeadForge, a partir de Caxias do Sul, funciona no navegador e usa o número de WhatsApp que você já tem.",
   ],
   contexto: {
     titulo: "Pedidos e orçamentos que chegam incompletos",
     paragrafos: [
       "Para quem atende casas e condomínios em Xangri-Lá, uma conversa de orçamento pode precisar de várias mensagens até reunir o básico: onde é, o que precisa ser feito e para quando.",
-      "Com o LeadForge Flow, a IA faz essas perguntas na hora, a qualquer momento do dia, e registra as respostas no CRM. A equipe recebe o pedido completo e decide o próximo passo, sem precisar reler a conversa inteira.",
+      "Com esse CRM com WhatsApp e IA da LeadForge, a IA faz essas perguntas na hora, a qualquer momento do dia, e registra as respostas no CRM. A equipe recebe o pedido completo e decide o próximo passo, sem precisar reler a conversa inteira.",
       "Para restaurantes e comércio, a mesma lógica vale para pedidos e reservas: a IA confirma cardápio, horário e endereço de entrega, e você assume a conversa quando quiser.",
     ],
   },
@@ -425,7 +425,7 @@ export const CRM_XANGRI_LA: PaginaServicoLocal = {
   ],
   perguntas: [
     {
-      pergunta: "A implantação do LeadForge Flow é feita em Xangri-Lá?",
+      pergunta: "A implantação do CRM com WhatsApp e IA é feita em Xangri-Lá?",
       resposta:
         "Não. A implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos. A plataforma funciona pelo navegador, sem instalar programas.",
     },

@@ -17,7 +17,7 @@ export function ArteWhatsApp({ className }: { className?: string }) {
         {PLATAFORMA.arteUrl ? (
           <Image
             src={PLATAFORMA.arteUrl}
-            alt="LeadForge Flow — plataforma de WhatsApp com IA e CRM"
+            alt="CRM com WhatsApp e IA — plataforma de WhatsApp com IA e CRM"
             fill
             sizes="(max-width: 768px) 100vw, 28rem"
             className="object-cover"

@@ -13,8 +13,14 @@ import { CONTATO_VENDAS } from "@backend/lib/site";
 
 /** Identidade do produto. */
 export const PLATAFORMA = {
-  /** Nome comercial do produto (família Operations/Growth/Presence). */
-  nome: CONTATO_VENDAS.nome,
+  /**
+   * Nome desta OFERTA (CRM com WhatsApp e IA, planos Operations/Growth/
+   * Presence). Não é "LeadForge Flow": esse nome é do SaaS independente de CRM
+   * e gestão comercial (`content/leadforge-flow.ts`, em preparação comercial).
+   */
+  nome: "CRM com WhatsApp e IA",
+  /** Nome completo, para título, dado estruturado e textos de marca. */
+  nomeCompleto: "CRM com WhatsApp e IA — LeadForge Digital",
   /** Frase curta de posicionamento. */
   tagline: "WhatsApp + IA + CRM em uma só plataforma",
   /** Dias de teste grátis (conforme campanha). */
@@ -117,7 +123,7 @@ export const FAQ_PLATAFORMA: { question: string; answer: string }[] = [
   {
     question: "O que é a plataforma de WhatsApp com IA e CRM da LeadForge?",
     answer:
-      "É a LeadForge Flow, uma plataforma que une WhatsApp, inteligência artificial e CRM em um só lugar. Ela centraliza o atendimento, usa IA para responder e qualificar leads no WhatsApp 24h por dia e organiza tudo em um funil de vendas com relatórios. É indicada para pequenos negócios que querem vender mais e parar de perder oportunidades no WhatsApp.",
+      "É o CRM com WhatsApp e IA da LeadForge Digital, uma plataforma que une WhatsApp, inteligência artificial e CRM em um só lugar. Ela centraliza o atendimento, usa IA para responder e qualificar leads no WhatsApp 24h por dia e organiza tudo em um funil de vendas com relatórios. É indicada para pequenos negócios que querem vender mais e parar de perder oportunidades no WhatsApp.",
   },
   {
     question: "A inteligência artificial atende meus clientes sozinha?",

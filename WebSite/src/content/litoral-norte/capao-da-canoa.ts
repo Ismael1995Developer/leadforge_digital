@@ -20,7 +20,7 @@ export const CAPAO_DA_CANOA: LocalidadeLitoral = {
 export const TRAFEGO_CAPAO_DA_CANOA: PaginaServicoLocal = {
   servico: "trafego",
   localidade: CAPAO_DA_CANOA,
-  atualizadoEm: "2026-10-20",
+  atualizadoEm: "2026-11-07",
   titulo: "Gestão de Tráfego Pago em Capão da Canoa e Capão Novo",
   descricao:
     "Google Ads e Meta Ads para empresas de Capão da Canoa e Capão Novo: campanhas para a temporada e o resto do ano, com atendimento remoto.",
@@ -82,7 +82,7 @@ export const TRAFEGO_CAPAO_DA_CANOA: PaginaServicoLocal = {
       problema:
         "Em dias de muito movimento, as mensagens se acumulam e algumas ficam sem resposta.",
       solucao:
-        "Anúncios que levam direto ao WhatsApp e, quando fizer sentido, o LeadForge Flow, que responde com IA e organiza os contatos num CRM.",
+        "Anúncios que levam direto ao WhatsApp e, quando fizer sentido, o CRM com WhatsApp e IA da LeadForge, que responde e organiza os contatos.",
     },
   ],
   beneficios: [
@@ -174,7 +174,7 @@ export const TRAFEGO_CAPAO_DA_CANOA: PaginaServicoLocal = {
     {
       pergunta: "Os anúncios podem levar o cliente direto para o WhatsApp?",
       resposta:
-        "Sim. No Meta Ads há campanhas de clique para o WhatsApp, e no Google Ads o anúncio pode levar a uma página com o botão de conversa. Para quem recebe muitas mensagens no verão, o LeadForge Flow responde com IA e registra cada contato.",
+        "Sim. No Meta Ads há campanhas de clique para o WhatsApp, e no Google Ads o anúncio pode levar a uma página com o botão de conversa. Para quem recebe muitas mensagens no verão, o CRM com WhatsApp e IA da LeadForge responde com IA e registra cada contato.",
     },
   ],
 };
@@ -329,20 +329,20 @@ export const SITES_CAPAO_DA_CANOA: PaginaServicoLocal = {
 export const CRM_CAPAO_DA_CANOA: PaginaServicoLocal = {
   servico: "crm",
   localidade: CAPAO_DA_CANOA,
-  atualizadoEm: "2026-10-20",
+  atualizadoEm: "2026-11-07",
   titulo: "WhatsApp com IA em Capão da Canoa e Capão Novo",
   descricao:
-    "LeadForge Flow para empresas de Capão da Canoa e Capão Novo: IA no WhatsApp que responde, qualifica e organiza os contatos, inclusive na temporada.",
+    "CRM com WhatsApp e IA — LeadForge Digital para Capão da Canoa e Capão Novo: IA no WhatsApp que responde, qualifica e organiza os contatos na temporada.",
   h1: "WhatsApp com inteligência artificial para empresas de Capão da Canoa",
   hero: [
-    "O LeadForge Flow, produto da LeadForge Digital, conecta o WhatsApp da sua empresa a uma inteligência artificial e a um CRM. A IA responde na hora, tira dúvidas, qualifica quem chama e registra cada contato, para que nenhuma conversa se perca quando o movimento aumenta em Capão da Canoa e Capão Novo.",
+    "O CRM com WhatsApp e IA — LeadForge Digital conecta o WhatsApp da sua empresa a uma inteligência artificial e a um CRM. A IA responde na hora, tira dúvidas, qualifica quem chama e registra cada contato, para que nenhuma conversa se perca quando o movimento aumenta em Capão da Canoa e Capão Novo.",
     "A implantação é remota, a partir de Caxias do Sul, com onboarding e suporte incluídos. A plataforma funciona pelo navegador e se conecta ao número que você já usa.",
   ],
   contexto: {
     titulo: "Quando as mensagens chegam todas ao mesmo tempo",
     paragrafos: [
       "Em Capão da Canoa, o movimento de um negócio pode mudar bastante ao longo do ano, e o WhatsApp acompanha: em alguns períodos as conversas se acumulam, perguntando preço, horário, disponibilidade e endereço, enquanto a equipe continua do mesmo tamanho.",
-      "Com o LeadForge Flow, a IA responde essas perguntas a qualquer hora, coleta os dados de quem quer comprar e deixa no CRM o contato organizado para a equipe assumir. Você pode entrar na conversa quando quiser, sem perder o contexto.",
+      "Com o CRM com WhatsApp e IA, a inteligência artificial responde essas perguntas a qualquer hora, coleta os dados de quem quer comprar e deixa no CRM o contato organizado para a equipe assumir. Você pode entrar na conversa quando quiser, sem perder o contexto.",
       "Os contatos ficam guardados com a origem de cada um. Para quem atende visitantes de Capão da Canoa e Capão Novo, isso vira uma lista para chamar de novo antes da próxima temporada, em vez de conversas perdidas no celular.",
     ],
   },
@@ -446,7 +446,7 @@ export const CRM_CAPAO_DA_CANOA: PaginaServicoLocal = {
   perguntas: [
     {
       pergunta:
-        "Preciso de alguém em Capão da Canoa para instalar o LeadForge Flow?",
+        "Preciso de alguém em Capão da Canoa para instalar o CRM com WhatsApp e IA?",
       resposta:
         "Não. A plataforma funciona pelo navegador e a implantação é remota, feita pela equipe da LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos. A LeadForge não tem escritório em Capão da Canoa.",
     },
@@ -461,7 +461,8 @@ export const CRM_CAPAO_DA_CANOA: PaginaServicoLocal = {
         "Não. A conexão é feita com o número que você já usa, e o histórico de conversas é preservado.",
     },
     {
-      pergunta: "O LeadForge Flow serve para quem só trabalha na temporada?",
+      pergunta:
+        "O CRM com WhatsApp e IA serve para quem só trabalha na temporada?",
       resposta:
         "Serve, desde que faça sentido para o seu volume de mensagens. Para quem atende o ano inteiro, a IA ajuda nos horários de pico; para quem trabalha na temporada, os contatos registrados viram uma lista para retomar no próximo verão.",
     },

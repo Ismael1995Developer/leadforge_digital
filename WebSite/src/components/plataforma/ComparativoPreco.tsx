@@ -35,8 +35,17 @@ export function ComparativoPreco({
         </p>
       </div>
 
-      <div className="mt-10 overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm">
+      {/* Região rolável em telas estreitas: foco por teclado e nome acessível. */}
+      <div
+        role="region"
+        aria-label="Comparativo de preço: mercado e CRM com WhatsApp e IA"
+        tabIndex={0}
+        className="mt-10 overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-900"
+      >
         <table className="w-full min-w-[420px] text-left text-sm">
+          <caption className="sr-only">
+            Comparativo entre o preço do mercado e o do CRM com WhatsApp e IA
+          </caption>
           <thead className="bg-gray-50 text-xs font-semibold uppercase tracking-wide text-gray-500">
             <tr>
               <th scope="col" className="px-5 py-4">
@@ -46,7 +55,7 @@ export function ComparativoPreco({
                 Mercado
               </th>
               <th scope="col" className="px-5 py-4 text-orange-600">
-                LeadForge Flow
+                CRM com WhatsApp e IA
               </th>
             </tr>
           </thead>

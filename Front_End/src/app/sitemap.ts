@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { absoluteUrl } from "@backend/lib/site";
 import { PRODUTOS, produtoPath } from "@website/content/produtos";
+import { FLOW } from "@website/content/leadforge-flow";
 import {
   ATENDIMENTO_PATH,
   ESTADOS_ATENDIDOS,
@@ -35,7 +36,8 @@ import {
 const ATUALIZADO_EM: Record<string, string> = {
   "/": "2026-10-09",
   "/servicos": "2026-10-12",
-  "/crm-whatsapp-ia": "2026-10-20",
+  "/crm-whatsapp-ia": "2026-11-07",
+  [FLOW.path]: FLOW.updatedAt,
   "/servicos/gestor-trafego": "2026-10-20",
   "/servicos/desenvolvimento-moderno": "2026-10-20",
   "/servicos/wordpress": "2026-10-05",
@@ -86,6 +88,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/", changeFrequency: "weekly", priority: 1.0 },
     { path: "/servicos", changeFrequency: "monthly", priority: 0.9 },
     { path: "/crm-whatsapp-ia", changeFrequency: "weekly", priority: 0.95 },
+    { path: FLOW.path, changeFrequency: "monthly", priority: 0.9 },
     {
       path: "/servicos/gestor-trafego",
       changeFrequency: "monthly",

@@ -1,3 +1,4 @@
+import { NotaOfertaFlow } from "./NotaOfertaFlow";
 import { Container } from "@frontend/components/ui/Container";
 import { Section } from "@frontend/components/ui/Section";
 import { ScrollReveal } from "@frontend/components/ui/ScrollReveal";
@@ -137,6 +138,11 @@ const whatsappUrl = `https://wa.me/${PLATAFORMA.whatsapp}?text=${encodeURICompon
 interface CrmWhatsappIaBodyProps {
   /** origin do LeadCtaButton — diferencia leads vindos da LP de tráfego pago. */
   ctaOrigin?: string;
+  /**
+   * Mostra o esclarecimento de que o LeadForge Flow SaaS é outro produto, com
+   * link. Só a página indexável liga; a LP de anúncio não tem links de saída.
+   */
+  notaFlow?: boolean;
 }
 
 /**
@@ -146,6 +152,7 @@ interface CrmWhatsappIaBodyProps {
  */
 export async function CrmWhatsappIaBody({
   ctaOrigin = "crm-whatsapp-ia",
+  notaFlow = false,
 }: CrmWhatsappIaBodyProps) {
   const sitePackages = await listPublicSitePackages({
     placement: "WHATSAPP_AI",
@@ -167,7 +174,7 @@ export async function CrmWhatsappIaBody({
   const softwareSchema = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    name: PLATAFORMA.nome,
+    name: PLATAFORMA.nomeCompleto,
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     description:
@@ -242,13 +249,13 @@ export async function CrmWhatsappIaBody({
                 </span>
 
                 <h1 className="mb-5 text-4xl font-extrabold leading-tight text-white sm:text-5xl">
-                  <span className="text-green-400">{PLATAFORMA.nome}</span>:
-                  WhatsApp Oficial, IA e CRM para vender mais sem perder o
-                  controle do atendimento
+                  <span className="text-green-400">{PLATAFORMA.nome}</span> —
+                  LeadForge Digital: atenda no WhatsApp Oficial, com IA, e venda
+                  mais sem perder o controle do atendimento
                 </h1>
 
                 <p className="mb-7 text-lg leading-relaxed text-navy-100/80">
-                  O {PLATAFORMA.nome} é o produto da LeadForge Digital para
+                  O {PLATAFORMA.nome} é a oferta da LeadForge Digital para
                   atendimento. Centralize o WhatsApp, automatize atendimentos
                   com IA, organize seus leads no CRM e conecte suas conversões
                   às campanhas da Meta em uma única operação.
@@ -309,8 +316,10 @@ export async function CrmWhatsappIaBody({
           </Container>
         </Section>
 
-        {/* PROVA SOCIAL */}
-        <Section background="default">
+        {notaFlow && <NotaOfertaFlow />}
+
+        {/* PROVA SOCIAL (overflow-x-clip: sem rolagem horizontal da página em 768 px) */}
+        <Section background="default" className="overflow-x-clip">
           <ScrollReveal>
             <Container>
               <div className="mb-12 text-center">

@@ -311,20 +311,20 @@ export const SITES_TORRES: PaginaServicoLocal = {
 export const CRM_TORRES: PaginaServicoLocal = {
   servico: "crm",
   localidade: TORRES,
-  atualizadoEm: "2026-10-20",
+  atualizadoEm: "2026-11-07",
   titulo: "WhatsApp com IA para Pousadas e Passeios em Torres",
   descricao:
-    "LeadForge Flow para pousadas, passeios e restaurantes de Torres: a IA responde reservas e dúvidas no WhatsApp a qualquer hora e organiza tudo no CRM.",
+    "CRM com WhatsApp e IA — LeadForge Digital para pousadas, passeios e restaurantes de Torres: a IA responde reservas e dúvidas no WhatsApp a qualquer hora.",
   h1: "WhatsApp com IA em Torres para responder reservas e dúvidas de visitantes a qualquer hora",
   hero: [
-    "O LeadForge Flow coloca uma inteligência artificial no WhatsApp de pousadas, passeios e restaurantes de Torres. Ela responde dúvidas sobre valores, regras, o que está incluído e como chegar, inclusive à noite e nos fins de semana, e registra cada pedido de reserva no CRM.",
+    "O CRM com WhatsApp e IA — LeadForge Digital coloca uma inteligência artificial no WhatsApp de pousadas, passeios e restaurantes de Torres. Ela responde dúvidas sobre valores, regras, o que está incluído e como chegar, inclusive à noite e nos fins de semana, e registra cada pedido de reserva no CRM.",
     "A implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos, usando o mesmo número de WhatsApp da empresa.",
   ],
   contexto: {
     titulo: "Visitantes que perguntam fora do horário",
     paragrafos: [
       "Quem planeja uma viagem a Torres pode mandar mensagem a qualquer hora, inclusive depois que a recepção fechou. Se a resposta só vem no dia seguinte, a pessoa pode já ter reservado em outro lugar.",
-      "Com o LeadForge Flow, a IA responde na hora as perguntas mais comuns, como valores, regras da casa, ponto de encontro do passeio e como chegar, e anota as datas pedidas para a equipe confirmar.",
+      "Com o CRM com WhatsApp e IA da LeadForge, a IA responde na hora as perguntas mais comuns, como valores, regras da casa, ponto de encontro do passeio e como chegar, e anota as datas pedidas para a equipe confirmar.",
       "Cada contato fica no CRM com a origem registrada. Quem perguntou e não fechou continua na lista, e pode ser chamado de novo na próxima temporada ou no próximo período de eventos.",
     ],
   },

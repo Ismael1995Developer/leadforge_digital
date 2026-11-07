@@ -269,4 +269,39 @@ describe("resolveEffectiveRights", () => {
     expect(moduleByKey(rights, "flow.crm")?.canExport).toBe(true);
     expect(moduleByKey(rights, "flow.crm")?.limits.openDeals).toBe(500);
   });
+
+  it("D2 entre versões: módulo que saiu da oferta fica em leitura e exportação, sem criar nem sobrescrever o que opera", () => {
+    const legacy = {
+      key: "flow.legado",
+      features: ["f"],
+      write: true,
+      limits: { items: 7 },
+    };
+    const operated = FLOW_OFFER_DRAFT_V1.packages.free[0];
+    const rights = resolveEffectiveRights(
+      input({
+        legacyModules: [
+          legacy,
+          { ...operated, limits: { openDeals: 999_999 } },
+        ],
+      }),
+    );
+    expect(moduleByKey(rights, "flow.legado")).toMatchObject({
+      access: "read_export",
+      write: false,
+      canCreate: false,
+      canRead: true,
+      canExport: true,
+      overQuota: false,
+    });
+    // o módulo que a versão vigente opera não é trocado pelo legado
+    expect(moduleByKey(rights, operated.key)?.access).toBe("operate");
+    expect(moduleByKey(rights, operated.key)?.limits).not.toEqual({
+      openDeals: 999_999,
+    });
+    // sem legado, nada muda (compatibilidade)
+    expect(
+      moduleByKey(resolveEffectiveRights(input()), "flow.legado"),
+    ).toBeUndefined();
+  });
 });

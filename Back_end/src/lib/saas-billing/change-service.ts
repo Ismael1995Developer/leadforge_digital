@@ -22,6 +22,8 @@ import {
   schedulePlanChange,
 } from "./changes";
 import { HolderError, resolveHolder } from "./holder";
+import { settleDueTransition } from "./version-apply";
+import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { priceAddonLine, priceCharge, priceChargeWithAddons } from "./pricing";
 import { QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
@@ -31,6 +33,7 @@ import {
   changeRequestSchema,
   idempotencyKeySchema,
 } from "./validation";
+import { saasTransaction } from "./transaction";
 
 interface Context {
   now: Date;
@@ -39,13 +42,16 @@ interface Context {
 
 const CLOCK_SKEW_MS = 60 * 1000;
 
-function assertEnabled(mode: SaasBillingMode | undefined): void {
-  if (effectiveSaasBillingMode(mode) !== "simulated") {
+export function assertEnabled(
+  mode: SaasBillingMode | undefined,
+  env?: Readonly<Record<string, string | undefined>>,
+): void {
+  if (effectiveSaasBillingMode(mode, env) !== "simulated") {
     throw new SaasBillingError("BILLING_DISABLED", "indisponível");
   }
 }
 
-async function limit(key: string, max: number): Promise<void> {
+export async function limit(key: string, max: number): Promise<void> {
   const result = await consumeSharedRateLimit(key, max, 60_000);
   if (!result.ok) {
     throw new HolderError(
@@ -103,7 +109,10 @@ export function changeQuoteHash(quote: ChangeQuote): string {
 async function buildChangeQuote(
   db: Pick<
     PrismaClient,
-    "saasSubscription" | "saasSubscriptionAddon" | "saasCharge"
+    | "saasSubscription"
+    | "saasSubscriptionAddon"
+    | "saasCharge"
+    | "saasVersionTransition"
   >,
   organizationId: string,
   query: {
@@ -136,6 +145,20 @@ async function buildChangeQuote(
     );
   }
   if (
+    (await db.saasVersionTransition.count({
+      where: {
+        subscriptionId: sub.id,
+        status: "scheduled",
+        chargeId: { not: null },
+      },
+    })) > 0
+  ) {
+    throw new SaasBillingError(
+      "CHANGE_LOCKED",
+      "há uma troca de versão em andamento; a mudança só pode ser pedida depois dela",
+    );
+  }
+  if (
     (await db.saasCharge.count({
       where: { subscriptionId: sub.id, status: "open" },
     })) > 0
@@ -146,6 +169,19 @@ async function buildChangeQuote(
     );
   }
   const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
+  // Transição de versão pendente: o destino também precisa comportar a mudança.
+  await assertCompatibleWithLiveTransition(db as PrismaClient, {
+    organizationId,
+    productId: sub.productId,
+    billingCycle: sub.billingCycle,
+    packageCode:
+      query.action === "plan_change" &&
+      (query.target === "plus" || query.target === "premium")
+        ? query.target
+        : (sub.pendingPackageCode ?? sub.packageCode),
+    addonKey: query.action === "addon_add" ? query.target : undefined,
+    now: issuedAt,
+  });
   const charged = (
     await db.saasSubscriptionAddon.findMany({
       where: {
@@ -220,6 +256,12 @@ export async function getChangeQuote(
   const query = changeQuoteQuerySchema.parse(rawQuery);
   const holder = await resolveHolder(userId, { requireTwoFactor: false });
   await limit(`saas-change-quote:${userId}`, 30);
+  await settleDueTransition(prisma, {
+    subscriptionId: query.subscriptionId,
+    organizationId: holder.organizationId,
+    now: context.now,
+    source: "customer",
+  });
   const { quote, hash } = await buildChangeQuote(
     prisma,
     holder.organizationId,
@@ -288,6 +330,12 @@ export async function requestChange(
   const requestKey = idempotencyKeySchema.parse(input.idempotencyKey);
   const holder = await resolveHolder(userId, { requireTwoFactor: true });
   await limit(`saas-change:${userId}`, 10);
+  await settleDueTransition(prisma, {
+    subscriptionId: body.subscriptionId,
+    organizationId: holder.organizationId,
+    now: context.now,
+    source: "customer",
+  });
 
   const base = {
     subscriptionId: body.subscriptionId,
@@ -331,13 +379,13 @@ export async function requestChange(
   }
 
   if (body.action === "plan_change_cancel") {
-    const result = await prisma.$transaction((tx) =>
+    const result = await saasTransaction(prisma, (tx) =>
       cancelPlanChange(tx, base),
     );
     return { action: body.action, ...result };
   }
   if (body.action === "addon_remove") {
-    const result = await prisma.$transaction((tx) =>
+    const result = await saasTransaction(prisma, (tx) =>
       scheduleAddonRemoval(tx, { ...base, addonKey: body.addonKey }),
     );
     return { action: body.action, ...result };
@@ -367,7 +415,7 @@ export async function requestChange(
       nextRenewalCents: String(quote.nextRenewalCents),
     },
   };
-  const result = await prisma.$transaction((tx) =>
+  const result = await saasTransaction(prisma, (tx) =>
     body.action === "plan_change"
       ? schedulePlanChange(tx, { ...commercial, toPackage: body.toPackage })
       : scheduleAddon(tx, { ...commercial, addonKey: body.addonKey }),

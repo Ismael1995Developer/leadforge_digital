@@ -256,6 +256,10 @@ export function resolveEffectiveRights(
   const operatedKeys = new Set(operate.keys());
   const preserved = preservedFromPromotion(input, operatedKeys);
   preserveEndedPackage(preserved, input, operatedKeys);
+  for (const legacy of input.legacyModules ?? []) {
+    if (operatedKeys.has(legacy.key)) continue;
+    put(preserved, { ...legacy, write: false }, "legacy_version", "max");
+  }
   const modules = [
     ...finish(operate, input, "operate"),
     ...finish(preserved, input, "read_export").map((module) => ({

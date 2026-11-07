@@ -514,7 +514,19 @@ export async function loadEffectiveRights(
     technicalFlags?: EffectiveRightsInput["technicalFlags"];
   },
 ): Promise<EffectiveRights> {
-  const bound = await requireBinding(db, scope, productKey);
+  const binding = await requireBinding(db, scope, productKey);
+  // D32: o direito é o da cobrança paga que cobre `now`, não o do último
+  // pagamento. Pagamento antecipado não muda a versão nem o pacote do período
+  // vigente; a versão de destino vale a partir do `periodStart`, mesmo que
+  // ninguém tenha persistido a troca ainda (nenhum cron exato é necessário).
+  const coverage = await loadCoverage(db, binding, options.now);
+  const bound = coverage.override
+    ? {
+        ...binding,
+        offerVersionId: coverage.override.id,
+        offerVersion: coverage.override,
+      }
+    : binding;
   if (!bound.offerVersion.limitsApproved || !bound.offerVersion.publishedAt) {
     throw new SaasCatalogError(
       "LIMITS_NOT_APPROVED",
@@ -581,6 +593,7 @@ export async function loadEffectiveRights(
     bound,
     productKey,
     options.now,
+    coverage,
   );
   if (subscription.paidPackage && inForce.length > 0) {
     throw new SaasCatalogError(
@@ -627,8 +640,16 @@ export async function loadEffectiveRights(
       productKey,
       snapshot,
       subscription.paidPackage,
+      options.now,
+      subscription.liveSubscriptionId,
     )),
   ];
+  const legacyModules = await loadLegacyModules(
+    db,
+    bound,
+    options.now,
+    coverage.transitionId,
+  );
 
   return resolveEffectiveRights({
     organizationId: bound.organizationId,
@@ -647,8 +668,136 @@ export async function loadEffectiveRights(
     technicalFlags: options.technicalFlags,
     promotionForfeited: subscription.promotionForfeited,
     endedPaidPackage: subscription.endedPackage,
+    legacyModules,
     now: options.now,
   });
+}
+
+const PAID_CHARGE_STATUSES = [
+  "paid",
+  "partially_refunded",
+  "charged_back",
+  "refunded",
+] as const;
+
+interface Coverage {
+  sub: { id: string } | null;
+  /** Cobrança paga cujo período contém `now`. */
+  cover: {
+    id: string;
+    offerVersionId: string;
+    packageCode: "plus" | "premium";
+    periodStart: Date;
+    periodEnd: Date;
+  } | null;
+  /** Versão de destino que já vale, explicada por uma transição agendada. */
+  override: Awaited<
+    ReturnType<PrismaClient["saasOfferVersion"]["findUniqueOrThrow"]>
+  > | null;
+  transitionId: string | null;
+}
+
+async function loadCoverage(
+  db: Db,
+  binding: {
+    organizationId: string;
+    productId: string;
+    offerVersionId: string;
+  },
+  now: Date,
+): Promise<Coverage> {
+  const sub = await db.saasSubscription.findFirst({
+    where: {
+      organizationId: binding.organizationId,
+      productId: binding.productId,
+      status: { notIn: ["ended", "refunded", "abandoned"] },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  if (!sub)
+    return { sub: null, cover: null, override: null, transitionId: null };
+  const cover = await db.saasCharge.findFirst({
+    where: {
+      subscriptionId: sub.id,
+      status: { in: [...PAID_CHARGE_STATUSES] },
+      periodStart: { lte: now },
+      periodEnd: { gt: now },
+    },
+    orderBy: { periodStart: "desc" },
+    select: {
+      id: true,
+      offerVersionId: true,
+      packageCode: true,
+      periodStart: true,
+      periodEnd: true,
+    },
+  });
+  if (!cover || cover.offerVersionId === binding.offerVersionId) {
+    return { sub, cover, override: null, transitionId: null };
+  }
+  // A cobrança paga que cobre `now` está em outra versão: só vale se uma
+  // transição AGENDADA a explica (origem = versão vinculada, destino = a dela).
+  const transition = await db.saasVersionTransition.findFirst({
+    where: {
+      subscriptionId: sub.id,
+      chargeId: cover.id,
+      status: "scheduled",
+      fromVersionId: binding.offerVersionId,
+      toVersionId: cover.offerVersionId,
+    },
+    include: { toVersion: true },
+  });
+  return {
+    sub,
+    cover,
+    override: transition?.toVersion ?? null,
+    transitionId: transition?.id ?? null,
+  };
+}
+
+/**
+ * D2 entre versões: módulos que saíram da oferta numa transição aplicada (ou
+ * que já valem pela cobrança paga do destino) ficam em leitura e exportação.
+ * A definição vem da versão de ORIGEM da transição; nada é apagado.
+ */
+async function loadLegacyModules(
+  db: Db,
+  bound: { organizationId: string; productId: string },
+  now: Date,
+  dueTransitionId: string | null,
+): Promise<CatalogModule[]> {
+  const rows = await db.saasVersionTransition.findMany({
+    where: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      OR: [
+        { status: "applied", effectiveAt: { lte: now } },
+        { status: "applied", effectiveAt: null, appliedAt: { lte: now } },
+        ...(dueTransitionId ? [{ id: dueTransitionId }] : []),
+      ],
+    },
+    include: { fromVersion: { select: { snapshot: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const out = new Map<string, CatalogModule>();
+  for (const row of rows) {
+    const keys = (row.plan as { legacyModules?: unknown } | null)
+      ?.legacyModules;
+    if (!Array.isArray(keys) || keys.length === 0) continue;
+    const snapshot = parseOfferSnapshot(row.fromVersion.snapshot);
+    const pool = [
+      ...snapshot.packages.premium,
+      ...snapshot.packages.plus,
+      ...snapshot.packages.free,
+    ];
+    for (const key of keys) {
+      if (typeof key !== "string") continue;
+      const found = pool.find((module) => module.key === key);
+      if (found) out.set(key, found);
+    }
+  }
+  return [...out.values()];
 }
 
 /**
@@ -662,8 +811,10 @@ async function loadContractedAddons(
   productKey: SaasProductKey,
   snapshot: OfferSnapshot,
   paidPackage: PackageSubscription | null,
+  now: Date,
+  subscriptionId: string | null,
 ): Promise<AddonGrant[]> {
-  if (!paidPackage) return [];
+  if (!paidPackage || !subscriptionId) return [];
   // Em leitura ou suspensão não há crescimento: os complementos param junto.
   if (
     !["active", "past_due", "cancel_at_period_end"].includes(
@@ -672,12 +823,21 @@ async function loadContractedAddons(
   ) {
     return [];
   }
+  // O complemento pertence à ASSINATURA viva (a que sustenta o pacote que opera),
+  // não à versão do vínculo: a linha é congelada na versão em que nasceu e uma
+  // transição legítima de versão não pode fazer o complemento pago sumir.
+  // Cobertura (D32): só conta depois de `startedAt` (início do período pago) e,
+  // se já terminou por pagamento antecipado, até `endsAt`. Histórico não soma.
   const rows = await db.saasSubscriptionAddon.findMany({
     where: {
+      subscriptionId,
       organizationId: bound.organizationId,
       productId: bound.productId,
-      offerVersionId: bound.offerVersionId,
-      status: { in: ["active", "removal_scheduled"] },
+      startedAt: { lte: now },
+      OR: [
+        { status: { in: ["active", "removal_scheduled"] } },
+        { status: "ended", endsAt: { gt: now } },
+      ],
     },
   });
   const grants: AddonGrant[] = [];
@@ -706,10 +866,11 @@ async function loadSubscriptionProjection(
   bound: { organizationId: string; productId: string; offerVersionId: string },
   productKey: SaasProductKey,
   now: Date,
-): Promise<SubscriptionProjection> {
+  coverage: Coverage,
+): Promise<SubscriptionProjection & { liveSubscriptionId: string | null }> {
   // O histórico (D25, D2) é da organização e do produto, em qualquer versão da
-  // oferta: uma troca futura de versão não pode apagar o que já foi pago. Já o
-  // direito vigente só vem de assinatura da versão vinculada (abaixo).
+  // oferta: uma troca de versão não pode apagar o que já foi pago. Já o direito
+  // vigente só vem de assinatura da versão vinculada (abaixo).
   const rows = await db.saasSubscription.findMany({
     where: {
       organizationId: bound.organizationId,
@@ -728,7 +889,17 @@ async function loadSubscriptionProjection(
     currentPeriodEnd: row.currentPeriodEnd,
   });
   const liveRow = rows.find((row) => !isTerminal(row.status));
-  if (liveRow && liveRow.offerVersionId !== bound.offerVersionId) {
+  // A versão da assinatura viva é a vinculada; a única exceção é o período em
+  // que uma transição agendada já vale pela cobrança de destino paga (D32).
+  const explained =
+    coverage.override !== null &&
+    coverage.override.id === bound.offerVersionId &&
+    coverage.sub?.id === liveRow?.id;
+  if (
+    liveRow &&
+    liveRow.offerVersionId !== bound.offerVersionId &&
+    !explained
+  ) {
     // Estado que nenhum fluxo cria: falha fechada, sem conceder direito de
     // uma versão que não é a vinculada à organização.
     throw new SaasCatalogError(
@@ -756,8 +927,29 @@ async function loadSubscriptionProjection(
       ? liveRow
       : undefined;
   const live = trusted;
+  // D32: pagamento antecipado rola o período gravado, mas o pacote que vale
+  // agora é o da cobrança paga que cobre `now`.
+  const cover = coverage.cover;
+  const effective =
+    live &&
+    cover &&
+    coverage.sub?.id === live.id &&
+    (cover.packageCode !== live.packageCode ||
+      cover.periodStart.getTime() !== live.currentPeriodStart?.getTime())
+      ? {
+          ...live,
+          packageCode: cover.packageCode,
+          currentPeriodStart: cover.periodStart,
+          currentPeriodEnd: cover.periodEnd,
+          pendingPackageCode: null,
+        }
+      : live;
+  // O direito é da versão que vale agora (a vinculada, ou a de destino já
+  // vigente pela cobrança paga): é contra ela que o resolvedor confere o escopo.
   const projected = projectSubscription(
-    live ? toRow(live) : null,
+    effective
+      ? { ...toRow(effective), offerVersionId: bound.offerVersionId }
+      : null,
     productKey,
     now,
   );
@@ -778,6 +970,8 @@ async function loadSubscriptionProjection(
       status: {
         in: ["paid", "refunded", "partially_refunded", "charged_back"],
       },
+      // D32: cobrança paga antes do `periodStart` ainda não é direito exercido.
+      periodStart: { lte: now },
       subscription: { productId: bound.productId },
     },
   });
@@ -793,6 +987,7 @@ async function loadSubscriptionProjection(
     paidPackage: projected.paidPackage,
     promotionForfeited: projected.promotionForfeited || everPaid,
     endedPackage: ended,
+    liveSubscriptionId: projected.paidPackage ? (live?.id ?? null) : null,
   };
 }
 

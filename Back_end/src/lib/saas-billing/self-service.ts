@@ -15,6 +15,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { consumeSharedRateLimit } from "../rate-limit-store";
+import { SaasCatalogError } from "../saas-catalog/publication";
 import { loadEffectiveRights } from "../saas-catalog/repository";
 import { HolderError, resolveHolder, type Holder } from "./holder";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
@@ -34,6 +35,7 @@ import {
   subscribeInputSchema,
   subscribeRequestSchema,
 } from "./validation";
+import { saasTransaction } from "./transaction";
 
 interface Context {
   now: Date;
@@ -237,7 +239,7 @@ export async function subscribe(
   );
 
   try {
-    const result = await prisma.$transaction((tx) =>
+    const result = await saasTransaction(prisma, (tx) =>
       createSubscriptionIntent(tx, {
         scope: holder.scope,
         holderUserId: holder.userId,
@@ -303,8 +305,54 @@ export async function getStatus(userId: string, context: Context) {
     take: 20,
   });
   const latest = rows[0];
+  // Transição de versão pendente (proposta ou agendada): só o que o titular
+  // precisa ver; sem autor, motivo interno ou chaves.
+  const transition = await prisma.saasVersionTransition.findFirst({
+    where: {
+      organizationId: holder.organizationId,
+      OR: [
+        { status: "scheduled" },
+        // Proposta vencida já não pode ser aceita: não é mostrada como pendente.
+        { status: "proposed", proposalExpiresAt: { gt: context.now } },
+      ],
+    },
+    select: {
+      id: true,
+      status: true,
+      requiresConsent: true,
+      effectiveKind: true,
+      effectiveAt: true,
+      proposalExpiresAt: true,
+      quoteHash: true,
+      plan: true,
+    },
+  });
+  const plan = (transition?.plan ?? null) as {
+    price?: {
+      currentCents: number;
+      nextCents: number;
+      increase: boolean;
+    } | null;
+    notices?: { code: string; detail: string }[];
+  } | null;
   return {
     organization: { name: holder.organizationName },
+    versionTransition: transition
+      ? {
+          id: transition.id,
+          status: transition.status,
+          requiresConsent: transition.requiresConsent,
+          effectiveKind: transition.effectiveKind,
+          effectiveAt: transition.effectiveAt?.toISOString() ?? null,
+          proposalExpiresAt:
+            transition.proposalExpiresAt?.toISOString() ?? null,
+          // O hash só vale ao titular enquanto ele ainda precisa consentir.
+          quoteHash:
+            transition.status === "proposed" ? transition.quoteHash : null,
+          price: plan?.price ?? null,
+          notices: plan?.notices ?? [],
+        }
+      : null,
     subscriptions: rows.map(subscriptionView),
     rights: latest ? await rightsSummary(holder, latest, context.now) : null,
   };
@@ -382,12 +430,19 @@ export async function simulatePayment(
       body.result,
     );
   }
-  await reconcileAttempts(prisma, {
+  const reconciled = await reconcileAttempts(prisma, {
     provider,
     now: context.now,
     mode: context.mode,
     onlyAttemptIds: [attempt.id],
   });
+  // Nunca anunciar o resultado se a aplicação falhou (a transação foi desfeita).
+  if (reconciled.failures.length > 0) {
+    throw new SaasBillingError(
+      "PAYMENT_NOT_APPLIED",
+      "o pagamento não foi aplicado; tente de novo",
+    );
+  }
   const fresh = await prisma.saasSubscription.findUniqueOrThrow({
     where: { id: subscription.id },
     include: withProductAndCharges,
@@ -421,6 +476,17 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   CHANGE_LOCKED: 409,
   CHANGE_ALREADY_SCHEDULED: 409,
   NO_CHANGE: 409,
+  TRANSITION_BLOCKED: 409,
+  TRANSITION_EXISTS: 409,
+  TRANSITION_NOT_FOUND: 404,
+  TRANSITION_NOT_LIVE: 409,
+  TRANSITION_EXPIRED: 410,
+  TRANSITION_STALE: 409,
+  TRANSITION_INCOMPATIBLE: 409,
+  TRANSITION_CONSENT_NOT_REQUIRED: 409,
+  TRANSITION_FORBIDDEN: 403,
+  TRANSITION_CHARGE_ISSUED: 409,
+  PAYMENT_NOT_APPLIED: 502,
   QUOTE_MISMATCH: 409,
   QUOTE_EXPIRED: 410,
   TERMS_NOT_ACCEPTED: 400,
@@ -436,9 +502,10 @@ const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([
 ]);
 
 /** Resposta segura: mensagem curta e código, sem detalhe interno. */
-export function describeBillingError(
-  error: unknown,
-): { status: number; body: { error: string; code: string } } | null {
+export function describeBillingError(error: unknown): {
+  status: number;
+  body: { error: string; code: string; blockers?: string[] };
+} | null {
   if (error instanceof HolderError) {
     return {
       status: error.status,
@@ -453,13 +520,33 @@ export function describeBillingError(
       : error.code === "BILLING_DISABLED"
         ? "Não encontrado."
         : error.message;
+    const blockers = (
+      error.details as { blockers?: { code: string }[] } | undefined
+    )?.blockers;
     return {
       status,
       body: {
         error: message,
         code: error.code === "BILLING_DISABLED" ? "NOT_FOUND" : error.code,
+        ...(blockers
+          ? { blockers: blockers.map((blocker) => blocker.code) }
+          : {}),
       },
     };
+  }
+  if (error instanceof SaasCatalogError) {
+    const status =
+      error.code === "RELEASE_FORBIDDEN"
+        ? 403
+        : error.code === "RELEASE_INVALID"
+          ? 400
+          : error.code === "NOT_FOUND"
+            ? 404
+            : error.code === "LIMITS_NOT_APPROVED"
+              ? 409
+              : null;
+    if (status === null) return null;
+    return { status, body: { error: error.message, code: error.code } };
   }
   return null;
 }

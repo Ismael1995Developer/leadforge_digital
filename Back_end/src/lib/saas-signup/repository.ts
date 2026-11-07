@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 
 import { SIGNUP_PRODUCT_KEY } from "./key";
+import { saasTransaction } from "../saas-billing/transaction";
 
 const PASSWORD_COST = 12;
 
@@ -29,7 +30,7 @@ export async function registerPublicSignup(input: {
 
   const password = await bcrypt.hash(input.password, PASSWORD_COST);
   try {
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await saasTransaction(prisma, async (tx) => {
       const user = await tx.user.create({
         data: {
           name: input.organizationName,

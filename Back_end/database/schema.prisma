@@ -6958,6 +6958,7 @@ model SaasOrganization {
   subscriptions      SaasSubscription[]
   hubInvites         ClientHubInvite[]
   hubLinks           ClientHubLink[]
+  versionTransitions SaasVersionTransition[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -6977,6 +6978,7 @@ model SaasProduct {
   provisions         SaasProvision[]
   subscriptions      SaasSubscription[]
   releases SaasOfferRelease[]
+  versionTransitions SaasVersionTransition[]
 }
 
 model SaasModule {
@@ -7013,6 +7015,8 @@ model SaasOfferVersion {
   releases           SaasOfferRelease[]
 
   @@unique([productId, versionNumber])
+  transitionsFrom    SaasVersionTransition[] @relation("TransitionFrom")
+  transitionsTo      SaasVersionTransition[] @relation("TransitionTo")
 }
 
 /// Versão concedida à organização. Trocar a versão é outra concessão, não um update.
@@ -7309,6 +7313,8 @@ enum SaasReconciliationKind {
   chargeback_review
   partial_refund_review
   non_current_reversal_review
+  transition_invalidated
+  transition_not_applied
   webhook_processing_failed
   renewal_charge_failed
   addon_not_covered
@@ -7367,6 +7373,7 @@ model SaasSubscription {
   @@index([productId])
   @@index([offerVersionId])
   @@index([holderUserId])
+  versionTransitions SaasVersionTransition[]
 }
 
 /// Cobrança de um período. Valor, moeda, período e linhas congelados na
@@ -7395,6 +7402,8 @@ model SaasCharge {
   events       SaasBillingEvent[]
   attempts     SaasPaymentAttempt[]
   reconciliationItems SaasReconciliationItem[]
+
+  versionTransition SaasVersionTransition?
 
   @@unique([subscriptionId, periodStart])
   @@unique([id, subscriptionId])
@@ -7629,4 +7638,67 @@ model SaasOfferRelease {
   offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([productId, channel, seq])
+}
+
+enum SaasTransitionStatus {
+  proposed
+  scheduled
+  cancelled
+  applied
+  /// Proposta vencida sem aceite, encerrada pelo sistema (libera o índice).
+  expired
+}
+
+/// Transição de uma organização para outra versão da oferta (Feature-015.6.2).
+/// AGENDA e registra; não troca nenhuma versão (o estado `applied` existe para a
+/// 015.6.3 e o banco o recusa por enquanto). Preço maior nasce `proposed` e só
+/// vira `scheduled` com o consentimento explícito do titular (D29). Uma
+/// transição viva (`proposed` ou `scheduled`) por organização e produto.
+model SaasVersionTransition {
+  id                String               @id @default(cuid())
+  organizationId    String
+  productId         String
+  subscriptionId    String?
+  fromVersionId     String
+  toVersionId       String
+  status            SaasTransitionStatus
+  /// `immediate` (sem assinatura) ou `next_period` (na virada do período pago).
+  effectiveKind     String
+  effectiveAt       DateTime?
+  /// Resultado do planejador no momento do pedido (bloqueios, avisos, preços).
+  plan              Json
+  /// Hash do plano apresentado ao titular; o consentimento se refere a ele.
+  quoteHash         String
+  requiresConsent   Boolean
+  proposalExpiresAt DateTime?
+  consentUserId     String?
+  consentAt         DateTime?
+  consentQuoteHash  String?
+  consentMeta       Json                 @default("{}")
+  actorUserId       String
+  reason            String
+  requestedAt       DateTime
+  idempotencyKey    String               @unique
+  cancelKey         String?              @unique
+  cancelledAt       DateTime?
+  cancelledByUserId String?
+  cancelReason      String?
+  appliedAt         DateTime?
+  expiredAt         DateTime?
+  expireReason      String?
+  /// Cobrança de destino da renovação em que a transição entra em vigor (015.6.3).
+  chargeId          String?              @unique
+  issuedAt          DateTime?
+  createdAt         DateTime             @default(now())
+
+  organization SaasOrganization  @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product      SaasProduct       @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  subscription SaasSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  fromVersion  SaasOfferVersion  @relation("TransitionFrom", fields: [fromVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  toVersion    SaasOfferVersion  @relation("TransitionTo", fields: [toVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  charge       SaasCharge?       @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, productId, status])
+  @@index([toVersionId])
+  @@index([subscriptionId])
 }

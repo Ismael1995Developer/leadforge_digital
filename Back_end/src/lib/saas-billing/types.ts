@@ -41,15 +41,29 @@ export type SaasBillingErrorCode =
   | "CHANGE_NOT_ALLOWED"
   | "CHANGE_LOCKED"
   | "CHANGE_ALREADY_SCHEDULED"
-  | "NO_CHANGE";
+  | "NO_CHANGE"
+  | "TRANSITION_BLOCKED"
+  | "TRANSITION_EXISTS"
+  | "TRANSITION_NOT_FOUND"
+  | "TRANSITION_NOT_LIVE"
+  | "TRANSITION_EXPIRED"
+  | "TRANSITION_STALE"
+  | "TRANSITION_INCOMPATIBLE"
+  | "TRANSITION_CONSENT_NOT_REQUIRED"
+  | "TRANSITION_FORBIDDEN"
+  | "TRANSITION_CHARGE_ISSUED"
+  | "PAYMENT_NOT_APPLIED";
 
 export class SaasBillingError extends Error {
   readonly code: SaasBillingErrorCode;
+  /** Dados seguros para a resposta (ex.: motivos de bloqueio da transição). */
+  readonly details?: unknown;
 
-  constructor(code: SaasBillingErrorCode, message: string) {
+  constructor(code: SaasBillingErrorCode, message: string, details?: unknown) {
     super(message);
     this.name = "SaasBillingError";
     this.code = code;
+    this.details = details;
   }
 }
 

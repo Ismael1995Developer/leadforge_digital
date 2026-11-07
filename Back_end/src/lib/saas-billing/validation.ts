@@ -113,3 +113,81 @@ export const changeQuoteQuerySchema = z
   .strict();
 
 export type ChangeQuoteQuery = z.infer<typeof changeQuoteQuerySchema>;
+
+const organizationIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/);
+const productKeySchema = z.enum(["leadforge_flow", "erp_juridico"]);
+const reasonSchema = z.string().trim().min(10).max(300);
+
+/**
+ * Administração das transições (Master). Simular não escreve. Agendar e
+ * cancelar levam motivo escrito e `Idempotency-Key`. A versão de destino NÃO
+ * vem do corpo: é sempre o alvo de migração liberado, lido no servidor.
+ */
+export const adminTransitionSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("simulate"),
+      productKey: productKeySchema,
+      organizationIds: z.array(organizationIdSchema).min(1).max(50),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("schedule"),
+      productKey: productKeySchema,
+      organizationIds: z.array(organizationIdSchema).min(1).max(50),
+      reason: reasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("cancel"),
+      transitionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/),
+      reason: reasonSchema,
+    })
+    .strict(),
+  // Free (sem assinatura): aplicação explícita, sem cobrança (Feature-015.6.3).
+  z
+    .object({
+      action: z.literal("apply"),
+      transitionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/),
+      reason: reasonSchema,
+    })
+    .strict(),
+]);
+
+export type AdminTransitionRequest = z.infer<typeof adminTransitionSchema>;
+
+/** Liberação de versão (Master). Fechada em produção. */
+export const adminReleaseSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("release"),
+      productKey: productKeySchema,
+      channel: z.enum(["signup_default", "migration_target"]),
+      offerVersionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/),
+      reason: reasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("withdraw"),
+      productKey: productKeySchema,
+      channel: z.enum(["signup_default", "migration_target"]),
+      reason: reasonSchema,
+    })
+    .strict(),
+]);
+
+export type AdminReleaseRequest = z.infer<typeof adminReleaseSchema>;
+
+/** O titular aceita o preço maior de uma transição proposta (D29). */
+export const acceptTransitionSchema = z
+  .object({
+    transitionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/),
+    quote: z.object({ hash }).strict(),
+    consent: consentSchema,
+  })
+  .strict();
+
+export type AcceptTransitionRequest = z.infer<typeof acceptTransitionSchema>;

@@ -15,6 +15,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
 import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
 import type { SaasProductKey } from "../saas-catalog/types";
+import { lockSubscription } from "./locks";
 import { effectiveSaasBillingMode } from "./mode";
 import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
 import { DEFAULT_BILLING_POLICY, type BillingPolicy } from "./policy";
@@ -47,6 +48,15 @@ import {
   type SaasPricedPackageCode,
 } from "./types";
 import type { SubscribeInput } from "./validation";
+import {
+  applyTransitionIfDue,
+  evaluateTransitionForRenewal,
+  expireLostTransitions,
+  expireTransition,
+  linkTransitionCharge,
+  safeCause,
+} from "./version-apply";
+import { saasTransaction } from "./transaction";
 
 type Tx = Prisma.TransactionClient;
 type EventSource = "provider_webhook" | "job" | "customer" | "admin";
@@ -54,9 +64,7 @@ type EventSource = "provider_webhook" | "job" | "customer" | "admin";
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-export async function lockSubscription(tx: Tx, subscriptionId: string) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saas-sub:${subscriptionId}`}))`;
-}
+export { lockSubscription };
 
 function toState(row: {
   status: SubscriptionState["status"];
@@ -274,7 +282,8 @@ export type ApplyRejectReason =
   | "charge_not_open"
   | "amount_mismatch"
   | "payment_not_evidenced"
-  | "charge_not_current";
+  | "charge_not_current"
+  | "version_unexplained";
 
 type ReconciliationKind =
   | "payment_after_terminal"
@@ -431,6 +440,10 @@ export async function applySubscriptionEvent(
           subscriptionStatus: sub.status,
         },
       });
+      await expireLostTransitions(tx, {
+        subscriptionId: sub.id,
+        now: input.now,
+      });
     }
     return { outcome: "rejected", reason, eventId: row.id };
   };
@@ -473,6 +486,21 @@ export async function applySubscriptionEvent(
       },
     });
     if (evidence === 0) return reject("payment_not_evidenced", charge.id);
+    // Cobrança em outra versão só existe por uma transição agendada que a
+    // explique; sem ela o dinheiro não ativa nada (vira pendência).
+    if (charge.offerVersionId !== sub.offerVersionId) {
+      const explained = await tx.saasVersionTransition.findFirst({
+        where: {
+          subscriptionId: sub.id,
+          chargeId: charge.id,
+          status: "scheduled",
+          fromVersionId: sub.offerVersionId,
+          toVersionId: charge.offerVersionId,
+        },
+        select: { id: true },
+      });
+      if (!explained) return reject("version_unexplained", charge.id);
+    }
     event = {
       type: "PAYMENT_CONFIRMED",
       charge: {
@@ -604,7 +632,21 @@ export async function applySubscriptionEvent(
       packageChanged: result.effects.includes("package_changed"),
       now: input.now,
     });
+    // D32: pagamento antecipado só rola o período financeiro. A versão troca
+    // quando o `periodStart` chega: aqui, se o pagamento é tardio; senão, na
+    // primeira passagem sob o lock depois da vigência.
+    await applyTransitionIfDue(tx, {
+      subscriptionId: sub.id,
+      now: input.now,
+      source: input.source,
+    });
   }
+  // Cobrança de destino perdida ou assinatura terminal: encerra a transição
+  // que ainda não foi aplicada (a aplicada nunca se desfaz).
+  await expireLostTransitions(tx, {
+    subscriptionId: sub.id,
+    now: input.now,
+  });
 
   const row = await tx.saasBillingEvent.create({
     data: {
@@ -668,6 +710,7 @@ export async function applySubscriptionEvent(
 async function createRenewalCharge(
   tx: Tx,
   subscriptionId: string,
+  now: Date,
 ): Promise<"created" | "exists"> {
   const sub = await tx.saasSubscription.findUniqueOrThrow({
     where: { id: subscriptionId },
@@ -695,6 +738,87 @@ async function createRenewalCharge(
   // Pacote do próximo período (pode ser o agendado) e os complementos que
   // seguem ou começam nele, todos pelo preço congelado da versão (D21, D26).
   const addonKeys = await addonKeysForRenewal(tx, subscriptionId, period.start);
+
+  // Transição de versão agendada para este período (Feature-015.6.3): a
+  // renovação sai na versão de destino só se o plano refeito agora ainda vale.
+  // O que acontecer, a renovação sai: ou no destino, ou na versão anterior.
+  const decision = await evaluateTransitionForRenewal(tx, {
+    sub,
+    packageCode,
+    addonKeys,
+    periodStart: period.start,
+    now,
+  });
+  if (decision.kind === "valid") {
+    await tx.$executeRaw`SAVEPOINT saas_renewal_destination`;
+    try {
+      assertChargeConsistent(decision.priced);
+      const destination = await tx.saasCharge.create({
+        data: {
+          subscriptionId,
+          offerVersionId: decision.toVersionId,
+          organizationId: sub.organizationId,
+          packageCode,
+          billingCycle: sub.billingCycle,
+          periodStart: period.start,
+          periodEnd: period.end,
+          dueAt: period.start,
+          amountCents: decision.priced.amountCents,
+          currency: decision.priced.currency,
+          lines: decision.priced.lines.map((line) => ({ ...line })),
+        },
+      });
+      await linkTransitionCharge(tx, {
+        transitionId: decision.transitionId,
+        chargeId: destination.id,
+        now,
+      });
+      // As restrições deferidas também precisam passar AQUI, dentro do ponto
+      // de salvamento: uma violação que só apareceria no COMMIT derrubaria a
+      // renovação inteira. Depois volta ao modo normal.
+      await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+      await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
+      await tx.saasBillingEvent.create({
+        data: {
+          subscriptionId,
+          chargeId: destination.id,
+          source: "job",
+          dedupKey: `job:renewal-charge:${subscriptionId}:${period.start.toISOString()}`,
+          type: "renewal_charge_created",
+          safeFields: {
+            packageCode,
+            amountCents: decision.priced.amountCents,
+            periodStart: period.start.toISOString(),
+            offerVersionId: decision.toVersionId,
+            transitionId: decision.transitionId,
+          },
+        },
+      });
+      await tx.$executeRaw`RELEASE SAVEPOINT saas_renewal_destination`;
+      return "created";
+    } catch (error) {
+      // Nada da tentativa fica: volta ao ponto, encerra a transição com motivo
+      // e causa SEGURA (código e regra, nunca mensagem, SQL ou pilha) e segue
+      // para a renovação na versão anterior.
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT saas_renewal_destination`;
+      await tx.$executeRaw`RELEASE SAVEPOINT saas_renewal_destination`;
+      await expireTransition(tx, {
+        transitionId: decision.transitionId,
+        subscriptionId,
+        reason: "issue_failed",
+        now,
+        cause: safeCause(error),
+      });
+    }
+  } else if (decision.kind === "invalid") {
+    await expireTransition(tx, {
+      transitionId: decision.transitionId,
+      subscriptionId,
+      reason: decision.reason,
+      now,
+    });
+  }
+
   const priced = priceChargeWithAddons(
     parseOfferSnapshot(sub.offerVersion.snapshot),
     packageCode,
@@ -792,6 +916,11 @@ export async function processSubscriptionCycle(
     summary.events += 1;
   }
 
+  // Vigência: a troca de versão não espera cron exato; qualquer passagem sob o
+  // lock aplica o que já venceu e está pago, ANTES de precificar a renovação.
+  await applyTransitionIfDue(tx, { subscriptionId, now, source: "job" });
+  await expireLostTransitions(tx, { subscriptionId, now });
+
   const current = await tx.saasSubscription.findUniqueOrThrow({
     where: { id: subscriptionId },
   });
@@ -801,7 +930,7 @@ export async function processSubscriptionCycle(
     })) > 0;
   if (renewalChargeDue(toState(current), now, hasOpen, policy)) {
     try {
-      if ((await createRenewalCharge(tx, subscriptionId)) === "created") {
+      if ((await createRenewalCharge(tx, subscriptionId, now)) === "created") {
         summary.renewalCharges += 1;
       }
     } catch (error) {
@@ -871,7 +1000,8 @@ export async function runSubscriptionJob(
   result.ran = true;
   for (const { id } of candidates) {
     try {
-      const step = await db.$transaction(
+      const step = await saasTransaction(
+        db,
         (tx) => processSubscriptionCycle(tx, id, now, options.policy),
         { timeout: 20_000 },
       );

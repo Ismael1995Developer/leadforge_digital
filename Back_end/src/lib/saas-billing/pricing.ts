@@ -69,3 +69,75 @@ export function assertChargeConsistent(charge: PricedCharge): void {
     throw new SaasBillingError("AMOUNT_INVALID", "linhas não fecham o total");
   }
 }
+
+/** Código da linha de complemento. A chave não leva ponto: o código se divide. */
+export const ADDON_LINE_PREFIX = "addon.";
+
+export function addonLineCode(addonKey: string, cycle: SaasBillingCycle) {
+  return `${ADDON_LINE_PREFIX}${addonKey}.${cycle}`;
+}
+
+/** Chave do complemento a partir do código da linha, ou null se não for de complemento. */
+export function addonKeyOfLine(code: string): string | null {
+  const match = /^addon\.([a-z][a-z0-9_]{1,59})\.(monthly|yearly)$/.exec(code);
+  return match ? match[1] : null;
+}
+
+/**
+ * Linha de um complemento para um ciclo, só do snapshot congelado da versão.
+ * Recusa complemento desconhecido, sem preço no ciclo ou incompatível com o
+ * pacote cobrado (D26).
+ */
+export function priceAddonLine(
+  snapshot: Pick<OfferSnapshot, "pricing">,
+  addonKey: string,
+  packageCode: SaasPricedPackageCode,
+  cycle: SaasBillingCycle,
+): ChargeLine {
+  const addon = snapshot.pricing?.addons?.[addonKey];
+  if (!addon) {
+    throw new SaasBillingError("ADDON_UNKNOWN", "complemento inexistente");
+  }
+  if (!addon.packages.includes(packageCode)) {
+    throw new SaasBillingError(
+      "ADDON_INCOMPATIBLE",
+      `o complemento ${addonKey} não é compatível com ${PACKAGE_LABEL[packageCode]}`,
+    );
+  }
+  const amountCents =
+    cycle === "monthly" ? addon.monthlyCents : addon.yearlyCents;
+  if (amountCents === undefined) {
+    throw new SaasBillingError(
+      "PRICE_NOT_AVAILABLE",
+      `sem preço ${CYCLE_LABEL[cycle]} para o complemento ${addonKey}`,
+    );
+  }
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+    throw new SaasBillingError("AMOUNT_INVALID", "valor da cobrança inválido");
+  }
+  return {
+    code: addonLineCode(addonKey, cycle),
+    description: `Complemento ${addonKey} ${CYCLE_LABEL[cycle]}`,
+    amountCents,
+  };
+}
+
+/** Cobrança de um período: pacote + complementos contratados, tudo do servidor. */
+export function priceChargeWithAddons(
+  snapshot: Pick<OfferSnapshot, "pricing">,
+  packageCode: SaasPricedPackageCode,
+  cycle: SaasBillingCycle,
+  addonKeys: readonly string[],
+): PricedCharge {
+  const base = priceCharge(snapshot, packageCode, cycle);
+  const unique = [...new Set(addonKeys)].sort();
+  const addonLines = unique.map((key) =>
+    priceAddonLine(snapshot, key, packageCode, cycle),
+  );
+  const lines = [...base.lines, ...addonLines];
+  return {
+    currency: base.currency,
+    amountCents: lines.reduce((sum, line) => sum + line.amountCents, 0),
+    lines,
+  };
+}

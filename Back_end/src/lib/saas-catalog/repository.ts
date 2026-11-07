@@ -597,7 +597,7 @@ export async function loadEffectiveRights(
       offerVersionId: bound.offerVersionId,
     },
   });
-  const addons: AddonGrant[] = addonRows.map((row) => {
+  const simulatedAddons: AddonGrant[] = addonRows.map((row) => {
     if (!row.simulated) {
       throw new SaasCatalogError(
         "SCOPE_MISMATCH",
@@ -618,6 +618,17 @@ export async function loadEffectiveRights(
         row.stack === "grant" ? parseCatalogModule(row.moduleSnapshot) : null,
     };
   });
+  // Complementos reais (Feature-015.5): só ativos e pagos, sobre assinatura real.
+  const addons = [
+    ...simulatedAddons,
+    ...(await loadContractedAddons(
+      db,
+      bound,
+      productKey,
+      snapshot,
+      subscription.paidPackage,
+    )),
+  ];
 
   return resolveEffectiveRights({
     organizationId: bound.organizationId,
@@ -638,6 +649,55 @@ export async function loadEffectiveRights(
     endedPaidPackage: subscription.endedPackage,
     now: options.now,
   });
+}
+
+/**
+ * Complementos contratados na assinatura real. Só valem os `active` (o banco só
+ * ativa com cobrança paga que traz a linha) e `removal_scheduled` (seguem até o
+ * fim do período pago), enquanto o pacote opera e é compatível. Leitura apenas.
+ */
+async function loadContractedAddons(
+  db: Db,
+  bound: { organizationId: string; productId: string; offerVersionId: string },
+  productKey: SaasProductKey,
+  snapshot: OfferSnapshot,
+  paidPackage: PackageSubscription | null,
+): Promise<AddonGrant[]> {
+  if (!paidPackage) return [];
+  // Em leitura ou suspensão não há crescimento: os complementos param junto.
+  if (
+    !["active", "past_due", "cancel_at_period_end"].includes(
+      paidPackage.standing,
+    )
+  ) {
+    return [];
+  }
+  const rows = await db.saasSubscriptionAddon.findMany({
+    where: {
+      organizationId: bound.organizationId,
+      productId: bound.productId,
+      offerVersionId: bound.offerVersionId,
+      status: { in: ["active", "removal_scheduled"] },
+    },
+  });
+  const grants: AddonGrant[] = [];
+  for (const row of rows) {
+    const offer = snapshot.pricing?.addons?.[row.addonKey];
+    if (!offer || !offer.packages.includes(paidPackage.packageCode)) continue;
+    grants.push({
+      organizationId: bound.organizationId,
+      productKey,
+      offerVersionId: bound.offerVersionId,
+      moduleKey: offer.moduleKey,
+      stack: offer.stack,
+      metric: offer.metric ?? null,
+      amount: offer.amount ?? null,
+      standing: paidPackage.standing,
+      periodEndsAt: paidPackage.periodEndsAt,
+      module: offer.stack === "grant" ? (offer.module ?? null) : null,
+    });
+  }
+  return grants;
 }
 
 /** Assinaturas da organização nesta versão: a viva manda; o histórico dá D2/D25. */

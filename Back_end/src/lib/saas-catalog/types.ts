@@ -39,11 +39,26 @@ export interface PackagePrice {
   yearlyCents?: number;
 }
 
+/**
+ * Complemento pago (D26). Identificador e preço próprios, congelados na versão.
+ * `packages` diz com quais pacotes ele é compatível; fora deles não se contrata
+ * nem se renova. `grant` liga um módulo avulso; `add` soma cota numa métrica.
+ */
+export interface AddonOffer extends PackagePrice {
+  stack: "grant" | "add";
+  moduleKey: string;
+  metric?: string;
+  amount?: number;
+  module?: CatalogModule;
+  packages: SaasPricedPackageCode[];
+}
+
 /** Preço congelado na versão da oferta. Opcional: versões antigas não têm. */
 export interface OfferPricing {
   stage: OfferPricingStage;
   currency: "BRL";
   packages: Partial<Record<SaasPricedPackageCode, PackagePrice>>;
+  addons?: Record<string, AddonOffer>;
 }
 
 /** Métrica nomeada. Função interna do módulo não entra aqui. */

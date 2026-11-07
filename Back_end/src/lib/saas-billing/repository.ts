@@ -18,7 +18,18 @@ import type { SaasProductKey } from "../saas-catalog/types";
 import { effectiveSaasBillingMode } from "./mode";
 import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
 import { DEFAULT_BILLING_POLICY, type BillingPolicy } from "./policy";
-import { assertChargeConsistent, priceCharge } from "./pricing";
+import {
+  addonKeysForRenewal,
+  cancelScheduledPlanChange,
+  closeChangesOnTerminal,
+  endUncoveredAddons,
+  settleChangesOnPayment,
+} from "./change-hooks";
+import {
+  assertChargeConsistent,
+  priceCharge,
+  priceChargeWithAddons,
+} from "./pricing";
 import {
   isTerminal,
   LIVE_STATUSES,
@@ -277,7 +288,9 @@ type ReconciliationKind =
   | "chargeback_review"
   | "partial_refund_review"
   | "non_current_reversal_review"
-  | "webhook_processing_failed";
+  | "webhook_processing_failed"
+  | "renewal_charge_failed"
+  | "addon_not_covered";
 
 const PAYMENT_REJECTION_KIND: Partial<
   Record<ApplyRejectReason, ReconciliationKind>
@@ -511,6 +524,15 @@ export async function applySubscriptionEvent(
       },
     });
   }
+  // Complemento ativo que esta cobrança não traz perde o direito, com trilha
+  // (o banco também recusa pagar a cobrança com complemento descoberto).
+  let uncoveredAddons: string[] = [];
+  if (event.type === "PAYMENT_CONFIRMED" && charge) {
+    uncoveredAddons = await endUncoveredAddons(tx, {
+      subscriptionId: sub.id,
+      charge: { periodStart: charge.periodStart, lines: charge.lines },
+    });
+  }
   // A cobrança paga vem antes: o banco só aceita período novo na assinatura
   // quando a cobrança que o cobre já está paga.
   if (event.type === "PAYMENT_CONFIRMED" && charge) {
@@ -544,11 +566,42 @@ export async function applySubscriptionEvent(
       });
     }
   }
-  // Fim da assinatura: o que ainda estava aberto não pode ser pago depois.
+  // O pacote agendado foi zerado sem passar pelo pedido de mudança (ex.:
+  // cancelamento da assinatura): o registro do agendamento é fechado.
+  if (
+    state.pendingPackageCode !== null &&
+    next.pendingPackageCode === null &&
+    event.type !== "PAYMENT_CONFIRMED" &&
+    event.type !== "PLAN_CHANGE_CLEARED"
+  ) {
+    await cancelScheduledPlanChange(tx, {
+      subscriptionId: sub.id,
+      now: input.now,
+    });
+  }
+  // Fim da assinatura: o que ainda estava aberto não pode ser pago depois,
+  // e nada fica agendado nem ativo (o histórico permanece).
   if (isTerminal(next.status)) {
     await tx.saasCharge.updateMany({
       where: { subscriptionId: sub.id, status: "open" },
       data: { status: event.type === "CHARGE_EXPIRED" ? "expired" : "void" },
+    });
+    await closeChangesOnTerminal(tx, {
+      subscriptionId: sub.id,
+      now: input.now,
+    });
+  }
+  // Cobrança do período paga: o plano e os complementos agendados passam a valer.
+  if (event.type === "PAYMENT_CONFIRMED" && charge) {
+    await settleChangesOnPayment(tx, {
+      subscriptionId: sub.id,
+      charge: {
+        id: charge.id,
+        periodStart: charge.periodStart,
+        lines: charge.lines,
+      },
+      packageChanged: result.effects.includes("package_changed"),
+      now: input.now,
     });
   }
 
@@ -571,6 +624,25 @@ export async function applySubscriptionEvent(
     },
     select: { id: true },
   });
+  for (const addonKey of uncoveredAddons) {
+    await tx.saasBillingEvent.create({
+      data: {
+        subscriptionId: sub.id,
+        chargeId: charge?.id ?? null,
+        source: input.source,
+        dedupKey: `${input.dedupKey}:addon-uncovered:${addonKey}`,
+        type: "addon_ended_uncovered",
+        safeFields: { addonKey },
+      },
+    });
+    await openReconciliationItem(tx, {
+      kind: "addon_not_covered",
+      dedupKey: `recon:addon_not_covered:${charge?.id}:${addonKey}`,
+      subscriptionId: sub.id,
+      chargeId: charge?.id ?? null,
+      detail: { addonKey, reason: "line_missing_in_paid_charge" },
+    });
+  }
   for (const effect of result.effects) {
     await tx.saasGrantEvent.create({
       data: {
@@ -619,10 +691,14 @@ async function createRenewalCharge(
   if (already) return "exists";
 
   const packageCode = sub.pendingPackageCode ?? sub.packageCode;
-  const priced = priceCharge(
+  // Pacote do próximo período (pode ser o agendado) e os complementos que
+  // seguem ou começam nele, todos pelo preço congelado da versão (D21, D26).
+  const addonKeys = await addonKeysForRenewal(tx, subscriptionId, period.start);
+  const priced = priceChargeWithAddons(
     parseOfferSnapshot(sub.offerVersion.snapshot),
     packageCode,
     sub.billingCycle,
+    addonKeys,
   );
   assertChargeConsistent(priced);
   const charge = await tx.saasCharge.create({
@@ -722,8 +798,20 @@ export async function processSubscriptionCycle(
       where: { subscriptionId, status: "open" },
     })) > 0;
   if (renewalChargeDue(toState(current), now, hasOpen, policy)) {
-    if ((await createRenewalCharge(tx, subscriptionId)) === "created") {
-      summary.renewalCharges += 1;
+    try {
+      if ((await createRenewalCharge(tx, subscriptionId)) === "created") {
+        summary.renewalCharges += 1;
+      }
+    } catch (error) {
+      // Renovação que não pôde ser cobrada não é erro mudo: vira pendência
+      // (uma por período). Só erros de regra, que acontecem antes de escrever.
+      if (!(error instanceof SaasBillingError)) throw error;
+      await openReconciliationItem(tx, {
+        kind: "renewal_charge_failed",
+        dedupKey: `recon:renewal_charge_failed:${subscriptionId}:${current.currentPeriodEnd?.toISOString() ?? "none"}`,
+        subscriptionId,
+        detail: { code: error.code, reason: error.message.slice(0, 200) },
+      });
     }
   }
   return summary;

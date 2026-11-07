@@ -81,10 +81,34 @@ export interface SubscriptionView {
   currentPeriodEnd: string | null;
   createdAt: string;
   openCharge: ChargeView | null;
+  /** Mudança de plano agendada para o próximo período, se houver (D21). */
+  pendingChange: { toPackage: string; effectivePeriodStart: string } | null;
+  /** Complementos vivos e encerrados; nada é apagado (D26). */
+  addons: {
+    addonKey: string;
+    status: string;
+    effectiveFromPeriodStart: string;
+    startedAt: string | null;
+    endsAt: string | null;
+  }[];
+  /** Últimos pedidos de mudança. Sem autor, hash ou chave de idempotência. */
+  changes: {
+    kind: string;
+    status: string;
+    toPackage: string | null;
+    addonKey: string | null;
+    requestedAt: string;
+    effectivePeriodStart: string;
+  }[];
 }
 
 type SubscriptionRow = Prisma.SaasSubscriptionGetPayload<{
-  include: { product: { select: { key: true } }; charges: true };
+  include: {
+    product: { select: { key: true } };
+    charges: true;
+    addons: true;
+    changes: true;
+  };
 }>;
 
 function chargeView(charge: SubscriptionRow["charges"][number]): ChargeView {
@@ -112,12 +136,36 @@ function subscriptionView(row: SubscriptionRow): SubscriptionView {
     currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     openCharge: open ? chargeView(open) : null,
+    pendingChange:
+      row.pendingPackageCode && row.currentPeriodEnd
+        ? {
+            toPackage: row.pendingPackageCode,
+            effectivePeriodStart: row.currentPeriodEnd.toISOString(),
+          }
+        : null,
+    addons: row.addons.map((addon) => ({
+      addonKey: addon.addonKey,
+      status: addon.status,
+      effectiveFromPeriodStart: addon.effectiveFromPeriodStart.toISOString(),
+      startedAt: addon.startedAt?.toISOString() ?? null,
+      endsAt: addon.endsAt?.toISOString() ?? null,
+    })),
+    changes: row.changes.map((change) => ({
+      kind: change.kind,
+      status: change.status,
+      toPackage: change.toPackage,
+      addonKey: change.addonKey,
+      requestedAt: change.requestedAt.toISOString(),
+      effectivePeriodStart: change.effectivePeriodStart.toISOString(),
+    })),
   };
 }
 
 const withProductAndCharges = {
   product: { select: { key: true } },
   charges: { orderBy: { periodStart: "desc" as const }, take: 3 },
+  addons: { orderBy: { createdAt: "asc" as const } },
+  changes: { orderBy: { requestedAt: "desc" as const }, take: 10 },
 } satisfies Prisma.SaasSubscriptionInclude;
 
 // ---------------------------------------------------------------------------
@@ -365,6 +413,14 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   ALREADY_SUBSCRIBED: 409,
   IDEMPOTENCY_CONFLICT: 409,
   CHARGE_NOT_OPEN: 409,
+  ADDON_UNKNOWN: 409,
+  ADDON_INCOMPATIBLE: 409,
+  ADDON_ALREADY_CONTRACTED: 409,
+  ADDON_NOT_CONTRACTED: 409,
+  CHANGE_NOT_ALLOWED: 409,
+  CHANGE_LOCKED: 409,
+  CHANGE_ALREADY_SCHEDULED: 409,
+  NO_CHANGE: 409,
   QUOTE_MISMATCH: 409,
   QUOTE_EXPIRED: 410,
   TERMS_NOT_ACCEPTED: 400,
@@ -376,6 +432,7 @@ const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([
   "VERSION_NOT_PUBLISHED",
   "PRICING_ABSENT",
   "PRICE_NOT_AVAILABLE",
+  "ADDON_UNKNOWN",
 ]);
 
 /** Resposta segura: mensagem curta e código, sem detalhe interno. */

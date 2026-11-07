@@ -7307,6 +7307,8 @@ enum SaasReconciliationKind {
   partial_refund_review
   non_current_reversal_review
   webhook_processing_failed
+  renewal_charge_failed
+  addon_not_covered
 }
 
 enum SaasReconciliationStatus {
@@ -7354,6 +7356,8 @@ model SaasSubscription {
   attempts     SaasPaymentAttempt[]
   reconciliationItems SaasReconciliationItem[]
   adminActions SaasAdminAction[]
+  changes      SaasSubscriptionChange[]
+  addons       SaasSubscriptionAddon[]
 
   @@unique([id, organizationId])
   @@index([organizationId, productId])
@@ -7514,4 +7518,81 @@ model SaasAdminAction {
   subscription SaasSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([subscriptionId])
+}
+
+enum SaasChangeKind {
+  plan_change
+  plan_change_cancel
+  addon_add
+  addon_remove
+}
+
+enum SaasChangeStatus {
+  scheduled
+  applied
+  cancelled
+  superseded
+}
+
+enum SaasAddonStatus {
+  scheduled
+  active
+  removal_scheduled
+  ended
+  cancelled
+}
+
+/// Registro append-only das mudanças pedidas pelo titular (plano e complementos):
+/// quem pediu, quando, em que versão, com que cotação e para qual período. Só o
+/// status avança (scheduled para applied, cancelled ou superseded). Nenhuma
+/// mudança altera cobrança ou direito do período já pago (D21, D26).
+model SaasSubscriptionChange {
+  id                   String           @id @default(cuid())
+  subscriptionId       String
+  organizationId       String
+  offerVersionId       String
+  kind                 SaasChangeKind
+  status               SaasChangeStatus @default(scheduled)
+  fromPackage          SaasPackageCode?
+  toPackage            SaasPackageCode?
+  addonKey             String?
+  requestedByUserId    String
+  requestedAt          DateTime
+  effectivePeriodStart DateTime
+  consentQuoteHash     String?
+  consentMeta          Json             @default("{}")
+  idempotencyKey       String           @unique
+  resolvedAt           DateTime?
+  resolvedChargeId     String?
+  supersededById       String?
+  createdAt            DateTime         @default(now())
+
+  subscription SaasSubscription @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([subscriptionId, status])
+  @@index([subscriptionId, requestedAt])
+}
+
+/// Complemento contratado numa assinatura. Entra na cobrança do próximo período
+/// e só vira `active` quando uma cobrança paga traz a linha dele. O histórico
+/// fica: remover encerra a linha, não a apaga.
+model SaasSubscriptionAddon {
+  id                       String          @id @default(cuid())
+  subscriptionId           String
+  organizationId           String
+  productId                String
+  offerVersionId           String
+  addonKey                 String
+  status                   SaasAddonStatus @default(scheduled)
+  effectiveFromPeriodStart DateTime
+  startedAt                DateTime?
+  endsAt                   DateTime?
+  changeId                 String
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  subscription SaasSubscription @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([subscriptionId, status])
+  @@index([organizationId, productId])
 }

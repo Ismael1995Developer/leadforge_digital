@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                      |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
-| Status       | Em execução: 015.1 a 015.4 implementadas (015.1–015.3 commitadas; 015.4 em PR)                                               |
+| Status       | Em execução: 015.1 a 015.5 implementadas (015.1–015.4 no PR #519; 015.5 sem commit)                                               |
 | Área         | Back_end / database (Front_End só no incremento 4)                                                         |
 | Branch       | `feat/feature-015-assinaturas-saas` (criada a partir de `29f9a19c`)                                  |
 | Criado em    | 2026-11-06                                                                                                 |
@@ -306,6 +306,106 @@ Pendências desta fase: sem tela; sem oferta publicada com preço em banco real
 a simulação só vale no processo que a atendeu; os termos reais e o texto de
 consentimento ficam para a revisão jurídica.
 
+### 015.5 — mudança de plano (D21) e complementos (D26)
+
+Migration `20261108120000_saas_plan_changes_addons` (com `down.sql`), aditiva.
+Pré-condição: as migrations até `20261107120000` aplicadas; nada em linhas
+existentes impede a aplicação (o CHECK trocado é mais frouxo que o anterior).
+O `down.sql` só vale com as tabelas novas vazias e sem pacote agendado para
+upgrade.
+
+**Mudança de plano (Plus ⇄ Premium).** A decisão D21 vigente é "a faixa nova
+vale no próximo período, sem proporcionalidade". O agendamento usa
+`pendingPackageCode`; o evento da máquina de estados passou de
+`DOWNGRADE_SCHEDULED`/`UPGRADE_REQUESTED` para `PLAN_CHANGE_SCHEDULED` e
+`PLAN_CHANGE_CLEARED` (contrato alterado de propósito, testes atualizados).
+A cobrança do próximo período nasce com o pacote agendado e o preço do snapshot;
+o direito do destino só chega quando ela é paga (a régua de atraso segue
+valendo e nunca libera o destino). Cobrança anterior e período vigente não
+mudam. Registro append-only em `SaasSubscriptionChange`: tipo, origem e
+destino, autor, data, versão, período efetivo, hash da cotação aceita e chave de
+idempotência; só o status avança (`scheduled` → `applied`, `cancelled` ou
+`superseded`). Um agendamento por assinatura (índice parcial). Pedir de novo
+com outro destino substitui o anterior e mantém o histórico (com dois pacotes o
+caminho de substituição é inalcançável hoje; fica pronto para mais pacotes).
+Desfazer o agendamento também fica no histórico.
+
+**Trava.** Depois que a cobrança do próximo período existe em aberto, o preço
+dela está congelado: mudança de plano e de complemento respondem
+`CHANGE_LOCKED` até ela ser paga (ou a assinatura sair do estado ativo). A mesma
+regra vale na cotação.
+
+**Complementos.** Definidos no snapshot da versão (`pricing.addons`):
+identificador próprio, tipo (`add` soma cota, `grant` liga módulo avulso),
+preço mensal e anual em centavos, e os pacotes com que é compatível. Preço de
+teste fica só nos testes; nenhuma oferta é publicada. `SaasSubscriptionAddon`
+guarda cada contratação (`scheduled` → `active` → `removal_scheduled` →
+`ended`, ou `cancelled`); nada é apagado. Um complemento vivo por organização,
+produto e chave. Só assinatura paga e ativa contrata; organização só Free não
+tem complemento. A contratação e a remoção valem no próximo período: o
+complemento entra como linha `addon.<chave>.<ciclo>` da cobrança seguinte e só
+vira `active` quando essa cobrança é paga (o banco confere a linha na cobrança
+paga). Remover mantém o direito até o fim do período pago e sai da cobrança
+seguinte; remover um complemento ainda não cobrado cancela o agendamento.
+Complemento incompatível com o pacote do período não se contrata, não se
+renova, e mudar para um plano em que ele não cabe exige removê-lo antes. O
+complemento acompanha a assinatura: sem pacote operando (leitura, suspensão,
+fim) ele não soma limite; o dado permanece (D2). Assinatura terminal fecha os
+agendamentos e encerra os complementos, sem apagar histórico.
+
+**Integridade no banco.** `SaasCharge`: o valor do pacote continua sendo o do
+snapshot e cada linha `addon.*` precisa bater com o preço do snapshot, ser
+compatível com o pacote cobrado e estar contratada na assinatura. As duas
+tabelas novas usam a função do livro sem desvio de apagar, com gatilho de
+`TRUNCATE`. Mudança só nasce em assinatura ativa, na versão da assinatura e para
+o período que começa em `currentPeriodEnd`.
+
+#### Correções da auditoria da 015.5 (migration `20261109120000_saas_015_5_audit_fixes`)
+
+Auditoria do Opus em 2026-11-08; cada achado foi reproduzido antes da correção
+(script fora do repositório, banco descartável) e tem teste de regressão em
+`self-service.integration.test.ts`.
+
+| Achado | Correção |
+| ------ | -------- |
+| A1 renovação travada | `cancelPlanChange` recusa com `ADDON_INCOMPATIBLE` ("remova antes") se algum complemento vivo não cabe no pacote vigente, antes de qualquer escrita. Falha de regra ao criar a cobrança de renovação vira pendência `renewal_charge_failed` (uma por período) em vez de erro mudo do job |
+| A2 plano perdido | Zerar o pacote agendado por outro caminho (`CANCEL_REQUESTED`) fecha o registro como `cancelled`; o histórico fica coerente depois de `CANCEL_REVOKED` e o índice de um agendamento não trava |
+| A3 período vencido | Mudança, cancelamento de mudança e complemento são recusados quando `now >= currentPeriodEnd` (cotação e execução) |
+| A4 idempotência | A API consulta o registro pela chave antes de validar a cotação: repetir o mesmo pedido devolve o resultado original sem escrever, mesmo com cotação vencida ou período já renovado; mesma chave com outra cotação é conflito. Cancelar complemento ainda agendado grava `addon_remove` já resolvido, com a chave |
+| A5 complemento sem cobertura | Antes de pagar uma cobrança, o complemento ativo que ela não traz é encerrado com evento `addon_ended_uncovered` e pendência `addon_not_covered`, sem conceder direito indevido. O banco recusa marcar a cobrança como paga com complemento ativo descoberto (`saas_charge_addon_coverage`) |
+
+Pré-condição da migration: as anteriores aplicadas; não há coluna nova nem CHECK
+sobre linhas existentes. Reversão: `down.sql` (os dois valores novos do enum
+ficam, sem efeito).
+
+**A6 (não corrigido, risco baixo).** `SaasSubscriptionAddon.changeId` não tem
+chave estrangeira e `pendingPackageCode` aceita valor por SQL direto sem
+registro de mudança. Ambos só mexem em preço e pacote da próxima cobrança, que
+vêm do snapshot, e o direito continua exigindo cobrança paga. Tratamento
+recomendado: FK `changeId` para `SaasSubscriptionChange` (aditiva, as tabelas
+são novas) e, se houver necessidade de prova mais forte, um gatilho que exija
+registro `scheduled` para qualquer `pendingPackageCode` novo; pode entrar na
+015.6 junto da troca de versão.
+
+**APIs (modo simulado, dark por padrão).**
+
+| Rota | Método | Para quê |
+| ---- | ------ | -------- |
+| `/api/saas/assinaturas/alteracoes/cotacao` | GET | cotação de `plan_change` ou `addon_add` (preço do destino, total previsto da próxima cobrança, período efetivo, hash) |
+| `/api/saas/assinaturas/alteracoes` | POST | `plan_change`, `plan_change_cancel`, `addon_add`, `addon_remove` |
+
+Mesmos guardas da 015.4: sessão, e-mail verificado, 2FA para mudar, titular
+resolvido no servidor, CSRF, limite por usuário, `Idempotency-Key`, corpo
+estrito (sem organização, valor, moeda ou desconto). `plan_change` e
+`addon_add` carregam a cotação (hash e emissão) e o aceite dos termos vigentes;
+remover e desfazer não alteram preço e não levam cotação. A assinatura de outra
+organização responde como inexistente. A visão de status ganhou mudança
+pendente, complementos e os últimos pedidos (sem autor, hash ou chave).
+
+**Limites desta fase.** Sem tela. Remover um complemento
+agendado para saída não pode ser desfeito (contrata-se de novo depois que sair).
+Complemento só tem preço mensal e anual como o pacote; não há desconto.
+
 ## 7. Dados e migrations
 
 Migrations apenas aditivas, uma por incremento. Nenhuma altera `Invoice`,
@@ -340,7 +440,7 @@ erro, sucesso; contraste AA; ação destrutiva (cancelar) com confirmação.
 | 015.2 (feita) | Máquina de estados, períodos, direitos, job `saas-assinaturas` | `lib/saas-billing/{state-machine,periods,repository}.ts`, `resolve.ts`, `agendador/jobs.ts` | Alto | toda transição testada; job idempotente; volta ao Free sem perder dado |
 | 015.3 (feita) | Provedor fake, webhook, inbox, reconciliação | `lib/saas-billing/provider/*`, `webhook.ts`, `reconcile.ts`, `src/saas-billing/*`, `env.ts` | Alto | ciclo completo em teste; replay e corrida sem efeito duplo; zero linha em `Invoice`/`Payment` |
 | 015.4 (feita, só API) | API do titular em modo simulado | `lib/saas-billing/{holder,quote,request-guard,self-service}.ts`, `Front_End/src/app/api/saas/assinaturas/*` | Médio | rotas dark por padrão; telas ficam para depois |
-| 015.5 | Mudança de plano e complementos | a definir | Alto | depende da D21 |
+| 015.5 (feita) | Mudança de plano e complementos | `lib/saas-billing/{changes,change-hooks,change-service}.ts`, `pricing.ts`, `saas-catalog/publication.ts`, `Front_End/src/app/api/saas/assinaturas/alteracoes/*` | Alto | próximo período, sem proporcionalidade; direitos só com cobrança paga |
 | 015.6 | Publicação controlada de versão e troca de versão | a definir | Alto | cadastro Free funciona num banco real |
 | 015.7 | Estorno e chargeback | a definir | Alto | depende da D4 |
 | 015.8 | Adaptador do provedor escolhido em sandbox | a definir | Alto | depende da D3 |
@@ -378,3 +478,5 @@ com relógio injetado. Nada toca SMTP real, Mercado Pago real ou `leadforge_dev`
 | 2026-11-06 | 015.3 | Migration `20261106230000_saas_payment_simulation` (com `down.sql`): `suspensionReason`, `SaasPaymentAttempt`, `SaasWebhookEvent`, `SaasReconciliationItem`; `provider/{types,fake,registry}.ts`, `payments.ts`, `webhook.ts`; separação inadimplência, chargeback e administrativa; `ADMIN_REINSTATE`; pendência de conciliação para pagamento não aplicado | — | Sem commit. Receptor é função, sem rota HTTP; nenhum job no agendador; sem Mercado Pago. Primeiro período: análise documentada, sem alteração. Banco só descartável |
 | 2026-11-07 | Auditoria 015.1–015.3 | Migration `20261107120000_saas_billing_audit_hardening` (com `down.sql`): livro sem desvio de `DELETE`/`TRUNCATE`, matriz de status da cobrança com evidência de pagamento, reativação com período pago ou `SaasAdminAction`; `effectiveSaasBillingMode`; M2 (cobrança não vigente) e B2 (webhook esgotado) no código; testes de regressão; pré-condições e privilégios documentados | — | Sem commit. Aplicadas as 4 migrations só no `leadforge_test`. 015.4 não iniciada |
 | 2026-11-07 | 015.4 | Rotas `/api/saas/assinaturas` (cotação, status, contratar, simular): titular com e-mail verificado e 2FA, organização do servidor, cotação com hash e aceite, CSRF, idempotência e limite por usuário; provedor falso só em `simulated` fora de produção | — | Sem migration, sem tela, sem webhook público. `SAAS_BILLING_MODE=off` mantém as rotas em 404 |
+| 2026-11-08 | 015.5 | Migration `20261108120000_saas_plan_changes_addons` (com `down.sql`): agendamento de upgrade/downgrade, `SaasSubscriptionChange`, `SaasSubscriptionAddon`, linhas `addon.*` na cobrança conferidas no banco; complementos no snapshot; rotas `alteracoes` e `alteracoes/cotacao`; eventos `PLAN_CHANGE_*` | — | Sem commit. Banco só descartável e `leadforge_test`. Sem tela, sem provedor real, sem job |
+| 2026-11-09 | Correções da auditoria 015.5 | Migration `20261109120000_saas_015_5_audit_fixes` (com `down.sql`): cobertura de complementos na cobrança paga, registro do cancelamento de complemento agendado, dois tipos de pendência; A1 a A5 corrigidos no código | — | Sem commit. A6 documentado. Banco só descartável e `leadforge_test` |

@@ -1,0 +1,544 @@
+/**
+ * Mudança de plano (D21) e complementos (D26) — Feature-015.5.
+ *
+ * Regras que valem para tudo aqui:
+ * - A mudança só vale no PRÓXIMO período (o que vem depois do pago até
+ *   `currentPeriodEnd`). Nada recalcula cobrança ou direito do período vigente
+ *   e não há proporcionalidade.
+ * - Pedido é registrado (quem, quando, versão, cotação, período) em
+ *   `SaasSubscriptionChange`, que só avança de status e nunca se apaga.
+ * - Direito do destino (pacote ou complemento) só chega quando a cobrança do
+ *   próximo período, que traz o novo pacote ou a linha do complemento, é paga:
+ *   `settleChangesOnPayment` roda dentro da confirmação do pagamento.
+ * - Depois que a cobrança do próximo período existe (aberta), o preço dela está
+ *   congelado: a mudança fica travada (`CHANGE_LOCKED`) até ela ser paga.
+ * - Tudo roda em transação do chamador, sob o lock da assinatura.
+ *
+ * Não chama provedor, não cria Invoice/Payment e não concede direito.
+ */
+
+import { createHash, randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { parseOfferSnapshot } from "../saas-catalog/publication";
+import { priceAddonLine, priceCharge } from "./pricing";
+import { applySubscriptionEvent, lockSubscription } from "./repository";
+import { SaasBillingError, type SaasPricedPackageCode } from "./types";
+
+type Tx = Prisma.TransactionClient;
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+const LIVE_ADDON = ["scheduled", "active", "removal_scheduled"] as const;
+
+interface ChangeInput {
+  subscriptionId: string;
+  organizationId: string;
+  actorUserId: string;
+  /** Chave que o titular repete no duplo clique. */
+  requestKey: string;
+  now: Date;
+}
+
+interface CommercialInput extends ChangeInput {
+  /** Hash da cotação aceita (já conferido contra o servidor). */
+  consentQuoteHash: string;
+  consentMeta?: Record<string, string>;
+}
+
+export interface ChangeResult {
+  created: boolean;
+  changeId: string;
+}
+
+type KeyInput = Pick<
+  ChangeInput,
+  "organizationId" | "subscriptionId" | "requestKey"
+>;
+
+/** Operações do registro: `plan`, `plan-cancel`, `addon-add`, `addon-remove`. */
+export function changeIdempotencyKey(
+  input: KeyInput,
+  operation: "plan" | "plan-cancel" | "addon-add" | "addon-remove",
+  target: string,
+): string {
+  return sha256(
+    `saas-change:${input.organizationId}:${input.subscriptionId}:${operation}:${target}:${input.requestKey}`,
+  );
+}
+
+const changeKey = changeIdempotencyKey;
+
+/**
+ * Pedido já registrado com esta chave, lido sem escrever nada. A API consulta
+ * isto antes de validar a cotação: repetir um pedido concluído devolve o
+ * resultado original mesmo com a cotação vencida ou o período já renovado.
+ */
+export async function findRecordedChange(
+  db: Pick<Tx, "saasSubscriptionChange">,
+  input: KeyInput,
+  operation: "plan" | "plan-cancel" | "addon-add" | "addon-remove",
+  target: string,
+) {
+  return db.saasSubscriptionChange.findUnique({
+    where: { idempotencyKey: changeIdempotencyKey(input, operation, target) },
+  });
+}
+
+async function loadChangeable(tx: Tx, input: ChangeInput) {
+  await lockSubscription(tx, input.subscriptionId);
+  const sub = await tx.saasSubscription.findFirst({
+    where: { id: input.subscriptionId, organizationId: input.organizationId },
+    include: { offerVersion: true },
+  });
+  if (!sub) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  if (sub.status !== "active" || !sub.currentPeriodEnd) {
+    throw new SaasBillingError(
+      "CHANGE_NOT_ALLOWED",
+      "só uma assinatura ativa e paga pode mudar de plano ou de complemento",
+    );
+  }
+  // Período vencido (o job ainda não processou): não há "próximo período" a pedir.
+  if (input.now.getTime() >= sub.currentPeriodEnd.getTime()) {
+    throw new SaasBillingError(
+      "CHANGE_NOT_ALLOWED",
+      "o período pago terminou; regularize o pagamento antes de mudar",
+    );
+  }
+  // A cobrança do próximo período já existe: o preço dela está congelado.
+  const open = await tx.saasCharge.count({
+    where: { subscriptionId: sub.id, status: "open" },
+  });
+  if (open > 0) {
+    throw new SaasBillingError(
+      "CHANGE_LOCKED",
+      "a renovação já foi cobrada; a mudança só pode ser pedida depois do pagamento",
+    );
+  }
+  return { ...sub, currentPeriodEnd: sub.currentPeriodEnd };
+}
+
+function replayOrConflict(
+  existing: {
+    id: string;
+    kind: string;
+    toPackage: string | null;
+    addonKey: string | null;
+    consentQuoteHash: string | null;
+  },
+  expected: {
+    kind: string;
+    toPackage?: string | null;
+    addonKey?: string | null;
+    consentQuoteHash?: string | null;
+  },
+): ChangeResult {
+  if (
+    existing.kind !== expected.kind ||
+    existing.toPackage !== (expected.toPackage ?? null) ||
+    existing.addonKey !== (expected.addonKey ?? null) ||
+    (expected.consentQuoteHash !== undefined &&
+      existing.consentQuoteHash !== expected.consentQuoteHash)
+  ) {
+    throw new SaasBillingError(
+      "IDEMPOTENCY_CONFLICT",
+      "a mesma chave foi usada com outro pedido",
+    );
+  }
+  return { created: false, changeId: existing.id };
+}
+
+/** Complementos vivos da assinatura (ainda cobrados no próximo período). */
+async function chargedAddonKeys(tx: Tx, subscriptionId: string) {
+  const rows = await tx.saasSubscriptionAddon.findMany({
+    where: { subscriptionId, status: { in: ["scheduled", "active"] } },
+    select: { addonKey: true },
+  });
+  return rows.map((row) => row.addonKey);
+}
+
+// ---------------------------------------------------------------------------
+// Plano
+// ---------------------------------------------------------------------------
+
+export async function schedulePlanChange(
+  tx: Tx,
+  input: CommercialInput & { toPackage: SaasPricedPackageCode },
+): Promise<ChangeResult> {
+  await lockSubscription(tx, input.subscriptionId);
+  const key = changeKey(input, "plan", input.toPackage);
+  const existing = await tx.saasSubscriptionChange.findUnique({
+    where: { idempotencyKey: key },
+  });
+  if (existing) {
+    return replayOrConflict(existing, {
+      kind: "plan_change",
+      toPackage: input.toPackage,
+      consentQuoteHash: input.consentQuoteHash,
+    });
+  }
+
+  const sub = await loadChangeable(tx, input);
+  const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
+  if (input.toPackage === sub.packageCode) {
+    throw new SaasBillingError("NO_CHANGE", "o plano pedido já é o vigente");
+  }
+  // O destino precisa ter preço no ciclo da assinatura.
+  priceCharge(snapshot, input.toPackage, sub.billingCycle);
+  // Complemento incompatível com o destino precisa sair antes (explícito).
+  const incompatible: string[] = [];
+  for (const addonKey of await chargedAddonKeys(tx, sub.id)) {
+    try {
+      priceAddonLine(snapshot, addonKey, input.toPackage, sub.billingCycle);
+    } catch (error) {
+      if (error instanceof SaasBillingError) incompatible.push(addonKey);
+      else throw error;
+    }
+  }
+  if (incompatible.length > 0) {
+    throw new SaasBillingError(
+      "ADDON_INCOMPATIBLE",
+      `remova antes: ${incompatible.join(", ")}`,
+    );
+  }
+
+  const changeId = randomUUID();
+  const previous = await tx.saasSubscriptionChange.findFirst({
+    where: { subscriptionId: sub.id, kind: "plan_change", status: "scheduled" },
+  });
+  if (previous) {
+    // Nova mudança antes da renovação substitui a anterior, com histórico.
+    await tx.saasSubscriptionChange.update({
+      where: { id: previous.id },
+      data: {
+        status: "superseded",
+        resolvedAt: input.now,
+        supersededById: changeId,
+      },
+    });
+  }
+  const result = await applySubscriptionEvent(tx, {
+    subscriptionId: sub.id,
+    event: { type: "PLAN_CHANGE_SCHEDULED", to: input.toPackage },
+    now: input.now,
+    source: "customer",
+    dedupKey: `customer:plan-change:${key}`,
+    actorUserId: input.actorUserId,
+  });
+  if (result.outcome !== "applied") {
+    throw new SaasBillingError(
+      result.outcome === "rejected" && result.reason === "already_scheduled"
+        ? "CHANGE_ALREADY_SCHEDULED"
+        : "CHANGE_NOT_ALLOWED",
+      "a mudança de plano não pôde ser agendada",
+    );
+  }
+  await tx.saasSubscriptionChange.create({
+    data: {
+      id: changeId,
+      subscriptionId: sub.id,
+      organizationId: sub.organizationId,
+      offerVersionId: sub.offerVersionId,
+      kind: "plan_change",
+      fromPackage: sub.packageCode,
+      toPackage: input.toPackage,
+      requestedByUserId: input.actorUserId,
+      requestedAt: input.now,
+      effectivePeriodStart: sub.currentPeriodEnd,
+      consentQuoteHash: input.consentQuoteHash,
+      consentMeta: input.consentMeta ?? {},
+      idempotencyKey: key,
+    },
+  });
+  return { created: true, changeId };
+}
+
+/** Desfaz o agendamento (o plano vigente segue). Fica no histórico. */
+export async function cancelPlanChange(
+  tx: Tx,
+  input: ChangeInput,
+): Promise<ChangeResult> {
+  await lockSubscription(tx, input.subscriptionId);
+  const key = changeKey(input, "plan-cancel", "-");
+  const existing = await tx.saasSubscriptionChange.findUnique({
+    where: { idempotencyKey: key },
+  });
+  if (existing)
+    return replayOrConflict(existing, {
+      kind: "plan_change_cancel",
+      toPackage: existing.toPackage,
+    });
+
+  const sub = await loadChangeable(tx, input);
+  const pending = sub.pendingPackageCode;
+  if (!pending) {
+    throw new SaasBillingError("NO_CHANGE", "não há mudança de plano agendada");
+  }
+  // Voltar ao pacote vigente: o que só cabia no agendado precisa sair antes,
+  // senão a renovação não consegue ser cobrada. Falha antes de qualquer escrita.
+  const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
+  const stranded: string[] = [];
+  for (const addonKey of await chargedAddonKeys(tx, sub.id)) {
+    try {
+      priceAddonLine(snapshot, addonKey, sub.packageCode, sub.billingCycle);
+    } catch (error) {
+      if (error instanceof SaasBillingError) stranded.push(addonKey);
+      else throw error;
+    }
+  }
+  if (stranded.length > 0) {
+    throw new SaasBillingError(
+      "ADDON_INCOMPATIBLE",
+      `remova antes: ${stranded.join(", ")}`,
+    );
+  }
+  const scheduled = await tx.saasSubscriptionChange.findFirst({
+    where: { subscriptionId: sub.id, kind: "plan_change", status: "scheduled" },
+  });
+  const result = await applySubscriptionEvent(tx, {
+    subscriptionId: sub.id,
+    event: { type: "PLAN_CHANGE_CLEARED" },
+    now: input.now,
+    source: "customer",
+    dedupKey: `customer:plan-cancel:${key}`,
+    actorUserId: input.actorUserId,
+  });
+  if (result.outcome !== "applied") {
+    throw new SaasBillingError("CHANGE_NOT_ALLOWED", "nada a desfazer");
+  }
+  if (scheduled) {
+    await tx.saasSubscriptionChange.update({
+      where: { id: scheduled.id },
+      data: { status: "cancelled", resolvedAt: input.now },
+    });
+  }
+  const changeId = randomUUID();
+  await tx.saasSubscriptionChange.create({
+    data: {
+      id: changeId,
+      subscriptionId: sub.id,
+      organizationId: sub.organizationId,
+      offerVersionId: sub.offerVersionId,
+      kind: "plan_change_cancel",
+      status: "applied",
+      fromPackage: sub.packageCode,
+      toPackage: pending,
+      requestedByUserId: input.actorUserId,
+      requestedAt: input.now,
+      effectivePeriodStart: sub.currentPeriodEnd,
+      resolvedAt: input.now,
+      idempotencyKey: key,
+    },
+  });
+  return { created: true, changeId };
+}
+
+// ---------------------------------------------------------------------------
+// Complementos
+// ---------------------------------------------------------------------------
+
+export async function scheduleAddon(
+  tx: Tx,
+  input: CommercialInput & { addonKey: string },
+): Promise<ChangeResult> {
+  await lockSubscription(tx, input.subscriptionId);
+  const key = changeKey(input, "addon-add", input.addonKey);
+  const existing = await tx.saasSubscriptionChange.findUnique({
+    where: { idempotencyKey: key },
+  });
+  if (existing) {
+    return replayOrConflict(existing, {
+      kind: "addon_add",
+      addonKey: input.addonKey,
+      consentQuoteHash: input.consentQuoteHash,
+    });
+  }
+
+  const sub = await loadChangeable(tx, input);
+  const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
+  // Vale para o pacote que estará em vigor no próximo período.
+  const effectivePackage = sub.pendingPackageCode ?? sub.packageCode;
+  const line = priceAddonLine(
+    snapshot,
+    input.addonKey,
+    effectivePackage,
+    sub.billingCycle,
+  );
+  const live = await tx.saasSubscriptionAddon.findFirst({
+    where: {
+      organizationId: sub.organizationId,
+      productId: sub.productId,
+      addonKey: input.addonKey,
+      status: { in: [...LIVE_ADDON] },
+    },
+  });
+  if (live) {
+    throw new SaasBillingError(
+      "ADDON_ALREADY_CONTRACTED",
+      "o complemento já está contratado ou agendado",
+    );
+  }
+  const changeId = randomUUID();
+  await tx.saasSubscriptionChange.create({
+    data: {
+      id: changeId,
+      subscriptionId: sub.id,
+      organizationId: sub.organizationId,
+      offerVersionId: sub.offerVersionId,
+      kind: "addon_add",
+      addonKey: input.addonKey,
+      requestedByUserId: input.actorUserId,
+      requestedAt: input.now,
+      effectivePeriodStart: sub.currentPeriodEnd,
+      consentQuoteHash: input.consentQuoteHash,
+      consentMeta: input.consentMeta ?? {},
+      idempotencyKey: key,
+    },
+  });
+  await tx.saasSubscriptionAddon.create({
+    data: {
+      subscriptionId: sub.id,
+      organizationId: sub.organizationId,
+      productId: sub.productId,
+      offerVersionId: sub.offerVersionId,
+      addonKey: input.addonKey,
+      effectiveFromPeriodStart: sub.currentPeriodEnd,
+      changeId,
+    },
+  });
+  await tx.saasBillingEvent.create({
+    data: {
+      subscriptionId: sub.id,
+      source: "customer",
+      dedupKey: `customer:addon-add:${key}`,
+      type: "addon_scheduled",
+      actorUserId: input.actorUserId,
+      safeFields: {
+        addonKey: input.addonKey,
+        amountCents: line.amountCents,
+        effectivePeriodStart: sub.currentPeriodEnd.toISOString(),
+      },
+    },
+  });
+  return { created: true, changeId };
+}
+
+export async function scheduleAddonRemoval(
+  tx: Tx,
+  input: ChangeInput & { addonKey: string },
+): Promise<ChangeResult> {
+  await lockSubscription(tx, input.subscriptionId);
+  const key = changeKey(input, "addon-remove", input.addonKey);
+  const existing = await tx.saasSubscriptionChange.findUnique({
+    where: { idempotencyKey: key },
+  });
+  if (existing) {
+    return replayOrConflict(existing, {
+      kind: "addon_remove",
+      addonKey: input.addonKey,
+    });
+  }
+
+  const sub = await loadChangeable(tx, input);
+  const addon = await tx.saasSubscriptionAddon.findFirst({
+    where: {
+      subscriptionId: sub.id,
+      addonKey: input.addonKey,
+      status: { in: [...LIVE_ADDON] },
+    },
+  });
+  if (!addon) {
+    throw new SaasBillingError(
+      "ADDON_NOT_CONTRACTED",
+      "o complemento não está contratado",
+    );
+  }
+  if (addon.status === "removal_scheduled") {
+    throw new SaasBillingError(
+      "CHANGE_ALREADY_SCHEDULED",
+      "a remoção já está agendada",
+    );
+  }
+
+  if (addon.status === "scheduled") {
+    // Ainda não começou nem foi cobrado: a contratação é cancelada.
+    await tx.saasSubscriptionAddon.update({
+      where: { id: addon.id },
+      data: { status: "cancelled" },
+    });
+    await tx.saasSubscriptionChange.update({
+      where: { id: addon.changeId },
+      data: { status: "cancelled", resolvedAt: input.now },
+    });
+    // O cancelamento fica registrado com a chave: repetir devolve este resultado.
+    const cancelId = randomUUID();
+    await tx.saasSubscriptionChange.create({
+      data: {
+        id: cancelId,
+        subscriptionId: sub.id,
+        organizationId: sub.organizationId,
+        offerVersionId: sub.offerVersionId,
+        kind: "addon_remove",
+        status: "applied",
+        addonKey: input.addonKey,
+        requestedByUserId: input.actorUserId,
+        requestedAt: input.now,
+        effectivePeriodStart: sub.currentPeriodEnd,
+        resolvedAt: input.now,
+        consentMeta: { cancelledChangeId: addon.changeId },
+        idempotencyKey: key,
+      },
+    });
+    await tx.saasBillingEvent.create({
+      data: {
+        subscriptionId: sub.id,
+        source: "customer",
+        dedupKey: `customer:addon-cancel:${key}`,
+        type: "addon_schedule_cancelled",
+        actorUserId: input.actorUserId,
+        safeFields: { addonKey: input.addonKey },
+      },
+    });
+    return { created: true, changeId: cancelId };
+  }
+
+  // Ativo: segue valendo até o fim do período pago; sai da próxima cobrança.
+  const changeId = randomUUID();
+  await tx.saasSubscriptionChange.create({
+    data: {
+      id: changeId,
+      subscriptionId: sub.id,
+      organizationId: sub.organizationId,
+      offerVersionId: sub.offerVersionId,
+      kind: "addon_remove",
+      addonKey: input.addonKey,
+      requestedByUserId: input.actorUserId,
+      requestedAt: input.now,
+      effectivePeriodStart: sub.currentPeriodEnd,
+      idempotencyKey: key,
+    },
+  });
+  await tx.saasSubscriptionAddon.update({
+    where: { id: addon.id },
+    data: { status: "removal_scheduled" },
+  });
+  await tx.saasBillingEvent.create({
+    data: {
+      subscriptionId: sub.id,
+      source: "customer",
+      dedupKey: `customer:addon-remove:${key}`,
+      type: "addon_removal_scheduled",
+      actorUserId: input.actorUserId,
+      safeFields: {
+        addonKey: input.addonKey,
+        effectivePeriodStart: sub.currentPeriodEnd.toISOString(),
+      },
+    },
+  });
+  return { created: true, changeId };
+}

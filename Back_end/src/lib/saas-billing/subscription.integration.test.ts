@@ -799,7 +799,7 @@ describe("cancelamento e downgrade no fim do período", () => {
     expect(
       await apply(
         sub.id,
-        { type: "DOWNGRADE_SCHEDULED", to: "plus" },
+        { type: "PLAN_CHANGE_SCHEDULED", to: "plus" },
         NOW0,
         undefined,
         "customer",
@@ -869,22 +869,22 @@ describe("cancelamento e downgrade no fim do período", () => {
     ).toBe(1);
   });
 
-  it("upgrade fica recusado enquanto a D21 está pendente", async () => {
+  it("upgrade agendado não muda o pacote do período já cobrado (D21)", async () => {
     const { sub } = await activeSubscription("upgrade", {
       packageCode: "plus",
     });
     expect(
-      await apply(sub.id, { type: "UPGRADE_REQUESTED" }, NOW0),
-    ).toMatchObject({
-      outcome: "rejected",
-      reason: "upgrade_not_available_d21",
-    });
+      await apply(
+        sub.id,
+        { type: "PLAN_CHANGE_SCHEDULED", to: "premium" },
+        NOW0,
+      ),
+    ).toMatchObject({ outcome: "applied", status: "active" });
     expect(
-      await apply(sub.id, { type: "DOWNGRADE_SCHEDULED", to: "premium" }, NOW0),
-    ).toMatchObject({
-      outcome: "rejected",
-      reason: "upgrade_not_available_d21",
-    });
+      await prisma.saasSubscription.findUniqueOrThrow({
+        where: { id: sub.id },
+      }),
+    ).toMatchObject({ packageCode: "plus", pendingPackageCode: "premium" });
   });
 });
 

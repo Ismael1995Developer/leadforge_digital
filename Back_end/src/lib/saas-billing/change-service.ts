@@ -22,6 +22,7 @@ import {
   schedulePlanChange,
 } from "./changes";
 import { HolderError, resolveHolder } from "./holder";
+import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { priceAddonLine, priceCharge, priceChargeWithAddons } from "./pricing";
 import { QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
@@ -39,13 +40,16 @@ interface Context {
 
 const CLOCK_SKEW_MS = 60 * 1000;
 
-function assertEnabled(mode: SaasBillingMode | undefined): void {
-  if (effectiveSaasBillingMode(mode) !== "simulated") {
+export function assertEnabled(
+  mode: SaasBillingMode | undefined,
+  env?: Readonly<Record<string, string | undefined>>,
+): void {
+  if (effectiveSaasBillingMode(mode, env) !== "simulated") {
     throw new SaasBillingError("BILLING_DISABLED", "indisponível");
   }
 }
 
-async function limit(key: string, max: number): Promise<void> {
+export async function limit(key: string, max: number): Promise<void> {
   const result = await consumeSharedRateLimit(key, max, 60_000);
   if (!result.ok) {
     throw new HolderError(
@@ -146,6 +150,19 @@ async function buildChangeQuote(
     );
   }
   const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
+  // Transição de versão pendente: o destino também precisa comportar a mudança.
+  await assertCompatibleWithLiveTransition(db as PrismaClient, {
+    organizationId,
+    productId: sub.productId,
+    billingCycle: sub.billingCycle,
+    packageCode:
+      query.action === "plan_change" &&
+      (query.target === "plus" || query.target === "premium")
+        ? query.target
+        : (sub.pendingPackageCode ?? sub.packageCode),
+    addonKey: query.action === "addon_add" ? query.target : undefined,
+    now: issuedAt,
+  });
   const charged = (
     await db.saasSubscriptionAddon.findMany({
       where: {

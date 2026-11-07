@@ -627,6 +627,7 @@ export async function loadEffectiveRights(
       productKey,
       snapshot,
       subscription.paidPackage,
+      options.now,
     )),
   ];
 
@@ -662,6 +663,7 @@ async function loadContractedAddons(
   productKey: SaasProductKey,
   snapshot: OfferSnapshot,
   paidPackage: PackageSubscription | null,
+  now: Date,
 ): Promise<AddonGrant[]> {
   if (!paidPackage) return [];
   // Em leitura ou suspensão não há crescimento: os complementos param junto.
@@ -672,12 +674,28 @@ async function loadContractedAddons(
   ) {
     return [];
   }
-  const rows = await db.saasSubscriptionAddon.findMany({
+  // O complemento pertence à ASSINATURA viva, não à versão do vínculo: a linha
+  // é congelada na versão em que nasceu e uma transição legítima de versão
+  // (Feature-015.6.3) não pode fazer o complemento pago desaparecer. Só a
+  // assinatura viva da versão vinculada vale; histórico não soma.
+  const liveSubscription = await db.saasSubscription.findFirst({
     where: {
       organizationId: bound.organizationId,
       productId: bound.productId,
       offerVersionId: bound.offerVersionId,
+      status: { notIn: ["ended", "refunded", "abandoned"] },
+    },
+    select: { id: true },
+  });
+  if (!liveSubscription) return [];
+  const rows = await db.saasSubscriptionAddon.findMany({
+    where: {
+      subscriptionId: liveSubscription.id,
+      organizationId: bound.organizationId,
+      productId: bound.productId,
       status: { in: ["active", "removal_scheduled"] },
+      // Cobertura: o direito acaba quando o período pago acaba.
+      OR: [{ endsAt: null }, { endsAt: { gt: now } }],
     },
   });
   const grants: AddonGrant[] = [];

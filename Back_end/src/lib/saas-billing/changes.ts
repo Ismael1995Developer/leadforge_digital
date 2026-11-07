@@ -22,6 +22,7 @@ import type { Prisma } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
 import { priceAddonLine, priceCharge } from "./pricing";
 import { applySubscriptionEvent, lockSubscription } from "./repository";
+import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { SaasBillingError, type SaasPricedPackageCode } from "./types";
 
 type Tx = Prisma.TransactionClient;
@@ -190,6 +191,14 @@ export async function schedulePlanChange(
   }
   // O destino precisa ter preço no ciclo da assinatura.
   priceCharge(snapshot, input.toPackage, sub.billingCycle);
+  // E a transição de versão pendente, se houver, também precisa comportá-lo.
+  await assertCompatibleWithLiveTransition(tx, {
+    organizationId: sub.organizationId,
+    productId: sub.productId,
+    billingCycle: sub.billingCycle,
+    packageCode: input.toPackage,
+    now: input.now,
+  });
   // Complemento incompatível com o destino precisa sair antes (explícito).
   const incompatible: string[] = [];
   for (const addonKey of await chargedAddonKeys(tx, sub.id)) {
@@ -369,6 +378,14 @@ export async function scheduleAddon(
     effectivePackage,
     sub.billingCycle,
   );
+  await assertCompatibleWithLiveTransition(tx, {
+    organizationId: sub.organizationId,
+    productId: sub.productId,
+    billingCycle: sub.billingCycle,
+    packageCode: effectivePackage,
+    addonKey: input.addonKey,
+    now: input.now,
+  });
   const live = await tx.saasSubscriptionAddon.findFirst({
     where: {
       organizationId: sub.organizationId,

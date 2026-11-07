@@ -22,6 +22,11 @@ import type { SaasProductKey } from "./types";
 type Db = PrismaClient | Prisma.TransactionClient;
 
 export const SIGNUP_RELEASE_CHANNEL = "signup_default" as const;
+/** Destino das transições de versão (Feature-015.6.2). */
+export const MIGRATION_TARGET_CHANNEL = "migration_target" as const;
+export type ReleaseChannel =
+  | typeof SIGNUP_RELEASE_CHANNEL
+  | typeof MIGRATION_TARGET_CHANNEL;
 const MIN_REASON = 10;
 
 export interface SignupRelease {
@@ -30,7 +35,7 @@ export interface SignupRelease {
   seq: number;
 }
 
-async function assertAuthorizedActor(db: Db, actorUserId: string) {
+export async function assertAuthorizedActor(db: Db, actorUserId: string) {
   const actor = await db.user.findUnique({
     where: { id: actorUserId },
     select: {
@@ -81,6 +86,7 @@ export async function releaseSignupVersion(
     offerVersionId: string;
     actorUserId: string;
     reason: string;
+    channel?: ReleaseChannel;
   },
 ): Promise<{ id: string; seq: number }> {
   await assertAuthorizedActor(tx, input.actorUserId);
@@ -111,7 +117,7 @@ export async function releaseSignupVersion(
     data: {
       productId,
       offerVersionId: input.offerVersionId,
-      channel: SIGNUP_RELEASE_CHANNEL,
+      channel: input.channel ?? SIGNUP_RELEASE_CHANNEL,
       status: "released",
       actorUserId: input.actorUserId,
       reason,
@@ -123,12 +129,18 @@ export async function releaseSignupVersion(
 /** Tira a liberação atual: o cadastro fica indisponível até nova liberação. */
 export async function withdrawSignupRelease(
   tx: Prisma.TransactionClient,
-  input: { productKey: SaasProductKey; actorUserId: string; reason: string },
+  input: {
+    productKey: SaasProductKey;
+    actorUserId: string;
+    reason: string;
+    channel?: ReleaseChannel;
+  },
 ): Promise<{ id: string; seq: number }> {
   await assertAuthorizedActor(tx, input.actorUserId);
   const reason = assertReason(input.reason);
   const productId = await productIdOf(tx, input.productKey);
-  const current = await currentSignupRelease(tx, input.productKey);
+  const channel = input.channel ?? SIGNUP_RELEASE_CHANNEL;
+  const current = await currentRelease(tx, input.productKey, channel);
   if (!current) {
     throw new SaasCatalogError("NOT_FOUND", "não há versão liberada");
   }
@@ -136,7 +148,7 @@ export async function withdrawSignupRelease(
     data: {
       productId,
       offerVersionId: current.offerVersionId,
-      channel: SIGNUP_RELEASE_CHANNEL,
+      channel,
       status: "withdrawn",
       actorUserId: input.actorUserId,
       reason,
@@ -149,9 +161,25 @@ export async function withdrawSignupRelease(
  * Versão que o cadastro Free entrega hoje, ou null. Lê só a última linha do
  * canal; versão publicada mais recente não conta.
  */
-export async function currentSignupRelease(
+export function currentSignupRelease(
   db: Db,
   productKey: SaasProductKey,
+): Promise<SignupRelease | null> {
+  return currentRelease(db, productKey, SIGNUP_RELEASE_CHANNEL);
+}
+
+/** Alvo de migração liberado hoje (destino das transições), ou null. */
+export function currentMigrationTarget(
+  db: Db,
+  productKey: SaasProductKey,
+): Promise<SignupRelease | null> {
+  return currentRelease(db, productKey, MIGRATION_TARGET_CHANNEL);
+}
+
+export async function currentRelease(
+  db: Db,
+  productKey: SaasProductKey,
+  channel: ReleaseChannel,
 ): Promise<SignupRelease | null> {
   const product = await db.saasProduct.findUnique({
     where: { key: productKey },
@@ -159,7 +187,7 @@ export async function currentSignupRelease(
   });
   if (!product) return null;
   const last = await db.saasOfferRelease.findFirst({
-    where: { productId: product.id, channel: SIGNUP_RELEASE_CHANNEL },
+    where: { productId: product.id, channel },
     orderBy: { seq: "desc" },
     select: {
       status: true,

@@ -1,0 +1,77 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { requireSessionAuth } from "@backend/lib/auth-guard";
+import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
+import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
+import { SignupFlowError } from "@backend/lib/saas-signup/errors";
+import { completeFreeSignup } from "@backend/lib/saas-signup/provision";
+import { concludeBodySchema } from "@backend/lib/saas-signup/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** POST /api/auth/cadastro/concluir — adia o 2FA ou concede o Free. */
+export async function POST(req: NextRequest) {
+  if (!publicSignupEnabled()) {
+    return NextResponse.json({ error: "Não encontrado." }, { status: 404 });
+  }
+  try {
+    const me = await requireSessionAuth();
+    const body = await req.json().catch(() => null);
+    const parsed = concludeBodySchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Revise os dados e tente de novo." },
+        { status: 400 },
+      );
+    }
+    const result = await completeFreeSignup({
+      userId: me.id,
+      action: parsed.data.action,
+      now: new Date(),
+    });
+    if (result.kind === "deferred") {
+      return NextResponse.json({ ok: true, deferred: true });
+    }
+    return NextResponse.json({
+      ok: true,
+      created: result.created,
+      endsAt: result.endsAt,
+      organizationName: result.organizationName,
+      charged: false,
+    });
+  } catch (error) {
+    if (error instanceof SignupFlowError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+    }
+    if (
+      error instanceof SaasCatalogError &&
+      error.code === "LIMITS_NOT_APPROVED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Ainda não há uma versão publicada para criar a organização. Nada foi concedido.",
+        },
+        { status: 409 },
+      );
+    }
+    const status =
+      error instanceof Error && "status" in error
+        ? Number((error as { status?: number }).status)
+        : 500;
+    if (status === 401 || status === 403) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Acesso negado" },
+        { status },
+      );
+    }
+    return NextResponse.json(
+      { error: "Não foi possível concluir o cadastro." },
+      { status: 500 },
+    );
+  }
+}

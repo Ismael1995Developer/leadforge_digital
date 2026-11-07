@@ -1,4 +1,11 @@
-import type { CatalogModule, LimitMap, SaasPackageCode } from "./types";
+import type {
+  CatalogModule,
+  LimitMap,
+  OfferPricing,
+  PackagePrice,
+  SaasPackageCode,
+  SaasPricedPackageCode,
+} from "./types";
 
 export const PROMOTION_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -10,7 +17,8 @@ export type SaasCatalogErrorCode =
   | "PROMOTION_WINDOW"
   | "SCOPE_MISMATCH"
   | "NOT_FOUND"
-  | "ADDON_INVALID";
+  | "ADDON_INVALID"
+  | "PRICING_INVALID";
 
 export class SaasCatalogError extends Error {
   readonly code: SaasCatalogErrorCode;
@@ -28,7 +36,14 @@ export interface OfferSnapshot {
     durationDays: number;
     modules: CatalogModule[];
   } | null;
+  /** Ausente em versão sem preço. Nunca preenchido por omissão. */
+  pricing?: OfferPricing;
 }
+
+/** R$ 100.000,00 em centavos: teto contra erro de unidade (reais × 100). */
+export const MAX_PRICE_CENTS = 10_000_000;
+const PRICED_PACKAGES = ["plus", "premium"] as const;
+const PRICING_STAGES = ["internal_test", "approved"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -85,6 +100,72 @@ function parseModules(value: unknown): CatalogModule[] {
   return value.map(parseCatalogModule);
 }
 
+function parsePriceCents(value: unknown, label: string): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value <= 0 ||
+    value > MAX_PRICE_CENTS
+  ) {
+    throw new SaasCatalogError(
+      "PRICING_INVALID",
+      `${label} precisa ser inteiro de centavos entre 1 e ${MAX_PRICE_CENTS}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * Preço da versão. Só Plus e Premium, em centavos de BRL. O Free não aceita
+ * preço: a chave é recusada, não ignorada.
+ */
+export function parseOfferPricing(value: unknown): OfferPricing {
+  if (!isRecord(value) || !isRecord(value.packages)) {
+    throw new SaasCatalogError("PRICING_INVALID", "preço inválido");
+  }
+  const stage = PRICING_STAGES.find((item) => item === value.stage);
+  if (!stage) {
+    throw new SaasCatalogError("PRICING_INVALID", "etapa do preço inválida");
+  }
+  if (value.currency !== "BRL") {
+    throw new SaasCatalogError("PRICING_INVALID", "moeda precisa ser BRL");
+  }
+  const packages: OfferPricing["packages"] = {};
+  for (const [code, raw] of Object.entries(value.packages)) {
+    if (!PRICED_PACKAGES.includes(code as SaasPricedPackageCode)) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `pacote sem preço permitido: ${code}`,
+      );
+    }
+    if (!isRecord(raw)) {
+      throw new SaasCatalogError("PRICING_INVALID", "preço do pacote inválido");
+    }
+    for (const field of Object.keys(raw)) {
+      if (field !== "monthlyCents" && field !== "yearlyCents") {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `campo de preço desconhecido: ${field}`,
+        );
+      }
+    }
+    const price: PackagePrice = {
+      monthlyCents: parsePriceCents(raw.monthlyCents, `${code}.monthlyCents`),
+    };
+    if (raw.yearlyCents !== undefined) {
+      price.yearlyCents = parsePriceCents(
+        raw.yearlyCents,
+        `${code}.yearlyCents`,
+      );
+    }
+    packages[code as SaasPricedPackageCode] = price;
+  }
+  if (Object.keys(packages).length === 0) {
+    throw new SaasCatalogError("PRICING_INVALID", "preço sem pacote");
+  }
+  return { stage, currency: "BRL", packages };
+}
+
 /** Lê o JSON congelado da versão. Recusa forma que o resolvedor não entende. */
 export function parseOfferSnapshot(value: unknown): OfferSnapshot {
   if (!isRecord(value) || !isRecord(value.packages)) {
@@ -100,8 +181,11 @@ export function parseOfferSnapshot(value: unknown): OfferSnapshot {
       "Free permanente ausente na versão",
     );
   }
+  const pricing =
+    value.pricing == null ? undefined : parseOfferPricing(value.pricing);
+  const withPricing = pricing ? { pricing } : {};
   if (value.promotion == null) {
-    return { packages, promotion: null };
+    return { packages, promotion: null, ...withPricing };
   }
   if (!isRecord(value.promotion)) {
     throw new SaasCatalogError("SNAPSHOT_INVALID", "promoção inválida");
@@ -123,6 +207,7 @@ export function parseOfferSnapshot(value: unknown): OfferSnapshot {
       durationDays,
       modules: parseModules(value.promotion.modules),
     },
+    ...withPricing,
   };
 }
 

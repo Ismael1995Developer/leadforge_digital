@@ -70,7 +70,7 @@ Um teste da feature futura percorre as chaves do JSON e falha se aparecer campo 
 | Replay depois do fim                          | `endedAt` ou `expiresAt` vencido recusa. Renovar gera outro registro e outro motivo                                                             |
 | Master sem 2FA ou com fator desligado no meio | `requireMasterAdmin` em toda chamada e encerramento se o fator cair                                                                             |
 
-O limite em memória continua a lacuna SEC-004. A feature não finge que esse limite vale em mais de um processo.
+Os fluxos de conta usam o contador no Postgres. Um limite novo deste Hub, se for implementado, precisa do mesmo contador: o mapa em memória não vale em mais de um processo.
 
 ## Trilha, retenção e revogação
 

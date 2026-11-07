@@ -16,8 +16,8 @@ Conferido no código em 2026-11-05. O que não foi medido em execução está **
 | Controle                                                                                                                               | Estado                                                            | Onde                                                                         |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Login humano com a mesma recusa para usuário inexistente, inativo, senha errada e 2FA errado                                           | **EXISTENTE**                                                     | `recusar()` em `Front_End/src/auth.ts`                                       |
-| 8 tentativas de login por e-mail a cada 15 min; Turnstile no formulário                                                                | **EXISTENTE**                                                     | `rateLimit` e `verifyTurnstile` em `Front_End/src/auth.ts`                   |
-| Rate limit em memória, por processo                                                                                                    | **EXISTENTE**, lacuna SEC-004                                     | `Back_end/src/lib/rate-limit.ts`                                             |
+| 8 tentativas de login por e-mail a cada 15 min, no Postgres; Turnstile no formulário                                                   | **EXISTENTE**                                                     | `consumeSharedRateLimit` e `verifyTurnstile` em `Front_End/src/auth.ts`      |
+| Rate limit em memória nas rotas fora da conta                                                                                          | Residual da SEC-004                                               | `Back_end/src/lib/rate-limit.ts`                                             |
 | Redefinição: resposta genérica; 5 pedidos por IP a cada 15 min; 3 por e-mail a cada hora, sem mudar a resposta quando o e-mail estoura | **EXISTENTE**                                                     | `Front_End/src/app/api/auth/recuperar/route.ts`                              |
 | Token de redefinição: 32 bytes, só SHA-256 no banco, 1 hora, consumo atômico                                                           | **EXISTENTE**                                                     | `Back_end/src/lib/auth/reset.ts`                                             |
 | Senha nova com bcrypt (custo 12) e mínimo de 8 no reset e no cadastro interno                                                          | **EXISTENTE** desde 2026-11-05                                    | `password-policy.ts`, `usuarios/validation.ts`, `redefinir/route.ts`         |
@@ -154,14 +154,14 @@ Na feature, com banco `*_test` ou `*_ci`, sem SMTP real:
 
 ## Dependências e riscos
 
-| Dependência                                               | Efeito se ignorar                                                        |
-| --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| SEC-001 no caminho em que o 2FA do master for obrigatório | O master desliga o fator só com a senha                                  |
-| SEC-003 no schema do cadastro novo                        | A conta pública nasce com senha de 6 caracteres                          |
-| SEC-004                                                   | Várias instâncias multiplicam o limite de cadastro, login e recuperação  |
-| D6 e versão publicada                                     | Sem isso o passo 4 recusa a concessão. Não contornar com versão rascunho |
-| Função `provisionFreeOrganization`                        | Reutilizar. Não criar outro gravador de organização                      |
-| Reset já existente                                        | Reutilizar. Não criar outro token de senha                               |
-| Trial de 7 dias, ERP Jurídico, cobrança                   | Fora do Ciclo 3                                                          |
+| Dependência                                               | Efeito se ignorar                                                                                  |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| SEC-001 no caminho em que o 2FA do master for obrigatório | O master desliga o fator só com a senha                                                            |
+| SEC-003 no schema do cadastro novo                        | A conta pública nasce com senha de 6 caracteres                                                    |
+| SEC-004                                                   | Residual só nas rotas que ainda usam memória. Cadastro, login e recuperação usam `RateLimitBucket` |
+| D6 e versão publicada                                     | Sem isso o passo 4 recusa a concessão. Não contornar com versão rascunho                           |
+| Função `provisionFreeOrganization`                        | Reutilizar. Não criar outro gravador de organização                                                |
+| Reset já existente                                        | Reutilizar. Não criar outro token de senha                                                         |
+| Trial de 7 dias, ERP Jurídico, cobrança                   | Fora do Ciclo 3                                                                                    |
 
 Risco principal: conceder os 90 dias no submit, antes da prova de que o e-mail existe, ou aceitar uma chave de idempotência vinda do browser. Os dois abrem promoção repetida sem cartão.

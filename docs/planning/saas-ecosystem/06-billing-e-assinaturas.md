@@ -38,6 +38,7 @@ Nomes de trabalho, ainda sem migration:
 
 - `Product`, `Plan`, `CommercialOfferVersion` — catálogo versionado.
 - `SoftwareSubscription` — uma por produto e conta titular; aponta para a versão; guarda estado, início, fim do período e fim da promoção.
+- **Atualização 2026-11-06 (D18 definida):** a cobrança de assinatura não usa `Invoice`; vive em tabelas SaaS próprias (`SaasCharge` e relacionadas), conforme `Feature-015`. O texto abaixo é o histórico da proposta anterior.
 - `SubscriptionInvoice` — pode ser uma `Invoice` com origem nova, para não inventar um segundo contas a receber. **DECISÃO PENDENTE** na feature: coluna de origem versus tabela própria. Preferência deste plano: estender `Invoice` com origem e chave de idempotência, porque baixa, link público e reconciliação já estão lá.
 - `BillingEvent` — `eventId` único do webhook ou do job. Replay devolve o resultado já gravado.
 

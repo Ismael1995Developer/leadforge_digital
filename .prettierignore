@@ -10,6 +10,13 @@ coverage/
 # Dumps/snapshots locais de banco e código — nunca no gate
 .backups/
 
+# Repositórios jurídicos locais, com Git e formatação próprios (Bug-017)
+/erp-juridico/
+/legispro/
+
+# Relatórios do gate e sondas temporárias, fora do Git (.gitignore)
+/.make-reports/
+
 # Configurações locais de ferramentas e editor
 .claude/
 .vscode/

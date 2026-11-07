@@ -25,10 +25,16 @@ afterEach(async () => {
 });
 
 function post(email: string, ip: string) {
+  process.env.TRUSTED_PROXY = "cloudflare";
+  process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
   return POST(
     new NextRequest("http://localhost/api/auth/verificar-email/reenviar", {
       method: "POST",
-      headers: { "x-forwarded-for": ip },
+      headers: {
+        "cf-connecting-ip": ip,
+        "x-forwarded-for": "203.0.113.99",
+        "content-type": "application/json",
+      },
       body: JSON.stringify({ email }),
     }),
   );
@@ -72,6 +78,10 @@ describe("POST /api/auth/verificar-email/reenviar", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect(sendEmail).toHaveBeenCalledTimes(1);
     const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
+    expect(html).toContain(
+      "https://leadforgedigital.com.br/verificar-email?token=",
+    );
+    expect(html).not.toContain("http://localhost");
     const token = html.match(/token=([a-f0-9]+)/)?.[1] ?? "";
     expect(token.length).toBeGreaterThan(20);
     const gravado = await prisma.emailVerificationToken.findFirstOrThrow({

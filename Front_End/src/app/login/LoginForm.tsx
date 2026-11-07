@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { getSession, signIn } from "next-auth/react";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -97,7 +97,10 @@ export function LoginForm() {
           () => undefined,
         );
       }
-      router.push("/dashboard");
+      const session = await getSession();
+      const signup = (session?.user as { saasSignup?: boolean } | undefined)
+        ?.saasSignup;
+      router.push(signup ? "/cadastro/painel" : "/dashboard");
     }
   };
 

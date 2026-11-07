@@ -47,6 +47,8 @@
     "WebSite/dist",
     "WebSite/.astro",
     ".worktrees",
-    ".backups"
+    ".backups",
+    "erp-juridico",
+    "legispro"
   ]
 }

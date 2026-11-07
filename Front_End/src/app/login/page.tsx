@@ -13,6 +13,9 @@ import { LoginForm } from "./LoginForm";
  */
 export default async function LoginPage() {
   const session = await auth();
+  if (session?.user && (session.user as { saasSignup?: boolean }).saasSignup) {
+    redirect("/cadastro/painel");
+  }
   if (session) redirect("/dashboard");
   return <LoginForm />;
 }

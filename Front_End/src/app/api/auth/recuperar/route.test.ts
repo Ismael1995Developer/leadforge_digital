@@ -44,6 +44,8 @@ function req(email: string): NextRequest {
 }
 
 beforeEach(() => {
+  process.env.TRUSTED_PROXY = "cloudflare";
+  process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
   sendEmailMock.mockClear();
   findUniqueMock.mockReset();
 });
@@ -61,6 +63,11 @@ describe("recuperar senha — limite por e-mail", () => {
       expect(await res.json()).toEqual({ ok: true });
     }
     expect(sendEmailMock).toHaveBeenCalledTimes(3);
+    const html = String(sendEmailMock.mock.calls[0]?.[0].html ?? "");
+    expect(html).toContain(
+      "https://leadforgedigital.com.br/redefinir-senha?token=",
+    );
+    expect(html).not.toContain("http://localhost");
   });
 
   it("e-mail inexistente consome o limite igual — a resposta não revela nada", async () => {

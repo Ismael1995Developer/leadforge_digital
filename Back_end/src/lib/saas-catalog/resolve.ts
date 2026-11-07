@@ -214,7 +214,10 @@ export function resolveEffectiveRights(
   }
 
   const paid = packageInForce(input);
-  const promoOn = paid === "off" && promotionApplies(input.promotion, input);
+  const promoOn =
+    paid === "off" &&
+    !input.promotionForfeited &&
+    promotionApplies(input.promotion, input);
 
   const operate = new Map<string, Acc>();
   for (const [key, acc] of free) {
@@ -252,6 +255,7 @@ export function resolveEffectiveRights(
 
   const operatedKeys = new Set(operate.keys());
   const preserved = preservedFromPromotion(input, operatedKeys);
+  preserveEndedPackage(preserved, input, operatedKeys);
   const modules = [
     ...finish(operate, input, "operate"),
     ...finish(preserved, input, "read_export").map((module) => ({
@@ -287,12 +291,29 @@ function preservedFromPromotion(
   const map = new Map<string, Acc>();
   const grant = input.promotion;
   if (!grant || !sameScope(grant, input) || !input.offer.promotion) return map;
-  if (promotionApplies(grant, input)) return map;
+  if (!input.promotionForfeited && promotionApplies(grant, input)) return map;
   for (const catalogModule of input.offer.promotion.modules) {
     if (operatedKeys.has(catalogModule.key)) continue;
     put(map, { ...catalogModule, write: false }, "expired_promotion", "max");
   }
   return map;
+}
+
+/**
+ * D2: quando o direito pago acaba, nada some. Os módulos do pacote que
+ * terminou ficam em leitura e exportação; criar fica bloqueado.
+ */
+function preserveEndedPackage(
+  map: Map<string, Acc>,
+  input: EffectiveRightsInput,
+  operatedKeys: Set<string>,
+): void {
+  const code = input.endedPaidPackage;
+  if (!code) return;
+  for (const catalogModule of input.offer.packages[code]) {
+    if (operatedKeys.has(catalogModule.key)) continue;
+    put(map, { ...catalogModule, write: false }, "ended_package", "max");
+  }
 }
 
 export function moduleByKey(

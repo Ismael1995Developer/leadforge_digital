@@ -16,7 +16,8 @@
   --secondary: 212 69% 23%;
   --secondary-foreground: 0 0% 100%;
   --muted: 210 40% 95%;
-  --muted-foreground: 215 16% 47%;
+  /* 44% (era 47%): AA sobre background (5,0:1), card (5,3:1) e muted (4,7:1). */
+  --muted-foreground: 215 16% 44%;
   --accent: 189 100% 43%;
   --accent-foreground: 222 47% 11%;
   --destructive: 0 72% 51%;

@@ -1,0 +1,200 @@
+"use client";
+
+import { useState } from "react";
+
+import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { ProgressBar } from "@/components/panel/shared/ProgressBar";
+import type { SignupHome } from "@backend/lib/saas-signup/view";
+
+function formatEnds(value: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "long",
+    timeZone: "America/Sao_Paulo",
+  }).format(new Date(value));
+}
+
+export function CadastroPainel({
+  initial,
+  email,
+}: {
+  initial: SignupHome;
+  email: string;
+}) {
+  const [home, setHome] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<"defer" | "provision" | null>(null);
+
+  const act = async (action: "defer" | "provision") => {
+    setLoading(action);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/cadastro/concluir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        deferred?: boolean;
+        endsAt?: string;
+        organizationName?: string;
+      };
+      if (!res.ok) {
+        setError(json.error ?? "Não foi possível continuar.");
+        return;
+      }
+      if (json.deferred) {
+        setHome((current) => ({ ...current, deferred: true }));
+        return;
+      }
+      if (json.endsAt) {
+        setHome((current) => ({
+          ...current,
+          endsAt: json.endsAt ?? null,
+          promotionApplies: true,
+          organizationName: json.organizationName ?? current.organizationName,
+        }));
+      }
+    } catch {
+      setError("Não foi possível continuar.");
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const step = home.emailVerified ? 4 : 3;
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-8 text-foreground">
+      <div className="mx-auto w-full max-w-lg space-y-4">
+        <Card>
+          <CardHeader className="space-y-4">
+            <p className="text-sm text-muted-foreground">Etapa {step} de 4</p>
+            <ol className="flex flex-wrap gap-2">
+              {["Organização", "Acesso", "E-mail", "Segurança"].map(
+                (label, index) => {
+                  const current = index + 1 === step;
+                  return (
+                    <li key={label} aria-current={current ? "step" : undefined}>
+                      <Badge variant={current ? "secondary" : "default"}>
+                        {label}
+                      </Badge>
+                    </li>
+                  );
+                },
+              )}
+            </ol>
+            <ProgressBar
+              percent={(step / 4) * 100}
+              label="Progresso do cadastro"
+              valueText={`Etapa ${step} de 4`}
+            />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <h1 className="text-xl font-semibold">{home.organizationName}</h1>
+            <div className="flex flex-wrap gap-2">
+              <Badge>Free</Badge>
+              {home.promotionApplies ? (
+                <Badge variant="warning">Benefício até a data abaixo</Badge>
+              ) : null}
+              <Badge variant="success">Sem cobrança</Badge>
+            </div>
+
+            {!home.emailVerified ? (
+              <p className="text-sm">
+                Confirme o e-mail antes de continuar. A organização ainda não
+                existe.
+              </p>
+            ) : (
+              <>
+                {/* O SegurancaCard usa as cores do painel escuro; sobre o
+                    fundo claro daqui o título sumia (Bug-019). */}
+                <div className="rounded-2xl bg-navy-950">
+                  <SegurancaCard
+                    email={email}
+                    enabled={home.twoFactorEnabled}
+                    backupCount={home.backupCodesRemaining}
+                    // Bug-020: sem isto o painel só via o 2FA ao recarregar.
+                    onEnabledChange={(on) =>
+                      setHome((current) => ({
+                        ...current,
+                        twoFactorEnabled: on,
+                      }))
+                    }
+                  />
+                </div>
+                {!home.twoFactorEnabled && !home.deferred ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={loading !== null}
+                    onClick={() => void act("defer")}
+                  >
+                    {loading === "defer" ? "Salvando…" : "Adiar uma vez"}
+                  </Button>
+                ) : null}
+                {home.deferred ? (
+                  <p className="text-sm">
+                    A verificação em duas etapas foi adiada uma vez. Isso não
+                    inicia os 90 dias.
+                  </p>
+                ) : null}
+                {(home.twoFactorEnabled || home.deferred) && !home.endsAt ? (
+                  <Button
+                    type="button"
+                    variant="primaryContrast"
+                    disabled={loading !== null}
+                    onClick={() => void act("provision")}
+                  >
+                    {loading === "provision" ? "Criando…" : "Criar organização"}
+                  </Button>
+                ) : null}
+              </>
+            )}
+
+            {error ? (
+              <p role="alert" className="text-sm text-red-600">
+                {error}
+              </p>
+            ) : null}
+
+            {home.endsAt && home.promotionApplies ? (
+              <p className="text-sm">
+                Organização criada. Seus 90 dias de benefícios adicionais
+                começaram e não geram cobrança. O benefício vai até{" "}
+                {formatEnds(home.endsAt)}.
+              </p>
+            ) : null}
+            {home.endsAt && !home.promotionApplies ? (
+              <p className="text-sm">
+                A promoção terminou em {formatEnds(home.endsAt)}. A conta Free
+                continua, sem cobrança.
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <h2 className="text-lg font-semibold">Serviços da agência</h2>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <ul aria-label="Serviços contratados" className="min-h-8" />
+            <p className="text-sm text-muted-foreground">
+              Serviço da agência não faz parte do Free nem dos 90 dias.
+            </p>
+            <a
+              href="/hub"
+              className="inline-flex text-sm font-medium text-orange-700 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Abrir o Hub de projetos
+            </a>
+          </CardContent>
+        </Card>
+      </div>
+    </main>
+  );
+}

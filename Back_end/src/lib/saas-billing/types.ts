@@ -1,0 +1,62 @@
+/**
+ * Cobrança de assinatura SaaS (Feature-015, D18).
+ *
+ * Independente de `Invoice`, `Payment` e `Client` da agência. Nada aqui chama
+ * gateway, cria fatura da agência ou concede direito: quem concede direito
+ * continua sendo o catálogo (`saas-catalog`). Valores são centavos inteiros
+ * de BRL; a moeda é sempre explícita.
+ */
+
+import type {
+  SaasBillingCycle,
+  SaasPricedPackageCode,
+} from "../saas-catalog/types";
+
+export type { SaasBillingCycle, SaasPricedPackageCode };
+
+export const BILLING_CYCLES = ["monthly", "yearly"] as const;
+export const PRICED_PACKAGE_CODES = ["plus", "premium"] as const;
+
+export type SaasBillingErrorCode =
+  | "PRICE_NOT_AVAILABLE"
+  | "PRICING_ABSENT"
+  | "AMOUNT_INVALID"
+  | "NOT_BOUND"
+  | "VERSION_NOT_PUBLISHED"
+  | "ALREADY_SUBSCRIBED"
+  | "IDEMPOTENCY_CONFLICT"
+  | "SUBSCRIPTION_NOT_FOUND"
+  | "CHARGE_NOT_FOUND"
+  | "BILLING_DISABLED"
+  | "CHARGE_NOT_OPEN"
+  | "PROVIDER_ERROR"
+  | "ADMIN_AUTHORIZATION_REQUIRED"
+  | "QUOTE_EXPIRED"
+  | "QUOTE_MISMATCH"
+  | "TERMS_NOT_ACCEPTED";
+
+export class SaasBillingError extends Error {
+  readonly code: SaasBillingErrorCode;
+
+  constructor(code: SaasBillingErrorCode, message: string) {
+    super(message);
+    this.name = "SaasBillingError";
+    this.code = code;
+  }
+}
+
+/**
+ * Linha congelada da cobrança. Soma das linhas = `amountCents`. É `type`, não
+ * `interface`, para o Prisma aceitar o array como JSON sem conversão.
+ */
+export type ChargeLine = {
+  code: string;
+  description: string;
+  amountCents: number;
+};
+
+export interface PricedCharge {
+  currency: "BRL";
+  amountCents: number;
+  lines: ChargeLine[];
+}

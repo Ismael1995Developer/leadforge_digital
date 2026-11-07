@@ -10,6 +10,11 @@ export const buttonVariants = cva(
       variant: {
         primary:
           "bg-orange-500 text-white shadow-lg hover:bg-orange-600 hover:shadow-xl active:scale-95",
+        // Mesmo laranja com texto navy: 6,8:1 (5,2:1 no hover), AA. O branco
+        // do `primary` fica em 2,6:1; trocá-lo muda os CTAs do WebSite, que
+        // importa este componente, e é decisão de marca ainda pendente.
+        primaryContrast:
+          "bg-orange-500 text-navy-950 shadow-lg hover:bg-orange-600 hover:shadow-xl active:scale-95",
         secondary:
           "bg-navy-800 text-white shadow-lg hover:bg-navy-900 hover:shadow-xl active:scale-95",
         outline:

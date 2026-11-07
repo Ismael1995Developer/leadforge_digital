@@ -1,7 +1,7 @@
 /**
- * Rate limiter simples em memória (por instância). Suficiente para um único
- * container; se virar multi-instância, trocar por Redis. Janela deslizante por
- * chave (ex.: "login:email" ou "reset:ip").
+ * Rate limiter em memória (por processo). Cadastro, login, recuperação e
+ * reenvio usam o contador no Postgres (`rate-limit-store.ts`). Os demais
+ * chamadores continuam aqui. Janela por chave (ex.: "login:email").
  */
 
 interface Bucket {

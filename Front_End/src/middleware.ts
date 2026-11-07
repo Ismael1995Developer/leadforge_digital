@@ -18,10 +18,10 @@
  * propósito: é pura (path → resposta, zero dependência de sessão), então os
  * testes (Front_End/src/middleware.test.ts) chamam ela direto, sem simular JWT/sessão.
  *
- * NÃO existe mais roteamento por HOST aqui. O formulário de chamado mora
- * exclusivamente no domínio do LeadForge; nenhuma decisão deste arquivo olha
- * para o header `Host`, então nenhum Host arbitrário consegue escolher
- * espaço nem alcançar rota que já não alcançasse.
+ * NÃO existe mais roteamento por HOST no caminho comercial. O formulário de
+ * chamado mora exclusivamente no domínio do LeadForge. O redirect da conta
+ * Free compara o Host com a lista de origens (ou loopback local) e não
+ * aceita um Host arbitrário como destino.
  */
 
 import NextAuth from "next-auth";
@@ -29,6 +29,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
 import { spaceForTicketsVanityPath } from "@backend/lib/spaces/config";
+import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 
 /**
  * `null` = o path não é um caminho comercial de tickets (deixa o resto do
@@ -52,11 +53,33 @@ export function ticketsVanityPathResponse(
   return NextResponse.rewrite(url);
 }
 
+/** Conta do cadastro Free não cai no painel operacional da agência.
+ * Loopback permanece no host do pedido (o dev não usa a porta interna).
+ * Qualquer outro Host só redireciona se estiver na lista de origens.
+ */
+export function signupDashboardRedirect(
+  signup: boolean,
+  request: NextRequest,
+): NextResponse | null {
+  if (!signup || !request.nextUrl.pathname.startsWith("/dashboard")) {
+    return null;
+  }
+  const origin = authorizedRedirectOrigin(request.headers.get("host"));
+  if (!origin) return new NextResponse(null, { status: 404 });
+  return NextResponse.redirect(new URL("/cadastro/painel", origin));
+}
+
 const { auth } = NextAuth(authConfig);
 
-export default auth(
-  (req) => ticketsVanityPathResponse(req) ?? NextResponse.next(),
-);
+export default auth((req) => {
+  const vanity = ticketsVanityPathResponse(req);
+  if (vanity) return vanity;
+  const signup = (req.auth?.user as { saasSignup?: boolean } | undefined)
+    ?.saasSignup;
+  const signupRedirect = signupDashboardRedirect(signup === true, req);
+  if (signupRedirect) return signupRedirect;
+  return NextResponse.next();
+});
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image).*)"],

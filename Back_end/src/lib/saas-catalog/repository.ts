@@ -707,11 +707,13 @@ async function loadSubscriptionProjection(
   productKey: SaasProductKey,
   now: Date,
 ): Promise<SubscriptionProjection> {
+  // O histórico (D25, D2) é da organização e do produto, em qualquer versão da
+  // oferta: uma troca futura de versão não pode apagar o que já foi pago. Já o
+  // direito vigente só vem de assinatura da versão vinculada (abaixo).
   const rows = await db.saasSubscription.findMany({
     where: {
       organizationId: bound.organizationId,
       productId: bound.productId,
-      offerVersionId: bound.offerVersionId,
     },
     orderBy: { createdAt: "desc" },
   });
@@ -726,6 +728,14 @@ async function loadSubscriptionProjection(
     currentPeriodEnd: row.currentPeriodEnd,
   });
   const liveRow = rows.find((row) => !isTerminal(row.status));
+  if (liveRow && liveRow.offerVersionId !== bound.offerVersionId) {
+    // Estado que nenhum fluxo cria: falha fechada, sem conceder direito de
+    // uma versão que não é a vinculada à organização.
+    throw new SaasCatalogError(
+      "SCOPE_MISMATCH",
+      "assinatura viva em versão diferente da vinculada",
+    );
+  }
   // Só vale linha financeira confiável: período vigente coberto por cobrança
   // paga (o banco também exige isso). Sem ela, a assinatura não concede nada.
   const trusted =
@@ -768,10 +778,7 @@ async function loadSubscriptionProjection(
       status: {
         in: ["paid", "refunded", "partially_refunded", "charged_back"],
       },
-      subscription: {
-        productId: bound.productId,
-        offerVersionId: bound.offerVersionId,
-      },
+      subscription: { productId: bound.productId },
     },
   });
   const operating = projected.paidPackage?.packageCode ?? null;

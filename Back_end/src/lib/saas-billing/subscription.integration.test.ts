@@ -11,6 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
+import { schedulePlanChange } from "./changes";
 import { approvePayment, enableLedgerCleanup } from "./ledger-test-support";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import {
@@ -257,6 +258,32 @@ async function pay(subscriptionId: string, chargeId: string, now: Date) {
     },
     now,
   );
+}
+
+/**
+ * Agenda a mudança de plano pelo caminho real: o pacote pendente e o registro
+ * da mudança nascem juntos (o banco confere a coerência no commit).
+ */
+async function schedulePlan(
+  organizationId: string,
+  subscriptionId: string,
+  toPackage: "plus" | "premium",
+) {
+  await prisma.$transaction((tx) =>
+    schedulePlanChange(tx, {
+      subscriptionId,
+      organizationId,
+      actorUserId: "user-titular-1",
+      requestKey: nextKey("plan"),
+      now: NOW0,
+      toPackage,
+      consentQuoteHash: "a".repeat(64),
+    }),
+  );
+  const row = await prisma.saasSubscription.findUniqueOrThrow({
+    where: { id: subscriptionId },
+  });
+  return { outcome: "applied" as const, status: row.status };
 }
 
 async function activeSubscription(
@@ -751,6 +778,7 @@ describe("cancelamento e downgrade no fim do período", () => {
     await prisma.saasCharge.create({
       data: {
         subscriptionId: sub.id,
+        offerVersionId: sub.offerVersionId,
         organizationId: org.id,
         packageCode: "premium",
         billingCycle: "monthly",
@@ -796,15 +824,10 @@ describe("cancelamento e downgrade no fim do período", () => {
 
   it("downgrade agendado vale na renovação, sem mudar o pacote no período já cobrado", async () => {
     const { org, sub } = await activeSubscription("downgrade");
-    expect(
-      await apply(
-        sub.id,
-        { type: "PLAN_CHANGE_SCHEDULED", to: "plus" },
-        NOW0,
-        undefined,
-        "customer",
-      ),
-    ).toMatchObject({ outcome: "applied", status: "active" });
+    expect(await schedulePlan(org.id, sub.id, "plus")).toMatchObject({
+      outcome: "applied",
+      status: "active",
+    });
     const pending = await prisma.saasSubscription.findUniqueOrThrow({
       where: { id: sub.id },
     });
@@ -870,16 +893,13 @@ describe("cancelamento e downgrade no fim do período", () => {
   });
 
   it("upgrade agendado não muda o pacote do período já cobrado (D21)", async () => {
-    const { sub } = await activeSubscription("upgrade", {
+    const { org, sub } = await activeSubscription("upgrade", {
       packageCode: "plus",
     });
-    expect(
-      await apply(
-        sub.id,
-        { type: "PLAN_CHANGE_SCHEDULED", to: "premium" },
-        NOW0,
-      ),
-    ).toMatchObject({ outcome: "applied", status: "active" });
+    expect(await schedulePlan(org.id, sub.id, "premium")).toMatchObject({
+      outcome: "applied",
+      status: "active",
+    });
     expect(
       await prisma.saasSubscription.findUniqueOrThrow({
         where: { id: sub.id },
@@ -994,6 +1014,7 @@ describe("o banco confere o que o código não deveria errar", () => {
       prisma.saasCharge.create({
         data: {
           subscriptionId: sub.id,
+          offerVersionId: sub.offerVersionId,
           organizationId: org.id,
           packageCode,
           billingCycle: "monthly",

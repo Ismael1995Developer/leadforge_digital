@@ -69,10 +69,18 @@ export async function approvePayment(
   return attemptId;
 }
 
-/** Master admin humano e ativo, o único autor aceito para reintegrar. */
+/**
+ * Master admin humano, ativo e com 2FA: o único autor aceito para reintegrar e
+ * para liberar versão de oferta.
+ */
 export async function createTestMasterAdmin(
   db: Db,
   suffix: string,
+  options: {
+    twoFactor?: boolean;
+    kind?: "HUMAN" | "AI";
+    active?: boolean;
+  } = {},
 ): Promise<string> {
   requireTestDatabaseUrl();
   const user = await db.user.create({
@@ -81,7 +89,21 @@ export async function createTestMasterAdmin(
       password: "!sem-login",
       name: "Teste Master",
       isMasterAdmin: true,
+      twoFactorEnabled: options.twoFactor ?? true,
+      kind: options.kind ?? "HUMAN",
+      active: options.active ?? true,
     },
   });
   return user.id;
+}
+
+/**
+ * Desliga os gatilhos na transação, para um teste simular um estado que só
+ * existirá depois de uma troca de versão. Exige superusuário e banco `_test`.
+ */
+export async function disableTriggersForTest(
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  requireTestDatabaseUrl();
+  await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
 }

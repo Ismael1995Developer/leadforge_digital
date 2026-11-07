@@ -19,7 +19,9 @@ export type SaasCatalogErrorCode =
   | "SCOPE_MISMATCH"
   | "NOT_FOUND"
   | "ADDON_INVALID"
-  | "PRICING_INVALID";
+  | "PRICING_INVALID"
+  | "RELEASE_FORBIDDEN"
+  | "RELEASE_INVALID";
 
 export class SaasCatalogError extends Error {
   readonly code: SaasCatalogErrorCode;

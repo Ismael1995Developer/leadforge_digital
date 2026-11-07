@@ -6976,6 +6976,7 @@ model SaasProduct {
   events             SaasGrantEvent[]
   provisions         SaasProvision[]
   subscriptions      SaasSubscription[]
+  releases SaasOfferRelease[]
 }
 
 model SaasModule {
@@ -7008,6 +7009,8 @@ model SaasOfferVersion {
   addonGrants        SaasAddonGrant[]
   provisions         SaasProvision[]
   subscriptions      SaasSubscription[]
+  charges            SaasCharge[]
+  releases           SaasOfferRelease[]
 
   @@unique([productId, versionNumber])
 }
@@ -7372,6 +7375,7 @@ model SaasSubscription {
 model SaasCharge {
   id             String           @id @default(cuid())
   subscriptionId String
+  offerVersionId String
   organizationId String
   /// Pacote e ciclo do período cobrado, congelados na cobrança.
   packageCode    SaasPackageCode
@@ -7396,6 +7400,7 @@ model SaasCharge {
   @@unique([id, subscriptionId])
   @@index([organizationId])
   @@index([status, dueAt])
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 }
 
 /// Diário financeiro e caixa de entrada de eventos. Só entra linha nova.
@@ -7568,6 +7573,7 @@ model SaasSubscriptionChange {
   createdAt            DateTime         @default(now())
 
   subscription SaasSubscription @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+  addons       SaasSubscriptionAddon[]
 
   @@index([subscriptionId, status])
   @@index([subscriptionId, requestedAt])
@@ -7592,7 +7598,35 @@ model SaasSubscriptionAddon {
   updatedAt                DateTime        @updatedAt
 
   subscription SaasSubscription @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+  change       SaasSubscriptionChange @relation(fields: [changeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([subscriptionId, status])
   @@index([organizationId, productId])
+  @@index([changeId])
+}
+
+enum SaasOfferReleaseStatus {
+  released
+  withdrawn
+}
+
+/// Liberação de uma versão publicada para um canal (hoje só o cadastro Free).
+/// Publicar não libera. Só inserção; vale a linha de maior `seq` por produto e
+/// canal. O banco confere o autor (Master humano, ativo e com 2FA) e que a
+/// versão está publicada e é de teste interno (sem preço comercial aprovado).
+model SaasOfferRelease {
+  id             String                 @id @default(cuid())
+  seq            Int                    @unique @default(autoincrement())
+  productId      String
+  offerVersionId String
+  channel        String                 @default("signup_default")
+  status         SaasOfferReleaseStatus
+  actorUserId    String
+  reason         String
+  createdAt      DateTime               @default(now())
+
+  product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([productId, channel, seq])
 }

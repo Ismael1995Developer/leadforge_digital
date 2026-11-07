@@ -202,6 +202,7 @@ export async function createSubscriptionIntent(
   const charge = await tx.saasCharge.create({
     data: {
       subscriptionId: subscription.id,
+      offerVersionId: version.id,
       organizationId,
       packageCode: input.request.packageCode,
       billingCycle: input.request.billingCycle,
@@ -704,6 +705,7 @@ async function createRenewalCharge(
   const charge = await tx.saasCharge.create({
     data: {
       subscriptionId,
+      offerVersionId: sub.offerVersionId,
       organizationId: sub.organizationId,
       packageCode,
       billingCycle: sub.billingCycle,

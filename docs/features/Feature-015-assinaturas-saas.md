@@ -406,6 +406,211 @@ pendente, complementos e os últimos pedidos (sem autor, hash ou chave).
 agendado para saída não pode ser desfeito (contrata-se de novo depois que sair).
 Complemento só tem preço mensal e anual como o pacote; não há desconto.
 
+### 015.6 — publicação controlada e transição entre versões de oferta (PLANO, não implementado)
+
+Plano do Opus em 2026-11-09, sobre o código do commit `b430bcd7`. Nada abaixo
+está implementado; a execução depende de aprovação e das decisões D28–D31.
+
+#### 015.6.1 — fundação do versionamento (IMPLEMENTADA, sem troca de versão)
+
+Migration `20261110120000_saas_offer_release_and_charge_version` (com
+`down.sql`), aditiva. **Nenhuma organização, assinatura ou cobrança muda de
+versão nesta etapa.**
+
+- **Publicar não libera.** `SaasOfferRelease` (só inserção) diz qual versão o
+  cadastro Free entrega (`lib/saas-catalog/release.ts`: `releaseSignupVersion`,
+  `withdrawSignupRelease`, `currentSignupRelease`). Vale a linha de maior `seq`
+  por produto e canal; sem liberação, ou com a última retirada, o cadastro
+  responde `LIMITS_NOT_APPROVED` ("nenhuma versão liberada para o cadastro"). O
+  cadastro (`completeFreeSignup`) deixou de usar "a versão publicada mais
+  recente". Quem já foi provisionado mantém a versão de origem.
+- **Quem libera.** Master admin humano, ativo e com 2FA, conferido na função e
+  de novo pelo gatilho do banco (que é quem manda), com motivo escrito (≥ 10
+  caracteres). Só versão publicada e sem preço comercial aprovado
+  (`pricing.stage` ausente ou `internal_test`); `approved` é recusado no banco
+  (D6 segue pendente). Sem rota, tela ou script: a porta de entrada
+  operacional (script ou endpoint administrativo) é decisão da 015.6.2/015.6.3.
+- **Versão na cobrança.** `SaasCharge.offerVersionId` (obrigatória, FK,
+  congelada pelo gatilho). O banco exige que seja a versão da assinatura e
+  confere o preço (pacote e complementos) contra o snapshot dessa versão. A
+  aplicação grava a versão na assinatura e na renovação.
+- **Direitos (`loadEffectiveRights`).** O histórico que decide D25 (promoção não
+  reabre) e D2 (módulos do Premium pago ficam em leitura e exportação) passa a
+  ser lido por organização e produto, em qualquer versão. O direito vigente só
+  vem de assinatura viva da versão vinculada; assinatura viva de outra versão
+  falha fechada (`SCOPE_MISMATCH`), sem conceder nada. Hoje esse estado não é
+  criável por nenhum fluxo.
+- **A6 fechado.** FK `SaasSubscriptionAddon.changeId` → `SaasSubscriptionChange`.
+  Duas constraint triggers `DEFERRABLE INITIALLY DEFERRED` conferem, no commit,
+  que todo `pendingPackageCode` tem um `plan_change` agendado para o mesmo
+  destino e que todo `plan_change` agendado bate com o `pendingPackageCode`. Em
+  qualquer ordem dentro da transação; sem lock novo.
+- **Locks.** Nenhum lock novo. Ordem real conferida: `saas-sub:<id>` (billing,
+  webhook, conciliação, mudanças); `saas-sub-intent:<org>:<produto>` só na
+  criação da assinatura, sem pegar `saas-sub` depois; o webhook segura a linha
+  do evento e depois `saas-sub`; o cadastro Free usa a chave da própria
+  concessão. A liberação só insere. Nenhum caminho pega as chaves em ordem
+  inversa.
+
+Pré-condições da migration: as anteriores aplicadas; o backfill de
+`SaasCharge.offerVersionId` é total (toda cobrança tem assinatura) e a
+migration falha alto, sem deixar a coluna `NOT NULL` pela metade, se algo
+sobrar nulo; complemento existente precisa apontar para um registro de mudança
+real (a FK é nova). Verificado em banco descartável com cobranças e complemento
+criados com as regras anteriores (backfill, `NOT NULL`, FKs, drift zero,
+`down.sql` e reaplicação). O `down.sql` apaga a coluna da cobrança (derivada da
+assinatura) e a liberação; só vale com a tabela de liberações vazia.
+
+Fora desta etapa (015.6.2 e 015.6.3): `SaasVersionTransition`,
+`pendingOfferVersionId`, planejador, exceção no vínculo imutável, qualquer troca.
+Pendente de decisão: D28 a D31 e D6.
+
+#### Diagnóstico: onde a versão está presa hoje
+
+| Onde | Como usa `offerVersionId` | Consequência numa troca de versão |
+| ---- | ------------------------- | --------------------------------- |
+| `SaasOfferVersion` | imutável (UPDATE/DELETE recusados); `publishedAt` só no INSERT; `UNIQUE(productId, versionNumber)` | publicar = criar linha nova; rascunho nunca vira publicado |
+| `SaasOrganizationProduct` | um vínculo por org e produto, imutável | hoje é impossível trocar a versão de uma organização |
+| `SaasPromotionGrant`, `SaasProvision` | imutáveis, gravam a versão de origem | o leitor descarta a promoção se a versão não for a do vínculo |
+| `SaasPackageAssignment`, `SaasAddonGrant` (simulados) | gatilho exige versão = vínculo | ficariam órfãos |
+| `SaasSubscription` | versão congelada pelo gatilho de UPDATE | assinatura não acompanha a troca |
+| `SaasCharge` | não guarda versão; o preço é conferido contra a versão da assinatura | sem rastro de qual tabela de preço gerou cada cobrança |
+| `SaasSubscriptionChange`, `SaasSubscriptionAddon` | gatilho exige versão = assinatura | mudança e complemento ficam presos à versão antiga |
+| `loadEffectiveRights` e `loadSubscriptionProjection` | filtram assinatura, promoção, simulados e complementos pela versão do vínculo | depois da troca somem a assinatura paga, a promoção, o histórico de D25 (`everPaid`) e a leitura D2 dos módulos antigos |
+| cadastro Free (`latestPublishedVersionId`) | pega a versão publicada mais recente | publicar qualquer versão (mesmo de teste) a torna padrão de toda organização nova |
+
+O último item é risco já hoje: `publishOfferVersion` só é chamado em teste, mas
+quem publicar uma versão com preço de teste muda o padrão do cadastro.
+
+#### Alternativas
+
+| | Atualizar direto | Transição versionada | Versões paralelas |
+| --- | --- | --- | --- |
+| Ideia | `UPDATE offerVersionId` em tudo | registro de transição; a troca acontece na fronteira de período, com a cobrança da nova versão paga | cada organização fica na versão em que entrou; versão nova só para quem chega |
+| Preço pago | reescrito (proibido) | intacto | intacto |
+| Consentimento | perdido | novo aceite ou aviso (D29) | intacto |
+| Imutabilidade | precisa derrubar gatilhos | uma exceção controlada (vínculo e assinatura) | nenhuma |
+| Custo | baixo, mas inaceitável | médio | baixo |
+
+**Recomendação: versões paralelas como regra (grandfathering) e transição
+versionada como exceção autorizada.** Nada migra sozinho. Uma transição é um
+ato explícito por organização (ou lote), planejado em modo de simulação,
+aplicado na fronteira do período e auditado.
+
+#### Invariantes
+
+1. Nenhuma cobrança paga, linha, preço congelado, snapshot ou consentimento é alterado.
+2. Cada cobrança diz de qual versão veio o preço (`SaasCharge.offerVersionId`), e o banco confere o preço contra essa versão.
+3. Direito novo só com a cobrança da nova versão paga. Até lá valem os direitos atuais.
+4. A promoção não reabre: D25 (`everPaid`) e a janela da promoção são lidos pela organização e produto, em qualquer versão.
+5. D2: módulo que existia numa versão anterior e não existe na nova continua em leitura e exportação. Nada é apagado.
+6. Uma transição viva por organização e produto. Ela trava como a mudança de plano: com cobrança do próximo período em aberto, vale para o período seguinte.
+7. Lock fixo: `saas-sub:<id>` antes de `saas-binding:<org>:<produto>`, igual em job, webhook, conciliação e transição.
+8. Publicar não muda o padrão do cadastro. O padrão é um ponteiro de liberação separado, e só uma versão sem preço comercial (`stage` diferente de `approved`) pode ser liberada neste ciclo.
+
+#### Modelo de dados mínimo (migrations aditivas)
+
+1. `SaasOfferRelease`, registro só de inserção. Campos: produto, versão, `channel` (`signup_default` ou `migration_target`), ativação, autor (Master humano conferido por gatilho), motivo. O cadastro Free passa a usar a liberação ativa mais recente, e não a versão publicada mais recente.
+2. `SaasCharge.offerVersionId`. Coluna nula; backfill a partir da assinatura; `NOT NULL`; guarda de INSERT confere preço e complementos contra essa versão; ela precisa ser a da assinatura ou a de transição pendente.
+3. `SaasSubscription.pendingOfferVersionId`, espelho de `pendingPackageCode`. A guarda de UPDATE passa a aceitar troca de `offerVersionId` só junto de período novo coberto por cobrança paga daquela versão.
+4. `SaasVersionTransition`, registro só de inserção, como `SaasSubscriptionChange`. Campos:
+   - organização, produto, versão de origem e destino, assinatura (se houver);
+   - período efetivo e plano calculado (JSON: mapeamentos e bloqueios);
+   - estado (`planned`, `scheduled`, `applied`, `cancelled`, `blocked`);
+   - autor, motivo e chave de idempotência.
+   Um índice parcial garante uma transição viva por organização e produto.
+5. Exceção controlada no `SaasOrganizationProduct`. O UPDATE de `offerVersionId` só passa com uma transição `scheduled` do mesmo par na mesma transação, consumida para `applied`. Nunca por parâmetro de sessão.
+6. Reforço A6:
+   - FK `SaasSubscriptionAddon.changeId` → `SaasSubscriptionChange`;
+   - gatilho de constraint `DEFERRABLE INITIALLY DEFERRED`: no commit, todo `pendingPackageCode` não nulo tem `plan_change` `scheduled` com o mesmo destino, e todo `pendingOfferVersionId` tem transição `scheduled`. Vale em qualquer ordem dentro da transação.
+
+#### Assinaturas, complementos e pendências na transição
+
+- **Planejador puro:** calcula a diferença entre os snapshots de origem e destino para cada organização e produz:
+  - **pacote:** o vigente e o agendado existem e têm preço no ciclo → ok; senão `blocked: package_removed`;
+  - **complemento vivo:** a chave existe e é compatível com o pacote efetivo → mantém; removido ou incompatível → `blocked: addon_removed` (nunca remove complemento pago sozinho);
+  - **mudança de plano agendada:** o destino existe na nova versão → segue; senão `blocked`;
+  - **módulo ou métrica removidos:** permitido, mas os módulos saem como `legacy_read_export` (D2);
+  - **preço do próximo período maior:** depende de D29 (aviso ou novo aceite); sem decisão, `blocked: price_increase_needs_policy`.
+- **Cobrança aberta:** a transição vale para o período cuja cobrança ainda não existe (mesma regra da trava `CHANGE_LOCKED`).
+- **Free e promoção:**
+  - sem assinatura, a troca do vínculo é imediata na data agendada;
+  - com promoção ativa, a transição fica `blocked` até a promoção acabar (D30);
+  - a promoção continua avaliada pela própria versão de origem.
+- **Aplicação na fronteira:**
+  - a renovação nasce com o preço e os complementos da versão de destino;
+  - o `PAYMENT_CONFIRMED` dessa cobrança troca a versão da assinatura e do vínculo e marca a transição `applied`, na mesma transação e sob os mesmos locks;
+  - sem pagamento, a régua roda e nada muda.
+- **Webhook ou conciliação atrasados:** chegam a uma cobrança que já sabe de qual versão é; não há como aplicar preço da versão errada.
+
+#### Incrementos (Sonnet)
+
+1. **015.6.1 — fundação sem mudança de comportamento.**
+   - Entregas:
+     - `SaasOfferRelease` e o cadastro lendo a liberação;
+     - script de publicação só `internal_test`, Master com 2FA, sem UI;
+     - `SaasCharge.offerVersionId` com backfill e guarda por cobrança;
+     - leitor de direitos por organização e produto (assinatura, `everPaid`, `paidPremium`, complementos por assinatura, promoção pela própria versão);
+     - reforço A6.
+   - Aceite: toda a suíte atual verde, sem nenhuma troca de versão possível ainda.
+2. **015.6.2 — planejador e agendamento.**
+   - Entregas:
+     - `SaasVersionTransition`;
+     - planejador puro com simulação (dry-run) por organização e em lote;
+     - agendamento com `pendingOfferVersionId`, autor e motivo;
+     - cancelamento do agendamento;
+     - leitura da transição no status do titular.
+   - Aceite: nada é aplicado ainda; bloqueios explicados por motivo.
+3. **015.6.3 — aplicação na fronteira.**
+   - Entregas:
+     - renovação na versão de destino;
+     - troca de versão da assinatura e do vínculo no pagamento;
+     - troca imediata para Free sem promoção;
+     - `legacy_read_export` no resolvedor;
+     - testes de concorrência e reversão para frente.
+
+#### Matriz de testes e critérios de aceite
+
+| Caso | Esperado |
+| ---- | -------- |
+| publicar versão `internal_test` | não muda o cadastro até uma liberação `signup_default`; versão com `stage=approved` é recusada |
+| organização sem transição | direitos idênticos antes e depois do 015.6.1 (regressão) |
+| transição com preço igual | renovação na nova versão; cobranças antigas intactas; versão trocada só depois do pagamento |
+| transição com preço maior | `blocked` até D29; depois, conforme a política escolhida |
+| pagamento recusado ou atraso na renovação da transição | versão antiga mantida; régua normal; transição segue `scheduled` |
+| pacote, complemento ou plano agendado ausente no destino | `blocked` com motivo; nada muda |
+| módulo removido | leitura e exportação preservadas (D2) |
+| promoção ativa | `blocked`; depois do fim, migra sem reabrir a promoção |
+| organização que já pagou e migra para versão com promoção | promoção não reabre (D25) |
+| cobrança aberta na hora do agendamento | transição vale para o período seguinte |
+| corrida: job × transição × webhook × estorno, ordens forçadas, `connection_limit=3` | uma única troca, uma cobrança por período, nenhum direito sem pagamento |
+| repetir agendamento ou aplicação | idempotente pela chave; chave com outro destino é conflito |
+| SQL direto | trocar versão do vínculo ou da assinatura sem transição é recusado; cobrança com preço de versão errada é recusada |
+| A6 | `pendingPackageCode` sem registro agendado é recusado no commit; `changeId` órfão é recusado |
+| neutralidade | `Invoice`, `Payment`, `Tenant` e Client Hub inalterados |
+
+Aceite de cada incremento: testes direcionados, `prisma validate`, tipos, lint e
+formato; `make check` uma vez antes do commit; migrations só em banco
+descartável e `leadforge_test`.
+
+#### Decisões comerciais pendentes (do proprietário)
+
+- **D28 — política de versões.** Grandfathering indefinido (recomendado) ou prazo para migrar todos.
+- **D29 — reajuste na transição.** Aviso prévio de N dias com direito de cancelar, ou novo aceite obrigatório. Sem decisão, transição com aumento fica bloqueada.
+- **D30 — promoção em curso.** Esperar terminar (recomendado) ou migrar a promoção.
+- **D31 — itens removidos na versão nova.** Bloquear (recomendado), mapear para um equivalente ou encerrar com aviso.
+- **D6 — preço e limites comerciais.** Segue pendente: só `internal_test` pode ser publicado ou liberado neste ciclo.
+
+#### Riscos e reversão
+
+- **Leitor por organização e produto (015.6.1).** Erro aqui muda direito de todo mundo. Mitigação: regressão completa antes de qualquer transição existir.
+- **Backfill de `SaasCharge.offerVersionId`.** As tabelas estão vazias fora de teste, mas a migration é feita em três passos (coluna nula, backfill, `NOT NULL`).
+- **Exceção no vínculo imutável.** Mitigação: só com a transição consumida na mesma transação; teste por SQL direto.
+- **Reversão.**
+  - Antes de aplicar: cancelar o agendamento, sem efeito.
+  - Depois de aplicada: não há rollback automático (há cobrança paga na nova versão). A volta é outra transição, para frente, se a versão antiga ainda estiver liberada como `migration_target`.
+  - Todas as migrations são aditivas e têm `down.sql`, válido só com as tabelas novas vazias.
+
 ## 7. Dados e migrations
 
 Migrations apenas aditivas, uma por incremento. Nenhuma altera `Invoice`,
@@ -480,3 +685,5 @@ com relógio injetado. Nada toca SMTP real, Mercado Pago real ou `leadforge_dev`
 | 2026-11-07 | 015.4 | Rotas `/api/saas/assinaturas` (cotação, status, contratar, simular): titular com e-mail verificado e 2FA, organização do servidor, cotação com hash e aceite, CSRF, idempotência e limite por usuário; provedor falso só em `simulated` fora de produção | — | Sem migration, sem tela, sem webhook público. `SAAS_BILLING_MODE=off` mantém as rotas em 404 |
 | 2026-11-08 | 015.5 | Migration `20261108120000_saas_plan_changes_addons` (com `down.sql`): agendamento de upgrade/downgrade, `SaasSubscriptionChange`, `SaasSubscriptionAddon`, linhas `addon.*` na cobrança conferidas no banco; complementos no snapshot; rotas `alteracoes` e `alteracoes/cotacao`; eventos `PLAN_CHANGE_*` | — | Sem commit. Banco só descartável e `leadforge_test`. Sem tela, sem provedor real, sem job |
 | 2026-11-09 | Correções da auditoria 015.5 | Migration `20261109120000_saas_015_5_audit_fixes` (com `down.sql`): cobertura de complementos na cobrança paga, registro do cancelamento de complemento agendado, dois tipos de pendência; A1 a A5 corrigidos no código | — | Sem commit. A6 documentado. Banco só descartável e `leadforge_test` |
+| 2026-11-09 | 015.6 (plano) | Plano do Opus: versões paralelas como regra, transição versionada na fronteira de período, liberação separada da publicação, três incrementos | — | Só documentação. Depende de D28–D31 |
+| 2026-11-10 | 015.6.1 | Migration `20261110120000_saas_offer_release_and_charge_version` (com `down.sql`): `SaasOfferRelease`, `SaasCharge.offerVersionId`, FK e coerência do A6; `lib/saas-catalog/release.ts`; cadastro lendo a liberação; histórico D25/D2 por organização e produto | — | Sem commit. Sem troca de versão, preço, rota ou job. Banco só descartável e `leadforge_test` |

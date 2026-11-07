@@ -380,7 +380,8 @@ describe("catálogo SaaS persistido", () => {
         },
         data: { offerVersionId: version2.id },
       }),
-    ).rejects.toThrow(/saas_immutable/);
+      // 015.6.3: a troca do vínculo só existe por transição agendada e paga
+    ).rejects.toThrow(/saas_binding_version_frozen|saas_immutable/);
 
     const rights = await loadEffectiveRights(prisma, org, "leadforge_flow", {
       now: new Date(NOW.getTime() + 90 * DAY),

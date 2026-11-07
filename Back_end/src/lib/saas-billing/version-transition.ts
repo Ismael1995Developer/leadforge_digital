@@ -19,13 +19,14 @@ import { parseOfferSnapshot } from "../saas-catalog/publication";
 import { currentMigrationTarget } from "../saas-catalog/release";
 import type { SaasProductKey } from "../saas-catalog/types";
 import { priceAddonLine, priceCharge } from "./pricing";
-import { lockSubscription } from "./repository";
+import { lockIntent, lockSubscription } from "./locks";
 import { SaasBillingError, type SaasPricedPackageCode } from "./types";
 import {
   planVersionTransition,
   type PlanResult,
   type PlannerSubscription,
 } from "./version-planner";
+import { saasTransaction } from "./transaction";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Tx = Prisma.TransactionClient;
@@ -262,7 +263,8 @@ export async function simulateTransitions(
     now: Date;
   },
 ): Promise<SimulationEntry[]> {
-  return db.$transaction(
+  return saasTransaction(
+    db,
     async (tx) => {
       // Garantia estrutural: qualquer escrita nesta transação falha.
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
@@ -325,9 +327,13 @@ export async function expireStaleProposals(
       organizationId: input.organizationId,
       productId: input.productId,
       status: "proposed",
-      proposalExpiresAt: { lte: input.now },
+      OR: [
+        { proposalExpiresAt: { lte: input.now } },
+        // Proposta que não foi aceita até a vigência perdeu o objeto.
+        { effectiveAt: { lte: input.now } },
+      ],
     },
-    select: { id: true },
+    select: { id: true, proposalExpiresAt: true },
   });
   for (const row of stale) {
     await tx.saasVersionTransition.update({
@@ -335,7 +341,10 @@ export async function expireStaleProposals(
       data: {
         status: "expired",
         expiredAt: input.now,
-        expireReason: PROPOSAL_EXPIRED_REASON,
+        expireReason:
+          row.proposalExpiresAt && row.proposalExpiresAt <= input.now
+            ? PROPOSAL_EXPIRED_REASON
+            : "effective_date_passed",
       },
     });
   }
@@ -351,7 +360,10 @@ export async function expireDueProposals(
   now: Date,
 ): Promise<number> {
   const due = await db.saasVersionTransition.findMany({
-    where: { status: "proposed", proposalExpiresAt: { lte: now } },
+    where: {
+      status: "proposed",
+      OR: [{ proposalExpiresAt: { lte: now } }, { effectiveAt: { lte: now } }],
+    },
     select: {
       organizationId: true,
       productId: true,
@@ -362,7 +374,7 @@ export async function expireDueProposals(
   });
   let total = 0;
   for (const item of due) {
-    total += await db.$transaction(async (tx) => {
+    total += await saasTransaction(db, async (tx) => {
       await lockOrganization(
         tx,
         item.organizationId,
@@ -422,7 +434,7 @@ export async function lockOrganization(
   productId: string,
 ): Promise<void> {
   // Mesma chave da criação de assinatura: nenhuma assinatura nasce no meio.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saas-sub-intent:${organizationId}:${productKey}`}))`;
+  await lockIntent(tx, organizationId, productKey);
   const live = await tx.saasSubscription.findFirst({
     where: {
       organizationId,
@@ -456,7 +468,7 @@ export async function scheduleTransition(
     `saas-transition:${input.organizationId}:${product.id}:${input.requestKey}`,
   );
 
-  return db.$transaction(async (tx) => {
+  return saasTransaction(db, async (tx) => {
     await lockOrganization(
       tx,
       input.organizationId,
@@ -557,7 +569,7 @@ export async function cancelTransition(
   const cancelKey = sha256(
     `saas-transition-cancel:${found.id}:${input.requestKey}`,
   );
-  return db.$transaction(async (tx) => {
+  return saasTransaction(db, async (tx) => {
     await lockOrganization(
       tx,
       found.organizationId,
@@ -578,6 +590,14 @@ export async function cancelTransition(
       throw new SaasBillingError(
         "TRANSITION_NOT_LIVE",
         "a transição não está pendente",
+      );
+    }
+    // Cobrança de destino emitida: o tratamento financeiro dela não é desta
+    // transição, então cancelar é recusado (o banco também recusa).
+    if (current.chargeId) {
+      throw new SaasBillingError(
+        "TRANSITION_CHARGE_ISSUED",
+        "a cobrança da nova versão já foi emitida; não dá para cancelar a transição",
       );
     }
     await tx.saasVersionTransition.update({

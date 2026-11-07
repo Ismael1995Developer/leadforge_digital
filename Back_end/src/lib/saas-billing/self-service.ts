@@ -35,6 +35,7 @@ import {
   subscribeInputSchema,
   subscribeRequestSchema,
 } from "./validation";
+import { saasTransaction } from "./transaction";
 
 interface Context {
   now: Date;
@@ -238,7 +239,7 @@ export async function subscribe(
   );
 
   try {
-    const result = await prisma.$transaction((tx) =>
+    const result = await saasTransaction(prisma, (tx) =>
       createSubscriptionIntent(tx, {
         scope: holder.scope,
         holderUserId: holder.userId,
@@ -429,12 +430,19 @@ export async function simulatePayment(
       body.result,
     );
   }
-  await reconcileAttempts(prisma, {
+  const reconciled = await reconcileAttempts(prisma, {
     provider,
     now: context.now,
     mode: context.mode,
     onlyAttemptIds: [attempt.id],
   });
+  // Nunca anunciar o resultado se a aplicação falhou (a transação foi desfeita).
+  if (reconciled.failures.length > 0) {
+    throw new SaasBillingError(
+      "PAYMENT_NOT_APPLIED",
+      "o pagamento não foi aplicado; tente de novo",
+    );
+  }
   const fresh = await prisma.saasSubscription.findUniqueOrThrow({
     where: { id: subscription.id },
     include: withProductAndCharges,
@@ -477,6 +485,8 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   TRANSITION_INCOMPATIBLE: 409,
   TRANSITION_CONSENT_NOT_REQUIRED: 409,
   TRANSITION_FORBIDDEN: 403,
+  TRANSITION_CHARGE_ISSUED: 409,
+  PAYMENT_NOT_APPLIED: 502,
   QUOTE_MISMATCH: 409,
   QUOTE_EXPIRED: 410,
   TERMS_NOT_ACCEPTED: 400,

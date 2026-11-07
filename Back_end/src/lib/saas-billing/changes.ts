@@ -22,6 +22,7 @@ import type { Prisma } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
 import { priceAddonLine, priceCharge } from "./pricing";
 import { applySubscriptionEvent, lockSubscription } from "./repository";
+import { applyTransitionIfDue } from "./version-apply";
 import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { SaasBillingError, type SaasPricedPackageCode } from "./types";
 
@@ -88,6 +89,28 @@ export async function findRecordedChange(
 
 async function loadChangeable(tx: Tx, input: ChangeInput) {
   await lockSubscription(tx, input.subscriptionId);
+  // Vigência vencida e paga: troca a versão antes de olhar o que muda (D32).
+  await applyTransitionIfDue(tx, {
+    subscriptionId: input.subscriptionId,
+    now: input.now,
+    source: "customer",
+  });
+  // Com a cobrança de destino emitida, o próximo preço já está decidido pela
+  // transição: mudar plano ou complemento agora o contradiria.
+  if (
+    (await tx.saasVersionTransition.count({
+      where: {
+        subscriptionId: input.subscriptionId,
+        status: "scheduled",
+        chargeId: { not: null },
+      },
+    })) > 0
+  ) {
+    throw new SaasBillingError(
+      "CHANGE_LOCKED",
+      "há uma troca de versão em andamento; a mudança só pode ser pedida depois dela",
+    );
+  }
   const sub = await tx.saasSubscription.findFirst({
     where: { id: input.subscriptionId, organizationId: input.organizationId },
     include: { offerVersion: true },

@@ -605,7 +605,9 @@ describe("congelamento e estados", () => {
     ]) {
       await expect(
         prisma.saasSubscription.update({ where: { id: sub.id }, data }),
-      ).rejects.toThrow(/saas_subscription_identity/);
+      ).rejects.toThrow(
+        /saas_subscription_identity|saas_subscription_version_frozen/,
+      );
     }
     await prisma.saasSubscription.update({
       where: { id: sub.id },

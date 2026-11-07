@@ -7313,6 +7313,8 @@ enum SaasReconciliationKind {
   chargeback_review
   partial_refund_review
   non_current_reversal_review
+  transition_invalidated
+  transition_not_applied
   webhook_processing_failed
   renewal_charge_failed
   addon_not_covered
@@ -7400,6 +7402,8 @@ model SaasCharge {
   events       SaasBillingEvent[]
   attempts     SaasPaymentAttempt[]
   reconciliationItems SaasReconciliationItem[]
+
+  versionTransition SaasVersionTransition?
 
   @@unique([subscriptionId, periodStart])
   @@unique([id, subscriptionId])
@@ -7682,6 +7686,9 @@ model SaasVersionTransition {
   appliedAt         DateTime?
   expiredAt         DateTime?
   expireReason      String?
+  /// Cobrança de destino da renovação em que a transição entra em vigor (015.6.3).
+  chargeId          String?              @unique
+  issuedAt          DateTime?
   createdAt         DateTime             @default(now())
 
   organization SaasOrganization  @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -7689,6 +7696,7 @@ model SaasVersionTransition {
   subscription SaasSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   fromVersion  SaasOfferVersion  @relation("TransitionFrom", fields: [fromVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   toVersion    SaasOfferVersion  @relation("TransitionTo", fields: [toVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  charge       SaasCharge?       @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([organizationId, productId, status])
   @@index([toVersionId])

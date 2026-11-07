@@ -8,6 +8,7 @@ import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import { SignupFlowError } from "./errors";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import type { SignupHome } from "./view";
+import { saasTransaction } from "../saas-billing/transaction";
 
 type Tx = Prisma.TransactionClient;
 
@@ -31,7 +32,7 @@ export async function completeFreeSignup(input: {
   action: "defer" | "provision";
   now: Date;
 }): Promise<ConcludeResult> {
-  return prisma.$transaction((tx) => concludeInTransaction(tx, input));
+  return saasTransaction(prisma, (tx) => concludeInTransaction(tx, input));
 }
 
 async function concludeInTransaction(

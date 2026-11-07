@@ -146,6 +146,14 @@ export const adminTransitionSchema = z.discriminatedUnion("action", [
       reason: reasonSchema,
     })
     .strict(),
+  // Free (sem assinatura): aplicação explícita, sem cobrança (Feature-015.6.3).
+  z
+    .object({
+      action: z.literal("apply"),
+      transitionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/),
+      reason: reasonSchema,
+    })
+    .strict(),
 ]);
 
 export type AdminTransitionRequest = z.infer<typeof adminTransitionSchema>;

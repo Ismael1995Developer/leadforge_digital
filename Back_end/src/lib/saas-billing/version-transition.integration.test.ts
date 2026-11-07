@@ -44,7 +44,7 @@ import {
 } from "./ledger-test-support";
 import { resetSaasBillingProviderForTests } from "./provider/registry";
 import { SUBSCRIPTION_TERMS_VERSION } from "./quote";
-import { runSubscriptionJob } from "./repository";
+import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
   describeBillingError,
   getQuote,
@@ -53,6 +53,19 @@ import {
   subscribe,
 } from "./self-service";
 import { adminReleases, adminTransitions } from "./version-admin";
+import {
+  applyDueTransitions,
+  applyFreeTransition,
+  safeCause,
+  settleDueTransition,
+} from "./version-apply";
+import {
+  forceViolation,
+  installForceViolation,
+  releaseViolation,
+  uninstallForceViolation,
+} from "./force-violation-support";
+import { SaasBillingError } from "./types";
 import { acceptTransitionConsent } from "./version-consent";
 import {
   cancelTransition,
@@ -67,6 +80,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW0 = new Date("2032-01-10T15:00:00.000Z");
 const NOW_RENEW = new Date("2032-02-05T12:00:00.000Z");
 const PERIOD_END = new Date("2032-02-10T03:00:00.000Z");
+// D32: o direito do período novo só vale a partir do `periodStart`.
+const AFTER_START = new Date("2032-02-10T04:00:00.000Z");
+const NOW_RENEW_2 = new Date("2032-03-05T12:00:00.000Z");
 const ctx = { now: NOW0, mode: "simulated" as const };
 
 const mod = (key: string, limits: Record<string, number>): CatalogModule => ({
@@ -82,6 +98,8 @@ type Spec = {
   priced?: boolean;
   extraCases?: "both" | "premium" | "none";
   processos?: number;
+  addonCents?: number;
+  premiumOnly?: boolean;
 };
 
 function snapshotOf(spec: Spec = {}) {
@@ -97,7 +115,7 @@ function snapshotOf(spec: Spec = {}) {
       moduleKey: "erp.processos",
       metric: "openCases",
       amount: 50,
-      monthlyCents: 500,
+      monthlyCents: spec.addonCents ?? 500,
       packages:
         spec.extraCases === "premium" ? ["premium"] : ["plus", "premium"],
     };
@@ -107,7 +125,12 @@ function snapshotOf(spec: Spec = {}) {
     packages: {
       free: [mod("erp.processos", { openCases: 10 })],
       plus: [processos],
-      premium: [processos, mod("erp.premium_only", { items: 5 })],
+      premium: [
+        processos,
+        ...(spec.premiumOnly === false
+          ? []
+          : [mod("erp.premium_only", { items: 5 })]),
+      ],
     },
     promotion: {
       durationDays: 90,
@@ -135,6 +158,8 @@ const SPECS: Record<string, Spec> = {
   t6: { priced: false }, // sem preço algum
   t7: { extraCases: "premium" }, // complemento só Premium
   t8: { plus: 1200, extraCases: "premium" }, // preço maior e sem o complemento no Plus
+  t9: { addonCents: 700 }, // complemento mais caro
+  t10: { premiumOnly: false }, // Premium sem o módulo premium_only
 };
 
 const versions: Record<string, string> = {};
@@ -232,9 +257,11 @@ beforeAll(async () => {
   Object.assign(versions, created.versions);
   masterId = await createTestMasterAdmin(prisma, `${RUN}-m`);
   userIds.push(masterId);
+  await installForceViolation(prisma);
 });
 
 afterAll(async () => {
+  await uninstallForceViolation(prisma);
   if (productId) await purge(productId);
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   expect(await prisma.tenant.count()).toBe(tenantsBefore);
@@ -1474,7 +1501,7 @@ describe("P3: proposta vencida sai da vaga por transição de estado auditada", 
     ).rejects.toThrow(/saas_transition_final/);
   });
 
-  it("transição agendada (sem consentimento exigido) não vence", async () => {
+  it("agendada sem cobrança emitida pode ser encerrada pelo sistema, com motivo; sem motivo não", async () => {
     await target("t2");
     const h = await activeHolder("venc-agendada");
     const s = await schedule(h.organizationId);
@@ -1482,13 +1509,24 @@ describe("P3: proposta vencida sai da vaga por transição de estado auditada", 
     await expect(
       prisma.saasVersionTransition.update({
         where: { id: s.transitionId },
-        data: {
-          status: "expired",
-          expiredAt: new Date(NOW0.getTime() + 90 * DAY),
-          expireReason: "proposal_expired",
-        },
+        data: { status: "expired", expiredAt: NOW0 },
       }),
     ).rejects.toThrow();
+    await prisma.saasVersionTransition.update({
+      where: { id: s.transitionId },
+      data: {
+        status: "expired",
+        expiredAt: NOW0,
+        expireReason: "destination_changed",
+      },
+    });
+    expect(
+      (
+        await prisma.saasVersionTransition.findUniqueOrThrow({
+          where: { id: s.transitionId },
+        })
+      ).status,
+    ).toBe("expired");
   });
 
   it("expiração concorrente: aceite, novo agendamento e varredura juntos deixam uma só viva", async () => {
@@ -1578,8 +1616,15 @@ describe("P1: complementos pagos são lidos pela assinatura viva", () => {
     });
     expect(addon.status).toBe("active");
     const openCases = async () =>
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START),
+        "erp.processos",
+      )?.limits.openCases;
+    // D32: pago antes do fim do período, o complemento só soma depois dele
+    expect(
       moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
-        ?.limits.openCases;
+        ?.limits.openCases,
+    ).toBe(100);
     expect(await openCases()).toBe(150);
 
     // Estado de uma troca legítima de versão (015.6.3): a linha do complemento
@@ -1651,6 +1696,1146 @@ describe("P2: planejamento recusa em produção e com a cobrança desligada", ()
     }
     vi.unstubAllEnvs();
     expect(await counts()).toEqual(before);
+  });
+});
+
+// ===================================================================
+// Feature-015.6.3 — aplicação segura de versões (D32)
+// ===================================================================
+
+const subOf = (id: string) =>
+  prisma.saasSubscription.findUniqueOrThrow({ where: { id } });
+const transitionOf = (id: string) =>
+  prisma.saasVersionTransition.findUniqueOrThrow({ where: { id } });
+const jobAtNow = (subscriptionId: string, now: Date) =>
+  runSubscriptionJob(prisma, {
+    now,
+    mode: "simulated",
+    onlySubscriptionIds: [subscriptionId],
+  });
+const pay = (
+  h: { userId: string; subscriptionId: string },
+  now: Date,
+  result: "approved" | "rejected" | "pending" = "approved",
+) =>
+  simulatePayment(
+    h.userId,
+    { subscriptionId: h.subscriptionId, result },
+    { ...ctx, now },
+  );
+const openCasesAt = async (organizationId: string, at: Date) =>
+  moduleByKey(await rightsOf(organizationId, at), "erp.processos")?.limits
+    .openCases;
+
+/** Org Plus ativa, transição agendada, renovação emitida na versão de destino. */
+async function issued(label: string, name: keyof typeof SPECS = "t2") {
+  await target(name);
+  const h = await activeHolder(label, "plus");
+  const scheduled = await schedule(h.organizationId);
+  await jobAtNow(h.subscriptionId, NOW_RENEW);
+  return { ...h, scheduled };
+}
+
+describe("D32: pagamento antecipado não muda o período vigente", () => {
+  it("pago até 7 dias antes: o período rola, a versão e os direitos só mudam no periodStart", async () => {
+    const h = await issued("d32-cedo", "t2");
+    const t = await transitionOf(h.scheduled.transitionId);
+    expect(t.status).toBe("scheduled");
+    expect(t.chargeId).not.toBeNull();
+    const charge = await prisma.saasCharge.findUniqueOrThrow({
+      where: { id: t.chargeId! },
+    });
+    // cobrança congelada na versão de destino, mesmo preço da origem
+    expect(charge).toMatchObject({
+      offerVersionId: versions.t2,
+      status: "open",
+      amountCents: 1000,
+    });
+    expect(charge.periodStart.toISOString()).toBe(PERIOD_END.toISOString());
+    // a emissão não mexe em versão nem direito
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+    expect(await openCasesAt(h.organizationId, NOW_RENEW)).toBe(100);
+
+    await pay(h, NOW_RENEW);
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("paid");
+    const sub = await subOf(h.subscriptionId);
+    // período financeiro rolou; versão NÃO trocou; transição aguarda vigência
+    expect(sub.currentPeriodStart!.toISOString()).toBe(
+      PERIOD_END.toISOString(),
+    );
+    expect(sub.offerVersionId).toBe(versions.t1);
+    expect(await bindingOf(h.organizationId)).toBe(versions.t1);
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "scheduled",
+    );
+    // direitos do período vigente intactos (limite da versão antiga)
+    expect(await openCasesAt(h.organizationId, NOW_RENEW)).toBe(100);
+    expect(
+      await openCasesAt(h.organizationId, new Date(PERIOD_END.getTime() - 1)),
+    ).toBe(100);
+    // job antes da vigência: nada aplica
+    await jobAtNow(h.subscriptionId, new Date(PERIOD_END.getTime() - 1000));
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+
+    // limite exato: no instante do periodStart o destino já vale (sem job)
+    expect(await openCasesAt(h.organizationId, PERIOD_END)).toBe(80);
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+  });
+
+  it("a virada persiste uma única vez, atômica e idempotente, mesmo com ticks em paralelo", async () => {
+    const h = await issued("d32-virada", "t2");
+    await pay(h, NOW_RENEW);
+    const before = await prisma.saasCharge.findMany({
+      where: { subscriptionId: h.subscriptionId },
+      orderBy: { periodStart: "asc" },
+    });
+    const at = new Date(PERIOD_END.getTime() + 3600_000);
+    const results = await Promise.allSettled([
+      jobAtNow(h.subscriptionId, at),
+      jobAtNow(h.subscriptionId, at),
+      applyDueTransitions(prisma, { now: at, mode: "simulated" }),
+      applyDueTransitions(prisma, { now: at, mode: "simulated" }),
+    ]);
+    for (const r of results) expect(r.status).toBe("fulfilled");
+    const sub = await subOf(h.subscriptionId);
+    expect(sub.offerVersionId).toBe(versions.t2);
+    expect(await bindingOf(h.organizationId)).toBe(versions.t2);
+    const t = await transitionOf(h.scheduled.transitionId);
+    expect(t.status).toBe("applied");
+    expect(t.appliedAt).not.toBeNull();
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { dedupKey: `transition-applied:${t.id}` },
+      }),
+    ).toBe(1);
+    // cobranças e consentimento históricos não foram reescritos
+    const after = await prisma.saasCharge.findMany({
+      where: {
+        subscriptionId: h.subscriptionId,
+        id: { in: before.map((c) => c.id) },
+      },
+      orderBy: { periodStart: "asc" },
+    });
+    expect(after).toEqual(before);
+    expect(t.consentAt).toBeNull();
+    // mesmo direito antes e depois de persistir
+    expect(await openCasesAt(h.organizationId, at)).toBe(80);
+    // reprocessar não duplica nem desfaz
+    await jobAtNow(h.subscriptionId, at);
+    expect((await transitionOf(t.id)).status).toBe("applied");
+    // a renovação seguinte já nasce na versão aplicada
+    await jobAtNow(h.subscriptionId, NOW_RENEW_2);
+    const next = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(next.offerVersionId).toBe(versions.t2);
+  });
+
+  it("pagamento recusado ou atrasado: versão antiga mantida, régua normal, aplica no pagamento tardio", async () => {
+    const h = await issued("d32-atraso", "t2");
+    await pay(h, NOW_RENEW, "rejected");
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "scheduled",
+    );
+    // o período acaba sem pagar: atraso, nada trocou
+    await jobAtNow(h.subscriptionId, new Date("2032-02-11T12:00:00Z"));
+    expect(await subOf(h.subscriptionId)).toMatchObject({
+      status: "past_due",
+      offerVersionId: versions.t1,
+    });
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "scheduled",
+    );
+    // pagamento tardio: o período rola e a virada acontece na mesma operação
+    await pay(h, new Date("2032-02-12T12:00:00Z"));
+    expect(await subOf(h.subscriptionId)).toMatchObject({
+      status: "active",
+      offerVersionId: versions.t2,
+    });
+    expect(await bindingOf(h.organizationId)).toBe(versions.t2);
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "applied",
+    );
+  });
+});
+
+describe("revalidação na emissão: consentimento, preço e destino", () => {
+  it("destino trocado antes da emissão: transição encerrada com motivo, pendência e renovação na versão anterior", async () => {
+    await target("t2");
+    const h = await activeHolder("emi-destino", "plus");
+    const scheduled = await schedule(h.organizationId);
+    await target("t7"); // o alvo de migração mudou
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    const t = await transitionOf(scheduled.transitionId);
+    expect(t).toMatchObject({
+      status: "expired",
+      expireReason: "destination_changed",
+      chargeId: null,
+    });
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal).toMatchObject({
+      offerVersionId: versions.t1,
+      amountCents: 1000,
+    });
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: {
+          kind: "transition_invalidated",
+          dedupKey: `recon:transition_invalidated:${t.id}`,
+        },
+      }),
+    ).toBe(1);
+    // nada de direito novo; a vaga foi liberada
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+    expect(
+      await prisma.saasVersionTransition.count({
+        where: {
+          organizationId: h.organizationId,
+          status: { in: ["proposed", "scheduled"] },
+        },
+      }),
+    ).toBe(0);
+  });
+
+  it("preço maior sem novo aceite: o plano mudou depois do aceite e a renovação sai na versão antiga", async () => {
+    await target("t3");
+    const h = await activeHolder("emi-aceite", "plus");
+    const proposal = await schedule(h.organizationId);
+    await acceptTransitionConsent(
+      h.userId,
+      {
+        transitionId: proposal.transitionId,
+        quote: { hash: proposal.quoteHash },
+        consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+      },
+      ctx,
+    );
+    expect((await transitionOf(proposal.transitionId)).status).toBe(
+      "scheduled",
+    );
+    // 015.5: um complemento muda a composição do total depois do aceite
+    const quote = await getChangeQuote(
+      h.userId,
+      {
+        subscriptionId: h.subscriptionId,
+        action: "addon_add",
+        target: "extra_cases",
+      },
+      ctx,
+    );
+    await requestChange(
+      h.userId,
+      {
+        body: {
+          action: "addon_add",
+          subscriptionId: h.subscriptionId,
+          addonKey: "extra_cases",
+          quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
+          consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+        },
+        idempotencyKey: nextKey("emi-add"),
+      },
+      ctx,
+    );
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    expect(await transitionOf(proposal.transitionId)).toMatchObject({
+      status: "expired",
+      expireReason: "consent_stale",
+    });
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    // renovação na versão anterior, com o complemento que o cliente contratou
+    expect(renewal).toMatchObject({
+      offerVersionId: versions.t1,
+      amountCents: 1500,
+    });
+  });
+
+  it("aumento sem consentimento (o plano não exigia): bloqueia na emissão", async () => {
+    await target("t9"); // mesmo pacote, complemento mais caro
+    const h = await activeHolder("emi-aumento", "plus");
+    const scheduled = await schedule(h.organizationId);
+    expect(scheduled.status).toBe("scheduled"); // sem complemento: sem aumento
+    const quote = await getChangeQuote(
+      h.userId,
+      {
+        subscriptionId: h.subscriptionId,
+        action: "addon_add",
+        target: "extra_cases",
+      },
+      ctx,
+    );
+    await requestChange(
+      h.userId,
+      {
+        body: {
+          action: "addon_add",
+          subscriptionId: h.subscriptionId,
+          addonKey: "extra_cases",
+          quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
+          consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+        },
+        idempotencyKey: nextKey("emi-aum"),
+      },
+      ctx,
+    );
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    expect(await transitionOf(scheduled.transitionId)).toMatchObject({
+      status: "expired",
+      expireReason: "price_increase_without_consent",
+    });
+    expect(
+      await prisma.saasCharge.findFirstOrThrow({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toMatchObject({ offerVersionId: versions.t1, amountCents: 1500 });
+  });
+
+  it("proposta sem aceite na emissão: segue na versão anterior e não vira cobrança de destino", async () => {
+    await target("t3");
+    const h = await activeHolder("emi-sem-aceite", "plus");
+    const proposal = await schedule(h.organizationId);
+    expect(proposal.status).toBe("proposed");
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal).toMatchObject({
+      offerVersionId: versions.t1,
+      amountCents: 1000,
+    });
+    expect((await transitionOf(proposal.transitionId)).chargeId).toBeNull();
+    // e o aceite tardio não ressuscita a proposta: o período já foi cobrado
+    await expect(
+      acceptTransitionConsent(
+        h.userId,
+        {
+          transitionId: proposal.transitionId,
+          quote: { hash: proposal.quoteHash },
+          consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+        },
+        { ...ctx, now: NOW_RENEW },
+      ),
+    ).rejects.toMatchObject({
+      code: expect.stringMatching(/TRANSITION_(STALE|BLOCKED)/),
+    });
+  });
+
+  it("preço maior com aceite válido: a cobrança de destino sai no valor consentido e a virada acontece", async () => {
+    await target("t3");
+    const h = await activeHolder("emi-consentido", "plus");
+    const proposal = await schedule(h.organizationId);
+    await acceptTransitionConsent(
+      h.userId,
+      {
+        transitionId: proposal.transitionId,
+        quote: { hash: proposal.quoteHash },
+        consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+      },
+      ctx,
+    );
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    const t = await transitionOf(proposal.transitionId);
+    const charge = await prisma.saasCharge.findUniqueOrThrow({
+      where: { id: t.chargeId! },
+    });
+    expect(charge).toMatchObject({
+      offerVersionId: versions.t3,
+      amountCents: 1200,
+    });
+    await pay(h, NOW_RENEW);
+    await jobAtNow(h.subscriptionId, new Date(PERIOD_END.getTime() + 3600_000));
+    expect(await subOf(h.subscriptionId)).toMatchObject({
+      offerVersionId: versions.t3,
+    });
+    expect((await transitionOf(t.id)).status).toBe("applied");
+    // o consentimento histórico continua exatamente o mesmo
+    expect(await transitionOf(t.id)).toMatchObject({
+      consentUserId: h.userId,
+      consentQuoteHash: proposal.quoteHash,
+    });
+  });
+});
+
+describe("direitos entre versões (D2, D25, complementos)", () => {
+  it("complemento pago é preservado entre versões e os direitos não se somam", async () => {
+    await target("t2");
+    const h = await activeHolder("dir-addon", "plus");
+    const quote = await getChangeQuote(
+      h.userId,
+      {
+        subscriptionId: h.subscriptionId,
+        action: "addon_add",
+        target: "extra_cases",
+      },
+      ctx,
+    );
+    await requestChange(
+      h.userId,
+      {
+        body: {
+          action: "addon_add",
+          subscriptionId: h.subscriptionId,
+          addonKey: "extra_cases",
+          quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
+          consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+        },
+        idempotencyKey: nextKey("dir-add"),
+      },
+      ctx,
+    );
+    // contratar o complemento é do período 2; a transição entra no período 3
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    await pay(h, NOW_RENEW);
+    expect(await openCasesAt(h.organizationId, AFTER_START)).toBe(150); // t1: 100+50
+    const second = await schedule(h.organizationId, { now: AFTER_START });
+    expect(second.status).toBe("scheduled");
+    const periodEnd2 = new Date("2032-03-10T03:00:00.000Z");
+    await jobAtNow(h.subscriptionId, new Date("2032-03-05T12:00:00.000Z"));
+    await pay(h, new Date("2032-03-05T12:00:00.000Z"));
+    // antes de periodEnd2: ainda a versão antiga (100 + 50)
+    expect(
+      await openCasesAt(h.organizationId, new Date("2032-03-05T12:00:00.000Z")),
+    ).toBe(150);
+    // a partir dele: o limite de t2 (80) + o complemento (50), sem somar as duas versões
+    expect(await openCasesAt(h.organizationId, periodEnd2)).toBe(130);
+    await jobAtNow(h.subscriptionId, new Date(periodEnd2.getTime() + 3600_000));
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t2);
+    const addon = await prisma.saasSubscriptionAddon.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, addonKey: "extra_cases" },
+    });
+    // a linha do complemento segue na versão em que nasceu e o direito continua
+    expect(addon).toMatchObject({
+      status: "active",
+      offerVersionId: versions.t1,
+    });
+    expect(
+      await openCasesAt(
+        h.organizationId,
+        new Date(periodEnd2.getTime() + 3600_000),
+      ),
+    ).toBe(130);
+  });
+
+  it("módulo removido fica em leitura e exportação; a promoção não reabre", async () => {
+    await target("t10"); // Premium sem erp.premium_only
+    const h = await activeHolder("dir-d2", "premium");
+    const scheduled = await schedule(h.organizationId);
+    expect(scheduled.status).toBe("scheduled");
+    expect((await transitionOf(scheduled.transitionId)).plan).toMatchObject({
+      legacyModules: ["erp.premium_only"],
+    });
+    await jobAtNow(h.subscriptionId, NOW_RENEW);
+    await pay(h, NOW_RENEW);
+    // antes da vigência o módulo ainda opera
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW),
+        "erp.premium_only",
+      )?.access,
+    ).toBe("operate");
+    // a partir do periodStart: leitura e exportação, sem criar; nada apagado
+    for (const at of [PERIOD_END, new Date(PERIOD_END.getTime() + 3600_000)]) {
+      const rights = await rightsOf(h.organizationId, at);
+      const legacy = moduleByKey(rights, "erp.premium_only");
+      expect(legacy).toMatchObject({
+        access: "read_export",
+        canRead: true,
+        canExport: true,
+        canCreate: false,
+      });
+      // D25: a promoção do cadastro não reabre na versão nova
+      expect(rights.promotionApplies).toBe(false);
+      expect(moduleByKey(rights, "erp.processos")?.limits.openCases).toBe(100);
+      if (at > PERIOD_END) {
+        // persistido: o mesmo resultado
+        await jobAtNow(h.subscriptionId, at);
+        expect((await subOf(h.subscriptionId)).offerVersionId).toBe(
+          versions.t10,
+        );
+      }
+    }
+    const final = await rightsOf(
+      h.organizationId,
+      new Date(PERIOD_END.getTime() + 2 * 3600_000),
+    );
+    expect(moduleByKey(final, "erp.premium_only")?.access).toBe("read_export");
+    expect(final.promotionApplies).toBe(false);
+  });
+
+  it("assinatura histórica ou de outra organização não vira direito pela cobertura", async () => {
+    await target("t2");
+    const a = await issued("dir-iso-a", "t2");
+    const b = await activeHolder("dir-iso-b", "plus");
+    await pay(a, NOW_RENEW);
+    // a organização B não recebe a versão de A, em nenhum instante
+    for (const at of [NOW_RENEW, PERIOD_END, AFTER_START]) {
+      expect(await openCasesAt(b.organizationId, at)).toBe(100);
+    }
+    expect(await bindingOf(b.organizationId)).toBe(versions.t1);
+  });
+});
+
+describe("Free: caminho explícito e protegido, sem cobrança", () => {
+  it("só Master com 2FA aplica; repetir é idempotente; nenhuma cobrança nasce", async () => {
+    await target("t2");
+    const free = await holder("free-aplica");
+    const chargesBefore = await prisma.saasCharge.count();
+    const scheduled = await schedule(free.organizationId, {
+      now: new Date(NOW0.getTime() + 100 * DAY),
+    });
+    expect(scheduled).toMatchObject({
+      status: "scheduled",
+      effectiveKind: "immediate",
+    });
+    const later = new Date(NOW0.getTime() + 100 * DAY);
+    // ninguém aplica por SQL direto nem por outra conta
+    await expect(
+      prisma.saasVersionTransition.update({
+        where: { id: scheduled.transitionId },
+        data: { status: "applied", appliedAt: later },
+      }),
+    ).rejects.toThrow(/saas_transition_apply_binding/);
+    const ordinary = await user("free-ordinario");
+    await expect(
+      applyFreeTransition(prisma, {
+        transitionId: scheduled.transitionId,
+        actorUserId: ordinary,
+        now: later,
+      }),
+    ).rejects.toMatchObject({ code: "TRANSITION_FORBIDDEN" });
+    expect(await bindingOf(free.organizationId)).toBe(versions.t1);
+
+    const applied = await applyFreeTransition(prisma, {
+      transitionId: scheduled.transitionId,
+      actorUserId: masterId,
+      now: later,
+    });
+    expect(applied).toMatchObject({ applied: true, replay: false });
+    expect(await bindingOf(free.organizationId)).toBe(versions.t2);
+    expect((await transitionOf(scheduled.transitionId)).status).toBe("applied");
+    await expect(
+      applyFreeTransition(prisma, {
+        transitionId: scheduled.transitionId,
+        actorUserId: masterId,
+        now: later,
+      }),
+    ).resolves.toMatchObject({ replay: true });
+    expect(await prisma.saasCharge.count()).toBe(chargesBefore);
+    expect(await openCasesAt(free.organizationId, later)).toBeDefined();
+  });
+
+  it("Free × criação de assinatura: nunca fica assinatura e vínculo em versões diferentes", async () => {
+    await target("t2");
+    for (let round = 0; round < 3; round += 1) {
+      const free = await holder(`free-corrida-${round}`);
+      const later = new Date(NOW0.getTime() + 100 * DAY);
+      const scheduled = await schedule(free.organizationId, { now: later });
+      const quoted = await getQuote(
+        free.userId,
+        { productKey: KEY, packageCode: "plus", billingCycle: "monthly" },
+        { ...ctx, now: later },
+      ).catch(() => null);
+      const run: Array<() => Promise<unknown>> = [
+        () =>
+          applyFreeTransition(prisma, {
+            transitionId: scheduled.transitionId,
+            actorUserId: masterId,
+            now: later,
+          }),
+        async () => {
+          if (!quoted) return;
+          await subscribe(
+            free.userId,
+            {
+              body: {
+                productKey: KEY,
+                packageCode: "plus",
+                billingCycle: "monthly",
+                quote: {
+                  hash: quoted.quoteHash,
+                  issuedAt: quoted.quote.issuedAt,
+                },
+                consent: {
+                  accepted: true,
+                  termsVersion: SUBSCRIPTION_TERMS_VERSION,
+                },
+              },
+              idempotencyKey: nextKey("free-sub"),
+            },
+            { ...ctx, now: later },
+          );
+        },
+      ];
+      if (round % 2 === 1) run.reverse();
+      await Promise.allSettled(run.map((fn) => fn()));
+      const binding = await bindingOf(free.organizationId);
+      const subs = await prisma.saasSubscription.findMany({
+        where: { organizationId: free.organizationId },
+      });
+      for (const sub of subs) expect(sub.offerVersionId).toBe(binding);
+      expect(["applied", "expired", "scheduled"]).toContain(
+        (await transitionOf(scheduled.transitionId)).status,
+      );
+    }
+  });
+});
+
+describe("cancelamento, estorno e mudanças depois da emissão", () => {
+  it("depois da cobrança de destino emitida, cancelar é recusado (serviço e banco) e a 015.5 fica travada", async () => {
+    const h = await issued("pos-emissao", "t2");
+    await expect(
+      cancelTransition(prisma, {
+        transitionId: h.scheduled.transitionId,
+        actorUserId: masterId,
+        reason: "Tentativa depois da emissão",
+        requestKey: nextKey("can-emi"),
+        now: NOW_RENEW,
+      }),
+    ).rejects.toMatchObject({ code: "TRANSITION_CHARGE_ISSUED" });
+    await expect(
+      prisma.saasVersionTransition.update({
+        where: { id: h.scheduled.transitionId },
+        data: {
+          status: "cancelled",
+          cancelledAt: NOW_RENEW,
+          cancelledByUserId: masterId,
+          cancelReason: "Tentativa direta no banco",
+          cancelKey: nextKey("can-sql"),
+        },
+      }),
+    ).rejects.toThrow(/saas_transition_charge_issued/);
+    // mudar plano ou complemento durante a troca é recusado
+    await expect(
+      getChangeQuote(
+        h.userId,
+        {
+          subscriptionId: h.subscriptionId,
+          action: "plan_change",
+          target: "premium",
+        },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: "CHANGE_LOCKED" });
+    // a associação da cobrança é única e imutável
+    await expect(
+      prisma.saasVersionTransition.update({
+        where: { id: h.scheduled.transitionId },
+        data: { chargeId: null, issuedAt: null },
+      }),
+    ).rejects.toThrow(/saas_transition_frozen/);
+  });
+
+  it("cancelar × emitir em paralelo: nunca cancelada com cobrança de destino", async () => {
+    await target("t2");
+    for (let round = 0; round < 3; round += 1) {
+      const h = await activeHolder(`cancel-corrida-${round}`, "plus");
+      const s = await schedule(h.organizationId);
+      const run: Array<() => Promise<unknown>> = [
+        () => jobAtNow(h.subscriptionId, NOW_RENEW),
+        () =>
+          cancelTransition(prisma, {
+            transitionId: s.transitionId,
+            actorUserId: masterId,
+            reason: "Cancelamento concorrente",
+            requestKey: nextKey("can-race"),
+            now: NOW_RENEW,
+          }),
+      ];
+      if (round % 2 === 1) run.reverse();
+      await Promise.allSettled(run.map((fn) => fn()));
+      const t = await transitionOf(s.transitionId);
+      const charges = await prisma.saasCharge.findMany({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      });
+      expect(charges).toHaveLength(1);
+      if (t.status === "cancelled") {
+        expect(t.chargeId).toBeNull();
+        expect(charges[0].offerVersionId).toBe(versions.t1);
+      } else {
+        expect(t.chargeId).toBe(charges[0].id);
+        expect(charges[0].offerVersionId).toBe(versions.t2);
+      }
+    }
+  });
+
+  it("chargeback da cobrança de destino antes da vigência encerra a transição; a versão nunca troca", async () => {
+    const h = await issued("estorno-cedo", "t2");
+    await pay(h, NOW_RENEW);
+    const t = await transitionOf(h.scheduled.transitionId);
+    const result = await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: h.subscriptionId,
+        event: { type: "CHARGEBACK", chargeId: t.chargeId! },
+        now: new Date("2032-02-06T12:00:00Z"),
+        source: "admin",
+        dedupKey: nextKey("cb-cedo"),
+      }),
+    );
+    expect(result.outcome).toBe("applied");
+    expect(await transitionOf(t.id)).toMatchObject({
+      status: "expired",
+      expireReason: "charge_charged_back",
+    });
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+    expect(await bindingOf(h.organizationId)).toBe(versions.t1);
+    // nenhum direito do destino em momento algum
+    expect(await openCasesAt(h.organizationId, PERIOD_END)).not.toBe(80);
+  });
+
+  it("depois de aplicada, estorno não desfaz a versão (segue o fluxo da assinatura)", async () => {
+    const h = await issued("estorno-tarde", "t2");
+    await pay(h, NOW_RENEW);
+    await jobAtNow(h.subscriptionId, new Date(PERIOD_END.getTime() + 3600_000));
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "applied",
+    );
+    await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: h.subscriptionId,
+        event: { type: "REFUND_CONFIRMED" },
+        now: new Date(PERIOD_END.getTime() + 2 * 3600_000),
+        source: "admin",
+        dedupKey: nextKey("rf-tarde"),
+      }),
+    );
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "applied",
+    );
+    expect(await bindingOf(h.organizationId)).toBe(versions.t2);
+  });
+
+  it("depois da aplicação, a 015.5 volta a funcionar na versão nova", async () => {
+    const h = await issued("pos-aplicada", "t2");
+    await pay(h, NOW_RENEW);
+    const at = new Date(PERIOD_END.getTime() + 3600_000);
+    await jobAtNow(h.subscriptionId, at); // persiste a virada antes de cotar
+    const quote = await getChangeQuote(
+      h.userId,
+      {
+        subscriptionId: h.subscriptionId,
+        action: "addon_add",
+        target: "extra_cases",
+      },
+      { ...ctx, now: at },
+    );
+    await requestChange(
+      h.userId,
+      {
+        body: {
+          action: "addon_add",
+          subscriptionId: h.subscriptionId,
+          addonKey: "extra_cases",
+          quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
+          consent: { accepted: true, termsVersion: SUBSCRIPTION_TERMS_VERSION },
+        },
+        idempotencyKey: nextKey("pos-add"),
+      },
+      { ...ctx, now: at },
+    );
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t2);
+    expect(
+      await prisma.saasSubscriptionAddon.findFirstOrThrow({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toMatchObject({ status: "scheduled", offerVersionId: versions.t2 });
+  });
+});
+
+describe("SQL direto não força versão nem estado", () => {
+  it("troca de versão sem transição, sem pagamento ou fora de ordem é recusada pelo banco", async () => {
+    const h = await issued("sql-forca", "t2");
+    const t = await transitionOf(h.scheduled.transitionId);
+    // assinatura: sem cobrança de destino paga
+    await expect(
+      prisma.saasSubscription.update({
+        where: { id: h.subscriptionId },
+        data: { offerVersionId: versions.t2 },
+      }),
+    ).rejects.toThrow(/saas_subscription_version_frozen/);
+    // vínculo: sem a assinatura já no destino
+    await expect(
+      prisma.saasOrganizationProduct.update({
+        where: {
+          organizationId_productId: {
+            organizationId: h.organizationId,
+            productId,
+          },
+        },
+        data: { offerVersionId: versions.t2 },
+      }),
+    ).rejects.toThrow(/saas_binding_version_frozen/);
+    // transição: aplicar sem vínculo/pagamento
+    await expect(
+      prisma.saasVersionTransition.update({
+        where: { id: t.id },
+        data: { status: "applied", appliedAt: PERIOD_END },
+      }),
+    ).rejects.toThrow(/saas_transition_apply_binding/);
+    // cobrança de destino fora de uma transição que a explique
+    const sub = await subOf(h.subscriptionId);
+    await expect(
+      prisma.saasCharge.create({
+        data: {
+          subscriptionId: h.subscriptionId,
+          offerVersionId: versions.t2,
+          organizationId: h.organizationId,
+          packageCode: "plus",
+          billingCycle: "monthly",
+          periodStart: new Date(PERIOD_END.getTime() + 40 * DAY),
+          periodEnd: new Date(PERIOD_END.getTime() + 70 * DAY),
+          dueAt: PERIOD_END,
+          amountCents: 1000,
+          lines: [
+            { code: "plus.monthly", description: "x", amountCents: 1000 },
+          ],
+        },
+      }),
+    ).rejects.toThrow(/saas_charge_version_mismatch/);
+    // e a cobrança na versão ANTIGA do período da vigência, com transição agendada
+    expect(sub.offerVersionId).toBe(versions.t1);
+    // vínculo e assinatura divergentes não passam do commit
+    await pay(h, NOW_RENEW);
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.saasSubscription.update({
+          where: { id: h.subscriptionId },
+          data: { offerVersionId: versions.t2 },
+        });
+        // a conferência é deferida: no commit, ou já, se pedida
+        await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+      }),
+    ).rejects.toThrow(/saas_version_divergence/);
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+  });
+
+  it("cobrança na versão antiga para o período da vigência é recusada enquanto a transição está agendada", async () => {
+    await target("t2");
+    const h = await activeHolder("sql-pendente", "plus");
+    const s = await schedule(h.organizationId);
+    expect(s.status).toBe("scheduled");
+    await expect(
+      prisma.saasCharge.create({
+        data: {
+          subscriptionId: h.subscriptionId,
+          offerVersionId: versions.t1,
+          organizationId: h.organizationId,
+          packageCode: "plus",
+          billingCycle: "monthly",
+          periodStart: PERIOD_END,
+          periodEnd: new Date("2032-03-10T03:00:00.000Z"),
+          dueAt: PERIOD_END,
+          amountCents: 1000,
+          lines: [
+            { code: "plus.monthly", description: "x", amountCents: 1000 },
+          ],
+        },
+      }),
+    ).rejects.toThrow(/saas_charge_transition_pending/);
+  });
+
+  it("status sem motivo é recusado (cancelada ou vencida)", async () => {
+    await target("t3");
+    const h = await activeHolder("sql-motivo", "plus");
+    const proposal = await schedule(h.organizationId);
+    await expect(
+      prisma.saasVersionTransition.update({
+        where: { id: proposal.transitionId },
+        data: {
+          status: "cancelled",
+          cancelledAt: NOW0,
+          cancelledByUserId: masterId,
+        },
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("pagamento duplicado e conciliação não duplicam a virada", () => {
+  it("duas confirmações do mesmo pagamento: uma cobrança paga, uma aplicação", async () => {
+    const h = await issued("pag-duplo", "t2");
+    const t = await transitionOf(h.scheduled.transitionId);
+    const charge = await prisma.saasCharge.findUniqueOrThrow({
+      where: { id: t.chargeId! },
+    });
+    const at = new Date(PERIOD_END.getTime() + 3600_000);
+    // tentativa aprovada para a cobrança de destino (evidência)
+    await pay(h, NOW_RENEW);
+    const replays = await Promise.allSettled(
+      [0, 1, 2].map((i) =>
+        prisma.$transaction((tx) =>
+          applySubscriptionEvent(tx, {
+            subscriptionId: h.subscriptionId,
+            event: {
+              type: "PAYMENT_CONFIRMED",
+              chargeId: charge.id,
+              confirmedAmountCents: charge.amountCents,
+              confirmedCurrency: "BRL",
+            },
+            now: at,
+            source: i === 0 ? "provider_webhook" : "admin",
+            dedupKey: nextKey(`dup-${i}`),
+          }),
+        ),
+      ),
+    );
+    for (const r of replays) expect(r.status).toBe("fulfilled");
+    await jobAtNow(h.subscriptionId, at);
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { dedupKey: `transition-applied:${t.id}` },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "paid" },
+      }),
+    ).toBe(2);
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t2);
+  });
+
+  it("transição com cobrança de destino aberta não pode ser encerrada na mão", async () => {
+    const h = await issued("pag-sem-explicar", "t2");
+    const t = await transitionOf(h.scheduled.transitionId);
+    // a transição é encerrada na mão enquanto a cobrança está aberta: o banco recusa
+    await expect(
+      prisma.saasVersionTransition.update({
+        where: { id: t.id },
+        data: {
+          status: "expired",
+          expiredAt: NOW_RENEW,
+          expireReason: "manual_teste",
+        },
+      }),
+    ).rejects.toThrow(/saas_transition_not_expirable/);
+    expect((await transitionOf(t.id)).status).toBe("scheduled");
+  });
+});
+
+describe("B1 nas transições: agendar e aplicar rejeitam a violação deferida", () => {
+  it("agendamento: rejeita, nada persiste, e depois passa", async () => {
+    await target("t2");
+    const h = await activeHolder("b1-agenda", "plus");
+    await forceViolation(prisma, h.organizationId, "deferred");
+    await expect(schedule(h.organizationId)).rejects.toThrow(
+      /saas_forced_violation_probe/,
+    );
+    expect(
+      await prisma.saasVersionTransition.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
+    await releaseViolation(prisma, h.organizationId, "deferred");
+    expect((await schedule(h.organizationId)).status).toBe("scheduled");
+  });
+
+  it("aplicação: o job registra a falha, nada troca, e a repetição aplica uma vez", async () => {
+    const h = await issued("b1-aplica", "t2");
+    await pay(h, NOW_RENEW);
+    const at = new Date(PERIOD_END.getTime() + 3600_000);
+    await forceViolation(prisma, h.organizationId, "deferred");
+    const failed = await jobAtNow(h.subscriptionId, at);
+    expect(failed.failures).toHaveLength(1);
+    expect(failed.processed).toBe(0);
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+    expect(await bindingOf(h.organizationId)).toBe(versions.t1);
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "scheduled",
+    );
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { dedupKey: `transition-applied:${h.scheduled.transitionId}` },
+      }),
+    ).toBe(0);
+    await expect(
+      settleDueTransition(prisma, {
+        subscriptionId: h.subscriptionId,
+        organizationId: h.organizationId,
+        now: at,
+        source: "customer",
+      }),
+    ).rejects.toThrow(/saas_forced_violation_probe/);
+    await releaseViolation(prisma, h.organizationId, "deferred");
+    const ok = await jobAtNow(h.subscriptionId, at);
+    expect(ok.failures).toEqual([]);
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t2);
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { dedupKey: `transition-applied:${h.scheduled.transitionId}` },
+      }),
+    ).toBe(1);
+  });
+});
+
+describe("CHANGE_LOCKED: a vigência vencida e paga é aplicada sob lock antes da cotação", () => {
+  it("cotar depois do periodStart aplica a troca (sem job), com a versão nova", async () => {
+    const h = await issued("lock-aplica", "t2");
+    await pay(h, NOW_RENEW);
+    // antes da vigência a trava continua
+    await expect(
+      getChangeQuote(
+        h.userId,
+        {
+          subscriptionId: h.subscriptionId,
+          action: "addon_add",
+          target: "extra_cases",
+        },
+        { ...ctx, now: NOW_RENEW },
+      ),
+    ).rejects.toMatchObject({ code: "CHANGE_LOCKED" });
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+
+    const at = new Date(PERIOD_END.getTime() + 3600_000);
+    const charges = await prisma.saasCharge.count();
+    const quote = await getChangeQuote(
+      h.userId,
+      {
+        subscriptionId: h.subscriptionId,
+        action: "addon_add",
+        target: "extra_cases",
+      },
+      { ...ctx, now: at },
+    );
+    expect(quote.quote.target).toBe("extra_cases");
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t2);
+    expect(await bindingOf(h.organizationId)).toBe(versions.t2);
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "applied",
+    );
+    // não criou cobrança nenhuma
+    expect(await prisma.saasCharge.count()).toBe(charges);
+  });
+
+  it("sem pagamento da cobrança de destino, ou fora de assinatura ativa, nada é aplicado", async () => {
+    const h = await issued("lock-nao-paga", "t2");
+    await pay(h, NOW_RENEW, "rejected");
+    const at = new Date(PERIOD_END.getTime() + 3600_000);
+    await expect(
+      getChangeQuote(
+        h.userId,
+        {
+          subscriptionId: h.subscriptionId,
+          action: "addon_add",
+          target: "extra_cases",
+        },
+        { ...ctx, now: at },
+      ),
+    ).rejects.toBeDefined();
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+    expect((await transitionOf(h.scheduled.transitionId)).status).toBe(
+      "scheduled",
+    );
+
+    // outra organização não alcança a assinatura
+    const other = await activeHolder("lock-intruso", "plus");
+    await expect(
+      settleDueTransition(prisma, {
+        subscriptionId: h.subscriptionId,
+        organizationId: other.organizationId,
+        now: at,
+        source: "customer",
+      }),
+    ).resolves.toBe(false);
+
+    // assinatura em atraso: o job a leva a past_due e o aplicador não troca nada
+    await jobAtNow(h.subscriptionId, new Date("2032-02-11T12:00:00Z"));
+    expect(await subOf(h.subscriptionId)).toMatchObject({
+      status: "past_due",
+      offerVersionId: versions.t1,
+    });
+    await expect(
+      settleDueTransition(prisma, {
+        subscriptionId: h.subscriptionId,
+        organizationId: h.organizationId,
+        now: new Date("2032-02-11T12:00:00Z"),
+        source: "customer",
+      }),
+    ).resolves.toBe(false);
+  });
+});
+
+describe("falha controlada na emissão da renovação (SAVEPOINT)", () => {
+  it("a renovação sai na versão anterior e a pendência guarda só a causa segura", async () => {
+    await target("t2");
+    const h = await activeHolder("sp-falha", "plus");
+    const scheduled = await schedule(h.organizationId);
+    // a cobrança na versão de destino violará uma regra do banco, de verdade
+    await forceViolation(prisma, h.organizationId, "charge_dest", versions.t2);
+    const run = await jobAtNow(h.subscriptionId, NOW_RENEW);
+    expect(run.failures).toEqual([]);
+    expect(run.renewalCharges).toBe(1);
+
+    const t = await transitionOf(scheduled.transitionId);
+    expect(t).toMatchObject({ status: "expired", chargeId: null });
+    expect(t.expireReason).toBe("issue_failed:saas_forced_violation_probe");
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal).toMatchObject({
+      offerVersionId: versions.t1,
+      amountCents: 1000,
+    });
+    expect((await subOf(h.subscriptionId)).offerVersionId).toBe(versions.t1);
+
+    const recon = await prisma.saasReconciliationItem.findFirstOrThrow({
+      where: { dedupKey: `recon:transition_invalidated:${t.id}` },
+    });
+    expect(recon.kind).toBe("transition_invalidated");
+    expect(recon.detail).toMatchObject({
+      reason: "issue_failed:saas_forced_violation_probe",
+      cause: {
+        kind: "database",
+        guard: "saas_forced_violation_probe",
+      },
+    });
+    const event = await prisma.saasBillingEvent.findUniqueOrThrow({
+      where: { dedupKey: `transition-expired:${t.id}` },
+    });
+    for (const text of [
+      JSON.stringify(recon.detail),
+      JSON.stringify(event.safeFields),
+    ]) {
+      expect(text).not.toMatch(
+        /INSERT|SELECT|UPDATE|prisma|\\n\s+at |stack|invocation/i,
+      );
+      expect(text.length).toBeLessThan(600);
+    }
+    await releaseViolation(prisma, h.organizationId, "charge_dest");
+  });
+});
+
+describe("causa segura (unidade)", () => {
+  it("só sai código e regra; mensagem, SQL e pilha nunca", () => {
+    const prismaLike = Object.assign(
+      new Error(
+        'Invalid `prisma.saasCharge.create()` invocation: INSERT INTO "SaasCharge" … ERROR: saas_charge_price_mismatch senha=abc',
+      ),
+      { code: "P2010", meta: { code: "23514" } },
+    );
+    expect(safeCause(prismaLike)).toEqual({
+      kind: "database",
+      code: "P2010/23514",
+      guard: "saas_charge_price_mismatch",
+    });
+    expect(JSON.stringify(safeCause(prismaLike))).not.toMatch(
+      /senha|INSERT|prisma/i,
+    );
+    expect(safeCause(new SaasBillingError("PRICING_ABSENT", "x"))).toEqual({
+      kind: "billing",
+      code: "PRICING_ABSENT",
+    });
+    expect(safeCause(new Error("segredo: token=xyz"))).toEqual({
+      kind: "unknown",
+      code: "unknown",
+    });
+    expect(safeCause("texto")).toEqual({ kind: "unknown", code: "unknown" });
   });
 });
 
@@ -1750,7 +2935,9 @@ describe("autoria, banco direto e isolamento", () => {
         where: { id: row.transitionId },
         data: { status: "applied", appliedAt: NOW0 },
       }),
-    ).rejects.toThrow(/saas_transition_apply_not_available/);
+    ).rejects.toThrow(
+      /saas_transition_apply_binding|saas_transition_apply_payment/,
+    );
     await expect(
       prisma.saasVersionTransition.update({
         where: { id: row.transitionId },
@@ -1776,31 +2963,55 @@ describe("autoria, banco direto e isolamento", () => {
     ).rejects.toThrow(/saas_ledger_immutable/);
   });
 
-  it("nenhuma troca de versão aconteceu em todo o arquivo; agência intacta", async () => {
+  it("toda versão trocada tem uma transição aplicada; assinatura e vínculo coerentes; agência intacta", async () => {
     for (const organizationId of organizationIds) {
       const binding = await prisma.saasOrganizationProduct.findFirst({
         where: { organizationId, productId },
       });
-      if (binding) expect(binding.offerVersionId).toBe(versions.t1);
-    }
-    expect(
-      await prisma.saasSubscription.count({
-        where: { productId, offerVersionId: { not: versions.t1 } },
-      }),
-    ).toBe(0);
-    expect(
-      await prisma.saasCharge.count({
+      if (!binding) continue;
+      const applied = await prisma.saasVersionTransition.findMany({
+        where: { organizationId, productId, status: "applied" },
+        orderBy: { appliedAt: "asc" },
+      });
+      if (binding.offerVersionId !== versions.t1) {
+        // só se chega a outra versão por transição aplicada
+        expect(applied.length).toBeGreaterThan(0);
+        expect(applied[applied.length - 1].toVersionId).toBe(
+          binding.offerVersionId,
+        );
+      }
+      for (const sub of await prisma.saasSubscription.findMany({
         where: {
-          subscription: { productId },
-          offerVersionId: { not: versions.t1 },
+          organizationId,
+          productId,
+          status: { notIn: ["ended", "refunded", "abandoned"] },
         },
-      }),
-    ).toBe(0);
-    expect(
-      await prisma.saasVersionTransition.count({
-        where: { status: "applied" },
-      }),
-    ).toBe(0);
+      })) {
+        expect(sub.offerVersionId).toBe(binding.offerVersionId);
+      }
+    }
+    // toda cobrança em versão diferente da assinatura tem transição que a explica
+    const unexplained = await prisma.saasCharge.findMany({
+      where: { subscription: { productId } },
+      include: { subscription: true, versionTransition: true },
+    });
+    for (const charge of unexplained) {
+      if (charge.offerVersionId === charge.subscription.offerVersionId)
+        continue;
+      // ou é a cobrança de destino de uma transição, ou é de uma versão que a
+      // assinatura deixou por uma transição aplicada
+      const left = await prisma.saasVersionTransition.count({
+        where: {
+          subscriptionId: charge.subscriptionId,
+          status: "applied",
+          fromVersionId: charge.offerVersionId,
+        },
+      });
+      expect(
+        charge.versionTransition?.toVersionId === charge.offerVersionId ||
+          left > 0,
+      ).toBe(true);
+    }
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
     expect(await prisma.tenant.count()).toBe(tenantsBefore);

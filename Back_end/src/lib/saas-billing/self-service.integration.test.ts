@@ -830,6 +830,10 @@ describe("respostas de erro", () => {
 
 const NOW_RENEW = new Date("2032-02-05T12:00:00.000Z");
 const NOW_RENEW_2 = new Date("2032-03-05T12:00:00.000Z");
+// D32: o direito do período novo só vale a partir do `periodStart` (fim do
+// primeiro período = 2032-02-10T03:00Z), mesmo que o pagamento seja antes.
+const AFTER_START = new Date("2032-02-10T04:00:00.000Z");
+const AFTER_START_2 = new Date("2032-03-10T04:00:00.000Z");
 const PERIOD_2_END = "2032-03-10T03:00:00.000Z";
 
 const jobAt = (subscriptionId: string, now: Date) =>
@@ -1033,9 +1037,16 @@ describe("mudança de plano (D21): só no próximo período", () => {
       pendingChange: null,
       status: "active",
     });
+    // D32: pago antes do fim do período, o Premium ainda NÃO vale
     expect(
       moduleByKey(
         await rightsOf(h.organizationId, NOW_RENEW),
+        "erp.premium_only",
+      ),
+    ).toBeUndefined();
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START),
         "erp.premium_only",
       )?.access,
     ).toBe("operate");
@@ -1086,7 +1097,14 @@ describe("mudança de plano (D21): só no próximo período", () => {
       packageCode: "plus",
       pendingPackageCode: null,
     });
-    const after = await rightsOf(h.organizationId, NOW_RENEW);
+    // D32: pago antes do fim do período, o Premium segue valendo até o fim dele
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, NOW_RENEW),
+        "erp.premium_only",
+      )?.access,
+    ).toBe("operate");
+    const after = await rightsOf(h.organizationId, AFTER_START);
     // nada é apagado: o que só o Premium tinha fica em leitura e exportação
     expect(moduleByKey(after, "erp.premium_only")?.access).toBe("read_export");
     expect(moduleByKey(after, "erp.processos")?.limits.openCases).toBe(100);
@@ -1441,9 +1459,16 @@ describe("complementos (D26)", () => {
         where: { id: row.id },
       }),
     ).toMatchObject({ status: "active" });
+    // D32: pago antes do fim do período, o complemento só soma a partir dele
     expect(
       moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
         ?.limits.openCases,
+    ).toBe(100);
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START),
+        "erp.processos",
+      )?.limits.openCases,
     ).toBe(150);
     expect(
       await prisma.saasSubscriptionChange.findUniqueOrThrow({
@@ -1493,8 +1518,10 @@ describe("complementos (D26)", () => {
       ).status,
     ).toBe("removal_scheduled");
     expect(
-      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
-        ?.limits.openCases,
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START),
+        "erp.processos",
+      )?.limits.openCases,
     ).toBe(150);
     await jobAt(h.subscriptionId, NOW_RENEW_2);
     const third = await prisma.saasCharge.findFirstOrThrow({
@@ -1507,9 +1534,16 @@ describe("complementos (D26)", () => {
     });
     expect(ended.status).toBe("ended");
     expect(ended.endsAt).not.toBeNull();
+    // D32: o período já pago segue com o complemento até o fim dele
     expect(
       moduleByKey(
         await rightsOf(h.organizationId, NOW_RENEW_2),
+        "erp.processos",
+      )?.limits.openCases,
+    ).toBe(150);
+    expect(
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START_2),
         "erp.processos",
       )?.limits.openCases,
     ).toBe(100);
@@ -1630,8 +1664,10 @@ describe("complementos (D26)", () => {
     await change(h.userId, addon.body);
     await renew(h.userId, h.subscriptionId, NOW_RENEW);
     expect(
-      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
-        ?.limits.openCases,
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START),
+        "erp.processos",
+      )?.limits.openCases,
     ).toBe(150);
 
     // próximo período sem pagamento: 11/03 atraso, 15/03 leitura
@@ -2325,8 +2361,10 @@ describe("A5: complemento ativo sem linha na cobrança paga", () => {
     });
     expect(row.status).toBe("active");
     expect(
-      moduleByKey(await rightsOf(h.organizationId, NOW_RENEW), "erp.processos")
-        ?.limits.openCases,
+      moduleByKey(
+        await rightsOf(h.organizationId, AFTER_START),
+        "erp.processos",
+      )?.limits.openCases,
     ).toBe(150);
     const s = await subRow(h.subscriptionId);
     // cobrança do período 3 criada à mão, sem a linha do complemento
@@ -2372,7 +2410,7 @@ describe("A5: complemento ativo sem linha na cobrança paga", () => {
     expect(ended.endsAt).toEqual(third.periodStart);
     expect(
       moduleByKey(
-        await rightsOf(h.organizationId, NOW_RENEW_2),
+        await rightsOf(h.organizationId, AFTER_START_2),
         "erp.processos",
       )?.limits.openCases,
     ).toBe(100);
@@ -2706,7 +2744,7 @@ describe("histórico por organização e produto, direito só da versão vincula
     );
     await change(h.userId, add.body);
     await renew(h.userId, h.subscriptionId, NOW_RENEW);
-    const rights = await rightsOf(h.organizationId, NOW_RENEW);
+    const rights = await rightsOf(h.organizationId, AFTER_START);
     expect(rights.paidPackageApplies).toBe(true);
     expect(rights.promotionApplies).toBe(false);
     expect(moduleByKey(rights, "erp.processos")?.limits.openCases).toBe(150);

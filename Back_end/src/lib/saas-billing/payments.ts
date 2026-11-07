@@ -26,6 +26,7 @@ import type {
 } from "./provider/types";
 import { isTerminal } from "./state-machine";
 import { SaasBillingError } from "./types";
+import { saasTransaction } from "./transaction";
 
 type Tx = Prisma.TransactionClient;
 type Source = "provider_webhook" | "job";
@@ -90,7 +91,7 @@ export async function startPayment(
   const { provider } = input;
 
   // 1) grava a tentativa (ou retoma a que está em andamento), sem rede
-  const prepared = await db.$transaction(async (tx) => {
+  const prepared = await saasTransaction(db, async (tx) => {
     await lockSubscription(tx, input.subscriptionId);
     const charge = await tx.saasCharge.findFirst({
       where: { id: input.chargeId, subscriptionId: input.subscriptionId },
@@ -153,7 +154,7 @@ export async function startPayment(
   }
 
   // 3) grava o resultado
-  const status = await db.$transaction((tx) =>
+  const status = await saasTransaction(db, (tx) =>
     applyProviderState(tx, {
       attemptId: attempt.id,
       providerCharge: created,
@@ -423,7 +424,7 @@ export async function reconcileAttempts(
             idempotencyKey: attempt.idempotencyKey,
             expiresAt: attempt.charge.dueAt,
           });
-      const result = await db.$transaction((tx) =>
+      const result = await saasTransaction(db, (tx) =>
         applyProviderState(tx, {
           attemptId: attempt.id,
           providerCharge: provided,

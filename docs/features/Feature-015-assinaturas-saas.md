@@ -556,6 +556,96 @@ existente e sem CHECK sobre linhas existentes (o CHECK do canal ficou mais
 frouxo). O `down.sql` só vale com `SaasVersionTransition` vazia e sem liberação
 no canal `migration_target`.
 
+#### 015.6.3 — aplicação segura de versões (IMPLEMENTADA, sem preço real e sem cron)
+
+Migration `20261112120000_saas_version_apply` (com `down.sql`). Cobrança de
+destino, troca de versão e virada ficam atrás da cobrança simulada
+(`SAAS_BILLING_MODE`), fora de produção, sem agendador ligado.
+
+**D32 — três coisas que não se confundem.**
+
+| O quê | Onde vive | Quando muda |
+| ----- | --------- | ----------- |
+| Pagamento confirmado | `SaasCharge.status = paid` | no `PAYMENT_CONFIRMED`, mesmo 7 dias antes |
+| Período financeiro pago | `SaasSubscription.currentPeriod*` | no pagamento (a máquina de estados não mudou) |
+| Versão e direitos vigentes | cobrança paga que **cobre `now`** | em `periodStart <= now < periodEnd` |
+
+O resolvedor (`loadEffectiveRights`) deixou de ler "o último pagamento": o
+pacote, a versão e os complementos vigentes são os da cobrança paga cujo período
+contém `now`. Pagamento antecipado, portanto, não reduz nem concede nada antes do
+`periodStart`, **inclusive na 015.5** (upgrade, downgrade e complementos): foi uma
+adaptação deliberada da lógica compartilhada, com regressão. No instante do
+`periodStart` o destino já vale, sem depender de job; a troca persistida
+(assinatura e vínculo) acontece em qualquer passagem sob o lock depois da
+vigência (pagamento tardio, o próprio job, pedido de mudança) e é idempotente.
+Complemento conta de `startedAt` até `endsAt` (pago antecipado segue até o fim do
+período já pago).
+
+**Emissão** (`createRenewalCharge`, `version-apply.ts`): a renovação do período em
+que uma transição `scheduled` entra em vigor refaz o plano com os dados atuais
+(hash v2, D28–D31, destino ainda liberado, período, consentimento e preço).
+Válido: cobrança na versão de destino, preço e linhas congelados, e `chargeId`
+único na transição. Inválido (ou falha dentro de um `SAVEPOINT`): a transição
+vira `expired` com motivo, abre pendência `transition_invalidated` e a renovação
+sai na versão anterior. Aumento só passa com o aceite exato (`consentQuoteHash`)
+e valor menor ou igual ao consentido; sem exigência de consentimento, valor
+menor ou igual ao das mesmas linhas na origem.
+
+**Pagamento** (`applySubscriptionEvent`): cobrança em versão diferente da da
+assinatura só é aceita se uma transição agendada a explicar; senão
+`version_unexplained` e conciliação (nada é ativado). Cobrança perdida (anulada,
+expirada, estornada, contestada) ou assinatura terminal encerram a transição
+ainda não aplicada; a aplicada nunca se desfaz.
+
+**Virada** (`applyTransitionIfDue`, sob `saas-sub:<id>`): assinatura →
+vínculo → transição `applied` → evento `version_transition_applied`; a coerência
+assinatura × vínculo é conferida dentro da transação. **Cancelar depois da
+emissão é recusado** (serviço e banco). Mudança de plano ou complemento fica
+`CHANGE_LOCKED` enquanto há cobrança de destino emitida e não aplicada.
+
+**Free** (sem assinatura): `applyFreeTransition` (ação `apply` da rota admin),
+Master humano com 2FA, plano refeito, sem cobrança; se surgiu assinatura, a
+transição é encerrada. Fora do job.
+
+**Banco.** `SaasVersionTransition.chargeId` (único, FK) e `issuedAt`;
+`transition_invalidated` e `transition_not_applied` em `SaasReconciliationKind`.
+Guards: cobrança em versão de destino só com transição agendada do período
+(e, havendo transição, a cobrança na versão antiga é recusada); `offerVersionId`
+da assinatura só muda para o destino de transição agendada com cobrança de
+destino paga que cobre o período atual; o vínculo deixou de ser imutável em
+bloco e só troca com a mesma transição; `applied` e `expired` com condições
+estritas; teto de preço na associação da cobrança; constraint trigger deferida
+(assinatura não terminal e vínculo na mesma versão). Nenhum parâmetro de sessão
+autoriza nada. O CHECK de estado agora recusa motivo nulo (antes
+`length(NULL) >= n` passava). O relógio da aplicação não existe no banco: a
+vigência no tempo é conferida na aplicação e o instante fica em `appliedAt`.
+
+**B1 — falso sucesso no COMMIT (corrigido).** No Prisma 5.22 uma
+`$transaction(async tx => …)` cuja violação só aparece num gatilho deferido
+(A6 da 015.5, coerência de versão da 015.6.3) resolve com o valor do callback,
+sem erro e sem log, e a transação é desfeita; lote e comando isolado rejeitam.
+Reproduzido em contratação, pagamento, mudança de plano, webhook (contado como
+processado) e conciliação (contada como checada), com um gatilho real forçado.
+Correção: `transaction.ts` (`saasTransaction`) termina toda transação
+interativa com `SET CONSTRAINTS ALL IMMEDIATE`; as 18 chamadas de
+`saas-billing` e `saas-signup` passam por ele e `transaction.arch.test.ts`
+proíbe `$transaction(` direto nesses módulos. `simulatePayment` também deixou de
+anunciar o resultado quando a conciliação falhou (`PAYMENT_NOT_APPLIED`, 502).
+Fora do escopo: módulos alheios ao SaaS não foram alterados.
+
+**Operação.** Antes de cotar ou pedir uma mudança (015.5), `settleDueTransition`
+aplica, sob lock e numa transação curta, a transição vencida e paga de uma
+assinatura **ativa** da própria organização (nunca cria cobrança nem liga job).
+Na emissão da renovação, a falha dentro do `SAVEPOINT` guarda só a causa segura
+(`safeCause`: código do erro, código Prisma/SQLSTATE e a regra `saas_*` que
+falhou; nunca mensagem, SQL ou pilha) na transição, no evento e na pendência, e
+a renovação sai na versão anterior; as restrições deferidas são conferidas
+dentro do ponto de salvamento.
+
+**Limites conhecidos.** Módulos alheios ao SaaS que usem gatilhos deferidos
+herdam o mesmo comportamento do Prisma. A leitura de cotação da 015.5 fica
+`CHANGE_LOCKED` entre a emissão e a vigência (por desenho).
+
 #### Diagnóstico: onde a versão está presa hoje
 
 | Onde | Como usa `offerVersionId` | Consequência numa troca de versão |
@@ -780,3 +870,4 @@ com relógio injetado. Nada toca SMTP real, Mercado Pago real ou `leadforge_dev`
 | 2026-11-10 | 015.6.1 | Migration `20261110120000_saas_offer_release_and_charge_version` (com `down.sql`): `SaasOfferRelease`, `SaasCharge.offerVersionId`, FK e coerência do A6; `lib/saas-catalog/release.ts`; cadastro lendo a liberação; histórico D25/D2 por organização e produto | — | Sem commit. Sem troca de versão, preço, rota ou job. Banco só descartável e `leadforge_test` |
 | 2026-11-11 | 015.6.2 | Migration `20261111120000_saas_version_transitions` (com `down.sql`): `SaasVersionTransition`, canal `migration_target`; planejador puro, simulação somente leitura, agendamento, proposta com consentimento, cancelamento; rotas admin e de consentimento; compatibilidade com a 015.5 | — | Sem commit. Sem troca de versão, preço real, job ou pagamento. Banco só descartável e `leadforge_test` |
 | 2026-11-07 | Correções da auditoria 015.6.2 | P1 (complementos pela assinatura viva), P2 (rotas admin por modo e produção), P3 (`expired` e `expireDueProposals`), hash v2, `source_unpriced`, timeout do lote, ordem real dos locks; a migration da 015.6.2 (ainda não commitada) ganhou `expired`, `expiredAt` e `expireReason` | — | Sem commit antes da correção. Banco só descartável e `leadforge_test` |
+| 2026-11-07 | 015.6.3 | Migration `20261112120000_saas_version_apply` (com `down.sql`): `chargeId`/`issuedAt`, guards de cobrança, assinatura, vínculo e transição, coerência deferida; `locks.ts`, `version-apply.ts` (emissão, virada, Free), resolvedor por cobrança paga que cobre `now` (D32) e módulos legados (D2); ação `apply` | — | Sem commit. Sem preço real, provedor, webhook público ou cron. Banco só descartável e `leadforge_test` |

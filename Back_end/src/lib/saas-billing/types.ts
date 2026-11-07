@@ -50,7 +50,9 @@ export type SaasBillingErrorCode =
   | "TRANSITION_STALE"
   | "TRANSITION_INCOMPATIBLE"
   | "TRANSITION_CONSENT_NOT_REQUIRED"
-  | "TRANSITION_FORBIDDEN";
+  | "TRANSITION_FORBIDDEN"
+  | "TRANSITION_CHARGE_ISSUED"
+  | "PAYMENT_NOT_APPLIED";
 
 export class SaasBillingError extends Error {
   readonly code: SaasBillingErrorCode;

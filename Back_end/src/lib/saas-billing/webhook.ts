@@ -26,6 +26,7 @@ import type {
   SaasBillingProvider,
   WebhookRejection,
 } from "./provider/types";
+import { saasTransaction } from "./transaction";
 
 /** Depois disto o evento sem solução deixa de ser reprocessado. */
 export const MAX_WEBHOOK_PROCESSING_ATTEMPTS = 5;
@@ -49,7 +50,7 @@ async function recordProcessingFailure(
 ): Promise<void> {
   const exhausted =
     event.processingAttempts + 1 >= MAX_WEBHOOK_PROCESSING_ATTEMPTS;
-  await db.$transaction(async (tx) => {
+  await saasTransaction(db, async (tx) => {
     await tx.saasWebhookEvent.update({
       where: { id: event.id },
       data: {
@@ -182,7 +183,7 @@ export async function processReceivedEvents(
       const exhausted =
         event.processingAttempts + 1 >= MAX_WEBHOOK_PROCESSING_ATTEMPTS;
       if (exhausted) {
-        await db.$transaction(async (tx) => {
+        await saasTransaction(db, async (tx) => {
           await openReconciliationItem(tx, {
             kind: "unknown_attempt",
             dedupKey: `recon:unknown_attempt:${event.id}`,
@@ -229,7 +230,7 @@ export async function processReceivedEvents(
     }
 
     try {
-      const done = await db.$transaction(async (tx) => {
+      const done = await saasTransaction(db, async (tx) => {
         // Dois processadores no mesmo evento: o segundo pula.
         const locked = await tx.$queryRaw<{ id: string }[]>`
           SELECT "id" FROM "SaasWebhookEvent"

@@ -22,11 +22,13 @@ import {
   adminTransitionSchema,
   idempotencyKeySchema,
 } from "./validation";
+import { applyFreeTransition } from "./version-apply";
 import {
   cancelTransition,
   scheduleTransition,
   simulateTransitions,
 } from "./version-transition";
+import { saasTransaction } from "./transaction";
 
 interface Context {
   now: Date;
@@ -73,6 +75,18 @@ export async function adminTransitions(
   }
 
   const requestKey = idempotencyKeySchema.parse(input.idempotencyKey);
+  if (body.action === "apply") {
+    // Só organização Free (sem assinatura): a aplicação com assinatura nasce da
+    // cobrança paga e da vigência, nunca de um pedido manual.
+    return {
+      action: body.action,
+      ...(await applyFreeTransition(prisma, {
+        transitionId: body.transitionId,
+        actorUserId,
+        now: context.now,
+      })),
+    };
+  }
   if (body.action === "cancel") {
     return {
       action: body.action,
@@ -126,7 +140,7 @@ export async function adminReleases(
   assertReleaseSurfaceOpen();
   const body = adminReleaseSchema.parse(input.body);
   await limit(`saas-release-admin:${actorUserId}`, 10);
-  const row = await prisma.$transaction((tx) =>
+  const row = await saasTransaction(prisma, (tx) =>
     body.action === "release"
       ? releaseSignupVersion(tx, {
           productKey: body.productKey,

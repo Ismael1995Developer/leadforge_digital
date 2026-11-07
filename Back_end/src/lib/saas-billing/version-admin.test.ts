@@ -28,6 +28,11 @@ describe("corpo da administração de transições", () => {
         transitionId: "trans-12345",
         reason: "Motivo do cancelamento",
       },
+      {
+        action: "apply",
+        transitionId: "trans-12345",
+        reason: "Aplicação explícita da organização Free",
+      },
     ]) {
       expect(adminTransitionSchema.safeParse(body).success).toBe(true);
     }
@@ -184,7 +189,8 @@ describe("rotas administrativas de transição fecham por modo e por produção"
     );
 
   it("agendar e cancelar recusam com a cobrança desligada, antes de qualquer leitura", async () => {
-    for (const body of [schedule, cancel]) {
+    const apply = { ...cancel, action: "apply" };
+    for (const body of [schedule, cancel, apply]) {
       await expect(
         call(body, { now: NOW, mode: "off", env: {} }),
       ).rejects.toMatchObject({ code: "BILLING_DISABLED" });
@@ -196,7 +202,12 @@ describe("rotas administrativas de transição fecham por modo e por produção"
 
   it("em produção nada opera, nem com o modo simulado pedido por parâmetro", async () => {
     const env = { NODE_ENV: "production", SAAS_BILLING_MODE: "simulated" };
-    for (const body of [schedule, cancel, simulate]) {
+    for (const body of [
+      schedule,
+      cancel,
+      { ...cancel, action: "apply" },
+      simulate,
+    ]) {
       await expect(
         call(body, { now: NOW, mode: "simulated", env }),
       ).rejects.toMatchObject({ code: "BILLING_DISABLED" });

@@ -23,6 +23,7 @@ import {
   lockOrganization,
   planFor,
 } from "./version-transition";
+import { saasTransaction } from "./transaction";
 
 function sameHash(a: string, b: string): boolean {
   const left = Buffer.from(a, "utf8");
@@ -55,7 +56,7 @@ export async function acceptTransitionConsent(
   }
   const productKey = found.product.key as SaasProductKey;
 
-  const outcome = await prisma.$transaction(async (tx) => {
+  const outcome = await saasTransaction(prisma, async (tx) => {
     await lockOrganization(
       tx,
       found.organizationId,

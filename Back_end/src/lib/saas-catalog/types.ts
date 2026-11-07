@@ -153,6 +153,12 @@ export interface EffectiveRightsInput {
    * exportação, sem criar. Ausente = como antes.
    */
   endedPaidPackage?: Exclude<SaasPackageCode, "free"> | null;
+  /**
+   * D2 entre versões da oferta: módulos que existiam numa versão anterior e não
+   * existem na vigente ficam em leitura e exportação, sem criar. Ausente =
+   * como antes.
+   */
+  legacyModules?: readonly CatalogModule[];
   now: Date;
 }
 

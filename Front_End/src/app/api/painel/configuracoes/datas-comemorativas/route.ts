@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@backend/lib/auth-guard";
+import { requireAgencyAuth } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import {
   listCustomHolidays,
@@ -10,7 +10,7 @@ import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
 
 export async function GET() {
   try {
-    await requireAuth();
+    await requireAgencyAuth();
     const holidays = await listCustomHolidays();
     return NextResponse.json({ holidays });
   } catch (err) {

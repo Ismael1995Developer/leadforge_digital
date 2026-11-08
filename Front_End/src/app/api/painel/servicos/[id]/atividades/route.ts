@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAuth, requireAdmin } from "@backend/lib/auth-guard";
+import { requireAgencyAuth, requireAdmin } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import {
   listActivityTemplates,
@@ -16,7 +16,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, ctx: Ctx) {
   try {
-    await requireAuth();
+    await requireAgencyAuth();
     const { id } = await ctx.params;
     const templates = await listActivityTemplates(id);
     return NextResponse.json({ templates });

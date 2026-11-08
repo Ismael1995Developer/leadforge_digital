@@ -44,6 +44,17 @@ Quem decide é o proprietário. D1 e D2 foram definidas nesta atualização. As 
 | D26 | Ciclo dos complementos | **Definida em 2026-11-06 (Ciclo 5):** acompanham o período principal da assinatura, sem proporcionalidade até a D21 ser aprovada |
 | D27 | Fuso das datas de assinatura | **Definida em 2026-11-06 (Ciclo 5):** data comercial (vencimento, régua, virada de período) em America/Sao_Paulo; todo instante persistido em UTC |
 
+## Bloqueiam o Ciclo 6 (direitos nos módulos operacionais)
+
+Origem: auditoria da `docs/features/Feature-017-saas-operacional-ciclo-6.md` (2026-11-07). Todas são **DECISÃO PENDENTE**. A coluna "Sugestão" não é escolha feita.
+
+| # | Decisão | Sugestão | Por que importa |
+| --- | --- | --- | --- |
+| D33 | Plano de dados da organização SaaS: hoje `SaasOrganization` não tem `Tenant`, e o cliente não tem onde guardar negócio, tarefa ou arquivo | Um `Tenant` por organização, criado na provisão, com vínculo único; adaptar só os módulos do Free (CRM, clientes, projetos, tarefas, analytics). Alternativa: esperar a Fase 3 (D19) e parar o ciclo no motor (017.1) | Bloqueia a 017.2 em diante. Antecipa parte da D19 sem reabrir os Tickets MyFamily |
+| D34 | O que o cliente faz em `read_export` e acima do teto | Em `read_export`: excluir (soft) pode, editar não. Em `operate` acima do teto: editar pode, criar não | Define a resposta de cada rota de escrita sem apagar dado (D2) |
+| D35 | Quem conta na métrica `users` | O titular conta; agente de IA e Master não | Muda o teto efetivo do Free (1 usuário) |
+| D36 | Quanto tempo o modo sombra fica antes de bloquear (M4→M7) | Bloquear só depois de a sombra registrar decisões sem falso positivo num tenant de teste | Evita 403 em produção antes de os contadores serem validados |
+
 ## Já assumido para este documento (pode ser revogado)
 
 | Assunto | Posição usada aqui | Status |

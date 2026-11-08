@@ -14,7 +14,11 @@ vi.mock("next/headers", () => ({
   cookies: vi.fn(),
 }));
 vi.mock("@backend/lib/prisma", () => ({
-  prisma: { tenantMembership: { findFirst: vi.fn() } },
+  prisma: {
+    tenantMembership: { findFirst: vi.fn() },
+    // Bug-021: conta sem rascunho de cadastro = conta de agência (não bloqueia).
+    saasSignupDraft: { findUnique: vi.fn(async () => null) },
+  },
 }));
 
 import { cookies } from "next/headers";

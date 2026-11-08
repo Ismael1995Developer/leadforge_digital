@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@backend/lib/auth-guard";
+import { requireAgencyAuth } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import { getGoals, upsertGoals } from "@backend/lib/campanhas/repository";
 import { goalsSchema } from "@backend/lib/campanhas/validation";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/painel/campanhas/metas?clientId — metas de performance do cliente. */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    await requireAgencyAuth();
     const clientId = new URL(req.url).searchParams.get("clientId")?.trim();
     if (!clientId) {
       return NextResponse.json({ error: "Informe clientId." }, { status: 400 });
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
 /** PUT /api/painel/campanhas/metas — cria/atualiza as metas do cliente. */
 export async function PUT(req: NextRequest) {
   try {
-    const user = await requireAuth();
+    const user = await requireAgencyAuth();
     const body = await req.json();
     const parsed = goalsSchema.safeParse(body);
     if (!parsed.success) {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@backend/lib/auth-guard";
+import { requireAgencyAuth } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import { getBudget, upsertBudget } from "@backend/lib/campanhas/repository";
 import { budgetSchema } from "@backend/lib/campanhas/validation";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/painel/campanhas/orcamento?clientId&year&month — orçamento do mês. */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    await requireAgencyAuth();
     const { searchParams } = new URL(req.url);
     const clientId = searchParams.get("clientId")?.trim();
     const year = Number(searchParams.get("year"));
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
 /** PUT /api/painel/campanhas/orcamento — cria/atualiza o orçamento do mês. */
 export async function PUT(req: NextRequest) {
   try {
-    const user = await requireAuth();
+    const user = await requireAgencyAuth();
     const body = await req.json();
     const parsed = budgetSchema.safeParse(body);
     if (!parsed.success) {

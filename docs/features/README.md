@@ -66,10 +66,11 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [010](Feature-010-telegram-atendimento-qr.md) | Atendimento pela conta do Telegram (QR) e envio pelo CRM | Back_end + Front_End + database + infra | Em execução (010.1 validada; 010.2 a seguir) | `feat/feature-010-telegram-qr-conexao` (uma por etapa) |
 | [011](Feature-011-catalogo-saas-persistencia.md) | Catálogo SaaS persistido, loader e Free de teste | Back_end + database | Em execução (sem commit; branch da 010 preservada) | `feat/feature-010-telegram-qr-conexao` |
 | [012](Feature-012-painel-saas-consulta.md) | Consulta administrativa do catálogo SaaS | Back_end + Front_End | Em execução (sem commit; branch da 010 preservada) | `feat/feature-010-telegram-qr-conexao` |
-| [013](Feature-013-cadastro-free.md) | Cadastro Free público, desligado por padrão | Back_end + Front_End + database | Em execução | `feat/feature-013-cadastro-free` |
-| [014](Feature-014-client-hub.md) | Client Hub: vínculo, decisão e página | Back_end + Front_End + database | Em execução (014.1–014.3, sem commit) | `feat/feature-013-cadastro-free` (branch própria pendente) |
-| [015](Feature-015-assinaturas-saas.md) | Assinaturas SaaS (Ciclo 5): Plus, Premium e complementos, cobrança independente da agência | Back_end + database | Planejada | `feat/feature-015-assinaturas-saas` (a criar) |
-| [016](Feature-016-landing-leadforge-flow.md) | Landing page do LeadForge Flow e seção da home | WebSite + rota Next | Em execução (sem commit) | `feat/feature-016-landing-leadforge-flow` |
+| [013](Feature-013-cadastro-free.md) | Cadastro Free público, desligado por padrão | Back_end + Front_End + database | Em execução (mergeada; flag desligada; isolamento com Bug-021 aberto) | #519 |
+| [014](Feature-014-client-hub.md) | Client Hub: vínculo, decisão e página | Back_end + Front_End + database | Em execução (014.1–014.3 mergeadas) | #519 |
+| [015](Feature-015-assinaturas-saas.md) | Assinaturas SaaS (Ciclo 5): Plus, Premium e complementos, cobrança independente da agência | Back_end + database | Em execução (015.1–015.6.3 mergeadas; sem tela, provedor real nem job) | #519, #520, #521 |
+| [016](Feature-016-landing-leadforge-flow.md) | Landing page do LeadForge Flow e seção da home | WebSite + rota Next | Mergeada | #522 |
+| [017](Feature-017-saas-operacional-ciclo-6.md) | SaaS operacional (Ciclo 6): direitos aplicados aos módulos do Flow | Back_end (+ Front_End na 017.6) | Planejada (017.2+ depende da D33) | `feat/feature-017-saas-operacional-ciclo-6` (a criar) |
 
 ## Antes deste padrão
 

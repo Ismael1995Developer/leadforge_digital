@@ -11,6 +11,7 @@ import {
   getRequestPrincipal,
   type PrincipalVia,
 } from "@backend/lib/auth/request-principal";
+import { assertNotSignupAccount } from "@backend/lib/saas-signup/guard";
 
 export interface AuthUser {
   id: string;
@@ -32,6 +33,19 @@ export interface AuthUser {
 export async function requireAuth(): Promise<AuthUser> {
   const user = await getRequestPrincipal({ countUsage: true });
   if (!user?.id) throw new UnauthorizedError();
+  return user;
+}
+
+/**
+ * `requireAuth` + recusa da conta do cadastro (Free) sem vínculo com tenant
+ * (Bug-021). Para rota que lê ou grava dado da agência sem passar por
+ * `getCurrentTenantId`/`getActiveSpaceId` (que já recusam essa conta): dado
+ * sem tenant, recurso global ou integração da agência. Rota que o cliente SaaS
+ * usa de verdade (cadastro, 2FA, Hub, assinaturas) continua em `requireAuth`.
+ */
+export async function requireAgencyAuth(): Promise<AuthUser> {
+  const user = await requireAuth();
+  await assertNotSignupAccount(user);
   return user;
 }
 

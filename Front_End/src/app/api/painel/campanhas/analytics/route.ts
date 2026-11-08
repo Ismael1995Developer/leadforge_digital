@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@backend/lib/auth-guard";
+import { requireAgencyAuth } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import { getAnalyticsDashboard } from "@backend/lib/analytics/repository";
 import { analyticsPeriodQuerySchema } from "@backend/lib/analytics/validation";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    await requireAgencyAuth();
     const { searchParams } = new URL(req.url);
     const parsed = analyticsPeriodQuerySchema.safeParse({
       clientId: searchParams.get("clientId") ?? undefined,

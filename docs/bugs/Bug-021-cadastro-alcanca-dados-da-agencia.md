@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                                                  |
 | ----------- | -------------------------------------------------------------------------------------- |
-| Status      | Corrigido na árvore (017.0), sem commit; produção por confirmar                        |
+| Status      | Corrigido para conta SEM tenant (017.0, commit 38a82aa5); BLOQUEADOR aberto para conta COM tenant (017.2) |
 | Gravidade   | S1 (dado da agência exposto a conta externa)                                          |
 | Tipo        | Defeito antigo (desde a Feature-013)                                                   |
 | Área        | Back_end                                                                               |
@@ -139,9 +139,72 @@ tenant/espaço/organização vindos do cliente ignorados.
 **Pendente (produção):** confirmar `SAAS_PUBLIC_SIGNUP` ausente e zero linhas em
 `SaasSignupDraft` (consulta read-only pelo dono; sem acesso nesta sessão).
 
+## 6.2 Validação final (2026-11-09)
+
+**Gate.** `make check` terminou com exit code 0 (291 arquivos, 3.897 testes) no
+commit `38a82aa5`. Depois dele só entraram testes e documentação, validados
+em foco (201 testes das áreas afetadas, tsc, ESLint e Prettier limpos).
+
+**Rotas Next fora de `/api/painel`.** Inventariadas todas as que usam guard de
+sessão. A varredura passou a cobrir `social-publications/**` e `email/send`:
+todas recusam a conta (403), pois usam `getActiveSpaceId`/`getCurrentTenantId`
+ou `requireAdmin`. Fora da varredura, por desenho: `auth/cadastro`, `hub`,
+`saas/assinaturas` e `painel/conta` (servem a conta e usam `requireSessionAuth`),
+`public/*`, `internal/*`, `machine/*` (token ou segredo próprio) e
+`trust-device` (dispositivo da própria conta).
+Observação (fora do Bug-021): `GET /api/email/send` é público e informa se o
+SMTP está configurado. Não é dado da agência; registrar como SEC se o dono
+quiser fechar.
+
+**Autorizações específicas comprovadas** (`isolation.tenant-proprio…`): Master
+passa em `/api/painel/saas/catalogo`; admin comum e conta do cadastro, não;
+colaborador legítimo mantém CRM e cofre; conta com tenant próprio não lê nem
+altera negócio da agência nem de outra organização (404, dado intacto) e não
+vê notificação da agência. Client Hub: a conta do Hub é uma conta de cadastro,
+portanto já é recusada no Nest; no Next, o escopo vem do vínculo aceito
+(`hub.integration.test.ts` e `projects.integration.test.ts` passam).
+
+### BLOQUEADOR DA 017.2 — conta com tenant próprio alcança rotas de tenant fixo
+
+`assertNotSignupAccount` só bloqueia conta **sem** vínculo ativo com tenant.
+Quando a 017.2 criar `Tenant` + `TenantMembership` para a organização SaaS, a
+conta deixa de ser bloqueada, e as rotas que fixam `leadforge` (os 68 `const
+TENANT_ID = "leadforge"`) passam a atendê-la. Provado em teste: com tenant
+próprio, `GET /api/painel/acessos`, `/clientes`, `/equipe` e `/projetos`
+respondem 200 (o teste `it.fails` "rotas de tenant fixo recusam a conta com
+tenant próprio" registra isso e fica vermelho quando for corrigido).
+As rotas que usam o tenant do contexto (CRM, notificações) já isolam bem.
+
+**Recomendação mínima (sem refatorar a autorização):**
+
+1. **Pré-condição:** a 017.2 não pode criar `TenantMembership` de organização
+   SaaS antes de este guard existir.
+2. **Guard por padrão, não por lista:** no `AuthGuard` do Nest e em
+   `getActiveSpaceId`/`getAllowedSpaceIds`, trocar o critério "sem vínculo" por
+   "sem vínculo ativo com o tenant da agência" (`getDefaultTenantId()`) para
+   conta de cadastro. `getCurrentTenantId` continua devolvendo o tenant próprio.
+3. **Opt-in explícito:** rota/módulo adaptado ao tenant do contexto (os do Free:
+   CRM, clientes, projetos, tarefas, analytics) declara isso (decorator no Nest,
+   `requireTenantAuth` no Next) e só então atende a conta SaaS. Cada módulo sai
+   da negação ao trocar o `TENANT_ID` fixo, na ordem da 017.2.
+4. **Aceite:** o `it.fails` vira `it`; A×B por rota do Free; varredura inalterada.
+
+Se o item 2 exigir mudar o contrato de `getActiveSpaceId` para o resto do
+sistema, parar e escalar ao Opus (arquitetura de autenticação).
+
+## 6.3 Fusão e PR (2026-11-09)
+
+O PR #523 (`Feature-017.0 fix(saas)…`) foi mergeado na `main` em
+2026-11-08 (`e4a676bc`), com o commit `38a82aa5`. O `gh pr create` desta sessão
+falhou com "No commits between main and branch" porque a branch já estava
+integralmente na `main` (`git merge-base --is-ancestor` confirma). Os testes
+da validação final (`isolation.tenant-proprio…`, extensão da varredura) e as
+seções 6.2 e 6.3 **não** estão no #523 e seguem na árvore de trabalho.
+
 ## 7. Andamento
 
 | Data | O que aconteceu | PR |
 | ---- | --------------- | -- |
 | 2026-11-07 | Encontrado na auditoria da Feature-017; registrado sem correção | — |
 | 2026-11-07 | Reproduzido e corrigido na árvore (017.0); testes de contrato; sem commit | — |
+| 2026-11-09 | Gate verde (exit 0); validação final; bloqueador da 017.2 registrado | — |

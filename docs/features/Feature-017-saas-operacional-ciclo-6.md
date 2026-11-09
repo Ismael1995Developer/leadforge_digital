@@ -245,7 +245,7 @@ antes da cota.
 | ----- | -------- | ---------- | ------------------ | ------- | ----- | ------------------ |
 | 017.0 (Bug-021) | Conta de cadastro sem vínculo recebe 403 no `AuthGuard` global do Nest e em `getActiveSpaceId`/`getAllowedSpaceIds` | nada | `platform/auth.guard.ts`, `lib/spaces/server.ts`, `lib/saas-signup/isolation.ts`, `saas-signup/isolation.contract.integration.test.ts` | 1–2 dias | quebrar cadastro/Hub (são rotas Next, não passam pelo guard Nest) | 403 em acessos, clientes, projetos, dashboard, automacoes, cartoes; 200 em cadastro, 2FA, Hub e assinaturas; agência e conta legada inalteradas |
 | 017.1 | Motor puro + `withQuota` + sombra, sem rota ligada | 017.0 | `lib/saas-entitlements/*` | 3–4 dias | divergir do resolvedor | matriz 6.1 inteira em unitário; duas transações concorrentes no teto, uma passa |
-| 017.2 | D33 + vínculo organização→tenant na provisão; módulos do Free (CRM, clientes, projetos, tarefas, analytics) trocam `TENANT_ID` fixo pelo contexto | D33 | migration aditiva, `saas-catalog/repository.ts`, `lib/clientes`, `lib/dashboard/kpis.ts`, `lib/projetos`, `lib/tarefas/papeis.ts`, `listTeam`, `userHasSpaceAccess` | 2–3 semanas | regressão da agência ao trocar o tenant fixo | A×B por rota do Free sem vazamento; suítes da agência iguais |
+| 017.2 | **Pré-requisito: guard "vínculo com o tenant da agência" (Bug-021, 6.2).** D33 + vínculo organização→tenant na provisão; módulos do Free (CRM, clientes, projetos, tarefas, analytics) trocam `TENANT_ID` fixo pelo contexto | D33 | migration aditiva, `saas-catalog/repository.ts`, `lib/clientes`, `lib/dashboard/kpis.ts`, `lib/projetos`, `lib/tarefas/papeis.ts`, `listTeam`, `userHasSpaceAccess` | 2–3 semanas | regressão da agência ao trocar o tenant fixo | A×B por rota do Free sem vazamento; suítes da agência iguais |
 | 017.3 | CRM e usuários: `openDeals` em `createDeal`, `users` em `createUser`, decorator de módulo; sombra e depois bloqueio | 017.1, 017.2, D35, D36 | `crm/repository.ts`, `usuarios/repository.ts`, controllers do CRM, `api-errors.ts` | 1 semana | 403 indevido | 11º negócio aberto no Free → 409; corrida no teto → só um passa; agência sem consulta de direito |
 | 017.4 | Projetos, arquivos e IA: `storageMb` em `saveUpload` (com `tenantId`); IA negada a tenant SaaS por wrapper único em `ai/policy.ts`, incluindo `crm/:id/sugestao` | 017.3 | `uploads/storage.ts`, `ai/policy.ts`, chamadores de IA | 1 semana | escritor de arquivo fora do `saveUpload` | upload acima de 100 MB no Free → 409; IA → 403 para SaaS; agência inalterada |
 | 017.5 | WhatsApp e automações negados por padrão a tenant SaaS | 017.1 | guard do WhatsApp, `automacoes/repository.ts` | 2–3 dias | desconectar sessão existente | conectar e disparar → 403 para SaaS; nenhuma sessão desconectada; agência inalterada |
@@ -385,22 +385,24 @@ Não há registro de custo nem captura de `response.usage`.
   `OnboardingDocument` e `ContentPostMedia`. Logos, vídeos e case de cliente
   não têm tamanho.
 
-### 11.3 Decisões pendentes (do proprietário)
+### 11.3 Decisões do proprietário (D33 a D36 aprovadas em 2026-11-09)
 
-- **D33 — plano de dados da organização SaaS.** Bloqueia a 017.2 em diante.
+- **D33 — plano de dados da organização SaaS. APROVADA.** Um `Tenant`
+  isolado por organização, somente na 017.2.
   - Recomendado: um `Tenant` por organização, criado na provisão, com vínculo
     único, adaptando só os módulos do Free.
   - Alternativa: esperar a Fase 3 (D19); neste caso o ciclo para na 017.1.
-- **D34 — o que o cliente faz em `read_export` e acima do teto.**
-  Recomendado:
+- **D34 — o que o cliente faz em `read_export` e acima do teto. APROVADA**
+  (leitura e exportação permanecem; só criar é bloqueado). Detalhe adotado:
   - excluir (soft) pode, para voltar abaixo do teto;
   - editar não pode em `read_export`;
   - editar pode em `operate` com `overQuota`.
-- **D35 — quem conta em `users`.** Recomendado: o titular conta; agente de IA
-  e Master não.
-- **D36 — duração do modo sombra antes do bloqueio (M4→M7).** Recomendado:
-  bloqueio só depois de a sombra registrar decisões sem falso positivo num
-  tenant de teste.
+- **D35 — quem conta em `users`. APROVADA:** humanos ativos, inclusive o
+  titular, e convites pendentes reservam vagas; agente de IA e Master não
+  contam.
+- **D36 — modo sombra antes do bloqueio (M4→M7). APROVADA:** sombra em testes
+  e homologação, sem prazo arbitrário; bloqueio só após aprovação de
+  segurança e regressão.
 - **D6** segue: só `internal_test`, sem preço publicado. D28–D31 não bloqueiam
   este ciclo.
 - **Operacional:** confirmar na VPS que `SAAS_PUBLIC_SIGNUP` está ausente e
@@ -429,9 +431,55 @@ Não há registro de custo nem captura de `response.usage`.
 > focados, tsc e lint. Sem commit e sem push. Atualize o "Andamento" deste
 > plano.
 
+## 13. Motor de direitos e cotas (017.1, modo sombra)
+
+**API** (`Back_end/src/lib/saas-entitlements/`):
+
+- `authorizeOperation(subject, request, { now, maxRightsAgeMs? })` devolve
+  `{ outcome: "allow" | "deny" | "read_only", reason, audit }`. Nunca lança.
+- `subject` é `{ kind: "agency" }` (isento, o direito não é lido) ou
+  `{ kind: "saas", organizationId, rights, rightsAsOf }`, com `rights` vindo
+  de `loadEffectiveRights`.
+- `request` traz módulo, tipo (`read|export|create|update|delete`), métrica da
+  operação (só em `create`), `delta` e consumo (`TrustedUsage`).
+- `requestFor(chave)` monta o pedido a partir do registro `OPERATIONS` (matriz
+  6.1). `trustedUsage()` marca o consumo medido pelo servidor; número vindo do
+  navegador não tem a marca e vira `usage_invalid`.
+- `checkQuota`, `countSeats` (D35) e `runShadow`/`toShadowRecord` (sombra).
+
+**Regras:**
+
+- Só a métrica da operação entra na conta. O motor não usa `canCreate` nem
+  `overQuota` do resolvedor, que testam todas as métricas do módulo e, na
+  matriz INTERNAL_TEST, ficam `false` até para criar um contato.
+- Teto ausente, negativo, fracionário, `NaN` ou `Infinity` nunca vira
+  "ilimitado": `quota_missing`/`quota_invalid`. Teto 0 = `metric_not_included`.
+- `read_export` e módulo `write=false` devolvem `read_only` em criar e editar.
+  Acima do teto: não cria, mas lê, exporta, edita e exclui (D34, recomendação).
+- `emergency` nega tudo; `block_create` só nega crescimento.
+- Direito de outra organização (`scope_mismatch`), calculado para o futuro
+  (`rights_not_effective`) ou velho demais (`rights_stale`, padrão 5 min) é
+  recusado. Pagamento pendente não gera direito: ele só nasce no resolvedor.
+
+**Limitações do modo sombra:**
+
+- A decisão isolada **não reserva cota**. Duas requisições simultâneas podem
+  ler o mesmo consumo e passar. A gravação futura (017.3) tem de decidir e
+  gravar na mesma transação, com lock consultivo por organização e métrica
+  (`'quota:' || org || ':' || métrica`, na ordem de `saas-billing/locks.ts`) e
+  contagem relida dentro do lock.
+- Sem `sink` nada é emitido. Sem rota ligada; o teste `shadow-mode.test.ts`
+  falha se algo fora da pasta importar o motor.
+- Não verifica `features` do módulo (`pipeline`, `contact`...): o resolvedor
+  não as expõe em `ResolvedModule`. Contato no Free fica liberado pelo módulo.
+- D33 a D36 foram **aprovadas em 2026-11-09** (ver `11-decisoes-pendentes.md`). O motor segue o aprovado; edição e exclusão acima do teto, e a exclusão de agente de IA e Master da conta de `users`, seguem a recomendação original, que o texto aprovado não contradiz.
+
 ## 12. Andamento
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
+| 2026-11-09 | Decisões | D33, D34, D35 e D36 aprovadas pelo proprietário | — | Registradas em `11-decisoes-pendentes.md` |
+| 2026-11-09 | 017.1 | `lib/saas-entitlements/` (`types`, `quota`, `authorize`, `operations`, `shadow`): decisão pura `allow`/`deny`/`read_only` por operação e métrica, em modo sombra; 78 testes | — | Sem rota ligada, sem banco, sem migration. **Não** inclui `withQuota` com lock (é I/O); fica para a 017.3. Branch `feat/feature-017-1-motor-direitos`, sem commit. Ver seção 13 |
+| 2026-11-09 | 017.0 — validação final | Gate `make check` exit 0; varredura estendida a `social-publications` e `email/send`; testes de tenant próprio, IDOR entre organizações, Master e colaborador | — | **Bloqueador da 017.2:** conta com tenant próprio alcança rotas de tenant fixo (Bug-021, seção 6.2). 017.1 em modo sombra não depende disso |
 | 2026-11-07 | 017.0 (Bug-021) | `saas-signup/guard.ts`, guard Nest, espaço, `requireAgencyAuth` em 6 rotas Next; 12 testes de contrato | — | Na árvore, sem commit. Produção (flags e `SaasSignupDraft`) por confirmar pelo dono |
 | 2026-11-07 | Auditoria e plano | Este documento, Bug-021, D33–D36 | — | Só documentação. Sem código de produção, sem migration, sem commit. Ollama não usado |

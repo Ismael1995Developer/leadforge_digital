@@ -4,8 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // abaixo lançam se forem chamados nesse caminho.
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: vi.fn(), cookies: vi.fn() }));
+// O guard de cadastro continua real; só a consulta é simulada. Esta suíte
+// unitária precisa rodar sem banco e antes das migrations do CI.
+vi.mock("@backend/lib/prisma", () => ({
+  prisma: { saasSignupDraft: { findUnique: vi.fn() } },
+}));
 
 import { auth } from "@/auth";
+import { prisma } from "@backend/lib/prisma";
 import { cookies, headers } from "next/headers";
 import {
   readRequestCookie,
@@ -40,6 +46,9 @@ const proibido = (nome: string) => () => {
 };
 
 beforeEach(() => {
+  vi.mocked(prisma.saasSignupDraft.findUnique)
+    .mockReset()
+    .mockResolvedValue(null);
   vi.mocked(auth)
     .mockReset()
     .mockImplementation(proibido("auth()") as never);
@@ -124,8 +133,23 @@ describe("com contexto ativo (backend NestJS)", () => {
     );
     resultados.forEach((r, i) => {
       expect(r).toEqual({ id: `u${i}`, espaco: i % 2 ? "solar" : "marketing" });
+      expect(prisma.saasSignupDraft.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: `u${i}` } }),
+      );
     });
   });
+
+  it.each([getActiveSpaceId, getAllowedSpaceIds])(
+    "%s propaga a falha da consulta de cadastro sem liberar espaço",
+    async (resolver) => {
+      const erro = new Error("Falha de leitura do cadastro");
+      vi.mocked(prisma.saasSignupDraft.findUnique).mockRejectedValueOnce(erro);
+      const user = { id: "u1", role: "admin", spaces: ["solar"] };
+      await expect(
+        runWithRequestContext(contexto(user), () => resolver()),
+      ).rejects.toBe(erro);
+    },
+  );
 
   it("sem sessão e sem chave: ninguém (nunca um usuário padrão)", async () => {
     const principal = await runWithRequestContext(contexto(null), () =>

@@ -25,7 +25,10 @@ import { requireTestDatabaseUrl } from "../../../test/guard-database";
 
 requireTestDatabaseUrl();
 
-const RAIZ = join(process.cwd(), "Front_End", "src", "app", "api", "painel");
+const API = join(process.cwd(), "Front_End", "src", "app", "api");
+/** `painel` inteiro + as únicas rotas fora dele que exigem sessão da agência. */
+const RAIZES = [join(API, "painel"), join(API, "social-publications")];
+const ARQUIVOS_EXTRAS = [join(API, "email", "send", "route.ts")];
 
 /** Rotas Next que a conta do cadastro precisa usar (conta própria). */
 const PERMITIDAS = ["/api/painel/conta/"];
@@ -154,10 +157,11 @@ describe("rotas Next do painel × conta do cadastro (Bug-021)", () => {
 
     const furos: string[] = [];
     let varridas = 0;
-    for (const arquivo of achar(RAIZ)) {
+    const arquivos = [...RAIZES.flatMap((r) => achar(r)), ...ARQUIVOS_EXTRAS];
+    for (const arquivo of arquivos) {
       const url =
-        "/api/painel/" +
-        relative(RAIZ, arquivo)
+        "/api/" +
+        relative(API, arquivo)
           .split(sep)
           .slice(0, -1)
           .join("/")
@@ -175,6 +179,9 @@ describe("rotas Next do painel × conta do cadastro (Bug-021)", () => {
           | ((req: NextRequest, ctx: unknown) => Promise<Response>)
           | undefined;
         if (typeof handler !== "function") continue;
+        // GET /api/email/send é público (sem sessão): só diz se o SMTP está
+        // configurado. Não é dado da agência alcançado pela conta do cadastro.
+        if (metodo === "GET" && url === "/api/email/send") continue;
         varridas += 1;
         const req = new NextRequest(`http://localhost${url}${QUERY}`, {
           method: metodo,

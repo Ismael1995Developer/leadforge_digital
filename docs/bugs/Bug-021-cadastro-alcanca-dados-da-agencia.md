@@ -201,6 +201,63 @@ integralmente na `main` (`git merge-base --is-ancestor` confirma). Os testes
 da validação final (`isolation.tenant-proprio…`, extensão da varredura) e as
 seções 6.2 e 6.3 **não** estão no #523 e seguem na árvore de trabalho.
 
+## 6.4 Etapa I.1 — classificador de tenancy (2026-11-09)
+
+`Back_end/src/lib/tenant/actor-tenancy.ts`: `resolveActorTenancy(principal)`
+devolve `agency`, `tenant` ou `denied` (com motivo). **Não está ligado a nada**:
+`requireAuth`, `AuthGuard`, layout, login e middleware seguem como estavam; um
+teste estrutural falha se algum arquivo de produção o importar. Nunca lança,
+lê o banco numa consulta e memoriza só dentro da requisição.
+
+Regras (o banco é a única autoridade; `role`, `tenantId` do JWT, cookies e
+espaço são ignorados):
+
+| Situação | Resultado |
+| -------- | --------- |
+| Master (`admin` + `isMasterAdmin` + ativo, relido no banco) | `agency` |
+| Um vínculo ativo na agência | `agency` |
+| Um vínculo ativo em outro tenant | `tenant` |
+| Dois ou mais vínculos ativos (inclui agência + SaaS) | `denied` |
+| Só vínculo inativo ou de tenant inativo | `denied` |
+| Rascunho sem vínculo | `denied` |
+| Rascunho + vínculo da agência | `denied` (ambíguo) |
+| Sem vínculo e sem rascunho (qualquer data de criação) | `denied` |
+| Idem, criada antes de 2026-07-29 21:00 UTC **e** com `allowLegacyByCreationDate: true` | `agency` (legada) |
+| Chave de API: agente de IA ativo com vínculo ativo no tenant **da chave** | `agency` ou `tenant` |
+| Sessão de agente de IA, usuário inativo/inexistente, erro de banco, config em branco | `denied` |
+
+**Decisão sobre conta legada.** A migration `20260729210000` criou vínculo em
+`leadforge` para todo usuário então existente. Por isso conta anterior a ela e
+sem nenhum vínculo indica vínculo apagado, não identidade de agência:
+`createdAt` sozinho **não é prova**. A compatibilidade legada vem **desligada**
+(`allowLegacyByCreationDate`, padrão `false`) e `resolveActorTenancy` nunca a
+liga; a I.2 só pode ligá-la depois da I.0 listar as contas reais e o dono
+confirmá-las. O fallback atual de `getCurrentTenantId` (cai no padrão) é mais
+frouxo que o classificador, de propósito.
+
+**Limites e bloqueadores para a I.2:**
+
+- `tenant` significa "um vínculo ativo em tenant que não é a agência". Provar
+  que é um tenant **operacional de SaaS** exige o vínculo
+  `SaasOrganization`→`Tenant` (D33, 017.2); hoje não há onde ler isso.
+- Revisão de segurança (I.1): achado corrigido. A data de criação concedia
+  `agency` sozinha; agora é opt-in desligado.
+- Antes de ligar: o dono roda a consulta somente leitura (I.0) e informa
+  quantos usuários da agência têm 2+ vínculos ativos, só vínculo inativo,
+  rascunho + vínculo da agência, ou nenhum vínculo (por data de criação).
+  Todos ficam `denied` pela I.2.
+- Fora de contexto do Nest (rotas Next) não há memoização: uma consulta por
+  chamada. Avaliar `cache()` do React na I.2.
+- O classificador não autentica nem confere revogação/validade de chave:
+  espera um principal de `getRequestPrincipal()`.
+- Testes das suítes existentes que criam usuário sem vínculo (e recente)
+  passarão a `denied` na I.2; precisam de vínculo ou `createdAt` legado.
+
+Testes: `actor-tenancy.test.ts` (33, decisão pura) e
+`actor-tenancy.integration.test.ts` (25, Postgres real: agência, SaaS A e B,
+cadastro, Hub, legadas, Master × `isMasterAdmin()`, chaves, vínculos
+inativos e múltiplos, revogação, memoização, erro de banco).
+
 ## 7. Andamento
 
 | Data | O que aconteceu | PR |
@@ -208,3 +265,4 @@ seções 6.2 e 6.3 **não** estão no #523 e seguem na árvore de trabalho.
 | 2026-11-07 | Encontrado na auditoria da Feature-017; registrado sem correção | — |
 | 2026-11-07 | Reproduzido e corrigido na árvore (017.0); testes de contrato; sem commit | — |
 | 2026-11-09 | Gate verde (exit 0); validação final; bloqueador da 017.2 registrado | — |
+| 2026-11-09 | Etapa I.1: classificador `resolveActorTenancy`, sem ligação; 58 testes | — |

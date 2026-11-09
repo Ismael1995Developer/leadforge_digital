@@ -478,6 +478,7 @@ Não há registro de custo nem captura de `response.usage`.
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
+| 2026-11-09 | Bug-021 I.1 | `lib/tenant/actor-tenancy.ts`: classificador `agency`/`tenant`/`denied`, sem ligação; 58 testes | — | Pré-requisito da 017.2. Branch `fix/bug-021-classificador-tenancy`, sem commit. Próxima: I.2 (ligação), após a consulta I.0 do dono |
 | 2026-11-09 | Decisões | D33, D34, D35 e D36 aprovadas pelo proprietário | — | Registradas em `11-decisoes-pendentes.md` |
 | 2026-11-09 | 017.1 | `lib/saas-entitlements/` (`types`, `quota`, `authorize`, `operations`, `shadow`): decisão pura `allow`/`deny`/`read_only` por operação e métrica, em modo sombra; 78 testes | — | Sem rota ligada, sem banco, sem migration. **Não** inclui `withQuota` com lock (é I/O); fica para a 017.3. Branch `feat/feature-017-1-motor-direitos`, sem commit. Ver seção 13 |
 | 2026-11-09 | 017.0 — validação final | Gate `make check` exit 0; varredura estendida a `social-publications` e `email/send`; testes de tenant próprio, IDOR entre organizações, Master e colaborador | — | **Bloqueador da 017.2:** conta com tenant próprio alcança rotas de tenant fixo (Bug-021, seção 6.2). 017.1 em modo sombra não depende disso |

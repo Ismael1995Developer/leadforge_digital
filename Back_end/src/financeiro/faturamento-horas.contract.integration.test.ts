@@ -25,10 +25,12 @@ import request from "supertest";
 import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
 import { AppModule } from "../app.module";
+import { installAgencyTenant } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-faturamento-somente-local";
 const SPACE = "myfamily";
 const TENANT = `fh-contrato-${randomUUID().slice(0, 8)}`;
+installAgencyTenant(TENANT);
 const FINANCEIRO = "/api/painel/financeiro";
 const FATURAMENTO = `${FINANCEIRO}/faturamento-horas`;
 let app: INestApplication;

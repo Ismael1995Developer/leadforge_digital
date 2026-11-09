@@ -36,11 +36,13 @@ import { createGoal } from "@backend/lib/goals/repository";
 import { zonedDate } from "@backend/lib/usuarios/classify-hours";
 import { requireTestDatabaseUrl } from "../../../../../../../test/guard-database";
 import { GET } from "./route";
+import { installAgencyTenant } from "../../../../../../../test/agency-tenant";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const sufixo = randomUUID().slice(0, 8);
 const TENANT_A = `metas-lote-a-${sufixo}`;
+installAgencyTenant(TENANT_A);
 const TENANT_B = `metas-lote-b-${sufixo}`;
 const criados = { users: [] as string[] };
 const AGORA = new Date();
@@ -244,6 +246,8 @@ describe("GET /api/painel/metas/progresso", () => {
   });
 
   it("(19)(20) o tenant e o espaço vêm da sessão: nada de outro tenant nem de outro espaço", async () => {
+    // I.2: o tenant B só lê as próprias metas enquanto faz o papel da agência.
+    vi.stubEnv("DEFAULT_TENANT_ID", TENANT_B);
     const dono = await usuario({ tenantId: TENANT_B, owner: true });
     sessao({ id: dono.id, role: "admin" }, TENANT_B);
     const json = await (await GET()).json();

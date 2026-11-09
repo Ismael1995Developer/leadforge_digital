@@ -488,7 +488,7 @@ describe("não concede acesso por si só (I.1)", () => {
     expect(/\$executeRaw|\$queryRaw|console\./.test(fonte)).toBe(false);
   });
 
-  it("nenhum arquivo de produção o importa (a ligação é a etapa I.2)", () => {
+  it("só os pontos de ligação da I.2 o importam", () => {
     const ligados: string[] = [];
     for (const raiz of ["Back_end/src", "Front_End/src", "scripts"]) {
       for (const f of ts(join(RAIZ, raiz))) {
@@ -498,10 +498,16 @@ describe("não concede acesso por si só (I.1)", () => {
           ligados.push(rel.split(sep).join("/"));
       }
     }
-    expect(ligados).toEqual([]);
+    // Ligação (Bug-021, I.2): o guard único e o layout do painel; `panel-access`
+    // só usa o tipo. Qualquer outro importador é uma ligação nova: revisar.
+    expect(ligados.sort()).toEqual([
+      "Back_end/src/lib/saas-signup/guard.ts",
+      "Back_end/src/lib/tenant/panel-access.ts",
+      "Front_End/src/app/(panel)/layout.tsx",
+    ]);
   });
 
-  it("o resultado é só descrição: nenhum caminho de autorização foi alterado", async () => {
+  it("o resultado é só descrição: o classificador não autoriza nada por si", async () => {
     const u = await criarUsuario({ role: "admin" });
     await vincular(u.id, AGENCY);
     const r: ActorTenancy = await classify(sessao(u.id));

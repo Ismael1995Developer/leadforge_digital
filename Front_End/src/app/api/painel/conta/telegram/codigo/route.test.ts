@@ -1,25 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@backend/lib/auth-guard", () => ({ requireSessionAuth: vi.fn() }));
+vi.mock("@backend/lib/auth-guard", () => ({
+  requireAgencySessionAuth: vi.fn(),
+}));
 vi.mock("@backend/lib/telegram/link", () => ({
   generateTelegramLinkCode: vi.fn(),
 }));
 
-import { requireSessionAuth } from "@backend/lib/auth-guard";
+import { requireAgencySessionAuth } from "@backend/lib/auth-guard";
 import { generateTelegramLinkCode } from "@backend/lib/telegram/link";
 import { POST } from "./route";
 
-const requireSessionAuthMock = requireSessionAuth as unknown as ReturnType<
-  typeof vi.fn
->;
+const requireAgencySessionAuthMock =
+  requireAgencySessionAuth as unknown as ReturnType<typeof vi.fn>;
 const generateMock = generateTelegramLinkCode as unknown as ReturnType<
   typeof vi.fn
 >;
 
 beforeEach(() => {
-  requireSessionAuthMock.mockReset();
+  requireAgencySessionAuthMock.mockReset();
   generateMock.mockReset();
-  requireSessionAuthMock.mockResolvedValue({
+  requireAgencySessionAuthMock.mockResolvedValue({
     id: "user-1",
     role: "colaborador",
   });
@@ -45,7 +46,9 @@ describe("POST /api/painel/conta/telegram/codigo", () => {
   });
 
   it("sem sessão → erro tratado, nunca gera código", async () => {
-    requireSessionAuthMock.mockRejectedValue(new Error("Não autenticado"));
+    requireAgencySessionAuthMock.mockRejectedValue(
+      new Error("Não autenticado"),
+    );
     const res = await POST();
     expect(generateMock).not.toHaveBeenCalled();
     expect(res.status).toBeGreaterThanOrEqual(400);

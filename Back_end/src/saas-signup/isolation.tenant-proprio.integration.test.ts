@@ -1,11 +1,12 @@
 /**
- * Bug-021 (validação final da 017.0) — a fronteira da futura 017.2.
+ * Bug-021, etapa I.2 — conta SaaS COM tenant próprio × rotas da agência.
  *
- * Depois que a organização SaaS ganhar `Tenant` e `TenantMembership`, o guard
- * do cadastro (`assertNotSignupAccount`) deixa de bloquear a conta, de
- * propósito: sem isso ela não opera o próprio tenant. Este arquivo prova o que
- * já é seguro nesse cenário (rotas que usam o tenant do contexto) e registra,
- * com `it.fails`, o que NÃO é: rota de tenant fixo (`leadforge`).
+ * Antes da I.2 o guard do cadastro só bloqueava conta sem vínculo; ao ganhar
+ * um tenant próprio a conta alcançava as rotas de tenant fixo `leadforge`.
+ * Agora o classificador (`resolveActorTenancy`) decide no banco: só `agency`
+ * passa nas rotas atuais. Conta de tenant SaaS recebe 403 em todas, inclusive
+ * no que é dela. O acesso operacional ao próprio tenant é a I.3/017.2 (rotas
+ * marcadas explicitamente); este arquivo prova a negação por padrão.
  *
  * node scripts/run-with-test-env.mjs npx vitest run Back_end/src/saas-signup/isolation.tenant-proprio.integration.test.ts --maxWorkers=1
  */
@@ -100,8 +101,8 @@ afterAll(async () => {
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
 });
 
-describe("conta SaaS com tenant próprio (cenário da 017.2)", () => {
-  it("lê o próprio negócio, mas não o da agência nem o de outra organização", async () => {
+describe("conta SaaS com tenant próprio (I.2: negação por padrão)", () => {
+  it("SaaS A × SaaS B × agência: 403 em tudo, sem vazar nenhum negócio", async () => {
     const a = await contaComTenantProprio("a");
     const b = await contaComTenantProprio("b");
     const meu = await negocio(a.tenantId, "meu-negocio");
@@ -109,20 +110,17 @@ describe("conta SaaS com tenant próprio (cenário da 017.2)", () => {
     const agencia = await negocio("leadforge", `agencia-${randomUUID()}`);
     const c = await cookie(a.userId);
 
-    const ok = await request(app.getHttpServer())
-      .get(`/api/painel/crm/${meu.id}`)
-      .set("Cookie", c);
-    expect(ok.status).toBe(200);
-
-    for (const id of [alheio.id, agencia.id]) {
+    for (const id of [meu.id, alheio.id, agencia.id]) {
       // Id, tenant e espaço enviados pelo cliente não mudam o escopo do servidor.
       const res = await request(app.getHttpServer())
         .get(`/api/painel/crm/${id}?tenantId=${b.tenantId}&space=marketing`)
         .set("Cookie", `${c}; lf_space=marketing`)
         .set("X-Tenant-Id", b.tenantId);
-      expect(res.status, id).toBe(404);
-      expect(JSON.stringify(res.body)).not.toContain("negocio-da-org-b");
-      expect(JSON.stringify(res.body)).not.toContain("agencia-");
+      expect(res.status, id).toBe(403);
+      const corpo = JSON.stringify(res.body);
+      expect(corpo).not.toContain("meu-negocio");
+      expect(corpo).not.toContain("negocio-da-org-b");
+      expect(corpo).not.toContain("agencia-");
     }
   });
 
@@ -166,29 +164,24 @@ describe("conta SaaS com tenant próprio (cenário da 017.2)", () => {
     expect(JSON.stringify(res.body)).not.toContain(marcador);
   });
 
-  // BLOQUEADOR DA 017.2 (Bug-021): rota de tenant fixo `leadforge` não consulta
-  // o tenant do contexto. Com vínculo próprio o guard libera a conta, e ela
-  // alcança o espaço `marketing` da agência. Este teste PASSA enquanto o furo
-  // existe (`it.fails`); quando a 017.2 fechar, ele fica vermelho — troque
-  // `it.fails` por `it`.
-  it.fails(
-    "rotas de tenant fixo recusam a conta com tenant próprio",
-    async () => {
-      const a = await contaComTenantProprio("f");
-      const c = await cookie(a.userId);
-      for (const rota of [
-        "/api/painel/acessos",
-        "/api/painel/clientes",
-        "/api/painel/equipe",
-        "/api/painel/projetos",
-      ]) {
-        const res = await request(app.getHttpServer())
-          .get(rota)
-          .set("Cookie", c);
-        expect(res.status, rota).toBe(403);
-      }
-    },
-  );
+  // Era o BLOQUEADOR DA 017.2 (`it.fails`): rota de tenant fixo `leadforge`
+  // não consultava o tenant do contexto e a conta com vínculo próprio alcançava
+  // o espaço `marketing` da agência. Corrigido na I.2: virou `it`.
+  it("rotas de tenant fixo recusam a conta com tenant próprio", async () => {
+    const a = await contaComTenantProprio("f");
+    const c = await cookie(a.userId);
+    for (const rota of [
+      "/api/painel/acessos",
+      "/api/painel/clientes",
+      "/api/painel/equipe",
+      "/api/painel/projetos",
+      "/api/painel/crm",
+      "/api/painel/notificacoes",
+    ]) {
+      const res = await request(app.getHttpServer()).get(rota).set("Cookie", c);
+      expect(res.status, rota).toBe(403);
+    }
+  });
 });
 
 describe("autorizações específicas preservadas", () => {

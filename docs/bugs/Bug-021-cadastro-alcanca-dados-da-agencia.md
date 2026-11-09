@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                                                  |
 | ----------- | -------------------------------------------------------------------------------------- |
-| Status      | Corrigido para conta SEM tenant (017.0, commit 38a82aa5); BLOQUEADOR aberto para conta COM tenant (017.2) |
+| Status      | Corrigido para conta SEM tenant (017.0, #523); classificador I.1 mergeado e inerte (#525); BLOQUEADOR aberto para conta COM tenant até a I.2/I.3 (Feature-017, seção 14.7) |
 | Gravidade   | S1 (dado da agência exposto a conta externa)                                          |
 | Tipo        | Defeito antigo (desde a Feature-013)                                                   |
 | Área        | Back_end                                                                               |
@@ -258,6 +258,42 @@ Testes: `actor-tenancy.test.ts` (33, decisão pura) e
 cadastro, Hub, legadas, Master × `isMasterAdmin()`, chaves, vínculos
 inativos e múltiplos, revogação, memoização, erro de banco).
 
+## 6.5 Próximas etapas (plano mestre, 2026-11-09)
+
+O detalhe está só na Feature-017, seção 14.7, para não duplicar:
+
+- **I.0:** consulta somente leitura na VPS, já escrita e testada no
+  `leadforge_test`.
+- **I.2:** negação por padrão: só `agency` passa; `requireAccountAuth` para
+  as rotas da própria conta.
+- **I.3:** opt-in por rota (`@TenantScoped()`, `requireTenantAuth()`) e trava
+  estrutural de imports.
+
+O `it.fails` desta seção segue falhando como esperado (rodado em
+2026-11-09).
+
+Dois achados novos agravam o bloqueador, e a I.2 os neutraliza:
+
+- Achado 11: o dono de qualquer tenant cria usuário `admin` global, e
+  `requireAdmin` não é escopado.
+- Achado 12: a marca `saasSignup` do JWT some quando a conta ganha tenant.
+
+## 6.6 Evidência I.0 e decisão D38 (2026-11-09)
+
+**Fonte: relatório externo** da auditoria somente leitura na VPS, feita pelo
+proprietário em 2026-11-09. Não foi reexecutada nem verificada de forma
+independente nesta etapa; os números abaixo são o que foi informado.
+
+- 12 usuários com membership ativa na agência.
+- 0 contas sem vínculo ou com vínculos ambíguos/inativos.
+- 0 organizações SaaS provisionadas.
+- 9 chaves de API ativas, sem impacto esperado.
+- Tenant `leadforge` ativo.
+- Cadastro e billing real desativados.
+
+**D38 (decidida):** nenhuma conta sem vínculo recebe acesso à agência por data
+de criação (`allowLegacyByCreationDate = false`).
+
 ## 7. Andamento
 
 | Data | O que aconteceu | PR |
@@ -266,3 +302,5 @@ inativos e múltiplos, revogação, memoização, erro de banco).
 | 2026-11-07 | Reproduzido e corrigido na árvore (017.0); testes de contrato; sem commit | — |
 | 2026-11-09 | Gate verde (exit 0); validação final; bloqueador da 017.2 registrado | — |
 | 2026-11-09 | Etapa I.1: classificador `resolveActorTenancy`, sem ligação; 58 testes | — |
+| 2026-11-09 | I.1 mergeada (#525) e publicada (CD de `e4d244dc`), inerte; plano da I.0 a I.3 na Feature-017, seção 14 | #525 |
+| 2026-11-09 | I.2: classificador ligado (negação por padrão); `it.fails` virou `it`; testes verdes; evidência I.0 (relatório externo) e D38 registradas na seção 6.6 | — |

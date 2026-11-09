@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { PanelShell } from "@frontend/components/panel/PanelShell";
 import { getActiveSpace, getAllowedSpaceIds } from "@backend/lib/spaces/server";
 import { SPACE_OPTIONS } from "@backend/lib/spaces/config";
@@ -8,6 +9,8 @@ import { TabSpaceSync } from "@frontend/components/panel/TabSpaceSync";
 import { ActiveTimersDock } from "@frontend/components/panel/tarefas/ActiveTimersDock";
 import { WhatsAppProvider } from "@frontend/components/panel/whatsapp/WhatsAppProvider";
 import { getSchedule } from "@backend/lib/usuarios/repository";
+import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
+import { panelAccessFor } from "@backend/lib/tenant/panel-access";
 
 export default async function PanelLayout({
   children,
@@ -24,6 +27,24 @@ export default async function PanelLayout({
     role?: string | null;
   };
   const isAdmin = user.role === "admin";
+
+  // Autoridade no servidor (Bug-021, I.2): o banco decide se a sessão é da
+  // agência. O `saasSignup` do JWT e o middleware só adiantam o redirecionamento.
+  const access = panelAccessFor(
+    await resolveActorTenancy({ id: user.id, via: "session" }),
+  );
+  if (access.action === "redirect") redirect(access.to);
+  if (access.action === "deny") {
+    return (
+      <main style={{ padding: "3rem 1.5rem", maxWidth: 480, margin: "0 auto" }}>
+        <h1>Acesso indisponível</h1>
+        <p>Esta conta não acessa o painel da agência.</p>
+        <Link href="/api/auth/signout" prefetch={false}>
+          Sair
+        </Link>
+      </main>
+    );
+  }
 
   // `schedule` depende do espaço ativo (Fase 8.4 — jornada por userId+space),
   // então só pode ser buscada depois que `space` resolver.

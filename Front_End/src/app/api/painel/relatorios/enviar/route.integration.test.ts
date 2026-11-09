@@ -35,8 +35,11 @@ import { sendEmail } from "@backend/lib/email";
 import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
 import { getActiveSpace, getActiveSpaceId } from "@backend/lib/spaces/server";
 import { POST } from "./route";
+import { installAgencyTenant } from "../../../../../../../test/agency-tenant";
+import { grantAgencyMembership } from "../../../../../../../test/agency-tenant";
 
 const TENANT = "leadforge";
+installAgencyTenant(TENANT);
 const SPACE: SpaceId = "myfamily";
 const XSS = `<img src=x onerror="alert(1)">`;
 // Ano exclusivo desta suíte (as outras de relatório usam 2017 e 2018).
@@ -90,6 +93,7 @@ async function usuario(name: string, role: string) {
       spaces: [SPACE],
     },
   });
+  await grantAgencyMembership(u.id);
   ids.users.push(u.id);
   return u;
 }
@@ -100,9 +104,6 @@ beforeAll(async () => {
   const c = await usuario("Colab Relatório", "colaborador");
   colab = { id: c.id, role: "colaborador", name: c.name, spaces: [SPACE] };
   colabEmail = c.email;
-  await prisma.tenantMembership.create({
-    data: { tenantId: TENANT, userId: c.id },
-  });
   const o = await usuario("Outra Pessoa", "colaborador");
   outroColab = { id: o.id, name: o.name };
 

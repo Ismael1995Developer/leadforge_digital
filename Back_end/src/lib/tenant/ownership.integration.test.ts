@@ -28,10 +28,12 @@ import { auth } from "@/auth";
 import { prisma } from "@backend/lib/prisma";
 import { ForbiddenError, UnauthorizedError } from "@backend/lib/api";
 import { getAdminAccess, isTenantOwner, requireTenantAdmin } from "./ownership";
+import { installAgencyTenant } from "../../../../test/agency-tenant";
 
 const sufixo = randomUUID().slice(0, 8);
 const TENANT_A = `own-a-${sufixo}`;
 const TENANT_B = `own-b-${sufixo}`;
+installAgencyTenant(TENANT_A);
 
 const criados = { users: [] as string[], tenants: [] as string[] };
 

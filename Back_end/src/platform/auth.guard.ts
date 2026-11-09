@@ -17,7 +17,6 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { requireAuth } from "@backend/lib/auth-guard";
-import { assertNotSignupAccount } from "@backend/lib/saas-signup/guard";
 
 export const ROTA_PUBLICA = "leadforge:rota-publica";
 
@@ -35,11 +34,10 @@ export class AuthGuard implements CanActivate {
     ]);
     if (publica) return true;
     // Lança UnauthorizedError (401) — o filtro global responde no formato de
-    // sempre.
-    const user = await requireAuth();
-    // Nenhuma rota Nest serve a conta do cadastro (Bug-021): cadastro, 2FA,
-    // Hub e assinaturas são rotas Next e não passam por este guard.
-    await assertNotSignupAccount(user);
+    // sempre. `requireAuth` também exige identidade da agência (Bug-021, I.2):
+    // nenhuma rota Nest serve conta SaaS; cadastro, 2FA, Hub e assinaturas são
+    // rotas Next (`requireAccountAuth`) e não passam por este guard.
+    await requireAuth();
     return true;
   }
 }

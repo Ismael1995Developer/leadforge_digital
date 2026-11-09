@@ -37,6 +37,7 @@ import { GET as dashboardFinanceiro } from "@/app/api/painel/dashboard/financeir
 import { getRadar } from "@backend/lib/dashboard/radar";
 import { nestAsJson, queryOf } from "../../../../test/nest-as-response";
 import { canSeeFinanceSensitive } from "./authz";
+import { installAgencyTenant } from "../../../../test/agency-tenant";
 
 const financeiro = new FinanceiroController();
 const listarFinanceiro = (req: NextRequest) =>
@@ -44,6 +45,7 @@ const listarFinanceiro = (req: NextRequest) =>
 
 const sufixo = randomUUID().slice(0, 8);
 const TENANT = `matriz-${sufixo}`;
+installAgencyTenant(TENANT);
 const SPACE = "marketing";
 
 /** Valores distintos e improváveis: se um deles aparecer, é vazamento. */

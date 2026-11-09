@@ -9,7 +9,7 @@
  */
 
 import { BadRequestError, ForbiddenError } from "@backend/lib/api-errors";
-import { assertNotSignupAccount } from "@backend/lib/saas-signup/guard";
+import { assertAgencyActor } from "@backend/lib/saas-signup/guard";
 import { readRequestCookie } from "@backend/lib/auth/request-context";
 import {
   API_SPACE_HEADER,
@@ -42,9 +42,9 @@ function allowedSpacesFor(user: RequestPrincipal | null): SpaceId[] {
 
 export async function getAllowedSpaceIds(): Promise<SpaceId[]> {
   const user = await getRequestPrincipal();
-  // Conta do cadastro sem vínculo não tem espaço: recusa em vez de cair em
+  // Só a agência tem espaço nas rotas atuais: recusa em vez de cair em
   // `marketing` (Bug-021).
-  await assertNotSignupAccount(user);
+  await assertAgencyActor(user);
   return allowedSpacesFor(user);
 }
 
@@ -78,7 +78,7 @@ async function resolveAgentSpace(user: RequestPrincipal): Promise<SpaceId> {
  */
 export async function getActiveSpaceId(): Promise<SpaceId> {
   const user = await getRequestPrincipal();
-  await assertNotSignupAccount(user);
+  await assertAgencyActor(user);
   if (user?.via === "api-key") return resolveAgentSpace(user);
   const allowed = allowedSpacesFor(user);
   const fromTab = (await readRequestHeader(API_SPACE_HEADER))?.trim();

@@ -41,9 +41,11 @@ import * as item from "./[id]/route";
 import { POST as arquivar } from "./[id]/arquivar/route";
 import { GET as historico } from "./[id]/historico/route";
 import { GET as progresso } from "./[id]/progresso/route";
+import { installAgencyTenant } from "../../../../../../../test/agency-tenant";
 
 const sufixo = randomUUID().slice(0, 8);
 const TENANT_A = `metas-a-${sufixo}`;
+installAgencyTenant(TENANT_A);
 const TENANT_B = `metas-b-${sufixo}`;
 const ANO = new Date().getUTCFullYear() + 1;
 const criados = { users: [] as string[] };
@@ -350,9 +352,12 @@ describe("dono da conta", () => {
 
 describe("IDOR — id fora do escopo é 404", () => {
   it("outro tenant", async () => {
+    // I.2: só a agência atende estas rotas; o tenant B cria a meta enquanto
+    // faz o papel da agência e depois volta a ser o outro tenant.
+    vi.stubEnv("DEFAULT_TENANT_ID", TENANT_B);
     await dono(TENANT_B);
     const id = (await criarMeta()).json.goal.id as string;
-
+    vi.stubEnv("DEFAULT_TENANT_ID", TENANT_A);
     await dono(TENANT_A);
     expect((await item.GET(req(`/${id}`, "GET"), params(id))).status).toBe(404);
     expect(
@@ -445,8 +450,12 @@ describe("GET /[id]/progresso — prévia só para o dono", () => {
   });
 
   it("outro tenant ou outro espaço: 404", async () => {
+    // I.2: só a agência atende estas rotas; o tenant B cria a meta enquanto
+    // faz o papel da agência e depois volta a ser o outro tenant.
+    vi.stubEnv("DEFAULT_TENANT_ID", TENANT_B);
     await dono(TENANT_B);
     const id = (await criarMeta()).json.goal.id as string;
+    vi.stubEnv("DEFAULT_TENANT_ID", TENANT_A);
     await dono(TENANT_A);
     expect((await ver(id)).status).toBe(404);
 

@@ -32,12 +32,14 @@ import request from "supertest";
 import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
 import { AppModule } from "../app.module";
+import { installAgencyTenant } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-precifica-somente-local";
 const SPACE = "solar";
 const BASE = "/api/painel/precifica";
 const sfx = randomUUID().slice(0, 8);
 const TA = `prc-a-${sfx}`;
+installAgencyTenant(TA);
 const criados = {
   users: [] as string[],
   tenants: [] as string[],

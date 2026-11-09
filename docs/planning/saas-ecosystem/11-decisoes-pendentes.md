@@ -46,7 +46,7 @@ Quem decide é o proprietário. D1 e D2 foram definidas nesta atualização. As 
 
 ## Bloqueiam o Ciclo 6 (direitos nos módulos operacionais)
 
-Origem: auditoria da `docs/features/Feature-017-saas-operacional-ciclo-6.md` (2026-11-07). Todas são **DECISÃO PENDENTE**. A coluna "Sugestão" não é escolha feita.
+Origem: auditoria da `docs/features/Feature-017-saas-operacional-ciclo-6.md` (2026-11-07 e 2026-11-09). D33 a D36 estão aprovadas. D37, D39, D40, D41 e D42 foram **aprovadas** em 2026-11-09 conforme a sugestão; D38 segue **DECISÃO PENDENTE** até a consulta I.0 (seção 14.7 da Feature-017).
 
 | # | Decisão | Sugestão | Por que importa |
 | --- | --- | --- | --- |
@@ -54,6 +54,12 @@ Origem: auditoria da `docs/features/Feature-017-saas-operacional-ciclo-6.md` (20
 | D34 | O que o cliente faz em `read_export` e acima do teto | Em `read_export`: excluir (soft) pode, editar não. Em `operate` acima do teto: editar pode, criar não | **Definida em 2026-11-09 (APROVADA):** leitura e exportação autorizadas permanecem após atingir a cota; só novas criações são bloqueadas. Edição e exclusão lógica seguem a recomendação ao lado (o texto aprovado não as menciona). Define a resposta de cada rota de escrita sem apagar dado (D2) |
 | D35 | Quem conta na métrica `users` | O titular conta; agente de IA e Master não | **Definida em 2026-11-09 (APROVADA):** contam os membros humanos ativos, inclusive o titular, e os convites pendentes reservam vagas. Agente de IA e Master ficam fora da conta (mantido da recomendação; o texto aprovado não os menciona). Muda o teto efetivo do Free (1 usuário) |
 | D36 | Quanto tempo o modo sombra fica antes de bloquear (M4→M7) | Bloquear só depois de a sombra registrar decisões sem falso positivo num tenant de teste | **Definida em 2026-11-09 (APROVADA):** sombra em testes e homologação, sem prazo arbitrário; o bloqueio só liga após aprovação de segurança e regressão. Evita 403 em produção antes de os contadores serem validados |
+| D37 | Espaço do tenant SaaS | Chave fixa `marketing` dentro do tenant próprio, numa constante explícita (`SAAS_SPACE`), nunca por omissão. Alternativa: espaço `flow` novo, com `SpaceConfig` e exclusões em seletor, financeiro consolidado e Tickets | **APROVADA (2026-11-09).** Bloqueia a I.3. O isolamento vem do `tenantId`; o espaço é só partição |
+| D38 | Conta sem vínculo e sem rascunho (legada) | Manter `allowLegacyByCreationDate = false`; se a consulta I.0 achar contas reais, criar o vínculo por migration de dados aprovada | **DECIDIDA (2026-11-09)**: `allowLegacyByCreationDate = false`. Relatório externo da I.0: 0 contas sem vínculo; ver Bug-021, seção 6.6 |
+| D39 | Convite de membro da organização SaaS | Sem convite neste ciclo: o dono cria a conta pela tela de equipe; convites = 0 na conta de assentos (D35). Alternativa: tabela de convite agora (+1 migration) | **APROVADA (2026-11-09).** Bloqueia a 017.3 (equipe) |
+| D40 | Escopo mínimo do Free no Ciclo 6 | CRM (negócios, contatos, funis), tarefas, equipe e arquivos; clientes (empresas) e relatórios ficam "planejado". Estreita a lista da D33 | **APROVADA (2026-11-09).** Muda o tamanho da 017.3/017.4 em cerca de 1,5 semana |
+| D41 | `features` por módulo (`task`/`stage`/`delivery`, `summary`/`funnel`/`cohort`) | Não aplicar neste ciclo nem anunciar na tela; o motor não as recebe do resolvedor | **APROVADA (2026-11-09).** Bloqueia a 017.4 (tarefas) |
+| D42 | Escritas acima do teto não citadas na D34 | Confirmar o que o motor já faz: editar em `operate` acima do teto pode; exclusão lógica em `read_export` pode; reabrir negócio consome `openDeals`; ganho/perda libera; no downgrade ninguém é desativado, só o novo membro é recusado | **APROVADA (2026-11-09)** (confirmação). Bloqueia a 017.3 |
 
 ## Já assumido para este documento (pode ser revogado)
 

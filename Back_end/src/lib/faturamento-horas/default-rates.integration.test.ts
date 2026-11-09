@@ -118,6 +118,8 @@ async function projectLines() {
 
 beforeEach(async () => {
   TENANT = `dr-${randomUUID().slice(0, 8)}`;
+  // I.2: este tenant faz o papel da agência (única que as rotas atendem).
+  vi.stubEnv("DEFAULT_TENANT_ID", TENANT);
   scope = { tenantId: TENANT, space: SPACE, canSeeCost: true };
   for (const k of Object.keys(cookieStore)) delete cookieStore[k];
   cookieStore.lf_space = SPACE;
@@ -198,6 +200,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const tenantId of [TENANT, ...extraTenants.splice(0)]) {
     const where = { tenantId };
     await prisma.billingLine.deleteMany({ where });

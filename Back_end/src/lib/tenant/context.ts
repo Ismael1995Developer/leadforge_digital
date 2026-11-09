@@ -1,5 +1,5 @@
 import { prisma } from "@backend/lib/prisma";
-import { assertNotSignupAccount } from "@backend/lib/saas-signup/guard";
+import { assertAgencyActor } from "@backend/lib/saas-signup/guard";
 import type { ChannelProviderType } from "@prisma/client";
 
 // O valor mora em `./default` (arquivo-folha, sem Prisma nem NextAuth) e é
@@ -16,7 +16,7 @@ export async function getCurrentTenantId(): Promise<string> {
     "@backend/lib/auth/request-principal"
   );
   const principal = await getRequestPrincipal();
-  await assertNotSignupAccount(principal);
+  await assertAgencyActor(principal);
   if (principal?.tenantId) return principal.tenantId;
 
   const userId = principal?.via === "session" ? principal.id : undefined;

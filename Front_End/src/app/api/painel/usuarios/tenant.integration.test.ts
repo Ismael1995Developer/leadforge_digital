@@ -33,10 +33,13 @@ import { auth } from "@/auth";
 import { prisma } from "@backend/lib/prisma";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { POST } from "./route";
+import { installAgencyTenant } from "../../../../../../test/agency-tenant";
 
 const sfx = randomUUID().slice(0, 8);
 const TA = `rota-a-${sfx}`;
 const TB = `rota-b-${sfx}`;
+// I.2: TA faz o papel da agência; os demais tenants viram "outro tenant".
+installAgencyTenant(TA);
 const PADRAO = getDefaultTenantId();
 
 const criados = { users: [] as string[], emails: [] as string[] };
@@ -155,12 +158,25 @@ describe("a conta cai no tenant de quem cria", () => {
 
   it("dono do tenant B cria em B, no MESMO teste em que A também tem dono", async () => {
     await dono(TA);
+    // I.2: só o tenant que faz o papel da agência atende a rota; B assume o
+    // papel aqui para provar que a conta cai no tenant de QUEM cria.
+    vi.stubEnv("DEFAULT_TENANT_ID", TB);
     await dono(TB);
 
     const { email, res } = await criar({});
 
     expect(res.status).toBe(201);
     expect((await vinculosPorEmail(email))![0].tenantId).toBe(TB);
+  });
+
+  it("I.2: dono de tenant que NÃO é a agência recebe 403 e nada é criado", async () => {
+    await dono(TA);
+    await dono(TB); // agência = TA (installAgencyTenant): TB é "outro tenant"
+
+    const { email, res } = await criar({});
+
+    expect(res.status).toBe(403);
+    expect(await vinculosPorEmail(email)).toBeNull();
   });
 });
 
@@ -391,6 +407,7 @@ describe("compatibilidade com o legado", () => {
     // existir. Onde existe, o dono dele cria contas nele como qualquer outro.
     const existe = await prisma.tenant.findUnique({ where: { id: PADRAO } });
     if (!existe) return;
+    vi.stubEnv("DEFAULT_TENANT_ID", PADRAO); // I.2: o padrão é a agência
     const u = await usuario({
       membership: { tenantId: PADRAO, role: "owner" },
     });

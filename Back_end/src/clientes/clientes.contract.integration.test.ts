@@ -31,6 +31,7 @@ import { prisma } from "@backend/lib/prisma";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "../app.module";
 import { configurarHttp } from "../http-config";
+import { grantAgencyMembership } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-clientes-somente-local";
 const SPACE = "solar";
@@ -80,6 +81,7 @@ async function pessoa(role: "admin" | "colaborador" = "colaborador") {
       spaces: [SPACE],
     },
   });
+  await grantAgencyMembership(user.id);
   criados.users.push(user.id);
   const valor = await encode({
     token: { id: user.id },

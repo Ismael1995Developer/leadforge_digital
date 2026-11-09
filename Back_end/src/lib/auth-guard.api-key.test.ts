@@ -9,6 +9,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@backend/lib/auth/request-principal", () => ({
   getRequestPrincipal: vi.fn(),
 }));
+// Bug-021 (I.2): o classificador lê o banco; aqui a identidade é da agência.
+vi.mock("@backend/lib/tenant/actor-tenancy", () => ({
+  resolveActorTenancy: vi.fn(async () => ({
+    kind: "agency",
+    tenantId: "leadforge",
+    basis: "agency_membership",
+  })),
+}));
 vi.mock("@backend/lib/prisma", () => ({
   prisma: { user: { findUnique: vi.fn() } },
 }));

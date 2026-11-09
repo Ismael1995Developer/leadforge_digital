@@ -2,12 +2,12 @@
 
 | Campo        | Valor                                                                                                    |
 | ------------ | -------------------------------------------------------------------------------------------------------- |
-| Status       | Planejada                                                                                                |
-| Área         | Back_end (+ Front_End na 017.6) / database só a partir da 017.2, se D33 for aprovada                      |
-| Branch       | `feat/feature-017-saas-operacional-ciclo-6` (uma por etapa quando preciso)                               |
+| Status       | Em execução (017.0, 017.1 e Bug-021 I.1 mergeadas e em produção, inertes; I.2 em diante planejadas — seção 14) |
+| Área         | Back_end + Front_End (017.6) / database: uma migration na 017.2 (D33 aprovada)                            |
+| Branch       | uma por etapa: `fix/bug-021-i2-…`, `feat/feature-017-2-…` etc.                                            |
 | Criado em    | 2026-11-07                                                                                               |
-| Responsável  | proprietário (pedido) / Opus (auditoria e plano) / Sonnet (execução da 017.1)                            |
-| Relacionados | Feature-011 a 016, Bug-021, `docs/planning/saas-ecosystem/10`, `11`, `13`, `14`; decisões D2, D6, D18, D19, D21, D25–D32 |
+| Responsável  | proprietário (pedido) / Opus (auditoria, plano e revisão) / Sonnet (execução por etapa)                  |
+| Relacionados | Feature-011 a 016, Bug-021, `docs/planning/saas-ecosystem/10`, `11`, `13`, `14`; decisões D2, D6, D18, D19, D21, D25–D42 |
 
 ## 1. Objetivo
 
@@ -37,7 +37,10 @@ o billing, sem tocar a agência e sem apagar dado.
 
 ## 3. Fluxo atual
 
-### 3.1 Estado verificado (2026-11-07)
+### 3.1 Estado verificado
+
+O estado atualizado (2026-11-09, com produção) está na seção 14.1. Registro de
+2026-11-07:
 
 - PRs #519, #520, #521 e #522 estão mergeados. O CI da `main` passou nos
   quatro (`gh run list --branch main`). Os planos 013–016 ainda dizem "sem
@@ -238,19 +241,14 @@ o billing, sem tocar a agência e sem apagar dado.
 
 ## 9. Etapas de entrega
 
-A ordem pedida (6.1–6.6) foi ajustada. O isolamento e o plano de dados vêm
-antes da cota.
+017.0 e 017.1 estão entregues (ver "Andamento"). O roteiro das etapas
+restantes foi refeito na auditoria de 2026-11-09 e está **só** na seção 14.7.
+Resumo da ordem:
 
-| Etapa | Objetivo | Depende de | Arquivos prováveis | Esforço | Risco | Critério de aceite |
-| ----- | -------- | ---------- | ------------------ | ------- | ----- | ------------------ |
-| 017.0 (Bug-021) | Conta de cadastro sem vínculo recebe 403 no `AuthGuard` global do Nest e em `getActiveSpaceId`/`getAllowedSpaceIds` | nada | `platform/auth.guard.ts`, `lib/spaces/server.ts`, `lib/saas-signup/isolation.ts`, `saas-signup/isolation.contract.integration.test.ts` | 1–2 dias | quebrar cadastro/Hub (são rotas Next, não passam pelo guard Nest) | 403 em acessos, clientes, projetos, dashboard, automacoes, cartoes; 200 em cadastro, 2FA, Hub e assinaturas; agência e conta legada inalteradas |
-| 017.1 | Motor puro + `withQuota` + sombra, sem rota ligada | 017.0 | `lib/saas-entitlements/*` | 3–4 dias | divergir do resolvedor | matriz 6.1 inteira em unitário; duas transações concorrentes no teto, uma passa |
-| 017.2 | **Pré-requisito: guard "vínculo com o tenant da agência" (Bug-021, 6.2).** D33 + vínculo organização→tenant na provisão; módulos do Free (CRM, clientes, projetos, tarefas, analytics) trocam `TENANT_ID` fixo pelo contexto | D33 | migration aditiva, `saas-catalog/repository.ts`, `lib/clientes`, `lib/dashboard/kpis.ts`, `lib/projetos`, `lib/tarefas/papeis.ts`, `listTeam`, `userHasSpaceAccess` | 2–3 semanas | regressão da agência ao trocar o tenant fixo | A×B por rota do Free sem vazamento; suítes da agência iguais |
-| 017.3 | CRM e usuários: `openDeals` em `createDeal`, `users` em `createUser`, decorator de módulo; sombra e depois bloqueio | 017.1, 017.2, D35, D36 | `crm/repository.ts`, `usuarios/repository.ts`, controllers do CRM, `api-errors.ts` | 1 semana | 403 indevido | 11º negócio aberto no Free → 409; corrida no teto → só um passa; agência sem consulta de direito |
-| 017.4 | Projetos, arquivos e IA: `storageMb` em `saveUpload` (com `tenantId`); IA negada a tenant SaaS por wrapper único em `ai/policy.ts`, incluindo `crm/:id/sugestao` | 017.3 | `uploads/storage.ts`, `ai/policy.ts`, chamadores de IA | 1 semana | escritor de arquivo fora do `saveUpload` | upload acima de 100 MB no Free → 409; IA → 403 para SaaS; agência inalterada |
-| 017.5 | WhatsApp e automações negados por padrão a tenant SaaS | 017.1 | guard do WhatsApp, `automacoes/repository.ts` | 2–3 dias | desconectar sessão existente | conectar e disparar → 403 para SaaS; nenhuma sessão desconectada; agência inalterada |
-| 017.6 | UX do cliente | 017.3 | painel do cliente | 1 semana | estado sem tratamento | visto no navegador em 360 e 1280 px, claro e escuro |
-| 017.7 | Auditoria e portão: varredura rota × direito, A×B, regressão da agência, `make check` | todas | testes de contrato | 2–3 dias | — | nenhuma rota alcançável por tenant SaaS sem marcação; CI verde |
+I.0 (dono) → I.2 → I.3 → 017.2 → 017.3 → 017.4 → 017.5 → 017.6 → 017.7.
+
+A 017.5 pode correr em paralelo à 017.4. O shell e a tela de plano da 017.6
+podem começar depois da 017.2.
 
 ## 10. Validação
 
@@ -408,28 +406,10 @@ Não há registro de custo nem captura de `response.usage`.
 - **Operacional:** confirmar na VPS que `SAAS_PUBLIC_SIGNUP` está ausente e
   que não há `SaasSignupDraft` (script read-only para o dono).
 
-### 11.4 Prompt para o Sonnet (somente a 017.1, depois da 017.0)
+### 11.4 Prompts para o Sonnet
 
-> Execute a Feature-017, etapa 017.1, do plano
-> `docs/features/Feature-017-saas-operacional-ciclo-6.md`. Leia antes
-> `CLAUDE.md`, `.agents/skills/leadforge-engineering/SKILL.md`,
-> `Back_end/src/lib/saas-catalog/{types,resolve,repository,scope}.ts`,
-> `saas-signup/internal-offer.ts` e `saas-billing/locks.ts`.
-> Crie `Back_end/src/lib/saas-entitlements/` (`types`, `authorize`, `quota`,
-> `scope`, `shadow`), em TypeScript puro, com:
-> - `authorize` por módulo e operação;
-> - `checkQuota` **por métrica** (a métrica 0 de outro módulo não bloqueia);
-> - `resolveSaasTenantScope`, que hoje devolve sempre `agency`;
-> - `withQuota(tx, tenantId, metric, fn)` com `pg_advisory_xact_lock` e
->   contagem na mesma transação;
-> - log de sombra sem dado pessoal.
->
-> Não ligue a nenhuma rota, não crie migration e não altere `resolve.ts`, o
-> trial, o billing nem módulos da agência. Escreva unitários cobrindo a matriz
-> da seção 6.1 e um teste de integração no `leadforge_test` em que duas
-> transações concorrentes no teto deixam só uma passar. Rode só os testes
-> focados, tsc e lint. Sem commit e sem push. Atualize o "Andamento" deste
-> plano.
+O prompt da 017.1 foi executado (PR #524). Os prompts das etapas restantes
+estão na seção 14.9.
 
 ## 13. Motor de direitos e cotas (017.1, modo sombra)
 
@@ -474,10 +454,793 @@ Não há registro de custo nem captura de `response.usage`.
   não as expõe em `ResolvedModule`. Contato no Free fica liberado pelo módulo.
 - D33 a D36 foram **aprovadas em 2026-11-09** (ver `11-decisoes-pendentes.md`). O motor segue o aprovado; edição e exclusão acima do teto, e a exclusão de agente de IA e Master da conta de `users`, seguem a recomendação original, que o texto aprovado não contradiz.
 
+## 14. Plano mestre de conclusão do Ciclo 6 (auditoria de 2026-11-09)
+
+Base: `main` em `e4d244dc`, testes rodados nesta auditoria e produção sondada
+de fora. **Comprovado** = visto no código, num teste executado ou numa resposta
+HTTP. **Hipótese** = deduzido, e marcado como tal.
+
+### 14.1 Diagnóstico do estado real
+
+| Entrega | Implementada | Testada | Ligada a rota | Em produção | Disponível ao cliente |
+| ------- | ------------ | ------- | ------------- | ----------- | --------------------- |
+| Catálogo, consulta admin e resolvedor de direitos (011, 012, 015.6) | sim | sim | só na visão do Master | sim | não |
+| Cadastro Free e verificação de e-mail (013, SEC-012) | sim | sim | sim, atrás de `SAAS_PUBLIC_SIGNUP` | sim | **não**: `/cadastro` responde 404 |
+| Client Hub (014) | sim | sim | sim | sim | só por convite |
+| Assinaturas (015) | sim | sim | rotas existem | sim | não: billing `off` em produção, sem tela e sem provedor real |
+| Landing do Flow (016) | sim | sim | — | sim | sim (sem preço) |
+| 017.0: conta sem vínculo recusada (Bug-021) | sim | sim | sim | sim | — |
+| Bug-021 I.1: classificador `resolveActorTenancy` | sim | sim | **não** (teste estrutural impede) | sim, inerte | — |
+| 017.1: motor de decisão (`saas-entitlements`) | sim | sim | **não** (teste estrutural impede) | sim, inerte | — |
+| I.2, I.3 e 017.2 a 017.7 | não | — | — | — | — |
+
+**Produção** (de fora, em 2026-11-09):
+
+- O CD `main.yml` (run `42633341763`, `workflow_dispatch`, 14:18 UTC) terminou
+  com sucesso no `headSha` `e4d244dc`. No Docker Hub, `:latest` = `:e4d244dc…`
+  nas duas imagens.
+- Rotas que não existiam em `a5d8a51b` respondem: `/leadforge-flow` 200,
+  `/hub` 307, `/api/hub/projetos` 401, `/api/saas/assinaturas` 401.
+- O `website` roda `migrate deploy` no boot e falha fechado. App no ar indica
+  que as 16 migrations passaram (evidência indireta).
+- `/cadastro` 404 é coerente com a flag desligada. O valor real não foi lido.
+- **Não verificado** (exige a VPS): `SAAS_PUBLIC_SIGNUP`, `SAAS_BILLING_MODE`,
+  linhas em `SaasSignupDraft`, `SaasOrganization` e `Tenant`. Tudo isso entra
+  no script da I.0.
+
+**Testes rodados nesta auditoria:**
+
+- 124 unitários: motor, classificador e resolvedor.
+- 31 de integração no `leadforge_test`: classificador e tenant próprio.
+- O `it.fails` "rotas de tenant fixo recusam a conta com tenant próprio"
+  **continua falhando como esperado**. O bloqueador da 017.2 segue aberto.
+
+**Repositório:**
+
+- `main` em `e4d244dc`, árvore limpa, nenhum PR aberto.
+- A branch local `fix/bug-021-classificador-tenancy` já foi mergeada (#525).
+- Os seis stashes não foram tocados.
+- O índice `docs/features/README.md` está defasado para 011 e 012: diz "sem
+  commit", mas o código está na `main` (#518).
+
+### 14.2 O que falta para concluir
+
+1. **I.2:** ligar o classificador com negação por padrão. **I.3:** criar o
+   mecanismo de opt-in por rota. Sem os dois, nenhuma organização pode ganhar
+   tenant.
+2. **017.2:** tenant operacional por organização. Inclui:
+   - a migration;
+   - a provisão;
+   - o classificador reconhecendo o vínculo;
+   - o espaço.
+3. **017.3:** adaptar e abrir CRM, contatos, funis e equipe. **017.4:**
+   adaptar e abrir tarefas e arquivos. Os dois com cota em transação.
+4. Fechar o vazamento por efeito colateral (achado 10) antes de abrir o CRM.
+5. Provar que WhatsApp, automações e IA são negados a tenant SaaS (017.4 e
+   017.5).
+6. **017.6:** shell e telas do cliente, com um endpoint de plano e consumo
+   que não dependa do billing.
+7. **017.7:** fechamento. Inclui:
+   - varredura rota × tenancy e cron × tenant;
+   - `enforce` em homologação;
+   - `make check`;
+   - validação no navegador.
+
+### 14.3 Achados novos desta auditoria (comprovados no código)
+
+| #   | Gravidade    | Onde                                                                           | Achado | Etapa |
+| --- | ------------ | ------------------------------------------------------------------------------ | ------ | ----- |
+| 10  | S1 (latente) | `crm/repository.ts:248` → `automacoes/repository.ts:267`; `tracking/crmPurchase.ts:73` | `createDeal`, ganho e perda chamam `triggerAutomationsByType(space, …)`, que filtra `tenantId: "leadforge"` fixo e espaço. Um negócio de tenant SaaS no espaço `marketing` dispararia os webhooks n8n **da agência** com o título e o cliente do negócio. O ganho também chama `sendMetaPurchaseForWonDeal` (Meta da agência) | 017.3, antes do opt-in do CRM |
+| 11  | S1 (latente) | `usuarios/validation.ts:45`, `usuarios/repository.ts` (`createUser`)            | O dono de qualquer tenant cria usuário com `role: "admin"` global. `requireAdmin` (23 arquivos) não é escopado por tenant, e `allowedSpacesFor` dá todos os espaços a admin | I.2 neutraliza (tenant não-agência é negado fora do opt-in). 017.3 proíbe `admin` em tenant SaaS |
+| 12  | P1           | `Front_End/src/middleware.ts`, `auth.ts:244`                                    | O desvio de `/dashboard` usa a marca `saasSignup`, gravada no JWT no login. A conta que ganha tenant perde a marca e entra no shell da agência. Os dados continuam negados pelo backend depois da I.2 | I.2: o layout do painel decide no servidor |
+| 13  | P1           | `saas-billing/self-service.ts:298`                                             | `getStatus` exige billing ligado (`assertEnabled`), e em produção ele é sempre `off`. "Meu plano" não pode usar essa rota | 017.6: endpoint próprio, só leitura |
+| 14  | P2           | `Tenant.prospectScrapeEnabled` (schema)                                        | O campo nasce `true`. Um tenant SaaS criado com o padrão ganharia scraping | 017.2: a provisão grava `false` (`aiEnabled` já nasce `false`) |
+| 15  | P2           | organização ↔ usuário (`organizationIdForUser`)                               | O vínculo existe só pela chave da provisão, ou seja, só para o titular. Um membro não tem como achar a organização | 017.2: organização pelo tenant |
+| 16  | info         | `lib/usuarios`                                                                 | Não existe convite de membro do painel, só `ClientHubInvite`. Pela D35, "convites pendentes reservam vagas" hoje vale 0 | D39 |
+
+Os itens 1 a 9 da seção 11.1 continuam válidos. O item 7 já está registrado
+como SEC-007.
+
+### 14.4 Matriz de módulos, APIs e interfaces
+
+| Módulo | Existe hoje | Escopo atual | Ação mínima no ciclo | Etapa | Tela SaaS |
+| ------ | ----------- | ------------ | -------------------- | ----- | --------- |
+| CRM: negócios e funis | Nest `crm`, `crm-pipelines` | T+E | opt-in por handler; `openDeals` em `withQuota`; efeitos colaterais só para a agência; `:id/sugestao` fica fechado | 017.3 | `/flow/crm` |
+| Contatos | Nest `crm-contatos` | T+E | opt-in; exige só o módulo | 017.3 | `/flow/contatos` |
+| Clientes (empresas) | `clientes` | E/fixo | **fora do ciclo** (D40) | — | — |
+| Equipe e usuários | Next `painel/usuarios` | tenant comprovado | opt-in; `users` pela D35; papel `colaborador` forçado; corrigir `listTeam` e `userHasSpaceAccess` (11.1 itens 2 e 3) | 017.3 | `/flow/equipe` |
+| Tarefas | Nest `tarefas` | T+E, mais 8 `task.create` diretos | opt-in do CRUD; `projectName` como agrupamento de projeto | 017.4 | `/flow/tarefas` |
+| Planejamentos e projeto solar | `planejamentos` (`requireAdmin`), `projetos` (E/fixo) | — | **nunca** para SaaS | — | — |
+| Arquivos | `arquivos` + `saveUpload` | E/fixo; disco sem tenant | adaptar a T+E (`SpaceFile` já tem `tenantId` e índice); prefixo de disco por tenant; `storageMb` | 017.4 | `/flow/arquivos` |
+| IA | `ai/*`, `crm/:id/sugestao` | política parcial | negar a tenant SaaS num wrapper único | 017.4 | aviso de complemento |
+| WhatsApp | Nest `whatsapp-*`, gateway | slug global | só provar a negação | 017.5 | "Disponível no Plus" |
+| Automações | Next `automacoes`, n8n | E/fixo | provar a negação; callback confere tenant | 017.5 | "Disponível no Plus" |
+| Relatórios e dashboard | `relatorios` (T+E), `dashboard` (E/fixo) | — | **planejado**: não abrir | — | cartão "Em breve" |
+| Plano e consumo | `loadEffectiveRights`, motor da 017.1 | — | `GET /api/flow/conta`, só leitura | 017.6 | `/flow`, `/flow/plano` |
+| Perfil e segurança | `painel/conta/2fa/*`, `SegurancaCard` | conta | reutilizar | 017.6 | `/flow/configuracoes` |
+
+Legenda: `T+E` = `tenantId` e `space` do contexto; `E/fixo` = só espaço, com
+tenant `leadforge` fixo.
+
+**Telas (017.6):**
+
+- Todas usam `PanelPage`, `Card`, `Badge`, `Button`, `Skeleton`, `ProgressBar`
+  e `DataTable`.
+- Toda API passa por `requireTenantAuth`. A fonte dos dados é sempre o banco
+  do tenant da sessão.
+- Os componentes do CRM (`CRMBoard`, `DealForm`, `DealDetail`) importam
+  propostas, precificação, WhatsApp e onboarding da agência. Eles são
+  reaproveitados por **propriedade que desliga as ações da agência**, e não
+  por cópia. Se o corte não couber, parar e escalar.
+
+| Rota | Conteúdo | API | Permissão | Aceite |
+| ---- | -------- | --- | --------- | ------ |
+| `/flow` | nome da organização, pacote, 3 cartões de consumo reais (negócios abertos, usuários, armazenamento), atalhos | `GET /api/flow/conta` | membro | números iguais às contagens do banco; sem métrica inventada |
+| `/flow/crm` | funil e negócios | rotas do CRM com opt-in | membro; criar exige `crm.deal.create` | 11º negócio no Free mostra o aviso de limite (409); exportação continua disponível |
+| `/flow/contatos` | lista e cadastro | `crm-contatos` | membro | — |
+| `/flow/tarefas` | quadro de tarefas | `tarefas` com opt-in | membro | — |
+| `/flow/equipe` | membros e assentos usados/limite | `painel/usuarios` com opt-in | ver: membro; criar e remover: dono | no Free o botão "Adicionar" mostra o limite (titular = 1/1) |
+| `/flow/arquivos` | arquivos e uso de armazenamento | `arquivos` com opt-in | membro | upload acima do teto recusado com mensagem |
+| `/flow/plano` | pacote, fim da promoção, módulos (ativo, só leitura, indisponível, planejado), limites e uso; histórico de assinatura só com billing ligado | `GET /api/flow/conta` | membro (dono vê histórico) | **nenhum preço** (D6); billing `off` mostra "assinatura ainda não disponível" |
+| `/flow/configuracoes` | perfil, 2FA, sessões | `painel/conta/2fa/*` | a própria conta | — |
+
+Estados obrigatórios em todas as telas:
+
+- carregando (`Skeleton`), vazio, erro e acesso negado (403);
+- sem direito (módulo indisponível, sem preço) e só leitura (aviso fixo,
+  criação desabilitada);
+- teclado e foco visível; 360 e 1280 px; claro e escuro.
+
+### 14.5 Bloqueadores e decisões pendentes
+
+**Bloqueadores:**
+
+- **B1. I.0, com o dono.** A consulta somente leitura da seção 14.7 roda na VPS
+  antes da I.2.
+- **B2.** I.2 e I.3 mergeadas antes de qualquer `TenantMembership` de
+  organização SaaS. Um teste da 017.2 garante isso.
+- **B3.** O achado 10 é corrigido antes do opt-in do CRM.
+- **B4.** O modo `enforce` só liga depois da aprovação de segurança e
+  regressão (D36).
+
+**Decisões novas** (registradas em
+`docs/planning/saas-ecosystem/11-decisoes-pendentes.md`):
+
+| # | Decisão | Recomendação | Alternativa |
+| - | ------- | ------------ | ----------- |
+| D37 | Espaço do tenant SaaS | **Chave fixa `marketing` dentro do tenant próprio.** Fica numa constante explícita (`SAAS_SPACE`), nunca por omissão. O espaço é só partição; o isolamento vem do `tenantId` | Espaço novo `flow`. Exige `SpaceConfig` completo e exclusão em seletor, financeiro consolidado e Tickets |
+| D38 | Conta sem vínculo e sem rascunho | Manter `allowLegacyByCreationDate = false`. Se a I.0 achar contas reais, criar o vínculo por migration de dados aprovada, não por data | Ligar a exceção por data |
+| D39 | Convite de membro | Neste ciclo, sem convite: o dono cria a conta pela tela de equipe (`createUser`), com convites = 0 na conta de assentos. O convite com token fica para o próximo ciclo | Tabela de convite agora: +1 migration, +3 dias |
+| D40 | Escopo mínimo do Free no ciclo | CRM (negócios, contatos, funis), tarefas, equipe e arquivos. Clientes (empresas) e relatórios ficam "planejado" | Seguir a lista da D33, com clientes e analytics: +1,5 semana |
+| D41 | `features` por módulo (`task`/`stage`/`delivery`, `summary`/`funnel`/`cohort`) | Não aplicar neste ciclo nem anunciar na tela. O motor não as vê (seção 13) | Definir o mapeamento recurso → rota |
+| D42 | Escritas acima do teto ainda não confirmadas por texto | Confirmar o que o motor já faz: editar em `operate` acima do teto pode; exclusão lógica em `read_export` pode; reabrir negócio consome `openDeals`; ganho ou perda libera vaga; no downgrade ninguém é desativado e só o novo membro é recusado | — |
+
+**Status (2026-11-09):** D37, D39, D40, D41 e D42 **aprovadas** conforme a
+recomendação da tabela. D38 segue **pendente** do resultado da I.0.
+
+### 14.6 Arquitetura mínima para finalizar
+
+```
+requisição → autenticação (sessão ou chave, como hoje)
+  → resolveActorTenancy (I.1, memorizado por requisição)
+      agency → caminho atual, sem consultar direito
+      tenant → só passa em rota marcada: @TenantScoped() (Nest) ou
+               requireTenantAuth() (Next); a marca grava tenantOptIn no
+               contexto; getCurrentTenantId → tenant próprio;
+               getActiveSpaceId → SAAS_SPACE só com tenantOptIn, senão 403
+      denied → 403, exceto rotas da própria conta (requireAccountAuth:
+               cadastro, 2FA, Hub, assinaturas, trust-device)
+  → handler → serviço central
+      cresce consumo e é tenant SaaS → withQuota(tx): advisory lock por
+      organização+métrica → loadEffectiveRights(tx) → contagem →
+      authorizeOperation → grava  [SAAS_ENTITLEMENTS_MODE = shadow | enforce]
+  → efeito colateral da agência (n8n, Meta, e-mail comercial) só se agency
+```
+
+**Peças:**
+
+| Peça | Onde | Novo ou reuso |
+| ---- | ---- | ------------- |
+| Ligação do classificador | `platform/auth.guard.ts`, `lib/auth-guard.ts`, `lib/tenant/context.ts`, `lib/spaces/server.ts` | reuso de `resolveActorTenancy`; substitui `assertNotSignupAccount` nesses pontos |
+| `requireAccountAuth` (só identidade) e `requireTenantAuth` (opt-in) | `lib/auth-guard.ts` | novos, junto dos guards existentes. `requireAuth` passa a negar `tenant` sem opt-in e `denied`; `requireAgencyAuth` vira sinônimo |
+| `@TenantScoped()` | `platform/auth.guard.ts` | novo, mesmo padrão de `@Public()` |
+| Organização ↔ tenant | `SaasOrganization.tenantId` + `ensureOrganizationTenant(tx, …)` em `saas-signup/provision.ts`; `organizationForTenant` | migration nova; o resto estende o existente |
+| `withQuota` e modo | `lib/saas-entitlements/with-quota.ts`, `mode.ts` | novos, na pasta do motor |
+| Erros de plano | `api-errors.ts`: `PlanLimitError` (409 `PLAN_LIMIT`) e `PlanAccessError` (403 `PLAN_MODULE` / `PLAN_READ_ONLY`) | extensão. A resposta segue `handleApiError` |
+| Shell do cliente | `Front_End/src/app/(flow)/flow/*`, com layout que exige `tenant` no servidor | novo grupo de rotas; componentes reutilizados |
+| Endpoint de plano | `GET /api/flow/conta` (Next) | novo, só leitura. Sem preço, sem id interno |
+
+**Banco:** uma única migration, aditiva, com `down.sql`:
+`SaasOrganization.tenantId String? @unique`, FK para `Tenant` com
+`onDelete: Restrict`.
+
+Justificativa:
+
+- Um tenant por organização (D33). O `@unique` impede dois.
+- `NULL` mantém válidas as organizações existentes, que recebem o tenant de
+  forma preguiçosa e idempotente.
+- `Restrict` impede apagar um tenant que tem organização.
+
+**Não precisam de migration:**
+
+- o tipo de tenant, derivado do vínculo;
+- o contador, porque estoque é contado ao vivo e fluxo vale 0;
+- os arquivos, porque `SpaceFile.tenantId` já existe.
+
+Só a D39, na alternativa, acrescentaria uma tabela.
+
+### 14.7 Roadmap detalhado
+
+**I.0. Consulta da produção (dono, 30 min).** Só leitura. Devolve contagens,
+sem dado pessoal. Espelha `classifyActorTenancy` com
+`allowLegacyByCreationDate = false`. Revisada em 2026-11-09: master exige
+`role = 'admin'`, agente de IA e chaves de API têm seção própria, e há a
+âncora do tenant da agência. Validada no `leadforge_test` com os dados reais
+do banco e com uma fixture sintética de todas as classes, revertida por
+`ROLLBACK`.
+
+```sql
+-- docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' leadforge_postgres psql -U leadforge -d leadforge
+BEGIN READ ONLY;
+
+-- 1) Pessoas (sessão). resultado_i2 = o que a I.2 faria.
+WITH m AS (
+  SELECT u.id, u.active, u.kind::text AS kind, u.role::text AS role,
+         u."isMasterAdmin" AS master,
+         u."createdAt" < TIMESTAMPTZ '2026-07-29 21:00:00+00' AS pre_migration,
+         EXISTS (SELECT 1 FROM "SaasSignupDraft" d WHERE d."userId" = u.id) AS draft,
+         COUNT(tm.id) FILTER (WHERE tm.active AND t.active) AS ativos,
+         COUNT(tm.id) FILTER (WHERE tm.active AND t.active AND t.id = 'leadforge') AS ativos_agencia,
+         COUNT(tm.id) AS total
+  FROM "User" u
+  LEFT JOIN "TenantMembership" tm ON tm."userId" = u.id
+  LEFT JOIN "Tenant" t ON t.id = tm."tenantId"
+  GROUP BY u.id
+), c AS (
+  SELECT kind, role,
+    CASE
+      WHEN NOT active                                   THEN '9 inativo (ignorado)'
+      WHEN kind <> 'HUMAN'                              THEN 'A agente de IA (so por chave)'
+      WHEN master AND role = 'admin'                    THEN '0 master'
+      WHEN total > 20                                   THEN '3 vinculos demais'
+      WHEN ativos >= 2                                  THEN '3 dois ou mais vinculos ativos'
+      WHEN ativos = 1 AND ativos_agencia = 1 AND draft  THEN '6 rascunho + vinculo agencia'
+      WHEN ativos = 1 AND ativos_agencia = 1            THEN '1 agencia (ok)'
+      WHEN ativos = 1                                   THEN '2 outro tenant'
+      WHEN total > 0                                    THEN '4 so vinculo inativo'
+      WHEN draft                                        THEN '5 rascunho sem vinculo'
+      WHEN pre_migration                                THEN '7 sem vinculo, anterior a 2026-07-29'
+      ELSE                                                   '8 sem vinculo, posterior'
+    END AS classe
+  FROM m
+)
+SELECT classe,
+       CASE WHEN classe IN ('0 master','1 agencia (ok)') THEN 'agency'
+            WHEN classe = '2 outro tenant' THEN 'tenant (403 nas rotas atuais)'
+            WHEN classe LIKE '9%' OR classe LIKE 'A%' THEN '-'
+            ELSE 'denied' END AS resultado_i2,
+       kind AS tipo, role AS papel, COUNT(*) AS usuarios
+FROM c GROUP BY 1, 2, 3, 4 ORDER BY 1, 3, 4;
+
+-- 2) Chaves de API ativas (agente de IA): só passam se o vínculo vivo bater com o tenant da chave.
+SELECT CASE
+         WHEN NOT u.active OR u.kind::text <> 'AI'                       THEN 'denied (usuario inativo ou nao e IA)'
+         WHEN NOT EXISTS (SELECT 1 FROM "TenantMembership" tm JOIN "Tenant" t ON t.id = tm."tenantId"
+                           WHERE tm."userId" = k."userId" AND tm."tenantId" = k."tenantId"
+                             AND tm.active AND t.active)                 THEN 'denied (sem vinculo vivo no tenant da chave)'
+         WHEN k."tenantId" = 'leadforge'                                 THEN 'agency'
+         ELSE 'tenant (403 nas rotas atuais)'
+       END AS resultado_i2, COUNT(*) AS chaves
+FROM "UserApiKey" k JOIN "User" u ON u.id = k."userId"
+WHERE k."revokedAt" IS NULL AND (k."expiresAt" IS NULL OR k."expiresAt" > now())
+GROUP BY 1 ORDER BY 1;
+
+-- 3) Totais e a âncora do tenant da agência (agencia_ok deve ser 1).
+SELECT (SELECT COUNT(*) FROM "Tenant") AS tenants,
+       (SELECT COUNT(*) FROM "Tenant" WHERE active) AS tenants_ativos,
+       (SELECT COUNT(*) FROM "Tenant" WHERE id = 'leadforge' AND active) AS agencia_ok,
+       (SELECT COUNT(*) FROM "SaasOrganization") AS organizacoes,
+       (SELECT COUNT(*) FROM "SaasSignupDraft") AS rascunhos,
+       (SELECT COUNT(*) FROM "TenantMembership" WHERE active) AS vinculos_ativos,
+       (SELECT COUNT(*) FROM "_prisma_migrations" WHERE finished_at IS NULL) AS migrations_pendentes;
+
+-- 4) Usuários ativos com 2+ vínculos ativos, por combinação.
+SELECT COUNT(*) FILTER (WHERE ag > 0) AS com_agencia_e_outro,
+       COUNT(*) FILTER (WHERE ag = 0) AS so_outros
+FROM (SELECT tm."userId", COUNT(*) AS n,
+             COUNT(*) FILTER (WHERE t.id = 'leadforge') AS ag
+      FROM "TenantMembership" tm JOIN "Tenant" t ON t.id = tm."tenantId"
+      JOIN "User" u ON u.id = tm."userId"
+      WHERE tm.active AND t.active AND u.active
+      GROUP BY tm."userId" HAVING COUNT(*) >= 2) x;
+ROLLBACK;
+```
+
+**Configuração (também só leitura).** As duas flags e o tenant padrão não são
+segredo; mesmo assim o comando imprime só o estado, não o ambiente inteiro:
+
+```sh
+for c in frontcode leadforge_api; do
+  for v in SAAS_PUBLIC_SIGNUP SAAS_BILLING_MODE DEFAULT_TENANT_ID; do
+    docker exec "$c" printenv "$v" >/tmp/v 2>/dev/null && echo "$c $v=$(cat /tmp/v)" || echo "$c $v=<ausente>"
+  done
+done; rm -f /tmp/v
+```
+
+Leitura: cadastro só abre com `SAAS_PUBLIC_SIGNUP` igual a `1` ou `true`
+(`saas-signup/access.ts`). `SAAS_BILLING_MODE` é sempre `off` com
+`NODE_ENV=production`, qualquer que seja o valor (`saas-billing/mode.ts`).
+`DEFAULT_TENANT_ID` ausente vale `leadforge`; em branco derruba o
+classificador em `denied` (`config_error`); qualquer valor diferente de
+`leadforge` invalida a consulta acima e exige trocar o literal dela.
+
+**Como ler o resultado:**
+
+- Viram `denied` na I.2: classes 3, 4, 5, 6, 7 e 8 (a 5 são as contas do
+  cadastro ainda sem tenant; o esperado). A 2 vira 403 nas rotas atuais até a
+  I.3 e a 017.2.
+- Agente de IA por sessão é `denied`; por chave segue a seção 2.
+- Zero nas classes 3, 4, 6, 7 e 8, e `agencia_ok` = 1: a I.2 segue. Qualquer
+  valor acima de zero: o dono decide a D38 antes.
+
+---
+
+#### Pré-017.2 — I.2: ligar o classificador com negação por padrão
+
+1. **Objetivo.** Apenas `agency` alcança as rotas atuais. `tenant` e `denied`
+   recebem 403, exceto nas rotas da própria conta.
+2. **Depende de.** I.0 e D38.
+3. **Arquivos.**
+   - `platform/auth.guard.ts`, `lib/auth-guard.ts`, `lib/tenant/context.ts`
+     e `lib/spaces/server.ts`;
+   - `Front_End/src/app/(panel)/layout.tsx`;
+   - as rotas Next da própria conta (`auth/cadastro/*`, `hub/*`,
+     `saas/assinaturas/*`, `painel/conta/2fa/*`, `trust-device`);
+   - os testes de isolamento.
+4. **Alterações.**
+   - O `AuthGuard` troca `assertNotSignupAccount` por `resolveActorTenancy`.
+   - `requireAuth` nega o que não é `agency`.
+   - Nasce `requireAccountAuth`, só identidade, para as rotas da própria
+     conta. `requireSessionAuth` passa a usá-la.
+   - Com `denied`, `getCurrentTenantId` e `getActiveSpaceId` lançam 403. A
+     queda para o tenant padrão sai.
+   - O layout do painel redireciona quem não é `agency` (`/cadastro/painel`
+     por ora).
+   - Agente de IA por chave segue a regra do classificador.
+   - O Telegram pessoal (`painel/conta/telegram`) fica `agency`: ele liga
+     notificações da agência.
+5. **Testes.**
+   - O `it.fails` da 017.0 vira `it`.
+   - A varredura Nest e Next roda com três atores: sem vínculo, tenant
+     próprio e Hub.
+   - Agência: admin, colaborador, Master e chave de agente.
+   - Sessão expirada, revogada e adulterada → 401.
+   - Usuário inativado no meio da sessão → 403 na chamada seguinte.
+   - Suítes existentes que criam usuário sem vínculo ganham vínculo; nenhuma
+     é pulada.
+6. **Aceite.**
+   - Varredura: 0 rota de agência atende `tenant` ou `denied`.
+   - Cadastro, 2FA, Hub e assinaturas continuam respondendo.
+   - Suítes da agência iguais.
+   - `make check` verde.
+7. **Riscos e rollback.**
+   - Risco: trancar um usuário real da agência. A I.0 mitiga.
+   - Rollback: reverter o commit. Não há migration.
+8. **Esforço.** 4 dias.
+
+#### Pré-017.2 — I.3: opt-in explícito e trava estrutural
+
+1. **Objetivo.** Ter o mecanismo de liberação por rota, ainda sem nenhuma
+   rota liberada.
+2. **Depende de.** I.2.
+3. **Arquivos.** `platform/auth.guard.ts`, `lib/auth-guard.ts`,
+   `lib/auth/request-context` e um teste estrutural novo.
+4. **Alterações.**
+   - `@TenantScoped()` e `requireTenantAuth()` gravam `tenantOptIn` no
+     contexto.
+   - `getActiveSpaceId` devolve `SAAS_SPACE` (D37) só com `tenantOptIn`.
+   - Um teste estrutural percorre os imports de cada rota marcada e falha se
+     alcançar um arquivo com `TENANT_ID = "leadforge"`, `getDefaultTenantId`,
+     `triggerAutomationsByType` ou `ai/*`. Mesmo padrão de
+     `shadow-mode.test.ts`.
+   - Uma lista versionada (snapshot) das rotas marcadas faz cada liberação
+     aparecer na revisão.
+5. **Testes.**
+   - Uma rota de teste marcada atende `tenant` e não atende `denied`.
+   - Rota não marcada → 403.
+   - Para a agência, a marca é indiferente.
+6. **Aceite.**
+   - Snapshot vazio na `main`.
+   - Trava estrutural verde.
+7. **Riscos e rollback.**
+   - Risco: um falso positivo da trava em import indireto. A trava aceita uma
+     lista de exceção comentada.
+   - Rollback: reverter.
+8. **Esforço.** 2 dias.
+
+#### 017.2 — Tenant operacional (D33)
+
+1. **Objetivo.** Cada organização ganha um `Tenant` próprio e o titular vira
+   `owner` dele, na mesma transação da provisão.
+2. **Depende de.** I.2, I.3 e D37.
+3. **Arquivos.**
+   - `database/schema.prisma` e a migration nova;
+   - `saas-signup/provision.ts`;
+   - `saas-catalog/scope.ts` ou `client-hub/access.ts`
+     (`organizationForTenant`);
+   - `lib/tenant/actor-tenancy.ts`, que reconhece o vínculo.
+4. **Alterações.**
+   - A migration da seção 14.6.
+   - `ensureOrganizationTenant(tx, org, titular)`, chamada dentro de
+     `concludeInTransaction`, que já trava o `User` com `FOR UPDATE`. Ela cria
+     o `Tenant` com:
+     - slug `org-<cuid>`, nunca derivado do nome;
+     - `aiEnabled` e `prospectScrapeEnabled` `false`;
+     - `TenantMembership` com papel `owner`.
+   - Se a organização já tem tenant, a função reaproveita. Um `P2002` faz
+     reler.
+   - Uma organização já provisionada recebe o tenant quando o titular repete
+     o `POST /concluir`, que já é idempotente. Sem backfill em lote.
+   - O classificador devolve `tenant` só quando o tenant é de uma
+     organização. Sem isso: `denied` com o motivo `tenant_not_linked`.
+5. **Testes.**
+   - Provisão repetida, inclusive dupla em `Promise.all`, gera um tenant e
+     um vínculo.
+   - Uma falha no meio desfaz tudo.
+   - A×B: cada titular só vê o próprio tenant.
+   - O Hub continua funcionando com o vínculo novo.
+   - Contagem de `Invoice`, `Payment` e `Tenant` da agência antes e depois.
+   - A migration é aplicada em banco descartável e no `leadforge_test`.
+6. **Aceite.**
+   - Toda rota de agência devolve 403 ao titular provisionado (herdado da
+     I.2).
+   - Nenhum registro existente alterado.
+7. **Riscos e rollback.**
+   - Risco: um tenant órfão se a transação não envolver tudo. Por isso é uma
+     transação só.
+   - Rollback: `down.sql`, sem perda de dado da agência.
+8. **Esforço.** 4 dias.
+
+#### 017.3 — CRM e usuários
+
+1. **Objetivo.** Organização SaaS opera negócios, contatos, funis e equipe no
+   próprio tenant, com `openDeals` e `users` aplicados.
+2. **Depende de.** 017.2, D35, D39, D42 e B3.
+3. **Arquivos.**
+   - `crm/*.controller.ts`, `lib/crm/repository.ts`,
+     `lib/crm/pipelines/repository.ts` e `lib/automacoes/repository.ts`
+     (`triggerAutomationsByType` recebe `tenantId`);
+   - `lib/tracking/crmPurchase.ts`;
+   - `lib/usuarios/{repository,validation}.ts`, as rotas
+     `painel/usuarios` e `usuarios/repository.ts` (`listTeam`);
+   - `tarefas/repository.ts:844`;
+   - `lib/saas-entitlements/{with-quota,mode}.ts` e `api-errors.ts`.
+4. **Alterações.**
+   - `@TenantScoped()` nos handlers de leitura e escrita de negócio, contato
+     e funil. `sugestao` e as ações de proposta e aquisição ficam de fora.
+   - `createDeal` e reabrir: caminho SaaS com contagem e `deal.create` dentro
+     de `withQuota`, e os efeitos colaterais depois do commit. O caminho da
+     agência fica idêntico.
+   - n8n, Meta e e-mail comercial só disparam para `agency`.
+   - Ids de catálogo e cliente da agência são recusados no corpo de um
+     negócio SaaS.
+   - Usuários com `requireTenantAuth`. Em tenant SaaS:
+     - `role` é sempre `colaborador`;
+     - `kind = AI` e chave de API são recusados;
+     - os espaços são `[SAAS_SPACE]`;
+     - `users` é contado por `countSeats` (D35).
+   - `listTeam` e `userHasSpaceAccess` filtram por membership.
+   - `SAAS_ENTITLEMENTS_MODE` com `shadow` como padrão.
+5. **Testes.**
+   - O 11º negócio aberto no Free: em `shadow` grava e registra; em
+     `enforce` devolve 409 `PLAN_LIMIT`.
+   - Corrida no teto com `Promise.all` e `connection_limit=3`: só um passa.
+   - Exportação e leitura acima do teto continuam.
+   - `read_export` recusa criar e editar e aceita excluir.
+   - IDOR A×B por id em `GET`, `PATCH` e `DELETE`.
+   - Negócio SaaS não chama `triggerAutomationsByType` da agência (espião).
+   - A agência nunca chama `loadEffectiveRights` (espião).
+   - SaaS cria usuário `admin` → 400. Segundo usuário no Free → 409.
+6. **Aceite.**
+   - Tudo acima verde.
+   - Snapshot do opt-in revisado.
+   - Suítes do CRM e de usuários da agência iguais.
+7. **Riscos e rollback.**
+   - Risco: um efeito colateral esquecido. A trava estrutural da I.3 pega.
+   - Rollback: tirar a marca do opt-in. A rota volta a 403.
+8. **Esforço.** 8 dias.
+
+#### 017.4 — Tarefas, arquivos e IA
+
+1. **Objetivo.**
+   - Tarefas e arquivos no tenant próprio, com `storageMb`.
+   - IA negada a tenant SaaS.
+2. **Depende de.** 017.3 e D41.
+3. **Arquivos.**
+   - `tarefas/*.controller.ts` e `lib/tarefas/repository.ts`;
+   - `lib/arquivos/repository.ts` (`TENANT_ID` fixo → contexto),
+     `lib/uploads/storage.ts` (subpasta `tenants/<id>/`) e a rota de
+     download;
+   - `lib/ai/policy.ts`.
+4. **Alterações.**
+   - Opt-in do CRUD de tarefas. Recorrência, follow-up e template herdam o
+     `tenantId` da tarefa de origem; se algum não herdar, corrigir.
+   - Upload SaaS em `withQuota` (`SUM(size)` com `deletedAt: null`).
+   - O download confere tenant e espaço.
+   - `assertAiAllowed(tenantId)`: agência segue a política atual; tenant
+     SaaS → 403 (D16, `aiCents` = 0).
+5. **Testes.**
+   - Upload acima de 100 MB acumulados no Free → 409.
+   - O arquivo de A não baixa por B (IDOR).
+   - Nenhum arquivo fora da pasta do tenant.
+   - IA → 403 para SaaS e inalterada para a agência.
+   - Tarefa recorrente de A nasce em A.
+6. **Aceite.** Verde, com a agência inalterada (arquivos, tarefas, IA).
+7. **Riscos e rollback.**
+   - Risco: um escritor de arquivo fora do `saveUpload`. Fica fora do opt-in.
+   - Rollback: tirar o opt-in.
+8. **Esforço.** 5 dias.
+
+#### 017.5 — WhatsApp e automações
+
+1. **Objetivo.** Provar e travar que tenant SaaS não conecta, não envia e não
+   dispara.
+2. **Depende de.** I.3. Pode correr em paralelo à 017.4.
+3. **Arquivos.**
+   - `whatsapp/*.controller.ts` (só testes);
+   - `Front_End/src/app/api/automacoes/callback` (tenant da automação);
+   - `lib/automacoes/repository.ts`.
+4. **Alterações.**
+   - Nenhum opt-in.
+   - O callback confere se a automação existe no tenant esperado (11.1,
+     item 6).
+   - Nenhuma sessão é desconectada.
+   - SEC-007 segue fora do ciclo.
+5. **Testes.**
+   - Varredura de todas as rotas de WhatsApp e automação com sessão SaaS e
+     chave de API de tenant SaaS → 403.
+   - Os callers de `triggerAutomationsByType` × tenant.
+   - Callback com `automationId` de outro tenant → recusado.
+6. **Aceite.** Verde. O gateway e as sessões da agência ficam intocados.
+7. **Riscos e rollback.**
+   - Risco: baixo; só testes e o callback.
+   - Rollback: reverter.
+8. **Esforço.** 2 dias.
+
+#### 017.6 — Interfaces do cliente SaaS
+
+1. **Objetivo.** As telas da seção 14.4, integradas aos dados reais.
+2. **Depende de.**
+   - 017.2, para o shell e `/flow/plano`;
+   - 017.3, para CRM e equipe;
+   - 017.4, para tarefas e arquivos.
+3. **Arquivos.**
+   - `Front_End/src/app/(flow)/flow/*` e `Front_End/src/app/api/flow/conta`;
+   - uma propriedade de variante em `CRMBoard`, `DealForm` e `TarefasBoard`;
+   - `components/panel/shared/PlanNotice` (aviso de limite, só leitura e
+     indisponível), que nasce na segunda tela que precisar dele;
+   - o layout do painel e `/cadastro/painel`, que passam a redirecionar o
+     `tenant` para `/flow`.
+4. **Alterações.**
+   - `GET /api/flow/conta` devolve, por módulo, `access`, `limits` e o uso
+     medido no servidor, mais o fim da promoção.
+   - Sem preço, sem id interno e sem dado de outro membro além do nome.
+5. **Testes.**
+   - Componentes, com estados vazio, erro, 403, só leitura e limite.
+   - Contrato do endpoint A×B.
+   - Navegador em 360 e 1280 px, claro e escuro, só teclado.
+   - Roteiro de homologação autenticada (`homologacao-autenticada-roteiro`).
+6. **Aceite.**
+   - Cada tela visto funcionando no navegador, com print.
+   - Nenhum número fictício.
+   - Lighthouse de acessibilidade ≥ 90 nas telas novas.
+7. **Riscos e rollback.**
+   - Risco: o corte dos componentes do CRM vazar uma ação da agência. Teste
+     de renderização da variante.
+   - Rollback: a rota do shell volta a redirecionar para `/cadastro/painel`.
+8. **Esforço.** 10 dias.
+
+#### 017.7 — Auditoria final e portão
+
+1. **Objetivo.** Encerrar o ciclo com evidência.
+2. **Depende de.** Todas as etapas anteriores e D36.
+3. **Arquivos.** Testes de contrato e o relatório neste plano.
+4. **Alterações.**
+   - Varredura automática de todas as rotas Nest e Next × {agência, SaaS A,
+     SaaS B, sem vínculo, Hub}.
+   - Matriz cron × tenant: os jobs de tenant fixo ignoram o SaaS; os que
+     varrem todos os tenants escrevem no tenant de origem.
+   - `enforce` em homologação.
+   - Revisão de segurança (`padrao-de-seguranca.md`).
+   - `make check`.
+5. **Testes.** A matriz da seção 14.8 inteira, mais a suíte completa do
+   `make check`.
+6. **Aceite.**
+   - 0 rota alcançável sem marca.
+   - A×B sem vazamento.
+   - Sombra sem falso positivo no tenant de teste.
+   - `make check` verde e CI da `main` verde.
+   - Telas vistas no navegador.
+7. **Riscos e rollback.** Se a sombra mostrar falso positivo, `enforce` não
+   liga.
+8. **Esforço.** 4 dias.
+
+### 14.8 Matriz de testes e validação final
+
+| Dimensão | Casos | Etapa |
+| -------- | ----- | ----- |
+| Atores | agência (admin, colaborador, Master, chave de agente) × SaaS A × SaaS B × sem vínculo × Hub, em toda rota | I.2, 017.7 |
+| Pacotes | Free, promoção vigente e vencida, Plus, Premium, complemento, pacote encerrado (D2), `emergency`, `block_create` | 017.1 (feito), 017.3 |
+| Sessão | expirada, revogada, adulterada, usuário inativado, papel trocado no banco, chave revogada | I.2 |
+| IDOR | `GET`/`PATCH`/`DELETE` por id de A com sessão de B, em negócio, contato, funil, tarefa, arquivo e usuário | 017.3, 017.4 |
+| Cota e concorrência | teto exato, teto + 1, `Promise.all` com `connection_limit=3`, replay da mesma operação | 017.3, 017.4 |
+| Ciclo de vida | upgrade (vale no próximo período, D32), downgrade com excesso (nada apagado), fim da promoção, suspensão | 017.3 |
+| Assíncrono | crons da seção 14.7 (017.7), callback de automação, `wa-sync` e `flow-message` (negados a SaaS) | 017.5, 017.7 |
+| Arquivos | pasta por tenant, download cruzado, soma do armazenamento | 017.4 |
+| Interface | estados, 360 e 1280 px, claro e escuro, teclado, leitor de tela nos avisos | 017.6 |
+| Regressão da agência | suítes inteiras de CRM, usuários, tarefas, planejamentos, WhatsApp, automações e faturamento; contagens de `Invoice`/`Payment`/`Tenant`; trial de 7 dias | todas |
+| Desempenho | uma consulta de tenancy por requisição (memorizada); direito carregado só para tenant SaaS | I.2, 017.3 |
+
+**Encerramento do ciclo:**
+
+- `make check` verde e CI verde;
+- interfaces vistas no navegador;
+- varredura com 0 exceção;
+- D36 aprovada por escrito;
+- nenhum signup público nem pagamento real ligado.
+
+### 14.9 Prompts para o Sonnet
+
+Base comum de todos os prompts (cole antes de cada um):
+
+> Leia `CLAUDE.md`, `.agents/skills/leadforge-engineering/SKILL.md`,
+> `cybersecurity/padrao-de-seguranca.md` e a seção 14 de
+> `docs/features/Feature-017-saas-operacional-ciclo-6.md`.
+> Proibido:
+> - ligar `SAAS_PUBLIC_SIGNUP` ou pagamento real;
+> - tocar faturamento, trial, gateway WhatsApp, Hub, Master, ERP Jurídico,
+>   LegisPro ou website;
+> - migration fora da etapa que a prevê;
+> - commit, push ou PR.
+>
+> Integração só com `.env.prospect.test.local` carregado. Rode testes
+> focados, tsc e lint. Se a mudança exigir refatorar autenticação além do
+> descrito, pare e escale ao Opus. Ao terminar, atualize o "Andamento".
+
+- **I.2.** Execute a etapa I.2 da seção 14.7: ligue `resolveActorTenancy` no
+  `AuthGuard`, em `requireAuth`, `getCurrentTenantId`, `getActiveSpaceId`,
+  `getAllowedSpaceIds` e no layout do painel. Só `agency` passa. Crie
+  `requireAccountAuth` para as rotas da própria conta listadas. Troque o
+  `it.fails` por `it`, estenda a varredura para três atores e ajuste as suítes
+  que criam usuário sem vínculo. Antes, confirme que o resultado da I.0 e a
+  D38 estão registrados no plano; se não estiverem, pare.
+- **I.3.** Execute a etapa I.3: crie `@TenantScoped()` e `requireTenantAuth()`,
+  que gravam `tenantOptIn` no contexto, e `SAAS_SPACE` (D37). Crie a trava
+  estrutural de imports e o snapshot das rotas marcadas. Não marque nenhuma
+  rota real.
+- **017.2.** Execute a 017.2: crie a migration
+  `SaasOrganization.tenantId @unique` (com `down.sql`), aplicada só em banco
+  descartável e no `leadforge_test`. Crie `ensureOrganizationTenant` dentro
+  de `concludeInTransaction` (slug `org-<cuid>`, IA e scraping desligados,
+  membership `owner`) e faça o classificador exigir o vínculo
+  (`tenant_not_linked`). Testes de idempotência em `Promise.all`, rollback
+  parcial e A×B.
+- **017.3.** Execute a 017.3: corrija primeiro o achado 10
+  (`triggerAutomationsByType` com `tenantId`; Meta e e-mail comercial só para
+  a agência). Depois:
+  - crie `with-quota.ts`, `mode.ts` e os erros de plano;
+  - marque com `@TenantScoped()` as rotas de negócio, contato e funil
+    listadas;
+  - ponha o caminho SaaS de `createDeal` e reabrir em `withQuota`;
+  - adapte usuários para tenant SaaS (papel `colaborador`, sem IA, `users`
+    pela D35) e corrija `listTeam` e `userHasSpaceAccess`.
+
+  O caminho da agência fica byte a byte igual. Testes da seção 14.7.
+- **017.4.** Execute a 017.4: opt-in de tarefas (confira se os
+  `task.create` diretos herdam o `tenantId`); `arquivos` com o tenant do
+  contexto, pasta por tenant, download conferido e `storageMb` em
+  `withQuota`; `assertAiAllowed` negando tenant SaaS. Testes de IDOR e cota.
+- **017.5.** Execute a 017.5: varredura de negação de WhatsApp e automações
+  para sessão e chave de tenant SaaS, e o callback de automação conferindo o
+  tenant. Sem opt-in e sem tocar sessão do gateway.
+- **017.6.** Execute a 017.6: shell `app/(flow)/flow` com layout que exige
+  `tenant` no servidor, `GET /api/flow/conta` (sem preço) e as telas da seção
+  14.4. Reuse `PanelPage`, `Card`, `Badge`, `Button`, `ProgressBar`,
+  `Skeleton` e uma variante dos componentes do CRM e de tarefas, sem copiar.
+  Valide no navegador em 360 e 1280 px, claro e escuro, só com teclado, e
+  anexe os prints.
+- **017.7.** Execute a 017.7: varredura automática rota × ator, matriz cron ×
+  tenant, `enforce` em homologação e revisão de segurança. Rode `make check`
+  (com `NODE_OPTIONS=--max-old-space-size=6144`). Registre a evidência neste
+  plano. Não faça deploy.
+
+### 14.10 Ordem recomendada e estimativa
+
+| Ordem | Etapa | Dias úteis | Bloqueia |
+| ----- | ----- | ---------- | -------- |
+| 0 | I.0 (dono) e D37–D42 | 0,5 | I.2 |
+| 1 | I.2 | 4 | tudo |
+| 2 | I.3 | 2 | 017.2 |
+| 3 | 017.2 | 4 | 017.3, shell da 017.6 |
+| 4 | 017.3 | 8 | 017.4, telas de CRM e equipe |
+| 5 | 017.4 ∥ 017.5 | 5 (+2 em paralelo) | telas de tarefas e arquivos |
+| 6 | 017.6 | 10 (shell e plano podem começar depois da 017.2) | 017.7 |
+| 7 | 017.7 | 4 | encerramento |
+
+**Total:**
+
+- cerca de 37 dias úteis de execução sequencial, ou 7,5 semanas;
+- com 20% de margem para revisão e correção, de **9 a 10 semanas**.
+
+**Corte possível:** se a D40 for aceita sem arquivos, saem cerca de 3 dias.
+
+O caminho crítico é I.2 → 017.2 → 017.3. Nada no plano exige grande
+refatoração. Se a I.2 mostrar que `requireAuth` não pode mudar de contrato
+sem quebrar mais de 44 rotas, a alternativa é manter `requireAuth` e trocar
+as rotas uma a uma. Isso deve ser escalado antes.
+
+### 14.11 Parecer I.0 (2026-11-09)
+
+**Parecer: BLOQUEADO para iniciar a I.2**, por falta do dado de produção, não
+por defeito do plano.
+
+**Fatos comprovados:**
+
+- Não há acesso autorizado à VPS nesta sessão. Nenhuma contagem real de
+  produção existe; nada foi inferido.
+- A consulta da seção 14.7 foi revisada contra o classificador real e contra
+  o schema. Correção feita: master agora exige `role = 'admin'`, como em
+  `isMaster`; agente de IA e chaves de API têm seção própria; entrou a âncora
+  `agencia_ok`.
+- Validação no `leadforge_test` (somente leitura, depois com fixture revertida
+  por `ROLLBACK`): os dados reais do banco de teste deram 1 master, 4 contas da
+  agência e 2 com rascunho + vínculo da agência; a fixture cobriu as classes 0
+  a 9 e A e as duas formas de chave de API, todas no resultado esperado.
+- Produção está em `e4d244dc`, com o cadastro fechado (404 em `/cadastro`) e o
+  billing sempre `off` por código. Esse último é fato de código; o valor da flag
+  do cadastro na VPS não foi lido.
+
+**Matriz de impacto (o que a I.2 faz com cada classe):**
+
+| Classe | Resultado | Risco | Ação antes da I.2 |
+| ------ | --------- | ----- | ----------------- |
+| 0 master; 1 agência | `agency` | Nenhum | — |
+| 2 outro tenant | 403 nas rotas atuais | Nenhum hoje: só existe com tenant SaaS, e a 017.2 não rodou | Conferir que a contagem é 0 |
+| 3 dois ou mais vínculos | `denied` | Bloqueia pessoa legítima (ex.: consultor em dois tenants) | Dono lista e escolhe o vínculo; nada é corrigido automaticamente |
+| 4 só vínculo inativo | `denied` | Bloqueio correto (revogado) | Conferir que é intencional |
+| 5 rascunho sem vínculo | `denied` | Esperado: conta do cadastro ainda sem tenant | — |
+| 6 rascunho + vínculo da agência | `denied` | Ambígua: pode ser colaborador da agência que se cadastrou | Dono decide caso a caso |
+| 7 e 8 sem vínculo | `denied` | Possível bloqueio indevido de conta antiga; a data sozinha não prova agência | D38 |
+| A agente de IA | `denied` por sessão; chave só com vínculo vivo no tenant da chave | Chave sem vínculo vivo para de funcionar | Seção 2 da consulta |
+| Master, Client Hub | Master segue; Hub usa `requireAccountAuth` (rotas próprias da conta) | Nenhum previsto | Testes da I.2 |
+
+**Recomendação para a D38:** manter `allowLegacyByCreationDate = false`. Se a
+consulta achar contas nas classes 3, 6, 7 ou 8, o dono confirma cada uma e
+elas ganham o vínculo por **migration de dados aprovada**, nunca por data nem
+por correção automática. Alternativa descartada: ligar a exceção por data, que
+trata a ausência de vínculo como prova de agência.
+
+**Pré-requisitos da I.2 (todos obrigatórios):**
+
+1. O dono roda a consulta e a configuração da seção 14.7 e devolve só as
+   contagens.
+2. Classes 3, 4, 6, 7 e 8 em zero, ou D38 decidida para cada conta.
+3. `agencia_ok` = 1 e `DEFAULT_TENANT_ID` ausente ou `leadforge` nos dois
+   containers.
+4. Chaves de API ativas: nenhuma `denied` inesperada.
+5. Backup `pg_dump` recente antes de qualquer migration de dados.
+
+Com as cinco satisfeitas o parecer passa a **APTO**.
+
 ## 12. Andamento
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
+| 2026-11-09 | I.2 — código pronto na árvore | Classificador ligado: `requireAuth` e `AuthGuard` só deixam `agency` passar; `requireAccountAuth`/`requireSessionAuth` só identidade; `getCurrentTenantId`, `getActiveSpaceId` e `getAllowedSpaceIds` negam; layout do painel decide pelo classificador (`panel-access.ts`); Telegram pessoal exige agência. Unitários 235 e integração 174 verdes; typecheck limpo | — | Branch `fix/bug-021-i2-ligar-classificador`. **Falta:** `make check` completo e a consulta I.0 de produção (dono) antes de merge/deploy |
+| 2026-11-09 | I.2 — não iniciada | Pedido de execução recebido; regra de parada aplicada: a I.0 não tem contagens de produção (memberships e contas que seriam bloqueadas) | — | Nenhum guard, teste ou código alterado. Bloqueador: o dono roda a consulta da 14.7 na VPS e devolve as contagens; depois, D38 se houver conta nas classes de risco |
+| 2026-11-09 | I.0 (auditoria preparada) | Consulta da 14.7 revisada (master, chaves de API, âncora da agência), validada no `leadforge_test`; parecer 14.11 | — | Só documentação. **BLOQUEADO** para a I.2 até o dono devolver as contagens da VPS. Sem acesso à VPS; D37, D39–D42 aprovadas, D38 pendente. Ollama não usado |
+| 2026-11-09 | Plano mestre (auditoria) | Seção 14: diagnóstico com produção, achados 10–16, matriz, D37–D42, roteiro I.0→017.7, testes, prompts | — | Só documentação. Produção em `e4d244dc` (CD de 14:18 UTC): 017.0, 017.1 e I.1 publicadas e inertes. 155 testes rodados (124 unitários, 31 de integração); o `it.fails` do bloqueador segue falhando. Ollama não usado |
+| 2026-11-09 | Fusões | 017.0 (#523), 017.1 (#524) e I.1 (#525) mergeadas na `main` | #523, #524, #525 | As linhas abaixo que dizem "sem commit" ficaram superadas |
 | 2026-11-09 | Bug-021 I.1 | `lib/tenant/actor-tenancy.ts`: classificador `agency`/`tenant`/`denied`, sem ligação; 58 testes | — | Pré-requisito da 017.2. Branch `fix/bug-021-classificador-tenancy`, sem commit. Próxima: I.2 (ligação), após a consulta I.0 do dono |
 | 2026-11-09 | Decisões | D33, D34, D35 e D36 aprovadas pelo proprietário | — | Registradas em `11-decisoes-pendentes.md` |
 | 2026-11-09 | 017.1 | `lib/saas-entitlements/` (`types`, `quota`, `authorize`, `operations`, `shadow`): decisão pura `allow`/`deny`/`read_only` por operação e métrica, em modo sombra; 78 testes | — | Sem rota ligada, sem banco, sem migration. **Não** inclui `withQuota` com lock (é I/O); fica para a 017.3. Branch `feat/feature-017-1-motor-direitos`, sem commit. Ver seção 13 |

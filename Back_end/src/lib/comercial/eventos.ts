@@ -31,6 +31,9 @@ export type CommercialEventType =
   | "checkout.invoice_created"
   | "checkout.abandoned"
   | "checkout.failed"
+  // CRM "SaaS Gestão" (Feature-018.2): o sincronizador organização→negócio falhou.
+  // Nunca derruba a provisão nem a cobrança; fica na trilha para reprocesso.
+  | "saas.crm_sync_failed"
   | "acquisition.entitlement_granted"
   | "deal.assignee_changed"
   | "deal.temperature_changed"

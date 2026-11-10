@@ -9,6 +9,27 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+// 018.2: espiões das automações da agência e falha injetável do sincronizador.
+vi.mock("@backend/lib/automacoes/repository", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@backend/lib/automacoes/repository")
+  >()),
+  triggerAutomationsByType: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@backend/lib/tracking/crmPurchase", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@backend/lib/tracking/crmPurchase")
+  >()),
+  sendMetaPurchaseForWonDeal: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@backend/lib/saas-crm/pipeline", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@backend/lib/saas-crm/pipeline")>();
+  return {
+    ...actual,
+    ensureSaasGestaoPipeline: vi.fn(actual.ensureSaasGestaoPipeline),
+  };
+});
 
 import { auth } from "@/auth";
 import { Prisma } from "@prisma/client";
@@ -42,6 +63,23 @@ import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import { POST } from "../../../../Front_End/src/app/api/auth/cadastro/concluir/route";
 import { internalFlowOfferSnapshot } from "./internal-offer";
 import { provisionIdempotencyKey } from "./key";
+import {
+  AGENCY_CRM_SPACE,
+  AGENCY_CRM_TENANT_ID,
+} from "@backend/lib/saas-crm/agency";
+import { ensureSaasGestaoPipeline } from "@backend/lib/saas-crm/pipeline";
+import {
+  syncAllOrganizationDeals,
+  syncOrganizationDealSafe,
+} from "@backend/lib/saas-crm/sync";
+import { notifyDealAutomation } from "@backend/lib/crm/repository";
+import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
+import { triggerAutomationsByType } from "@backend/lib/automacoes/repository";
+import { sendMetaPurchaseForWonDeal } from "@backend/lib/tracking/crmPurchase";
+import {
+  DEAL_IDLE_AUTOMATION_TYPE,
+  DEAL_WON_AUTOMATION_TYPE,
+} from "@backend/lib/automacoes/types";
 import {
   ensureOrganizationTenant,
   ORGANIZATION_OWNER_ROLE,
@@ -111,6 +149,10 @@ async function purge() {
   );
   await prisma.$transaction(async (tx) => {
     await enableLedgerCleanup(tx);
+    // 018.2: o negócio do CRM "SaaS Gestão" referencia a organização (FK Restrict).
+    await tx.deal.deleteMany({
+      where: { saasOrganizationId: { in: organizationIds } },
+    });
     await tx.saasOfferRelease.deleteMany({ where: { productId } });
     await tx.saasProvision.deleteMany({ where: { productId } });
     await tx.saasGrantEvent.deleteMany({ where: { productId } });
@@ -950,7 +992,11 @@ describe("tenant operacional da organização (017.2)", () => {
     try {
       const visibleTo = (tenantId: string) =>
         prisma.deal.count({
-          where: { tenantId, space: "marketing", title: { startsWith: RUN } },
+          where: {
+            tenantId,
+            space: "marketing",
+            title: `${RUN} negocio de A`,
+          },
         });
       expect(await visibleTo(orgA.tenantId!)).toBe(1);
       expect(await visibleTo(orgB.tenantId!)).toBe(0);
@@ -995,6 +1041,223 @@ describe("tenant operacional da organização (017.2)", () => {
     } finally {
       delete process.env.SAAS_PUBLIC_SIGNUP;
       vi.mocked(auth).mockReset();
+    }
+  });
+});
+
+// ── 018.2 — CRM "SaaS Gestão" ──────────────────────────────────────────────
+
+const AGENCY = { tenantId: AGENCY_CRM_TENANT_ID, space: AGENCY_CRM_SPACE };
+
+function dealsOf(organizationId: string) {
+  return prisma.deal.findMany({
+    where: { ...AGENCY, saasOrganizationId: organizationId },
+    include: { pipelineStage: true, pipeline: true },
+  });
+}
+
+describe("CRM SaaS Gestão — negócio por organização (018.2)", () => {
+  it("a provisão cria um único negócio em Free ativo, ligado à organização, sem automação nem cobrança", async () => {
+    await ensureReleased();
+    vi.mocked(triggerAutomationsByType).mockClear();
+    vi.mocked(sendMetaPurchaseForWonDeal).mockClear();
+    const invoices = await prisma.invoice.count();
+    const payments = await prisma.payment.count();
+
+    const { user } = await signup();
+    const org = await organizationOf(user.id);
+    const deals = await dealsOf(org.id);
+
+    expect(deals).toHaveLength(1);
+    const deal = deals[0]!;
+    expect(deal.pipeline?.name).toBe("SaaS Gestão");
+    expect(deal.pipelineStage?.slug).toBe("saas_free_ativo");
+    expect(deal.stage).toBe("CONTACTED");
+    expect(deal.source).toBe("saas-signup");
+    expect(deal.title).toBe(`${org.name} — SaaS`);
+    expect(deal.deletedAt).toBeNull();
+    // Nada da agência é acionado e nenhum dinheiro é criado.
+    expect(triggerAutomationsByType).not.toHaveBeenCalled();
+    expect(sendMetaPurchaseForWonDeal).not.toHaveBeenCalled();
+    expect(await prisma.invoice.count()).toBe(invoices);
+    expect(await prisma.payment.count()).toBe(payments);
+  });
+
+  it("repetir a provisão e sincronizar em paralelo não duplica negócio nem pipeline", async () => {
+    await ensureReleased();
+    const { user } = await signup();
+    const org = await organizationOf(user.id);
+
+    await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date(),
+    });
+    // 3 (não 5): o pool do CI tem 3 conexões.
+    await Promise.all([1, 2, 3].map(() => syncOrganizationDealSafe(org.id)));
+
+    expect(await dealsOf(org.id)).toHaveLength(1);
+    expect(
+      await prisma.pipeline.count({
+        where: { ...AGENCY, name: "SaaS Gestão" },
+      }),
+    ).toBe(1);
+  });
+
+  it("a etapa segue os fatos: Plus, depois Cancelada, e sem mudança não gera evento", async () => {
+    await ensureReleased();
+    const { user } = await signup();
+    const org = await organizationOf(user.id);
+    const bound = await prisma.saasOrganizationProduct.findFirstOrThrow({
+      where: { organizationId: org.id, productId },
+    });
+    const base = {
+      organizationId: org.id,
+      productId,
+      offerVersionId: bound.offerVersionId,
+      packageCode: "plus" as const,
+      periodEndsAt: null,
+      simulated: true,
+    };
+    const eventos = (dealId: string) =>
+      prisma.commercialFlowEvent.count({ where: { dealId } });
+
+    await prisma.saasPackageAssignment.create({
+      data: {
+        ...base,
+        standing: "active",
+        createdAt: new Date(Date.now() + 1_000),
+      },
+    });
+    const plus = await syncOrganizationDealSafe(org.id);
+    expect(plus).toMatchObject({
+      kind: "synced",
+      stage: "saas_plus",
+      changed: true,
+    });
+    let [deal] = await dealsOf(org.id);
+    expect(deal!.stage).toBe("WON");
+    expect(deal!.wonAt).not.toBeNull();
+    const aposPlus = await eventos(deal!.id);
+
+    // Sem mudança nos fatos: nada novo na trilha.
+    expect(await syncOrganizationDealSafe(org.id)).toMatchObject({
+      changed: false,
+    });
+    expect(await eventos(deal!.id)).toBe(aposPlus);
+
+    await prisma.saasPackageAssignment.create({
+      data: {
+        ...base,
+        standing: "ended",
+        createdAt: new Date(Date.now() + 2_000),
+      },
+    });
+    await syncOrganizationDealSafe(org.id);
+    [deal] = await dealsOf(org.id);
+    expect(deal!.pipelineStage?.slug).toBe("saas_cancelada");
+    expect(deal!.stage).toBe("LOST");
+    expect(deal!.lostAt).not.toBeNull();
+    expect(await eventos(deal!.id)).toBeGreaterThan(aposPlus);
+    // A organização continua existindo: o CRM nunca apaga nada dela.
+    expect(await prisma.saasOrganization.count({ where: { id: org.id } })).toBe(
+      1,
+    );
+  });
+
+  it("falha do sincronizador não derruba a provisão: fica na trilha e o backfill repara", async () => {
+    await ensureReleased();
+    vi.mocked(ensureSaasGestaoPipeline).mockRejectedValueOnce(
+      new Error("falha simulada"),
+    );
+    const user = await pessoa({ twoFactor: true });
+
+    const result = await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date(),
+    });
+    expect(result.kind).toBe("provisioned");
+    const org = await organizationOf(user.id);
+    expect(org.tenantId).not.toBeNull();
+    expect(await dealsOf(org.id)).toHaveLength(0);
+    expect(
+      await prisma.commercialFlowEvent.count({
+        where: {
+          ...AGENCY,
+          type: "saas.crm_sync_failed",
+          metadata: { path: ["organizationId"], equals: org.id },
+        },
+      }),
+    ).toBe(1);
+
+    const backfill = await syncAllOrganizationDeals({
+      organizationIds: [org.id],
+    });
+    expect(backfill).toMatchObject({ total: 1, created: 1, failed: 0 });
+    expect(await dealsOf(org.id)).toHaveLength(1);
+  });
+
+  it("organização inexistente é ignorada, sem negócio e sem erro", async () => {
+    expect(await syncOrganizationDealSafe("nao-existe")).toEqual({
+      kind: "skipped",
+      reason: "organization_not_found",
+    });
+  });
+});
+
+describe("CRM SaaS Gestão — nunca aciona a agência (018.2)", () => {
+  it("ganho de negócio SaaS não dispara n8n nem Meta; o de um negócio comum dispara", async () => {
+    await ensureReleased();
+    const { user } = await signup();
+    const org = await organizationOf(user.id);
+    const [saas] = await dealsOf(org.id);
+    const comum = await prisma.deal.create({
+      data: { ...AGENCY, title: `${RUN} comum` },
+    });
+    vi.mocked(triggerAutomationsByType).mockClear();
+    vi.mocked(sendMetaPurchaseForWonDeal).mockClear();
+    try {
+      await notifyDealAutomation("marketing", DEAL_WON_AUTOMATION_TYPE, {
+        id: saas!.id,
+        title: saas!.title,
+      });
+      expect(triggerAutomationsByType).not.toHaveBeenCalled();
+      expect(sendMetaPurchaseForWonDeal).not.toHaveBeenCalled();
+
+      // Controle: o mesmo caminho para um negócio comum continua acionando.
+      await notifyDealAutomation("marketing", DEAL_WON_AUTOMATION_TYPE, {
+        id: comum.id,
+        title: comum.title,
+      });
+      expect(triggerAutomationsByType).toHaveBeenCalledTimes(1);
+      expect(sendMetaPurchaseForWonDeal).toHaveBeenCalledWith(comum.id);
+    } finally {
+      await prisma.deal.delete({ where: { id: comum.id } });
+    }
+  });
+
+  it("a varredura de negócios parados ignora o negócio SaaS e continua avisando o comum", async () => {
+    await ensureReleased();
+    const { user } = await signup();
+    const org = await organizationOf(user.id);
+    const [saas] = await dealsOf(org.id);
+    const comum = await prisma.deal.create({
+      data: { ...AGENCY, title: `${RUN} parado`, stage: "NEW_LEAD" },
+    });
+    // Os dois parados há 40 dias, em lead novo (o critério mais curto do Radar).
+    await prisma.$executeRaw`UPDATE "Deal" SET "stage" = 'NEW_LEAD', "updatedAt" = now() - interval '40 days' WHERE "id" IN (${saas!.id}, ${comum.id})`;
+    vi.mocked(triggerAutomationsByType).mockClear();
+    try {
+      await runDealIdleSweep();
+      const ids = vi
+        .mocked(triggerAutomationsByType)
+        .mock.calls.filter(([, type]) => type === DEAL_IDLE_AUTOMATION_TYPE)
+        .map(([, , payload]) => (payload as { dealId: string }).dealId);
+      expect(ids).toContain(comum.id);
+      expect(ids).not.toContain(saas!.id);
+    } finally {
+      await prisma.deal.delete({ where: { id: comum.id } });
     }
   });
 });

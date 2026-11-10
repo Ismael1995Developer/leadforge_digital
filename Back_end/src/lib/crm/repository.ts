@@ -245,7 +245,7 @@ function wonLostAtPatch(
  * regras comerciais). Reaproveita `triggerAutomationsByType`, que já nunca
  * lança e já registra o AutomationRun — aqui só decide o payload.
  */
-async function notifyDealAutomation(
+export async function notifyDealAutomation(
   space: SpaceId,
   type:
     | typeof DEAL_CREATED_AUTOMATION_TYPE
@@ -253,6 +253,14 @@ async function notifyDealAutomation(
     | typeof DEAL_LOST_AUTOMATION_TYPE,
   deal: { id: string; title: string; clientName?: string | null },
 ): Promise<void> {
+  // Feature-018.2: negócio que acompanha uma organização SaaS (CRM "SaaS
+  // Gestão") nunca aciona n8n nem Meta da agência — nem por criação, ganho ou
+  // perda. É o ponto único dos cinco chamadores abaixo.
+  const saas = await prisma.deal.findUnique({
+    where: { id: deal.id },
+    select: { saasOrganizationId: true },
+  });
+  if (saas?.saasOrganizationId) return;
   await triggerAutomationsByType(space, type, {
     dealId: deal.id,
     title: deal.title,

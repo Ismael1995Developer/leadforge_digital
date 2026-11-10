@@ -34,6 +34,9 @@ export async function runDealIdleSweep(
       deletedAt: null,
       stage: { notIn: TERMINAL_STAGES },
       nextActionAt: null,
+      // Feature-018.2: negócio SaaS (CRM "SaaS Gestão") fica parado por
+      // natureza e nunca aciona a automação da agência.
+      saasOrganizationId: null,
     },
     select: {
       id: true,

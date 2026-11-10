@@ -17,7 +17,13 @@ const BEFORE_CUTOFF = new Date("2026-01-10T00:00:00Z");
 const member = (
   tenantId: string,
   over: Partial<MembershipFact> = {},
-): MembershipFact => ({ tenantId, active: true, tenantActive: true, ...over });
+): MembershipFact => ({
+  tenantId,
+  active: true,
+  tenantActive: true,
+  organizationLinked: true,
+  ...over,
+});
 
 function facts(over: Partial<ActorFacts> = {}): ActorFacts {
   return {
@@ -128,6 +134,31 @@ describe("não provisionada, revogada e sem vínculo", () => {
         facts({ memberships: [member(SAAS_A, { tenantActive: false })] }),
       ),
     ).toMatchObject({ reason: "membership_revoked" });
+  });
+
+  it("tenant que não é da agência nem de organização não é reconhecido (017.2)", () => {
+    expect(
+      classify(
+        facts({ memberships: [member(SAAS_A, { organizationLinked: false })] }),
+      ),
+    ).toEqual({ kind: "denied", reason: "tenant_not_linked" });
+    // O da agência não depende de organização.
+    expect(
+      classify(
+        facts({ memberships: [member(AGENCY, { organizationLinked: false })] }),
+      ),
+    ).toMatchObject({ kind: "agency" });
+    // Chave de API: mesma regra.
+    expect(
+      classify(
+        facts({
+          kind: "AI",
+          role: "colaborador",
+          memberships: [member(SAAS_A, { organizationLinked: false })],
+        }),
+        key(SAAS_A),
+      ),
+    ).toEqual({ kind: "denied", reason: "tenant_not_linked" });
   });
 
   it("ex-membro da agência com vínculo inativo não volta pelo caminho legado", () => {

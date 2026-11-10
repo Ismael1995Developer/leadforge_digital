@@ -77,10 +77,23 @@ async function criarUsuario(
   return user;
 }
 
-async function criarTenant(rotulo: string) {
+/**
+ * Tenant SaaS de teste. Desde a 017.2 o classificador só reconhece tenant que
+ * pertence a uma organização, então o padrão é criar a organização vinculada;
+ * `semOrganizacao` cria o tenant solto (deve dar `tenant_not_linked`).
+ */
+async function criarTenant(
+  rotulo: string,
+  opts: { semOrganizacao?: boolean } = {},
+) {
   const id = `ten-${rotulo}-${randomUUID().slice(0, 8)}`;
   tenantIds.push(id);
   await prisma.tenant.create({ data: { id, slug: id, name: id } });
+  if (!opts.semOrganizacao) {
+    await prisma.saasOrganization.create({
+      data: { name: `org ${id}`, tenantId: id },
+    });
+  }
   return id;
 }
 
@@ -104,6 +117,9 @@ afterAll(async () => {
     where: { userId: { in: userIds } },
   });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.saasOrganization.deleteMany({
+    where: { tenantId: { in: tenantIds } },
+  });
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
 });
 
@@ -149,6 +165,18 @@ describe("agência, SaaS A e SaaS B", () => {
     expect(await classify(forjado)).toMatchObject({
       kind: "tenant",
       tenantId: tenantA,
+    });
+  });
+});
+
+describe("tenant sem organização (017.2)", () => {
+  it("vínculo vivo em tenant que não é da agência nem de organização: tenant_not_linked", async () => {
+    const solto = await criarTenant("solto", { semOrganizacao: true });
+    const pessoa = await criarUsuario({});
+    await vincular(pessoa.id, solto);
+    expect(await classify(sessao(pessoa.id))).toEqual({
+      kind: "denied",
+      reason: "tenant_not_linked",
     });
   });
 });

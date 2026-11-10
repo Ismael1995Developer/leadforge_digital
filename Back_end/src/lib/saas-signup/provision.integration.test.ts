@@ -30,10 +30,24 @@ import {
   createTestMasterAdmin,
   enableLedgerCleanup,
 } from "@backend/lib/saas-billing/ledger-test-support";
+import { requireAuth } from "@backend/lib/auth-guard";
+import {
+  organizationForTenant,
+  organizationIdForUser,
+} from "@backend/lib/client-hub/access";
+import { provisionFreeOrganization } from "@backend/lib/saas-catalog/repository";
+import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
+import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import { POST } from "../../../../Front_End/src/app/api/auth/cadastro/concluir/route";
 import { internalFlowOfferSnapshot } from "./internal-offer";
 import { provisionIdempotencyKey } from "./key";
+import {
+  ensureOrganizationTenant,
+  ORGANIZATION_OWNER_ROLE,
+  ORGANIZATION_TENANT_EVENT,
+  organizationTenantSlug,
+} from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
 
 requireTestDatabaseUrl();
@@ -86,6 +100,15 @@ async function purge() {
   const organizationIds = [
     ...new Set(bindings.map((row) => row.organizationId)),
   ];
+  // 017.2: cada organização provisionada tem um Tenant (FK RESTRICT): apaga-se
+  // a organização primeiro e o tenant depois (os vínculos caem em cascata).
+  const organizationTenants = await prisma.saasOrganization.findMany({
+    where: { id: { in: organizationIds }, tenantId: { not: null } },
+    select: { tenantId: true },
+  });
+  const tenantIdsToDrop = organizationTenants.flatMap((row) =>
+    row.tenantId ? [row.tenantId] : [],
+  );
   await prisma.$transaction(async (tx) => {
     await enableLedgerCleanup(tx);
     await tx.saasOfferRelease.deleteMany({ where: { productId } });
@@ -99,6 +122,9 @@ async function purge() {
       await tx.saasOrganization.deleteMany({
         where: { id: { in: organizationIds } },
       });
+    }
+    if (tenantIdsToDrop.length > 0) {
+      await tx.tenant.deleteMany({ where: { id: { in: tenantIdsToDrop } } });
     }
     await tx.saasOfferVersion.deleteMany({ where: { productId } });
     await tx.saasModule.deleteMany({ where: { productId } });
@@ -153,13 +179,24 @@ beforeAll(async () => {
   productId = seeded;
 });
 
+const extraTenantIds: string[] = [];
+const bareOrganizationIds: string[] = [];
+
 afterAll(async () => {
   await purge();
+  if (bareOrganizationIds.length > 0) {
+    await prisma.saasOrganization.deleteMany({
+      where: { id: { in: bareOrganizationIds } },
+    });
+  }
   if (userIds.length > 0) {
     await prisma.saasSignupDraft.deleteMany({
       where: { userId: { in: userIds } },
     });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  }
+  if (extraTenantIds.length > 0) {
+    await prisma.tenant.deleteMany({ where: { id: { in: extraTenantIds } } });
   }
 });
 
@@ -244,7 +281,8 @@ describe("completeFreeSignup", () => {
     expect(second.endsAt).toBe(first.endsAt);
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
-    expect(await prisma.tenant.count()).toBe(tenantsBefore);
+    // 017.2: a organização ganha o tenant próprio, e só ele (repetir não cria outro).
+    expect(await prisma.tenant.count()).toBe(tenantsBefore + 1);
     expect(
       await prisma.saasPromotionGrant.count({ where: { productId } }),
     ).toBe(1);
@@ -622,5 +660,341 @@ describe("liberação de versão para o cadastro (015.6.1)", () => {
     expect(
       (await currentSignupRelease(prisma, "leadforge_flow"))?.offerVersionId,
     ).toBe(winner);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature-017.2: tenant operacional por organização (D33)
+// ---------------------------------------------------------------------------
+
+async function ensureReleased() {
+  if (await currentSignupRelease(prisma, "leadforge_flow")) return;
+  const v2 = await prisma.saasOfferVersion.findFirstOrThrow({
+    where: { productId, versionNumber: 2 },
+  });
+  await releaseAs(await admin(`rel-017-${randomUUID().slice(0, 6)}`), v2.id);
+}
+
+async function organizationOf(userId: string) {
+  const provision = await prisma.saasProvision.findUniqueOrThrow({
+    where: {
+      idempotencyKey: provisionIdempotencyKey(userId, "leadforge_flow"),
+    },
+    select: { organizationId: true },
+  });
+  return prisma.saasOrganization.findUniqueOrThrow({
+    where: { id: provision.organizationId },
+    select: { id: true, name: true, tenantId: true },
+  });
+}
+
+describe("tenant operacional da organização (017.2)", () => {
+  it("a provisão cria um tenant próprio, o vínculo owner e nada mais", async () => {
+    await ensureReleased();
+    const agency = getDefaultTenantId();
+    const agencyBefore = await prisma.tenant.findUnique({
+      where: { id: agency },
+    });
+    const agencyMembersBefore = await prisma.tenantMembership.count({
+      where: { tenantId: agency },
+    });
+    const tenantsStart = await prisma.tenant.count();
+    const invoices = await prisma.invoice.count();
+    const payments = await prisma.payment.count();
+
+    const { user, result } = await signup();
+    expect(result.kind).toBe("provisioned");
+    const organization = await organizationOf(user.id);
+    expect(organization.tenantId).toBeTruthy();
+
+    const tenant = await prisma.tenant.findUniqueOrThrow({
+      where: { id: organization.tenantId! },
+    });
+    expect(tenant).toMatchObject({
+      slug: organizationTenantSlug(organization.id),
+      name: organization.name,
+      active: true,
+      aiEnabled: false,
+      aiAutoReplyEnabled: false,
+      prospectScrapeEnabled: false,
+    });
+    expect(tenant.slug).not.toContain("oficina");
+
+    const memberships = await prisma.tenantMembership.findMany({
+      where: { tenantId: tenant.id },
+    });
+    expect(memberships).toHaveLength(1);
+    expect(memberships[0]).toMatchObject({
+      userId: user.id,
+      role: ORGANIZATION_OWNER_ROLE,
+      active: true,
+    });
+
+    // O titular não ganhou privilégio global nem vínculo com a agência.
+    const after = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { role: true, isMasterAdmin: true, spaces: true },
+    });
+    expect(after).toEqual({
+      role: "colaborador",
+      isMasterAdmin: false,
+      spaces: [],
+    });
+    expect(
+      await prisma.tenantMembership.count({
+        where: { userId: user.id, tenantId: agency },
+      }),
+    ).toBe(0);
+
+    // Agência intacta; só um tenant novo; nenhum dinheiro.
+    expect(await prisma.tenant.findUnique({ where: { id: agency } })).toEqual(
+      agencyBefore,
+    );
+    expect(
+      await prisma.tenantMembership.count({ where: { tenantId: agency } }),
+    ).toBe(agencyMembersBefore);
+    expect(await prisma.tenant.count()).toBe(tenantsStart + 1);
+    expect(await prisma.invoice.count()).toBe(invoices);
+    expect(await prisma.payment.count()).toBe(payments);
+
+    // Trilha: um evento, só com o id do tenant.
+    const events = await prisma.saasGrantEvent.findMany({
+      where: {
+        organizationId: organization.id,
+        kind: ORGANIZATION_TENANT_EVENT,
+      },
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0].payload).toEqual({ tenantId: tenant.id });
+  });
+
+  it("repetir a conclusão não cria outro tenant nem outro vínculo", async () => {
+    await ensureReleased();
+    const { user } = await signup();
+    const first = await organizationOf(user.id);
+    const tenantsStart = await prisma.tenant.count();
+    const again = await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date(),
+    });
+    expect(again.kind).toBe("provisioned");
+    const second = await organizationOf(user.id);
+    expect(second.tenantId).toBe(first.tenantId);
+    expect(await prisma.tenant.count()).toBe(tenantsStart);
+    expect(
+      await prisma.tenantMembership.count({ where: { userId: user.id } }),
+    ).toBe(1);
+    expect(
+      await prisma.saasGrantEvent.count({
+        where: { organizationId: first.id, kind: ORGANIZATION_TENANT_EVENT },
+      }),
+    ).toBe(1);
+  });
+
+  it("conclusões simultâneas do mesmo titular geram um tenant e um vínculo", async () => {
+    await ensureReleased();
+    const user = await pessoa({ twoFactor: true });
+    const tenantsStart = await prisma.tenant.count();
+    const now = new Date();
+    const results = await Promise.all([
+      completeFreeSignup({ userId: user.id, action: "provision", now }),
+      completeFreeSignup({ userId: user.id, action: "provision", now }),
+    ]);
+    expect(results.map((r) => r.kind)).toEqual(["provisioned", "provisioned"]);
+    expect(
+      results.filter((r) => r.kind === "provisioned" && r.created),
+    ).toHaveLength(1);
+    expect(await prisma.tenant.count()).toBe(tenantsStart + 1);
+    expect(
+      await prisma.tenantMembership.count({ where: { userId: user.id } }),
+    ).toBe(1);
+    expect((await organizationOf(user.id)).tenantId).toBeTruthy();
+  });
+
+  it("falha depois de criar o tenant desfaz tenant, vínculo e ligação", async () => {
+    const user = await pessoa({ twoFactor: true });
+    const organization = await prisma.saasOrganization.create({
+      data: { name: `${RUN} rollback` },
+    });
+    bareOrganizationIds.push(organization.id);
+    const tenantsStart = await prisma.tenant.count();
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const done = await ensureOrganizationTenant(tx, {
+          organizationId: organization.id,
+          userId: user.id,
+        });
+        expect(done.created).toBe(true);
+        throw new Error("falha simulada depois do tenant");
+      }),
+    ).rejects.toThrow("falha simulada");
+    expect(await prisma.tenant.count()).toBe(tenantsStart);
+    expect(
+      await prisma.tenantMembership.count({ where: { userId: user.id } }),
+    ).toBe(0);
+    expect(
+      (
+        await prisma.saasOrganization.findUniqueOrThrow({
+          where: { id: organization.id },
+        })
+      ).tenantId,
+    ).toBeNull();
+  });
+
+  it("titular que não pode ser dono recusa e a organização também é desfeita", async () => {
+    await ensureReleased();
+    const orgsStart = await prisma.saasOrganization.count();
+    const tenantsStart = await prisma.tenant.count();
+
+    const elevated = await pessoa({ twoFactor: true });
+    await prisma.user.update({
+      where: { id: elevated.id },
+      data: { role: "admin" },
+    });
+    const withLink = await pessoa({ twoFactor: true });
+    const outro = await prisma.tenant.create({
+      data: { slug: `outro-${randomUUID()}`, name: "outro" },
+    });
+    extraTenantIds.push(outro.id);
+    await prisma.tenantMembership.create({
+      data: { tenantId: outro.id, userId: withLink.id, role: "member" },
+    });
+    // Os dois tenants criados acima não contam como da provisão.
+    const tenantsAfterSetup = tenantsStart + 1;
+
+    for (const u of [elevated, withLink]) {
+      await expect(
+        completeFreeSignup({
+          userId: u.id,
+          action: "provision",
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(
+        await prisma.saasProvision.count({
+          where: {
+            idempotencyKey: provisionIdempotencyKey(u.id, "leadforge_flow"),
+          },
+        }),
+      ).toBe(0);
+    }
+    expect(await prisma.saasOrganization.count()).toBe(orgsStart);
+    expect(await prisma.tenant.count()).toBe(tenantsAfterSetup);
+  });
+
+  it("organização provisionada antes da 017.2 recebe o tenant quando o titular repete", async () => {
+    await ensureReleased();
+    const user = await pessoa({ twoFactor: true });
+    const release = await currentSignupRelease(prisma, "leadforge_flow");
+    // Caminho antigo: organização e concessão, sem tenant.
+    await prisma.$transaction((tx) =>
+      provisionFreeOrganization(tx, {
+        name: `${RUN} antiga`,
+        productKey: "leadforge_flow",
+        offerVersionId: release!.offerVersionId,
+        idempotencyKey: provisionIdempotencyKey(user.id, "leadforge_flow"),
+        now: new Date(),
+      }),
+    );
+    const before = await organizationOf(user.id);
+    expect(before.tenantId).toBeNull();
+    expect(await organizationForTenant("tenant-inexistente")).toBeNull();
+
+    const result = await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date(),
+    });
+    expect(result).toMatchObject({ kind: "provisioned", created: false });
+    const after = await organizationOf(user.id);
+    expect(after.id).toBe(before.id);
+    expect(after.tenantId).toBeTruthy();
+  });
+
+  it("A, B e agência: cada titular é só do próprio tenant e o Hub segue achando a organização", async () => {
+    await ensureReleased();
+    const a = await signup();
+    const b = await signup();
+    const orgA = await organizationOf(a.user.id);
+    const orgB = await organizationOf(b.user.id);
+    expect(orgA.tenantId).not.toBe(orgB.tenantId);
+
+    const ra = await resolveActorTenancy({ id: a.user.id, via: "session" });
+    const rb = await resolveActorTenancy({ id: b.user.id, via: "session" });
+    expect(ra).toMatchObject({ kind: "tenant", tenantId: orgA.tenantId });
+    expect(rb).toMatchObject({ kind: "tenant", tenantId: orgB.tenantId });
+
+    // A organização se acha pelo tenant, para qualquer membro; Hub inalterado.
+    expect(await organizationForTenant(orgA.tenantId!)).toEqual({
+      id: orgA.id,
+      name: orgA.name,
+    });
+    expect(await organizationIdForUser(a.user.id)).toEqual({
+      id: orgA.id,
+      name: orgA.name,
+    });
+    expect(await organizationForTenant(orgB.tenantId!)).toEqual({
+      id: orgB.id,
+      name: orgB.name,
+    });
+
+    // Dados por tenant + espaço: o negócio de A não aparece para B nem na agência.
+    const deal = await prisma.deal.create({
+      data: {
+        tenantId: orgA.tenantId!,
+        space: "marketing",
+        title: `${RUN} negocio de A`,
+      },
+    });
+    try {
+      const visibleTo = (tenantId: string) =>
+        prisma.deal.count({
+          where: { tenantId, space: "marketing", title: { startsWith: RUN } },
+        });
+      expect(await visibleTo(orgA.tenantId!)).toBe(1);
+      expect(await visibleTo(orgB.tenantId!)).toBe(0);
+      expect(await visibleTo(getDefaultTenantId())).toBe(0);
+    } finally {
+      await prisma.deal.delete({ where: { id: deal.id } });
+    }
+  });
+
+  it("o titular provisionado continua negado em rota de agência (I.2, B2)", async () => {
+    await ensureReleased();
+    const { user } = await signup();
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: user.id, role: "colaborador" },
+    } as never);
+    try {
+      await expect(requireAuth()).rejects.toMatchObject({ status: 403 });
+    } finally {
+      vi.mocked(auth).mockReset();
+    }
+  });
+
+  it("a resposta da rota não expõe tenant nem slug", async () => {
+    await ensureReleased();
+    process.env.SAAS_PUBLIC_SIGNUP = "1";
+    try {
+      const user = await pessoa({ twoFactor: true });
+      vi.mocked(auth).mockResolvedValue({
+        user: { id: user.id, role: "colaborador" },
+      } as never);
+      const res = await POST(
+        new NextRequest("http://localhost/api/auth/cadastro/concluir", {
+          method: "POST",
+          body: JSON.stringify({ action: "provision" }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      const text = JSON.stringify(await res.json());
+      const organization = await organizationOf(user.id);
+      expect(text).not.toContain(organization.tenantId!);
+      expect(text).not.toContain("org-");
+    } finally {
+      delete process.env.SAAS_PUBLIC_SIGNUP;
+      vi.mocked(auth).mockReset();
+    }
   });
 });

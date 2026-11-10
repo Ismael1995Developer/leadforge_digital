@@ -113,6 +113,7 @@ describe("requireTenantAuth", () => {
     "user_inactive",
     "signup_not_provisioned",
     "draft_with_agency_membership",
+    "tenant_not_linked",
   ])("denied (%s) → 403", async (reason) => {
     principal.mockResolvedValue(sessao());
     tenancy.mockResolvedValue({ kind: "denied", reason });

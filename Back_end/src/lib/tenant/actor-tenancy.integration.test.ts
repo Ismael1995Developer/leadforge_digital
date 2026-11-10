@@ -499,8 +499,10 @@ describe("não concede acesso por si só (I.1)", () => {
       }
     }
     // Ligação (Bug-021, I.2): o guard único e o layout do painel; `panel-access`
-    // só usa o tipo. Qualquer outro importador é uma ligação nova: revisar.
+    // só usa o tipo. I.3: `requireTenantAuth` (rotas liberadas a tenant SaaS).
+    // Qualquer outro importador é uma ligação nova: revisar.
     expect(ligados.sort()).toEqual([
+      "Back_end/src/lib/auth-guard.ts",
       "Back_end/src/lib/saas-signup/guard.ts",
       "Back_end/src/lib/tenant/panel-access.ts",
       "Front_End/src/app/(panel)/layout.tsx",

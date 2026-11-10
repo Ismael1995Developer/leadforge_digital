@@ -1,0 +1,7 @@
+# Rotas liberadas a conta de tenant SaaS (Bug-021, I.3; Feature-017, seção 14.12).
+# Uma linha por rota; linhas vazias e # são ignoradas.
+#   Nest: <arquivo do controller>#<método>   ex.: Back_end/src/crm/crm-contatos.controller.ts#list
+#   Next: <arquivo da rota>                   ex.: Front_End/src/app/api/flow/conta/route.ts
+# Toda linha nova passa pela revisão e pela trava test/tenant-scope.arch.test.ts,
+# que confere esta lista contra o código e o que cada rota alcança.
+# Vazia na I.3: nenhuma rota real liberada. Só cresce a partir da 017.3.

@@ -18,6 +18,7 @@ import { ForbiddenError } from "@backend/lib/api-errors";
 import {
   resolveActorTenancy,
   type ActorPrincipal,
+  type ActorTenancy,
 } from "@backend/lib/tenant/actor-tenancy";
 
 export const AGENCY_BLOCKED_MESSAGE =
@@ -35,6 +36,15 @@ export async function assertAgencyActor(
   if (!principal?.id) return;
   const tenancy = await resolveActorTenancy(principal);
   if (tenancy.kind === "agency") return;
+  rejectTenancy(tenancy);
+}
+
+/**
+ * A recusa de quem não pode passar, num ponto só (também usada por
+ * `requireTenantAuth`, I.3): falha de leitura ou de configuração vira erro
+ * comum (500); o resto, 403.
+ */
+export function rejectTenancy(tenancy: ActorTenancy): never {
   if (
     tenancy.kind === "denied" &&
     (tenancy.reason === "lookup_failed" || tenancy.reason === "config_error")

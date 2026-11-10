@@ -10,6 +10,7 @@
 
 import { BadRequestError, ForbiddenError } from "@backend/lib/api-errors";
 import { assertAgencyActor } from "@backend/lib/saas-signup/guard";
+import { tenantScopeFor } from "@backend/lib/tenant/scope-store";
 import { readRequestCookie } from "@backend/lib/auth/request-context";
 import {
   API_SPACE_HEADER,
@@ -42,6 +43,9 @@ function allowedSpacesFor(user: RequestPrincipal | null): SpaceId[] {
 
 export async function getAllowedSpaceIds(): Promise<SpaceId[]> {
   const user = await getRequestPrincipal();
+  // Rota liberada a tenant SaaS (I.3): só o espaço do escopo (D37).
+  const scope = tenantScopeFor(user);
+  if (scope) return [scope.space];
   // Só a agência tem espaço nas rotas atuais: recusa em vez de cair em
   // `marketing` (Bug-021).
   await assertAgencyActor(user);
@@ -78,6 +82,10 @@ async function resolveAgentSpace(user: RequestPrincipal): Promise<SpaceId> {
  */
 export async function getActiveSpaceId(): Promise<SpaceId> {
   const user = await getRequestPrincipal();
+  // Rota liberada a tenant SaaS (I.3): espaço fixo do escopo; aba, cookie e
+  // header do agente são ignorados.
+  const scope = tenantScopeFor(user);
+  if (scope) return scope.space;
   await assertAgencyActor(user);
   if (user?.via === "api-key") return resolveAgentSpace(user);
   const allowed = allowedSpacesFor(user);

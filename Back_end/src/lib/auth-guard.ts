@@ -11,7 +11,16 @@ import {
   getRequestPrincipal,
   type PrincipalVia,
 } from "@backend/lib/auth/request-principal";
-import { assertAgencyActor } from "@backend/lib/saas-signup/guard";
+import {
+  assertAgencyActor,
+  rejectTenancy,
+} from "@backend/lib/saas-signup/guard";
+import { SAAS_SPACE } from "@backend/lib/spaces/config";
+import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
+import {
+  runInTenantScope,
+  type TenantScope,
+} from "@backend/lib/tenant/scope-store";
 
 export interface AuthUser {
   id: string;
@@ -48,6 +57,62 @@ export async function requireAuth(): Promise<AuthUser> {
   const user = await requireAccountAuth();
   await assertAgencyActor(user);
   return user;
+}
+
+/** Resultado de `requireTenantAuth`: agência como sempre, ou tenant SaaS. */
+export type TenantAuth =
+  | { kind: "agency"; user: AuthUser }
+  | { kind: "tenant"; user: AuthUser; scope: TenantScope };
+
+export const SAAS_API_KEY_BLOCKED_MESSAGE =
+  "Chave de API não opera conta SaaS.";
+
+/**
+ * Guard das rotas LIBERADAS a tenant SaaS (Bug-021, I.3). Só uma rota marcada
+ * o usa: `@TenantScoped()` no Nest (o `AuthGuard` chama) ou `withTenantScope`
+ * no Next. Rota sem marca segue em `requireAuth`, que nega tenant.
+ *
+ * - `agency`: passa como hoje; a marca é indiferente para a agência.
+ * - `tenant` por SESSÃO: passa com o escopo do classificador (tenant lido no
+ *   banco, nunca do JWT, cookie, header ou corpo) e `SAAS_SPACE` (D37).
+ * - `tenant` por chave de API: 403 (T4; a 017.3 recusa agente em tenant SaaS).
+ * - `denied`: 403; falha de leitura ou de configuração, 500.
+ *
+ * Não concede nada além disso: `requireAuth`, `requireAdmin` e
+ * `requireMasterAdmin` continuam negando tenant, mesmo dentro da rota marcada.
+ */
+export async function requireTenantAuth(): Promise<TenantAuth> {
+  const user = await requireAccountAuth();
+  const tenancy = await resolveActorTenancy(user);
+  if (tenancy.kind === "agency") return { kind: "agency", user };
+  if (tenancy.kind === "tenant") {
+    if (user.via !== "session") {
+      throw new ForbiddenError(SAAS_API_KEY_BLOCKED_MESSAGE);
+    }
+    return {
+      kind: "tenant",
+      user,
+      scope: { userId: user.id, tenantId: tenancy.tenantId, space: SAAS_SPACE },
+    };
+  }
+  rejectTenancy(tenancy);
+}
+
+/**
+ * Rota Next liberada a tenant SaaS: autentica com `requireTenantAuth` e, para
+ * tenant, roda o handler dentro do escopo (tenant e espaço do classificador).
+ * Marca de opt-in versionada em `Back_end/infra/rotas-tenant-scoped.txt`; a
+ * trava `test/tenant-scope.arch.test.ts` confere a lista e o que a rota
+ * alcança.
+ */
+export async function withTenantScope<T>(
+  fn: (auth: TenantAuth) => Promise<T>,
+): Promise<T> {
+  const auth = await requireTenantAuth();
+  if (auth.kind === "tenant") {
+    return runInTenantScope(auth.scope, () => fn(auth));
+  }
+  return fn(auth);
 }
 
 /** Mesmo que `requireAuth`; nome mantido por clareza nas rotas sem tenant. */

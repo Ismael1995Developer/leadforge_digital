@@ -203,15 +203,24 @@ beforeEach(async () => {
 
 afterEach(async () => {
   if (configBackup) {
-    await prisma.ticketNotificationConfig.update({
-      where: { id: configBackup.id },
-      data: {
-        closureAutoEnabled: configBackup.closureAutoEnabled,
-        closureWindowHours: configBackup.closureWindowHours,
-        closureCountBusinessHoursOnly:
-          configBackup.closureCountBusinessHoursOnly,
-        closureReminderEnabled: configBackup.closureReminderEnabled,
-        newTicketEmail: configBackup.newTicketEmail,
+    // `upsert`, não `update`: o teste "sem configuração" apaga a linha; se
+    // outra suíte a tinha deixado, o `update` não a achava (Bug-022).
+    const campos = {
+      closureAutoEnabled: configBackup.closureAutoEnabled,
+      closureWindowHours: configBackup.closureWindowHours,
+      closureCountBusinessHoursOnly: configBackup.closureCountBusinessHoursOnly,
+      closureReminderEnabled: configBackup.closureReminderEnabled,
+      newTicketEmail: configBackup.newTicketEmail,
+    };
+    await prisma.ticketNotificationConfig.upsert({
+      where: { tenantId_space: { tenantId: TENANT, space: SPACE } },
+      update: campos,
+      create: {
+        id: configBackup.id,
+        tenantId: TENANT,
+        space: SPACE,
+        updatedById: configBackup.updatedById,
+        ...campos,
       },
     });
   } else {

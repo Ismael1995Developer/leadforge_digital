@@ -128,7 +128,9 @@ async function ticket(data: {
   estimatedMinutes?: number;
 }) {
   ticketSeq += 1;
-  const number = 900000 + Math.floor(Math.random() * 90000) + ticketSeq;
+  // Sequencial, sem sorteio: o tenant é novo a cada teste e o número só é
+  // único por (tenantId, space). O sorteio colidia às vezes (Bug-023).
+  const number = 900000 + ticketSeq;
   return prisma.ticket.create({
     data: {
       tenantId: TENANT,

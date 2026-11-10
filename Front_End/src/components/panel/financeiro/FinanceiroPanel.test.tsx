@@ -208,9 +208,39 @@ describe("FinanceiroPanel — Financeiro Pessoal", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<FinanceiroPanel space={SPACES.marketing} />);
 
-    await screen.findByText("Saldo previsto");
-    expect(screen.getByText("Saldo de caixa")).toBeInTheDocument();
+    // "Saldo previsto" aparece já na primeira renderização (valor 0); o
+    // "Saldo de caixa" só depois que as estatísticas chegam. Esperar o segundo
+    // evita a corrida com o fetch (Bug-024).
+    expect(await screen.findByText("Saldo de caixa")).toBeInTheDocument();
+    expect(screen.getByText("Saldo previsto")).toBeInTheDocument();
     expect(screen.queryByText(/Falta pagar/)).not.toBeInTheDocument();
+  });
+
+  it("Saldo de caixa só aparece depois das estatísticas; Saldo previsto não depende delas (Bug-024)", async () => {
+    // Resposta controlada à mão: nada depende da velocidade da máquina.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetchMock = vi.fn((url: string) =>
+      String(url).startsWith("/api/painel/financeiro?")
+        ? gate.then(() =>
+            respond({
+              invoices: [],
+              stats: stats({ categoriasSeparadas: [], totalAPagar: 300 }),
+              canDelete: false,
+            }),
+          )
+        : respond({}),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<FinanceiroPanel space={SPACES.marketing} />);
+
+    expect(await screen.findByText("Saldo previsto")).toBeInTheDocument();
+    expect(screen.queryByText("Saldo de caixa")).not.toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText("Saldo de caixa")).toBeInTheDocument();
   });
 
   it("quem pode excluir vê Excluir, confirma e o lançamento sai pelo DELETE", async () => {

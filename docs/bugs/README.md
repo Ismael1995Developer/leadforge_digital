@@ -135,6 +135,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [021](Bug-021-cadastro-alcanca-dados-da-agencia.md) | Conta do cadastro Free alcança dados da agência por repositórios de tenant fixo | S1 | Aberto (latente; flag de cadastro desligada; I.2 mergeada no #526, não publicada; I.3 pendente) | Feature-017, etapa 017.0 |
 | [022](Bug-022-closure-auto-restaura-config-apagada.md) | Teste do encerramento automático não restaurava a configuração que apagou (flake de ordem) | S4 | Corrigido no código | `docs/feature-017-roadmap-ciclo-6` |
 | [023](Bug-023-faturamento-horas-numero-chamado-sorteado.md) | Número de chamado sorteado colidia no teste de faturamento por horas (flake) | S4 | Corrigido no código | `docs/feature-017-roadmap-ciclo-6` |
+| [024](Bug-024-financeiro-panel-teste-corrida-fetch.md) | Teste do FinanceiroPanel corre contra o fetch e falha no CI | S4 | Corrigido no código | `fix/bug-024-financeiro-panel-flake` |
 
 ## Antes deste padrão
 

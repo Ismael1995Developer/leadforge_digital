@@ -456,6 +456,10 @@ estão na seção 14.9.
 
 ## 14. Plano mestre de conclusão do Ciclo 6 (auditoria de 2026-11-09)
 
+> **Atualização (2026-11-10):** estado, decisões técnicas da I.3, riscos,
+> critérios de encerramento e o prompt executável da I.3 estão na **seção
+> 14.12**. As seções 14.1 a 14.11 ficam como o retrato de 2026-11-09.
+
 Base: `main` em `e4d244dc`, testes rodados nesta auditoria e produção sondada
 de fora. **Comprovado** = visto no código, num teste executado ou numa resposta
 HTTP. **Hipótese** = deduzido, e marcado como tal.
@@ -1117,7 +1121,7 @@ Base comum de todos os prompts (cole antes de cada um):
   `it.fails` por `it`, estenda a varredura para três atores e ajuste as suítes
   que criam usuário sem vínculo. Antes, confirme que o resultado da I.0 e a
   D38 estão registrados no plano; se não estiverem, pare.
-- **I.3.** Execute a etapa I.3: crie `@TenantScoped()` e `requireTenantAuth()`,
+- **I.3.** _(Substituído pelo prompt detalhado da seção 14.12.)_ Execute a etapa I.3: crie `@TenantScoped()` e `requireTenantAuth()`,
   que gravam `tenantOptIn` no contexto, e `SAAS_SPACE` (D37). Crie a trava
   estrutural de imports e o snapshot das rotas marcadas. Não marque nenhuma
   rota real.
@@ -1235,10 +1239,285 @@ trata a ausência de vínculo como prova de agência.
 
 Com as cinco satisfeitas o parecer passa a **APTO**.
 
+### 14.12 Revisão do roadmap (2026-11-10)
+
+#### Estado confirmado no repositório
+
+- `main` em `6f87b811`, com a I.2 mergeada (#526) e o CI verde.
+- A I.2 está presente no código:
+  - `assertAgencyActor` em `requireAuth`, no `AuthGuard`, em
+    `getCurrentTenantId`, `getActiveSpaceId` e `getAllowedSpaceIds`;
+  - `panel-access.ts` no layout do painel;
+  - o `it.fails` virou `it`.
+- `isolation.contract` já cobre: sessão inativa, expirada ou adulterada → 401;
+  vínculo inativo ou ambíguo → 403; tenant, espaço e organização enviados pelo
+  cliente ignorados.
+- `requireAdmin` passa por `requireAuth`, então um dono SaaS nunca é admin. O
+  achado 11 fica neutralizado até a 017.3.
+- O PR #527 (só documentação) está aberto. Os seis stashes não foram tocados.
+- Produção segue em `e4d244dc`, anterior à I.2.
+- **Decisão do dono (2026-11-10):** concluir o Ciclo 6 antes de publicar, sem
+  backup nesta fase. Cadastro público e cobrança real continuam desligados.
+
+| Etapa | Estado |
+| ----- | ------ |
+| I.0 | Feita (relatório externo, Bug-021, seção 6.6) |
+| I.1 e I.2 | Mergeadas (#525, #526); a I.2 não está publicada |
+| I.3 | **Próxima.** Não iniciada |
+| 017.2 a 017.7 | Não iniciadas |
+
+#### Decisões técnicas da I.3
+
+Tomadas dentro da arquitetura da seção 14.6. Nenhuma altera decisão do dono.
+
+- **T1. Onde mora a liberação.**
+  - `lib/tenant/scope-store.ts` é um arquivo-folha. Guarda o escopo de duas
+    formas: num `AsyncLocalStorage` próprio (Next) e num `WeakMap` chaveado
+    pelo contexto da requisição (Nest), o mesmo padrão da memória do
+    classificador.
+  - `requireTenantAuth()` e `withTenantScope()` ficam em `lib/auth-guard.ts`.
+  - `getCurrentTenantId`, `getActiveSpaceId` e `getAllowedSpaceIds` consultam
+    o escopo antes do caminho da agência.
+- **T2. Autoridade.** Na rota liberada, o tenant vem do classificador, que lê
+  o banco. O `tenantId` do JWT, o cookie de espaço, o header da aba e
+  `lf_admin_tenant` nunca decidem. O espaço é `SAAS_SPACE` (D37).
+- **T3. Só método.** O guard lê a marca só em `getHandler()`. Marca na classe
+  não tem efeito, e a trava estrutural a reprova.
+- **T4. Só sessão.** Chave de API de tenant fora da agência recebe 403 na rota
+  liberada, coerente com a 017.3, que recusa `kind = AI` em tenant SaaS.
+- **T5. A liberação não afrouxa nada.** `requireAuth`, `requireAdmin`,
+  `requireMasterAdmin` e `assertAgencyActor` continuam negando `tenant`, mesmo
+  dentro de rota marcada.
+- **T6. Trava por marcador de uso, não por import.** Quase todo arquivo
+  importa `tenant/context.ts`, então proibir o import acusaria tudo. Os
+  marcadores proibidos são:
+  - o tenant `leadforge` literal (78 arquivos hoje);
+  - a chamada `getDefaultTenantId(` fora de
+    `tenant/{default,context,actor-tenancy}.ts`;
+  - `triggerAutomationsByType`;
+  - qualquer arquivo em `lib/ai/`.
+
+  A granularidade é por arquivo, o que superestima o alcance. Uma exceção só
+  entra com comentário que cite o teste que prova o caminho seguro. O
+  caminhante de imports de `test/architecture.test.ts` vira o helper
+  `test/import-graph.ts`, porque esta é a segunda vez que ele é usado.
+- **T7. Snapshot das rotas liberadas.** Fica em
+  `Back_end/infra/rotas-tenant-scoped.txt`, vazio na I.3.
+
+#### Dependências e riscos
+
+- **R1. Publicação única no fim.** O deploy final junta a I.2, a I.3, a
+  migration da 017.2 e todo o opt-in. Mitigação:
+  - cada etapa deixa produção inerte: cadastro fechado, billing `off` e
+    nenhuma organização com tenant;
+  - a 017.7 escreve a publicação em duas ondas. A primeira leva I.2 e I.3, sem
+    migration. A segunda leva a 017.2 em diante, com a migration. Cada onda
+    tem rollback por imagem.
+
+  A I.2 sozinha pode ser publicada antes, se o dono quiser (parecer APTO no
+  Bug-021, seção 6.7).
+- **R2. O achado 10 é mais largo que o CRM.** São 13 arquivos que chamam
+  `triggerAutomationsByType`, entre eles propostas, onboarding, campanhas,
+  `crm/idle-sweep.ts` (cron), `metaCapi` e 3 rotas públicas. No ciclo, só
+  importa o que uma rota liberada alcança, e a trava T6 aponta isso.
+  `idle-sweep` entra na matriz cron × tenant da 017.7.
+- **R3. Tenant fixo em 78 arquivos.** A trava vai acusar parte do CRM e das
+  tarefas. A 017.3 e a 017.4 corrigem o caminho em vez de engordar a lista de
+  exceção.
+- **R4. Granularidade por controller.** A T6 pode exigir dividir um
+  controller na 017.3. Isso é preferível a abrir uma exceção.
+- **R5. O classificador ainda não exige organização.** O motivo
+  `tenant_not_linked` só chega na 017.2. Até lá, todo vínculo único fora da
+  agência vira `tenant`. É inofensivo com o snapshot vazio (B2).
+- **R6. Desempenho.** No Next, uma requisição pode ler o classificador até 3
+  vezes, porque fora do Nest não há memória por requisição. Medir na 017.7 e
+  usar o `cache()` do React se for preciso.
+- **R7.** Os achados 13 (`getStatus` do billing) e 14
+  (`prospectScrapeEnabled`) seguem nas etapas previstas (017.6 e 017.2).
+
+#### Acréscimos aos critérios de aceite da seção 14.7
+
+- **I.3:**
+  - T1 a T7 cobertos por teste;
+  - um controller só de teste prova liberado × não liberado;
+  - a trava prova que não passa em branco: acusa `crm/repository.ts` e
+    `automacoes/repository.ts`.
+- **017.2:**
+  - um teste falha se nascer `TenantMembership` de organização sem a I.3 na
+    base (B2);
+  - contagens da agência iguais antes e depois.
+- **017.3 e 017.4:**
+  - o snapshot cresce só com as rotas da seção 14.4;
+  - toda exceção nova da trava cita o teste que a justifica.
+- **017.5:** chave de API de tenant SaaS recebe 403 em WhatsApp e automações.
+- **017.6:** componentes visuais isolados podem começar antes, com dados
+  fictícios só em teste e sem chamar API.
+
+#### Ciclo 6 concluído quando
+
+1. `rotas-tenant-scoped.txt` contém exatamente as rotas da seção 14.4: CRM
+   (negócios, contatos e funis), equipe, tarefas, arquivos e
+   `GET /api/flow/conta`.
+2. A varredura automática rota × ator roda com agência (admin, colaborador,
+   Master, chave), SaaS A, SaaS B, sem vínculo e Hub. Resultado:
+   - 0 rota não marcada atende SaaS;
+   - 0 rota marcada entrega dado de A para B;
+   - a agência tem o mesmo status de hoje em todas as rotas.
+3. A trava estrutural está verde, e cada exceção cita o teste que a justifica.
+4. As cotas `openDeals`, `users` e `storageMb` passam no teto exato, no
+   teto + 1 e em `Promise.all` com `connection_limit=3`. A D42 está coberta,
+   e o downgrade não apaga nem desativa nada.
+5. Espiões provam que dado SaaS nunca aciona n8n, Meta, e-mail comercial nem
+   IA, e que a agência nunca chama `loadEffectiveRights`.
+6. A matriz cron × tenant está registrada, e nenhum job de tenant fixo
+   processa dado SaaS.
+7. As contagens de `Invoice`, `Payment`, `Tenant`, `Deal`, `Task` e `User` da
+   agência no `leadforge_test` ficam iguais antes e depois das suítes da
+   017.x.
+8. As telas `/flow/*` foram vistas no navegador em 360 e 1280 px, nos temas
+   claro e escuro e só com teclado, com prints anexados. O Lighthouse de
+   acessibilidade dá 90 ou mais.
+9. O modo `enforce` rodou em homologação sem falso positivo, e a D36 tem
+   aprovação escrita do dono.
+10. O `make check` completo está verde, e o CI da `main` passou no último
+    merge.
+11. Nada fica ligado: `SAAS_PUBLIC_SIGNUP` desligado, billing `off` por código
+    e `SAAS_ENTITLEMENTS_MODE` com padrão `shadow`.
+12. O plano de publicação está escrito (ondas da R1, migration da 017.2,
+    conferências somente leitura na VPS e rollback por imagem), sem ser
+    executado.
+
+#### Ordem e estimativa atualizadas
+
+I.3 (2) → 017.2 (4) → 017.3 (8) → 017.4 ∥ 017.5 (5) → 017.6 (10; o shell e o
+plano começam depois da 017.2) → 017.7 (4). São cerca de 33 dias úteis, ou de
+8 a 9 semanas com margem.
+
+#### Prompt executável da I.3 (Sonnet)
+
+Cole antes a base comum da seção 14.9.
+
+> **I.3: opt-in explícito e trava estrutural (Bug-021 / Feature-017,
+> seção 14.12).**
+>
+> **Preparação.** Rode `git status`, `git stash list` (6 stashes, não toque)
+> e `git fetch`. Crie a branch `fix/bug-021-i3-opt-in-tenant` a partir da
+> `origin/main`. Leia: `lib/auth-guard.ts`, `lib/saas-signup/guard.ts`,
+> `lib/tenant/{actor-tenancy,context}.ts`, `lib/spaces/{server,config}.ts`,
+> `lib/auth/request-context.ts`,
+> `platform/{auth.guard,request-context.middleware}.ts`,
+> `test/architecture.test.ts`, `saas-entitlements/shadow-mode.test.ts` e
+> `saas-signup/isolation.tenant-proprio.integration.test.ts`.
+>
+> **Objetivo.** Criar o mecanismo para uma rota atender conta de tenant SaaS
+> **sem liberar nenhuma rota real**. O comportamento da agência fica igual.
+>
+> **Faça (testes primeiro; eles devem falhar antes do código):**
+>
+> 1. `SAAS_SPACE: SpaceId = "marketing"` (D37), exportado de
+>    `lib/spaces/config.ts`.
+> 2. `lib/tenant/scope-store.ts`, arquivo-folha que importa só
+>    `request-context`. Contém:
+>    - o tipo `TenantScope = { userId, tenantId, space }`;
+>    - um `AsyncLocalStorage` próprio e `runInTenantScope(scope, fn)`;
+>    - `markTenantScope(scope)`: grava num `WeakMap` chaveado por
+>      `activeRequestContext()`; sem contexto, lança;
+>    - `activeTenantScope()`: lê o ALS, depois o `WeakMap`; `null` se não
+>      houver.
+> 3. Em `lib/auth-guard.ts`:
+>    - `requireTenantAuth()` = `requireAccountAuth()` + `resolveActorTenancy`.
+>      Com `agency`, devolve `{ kind: "agency", user }`. Com `tenant` por
+>      sessão, devolve `{ kind: "tenant", user, scope }`, com o tenant do
+>      classificador e `SAAS_SPACE`. Com `tenant` por chave de API, 403. Com
+>      `denied`, 403; `lookup_failed` e `config_error` viram erro comum,
+>      igual a `assertAgencyActor`.
+>    - `withTenantScope(fn)` para rotas Next: chama `requireTenantAuth`; para
+>      `tenant`, roda `fn` dentro de `runInTenantScope`; para `agency`, chama
+>      `fn` direto.
+> 4. Em `platform/auth.guard.ts`:
+>    - `TenantScoped = () => SetMetadata(ROTA_TENANT, true)`;
+>    - o guard lê a marca **só** em `context.getHandler()`;
+>    - com a marca, `requireTenantAuth()`, e `markTenantScope` quando for
+>      `tenant`;
+>    - sem a marca, `requireAuth()` exatamente como hoje.
+> 5. `getCurrentTenantId`, `getActiveSpaceId` e `getAllowedSpaceIds`:
+>    - se `activeTenantScope()` existir e o principal for **o mesmo usuário
+>      por sessão**, devolvem `scope.tenantId`, `scope.space` e
+>      `[scope.space]`, sem ler JWT, cookie ou header;
+>    - se o usuário divergir, lançam (falha fechada);
+>    - sem escopo, o código atual sem mudança.
+> 6. Não altere `requireAuth`, `requireAdmin`, `requireMasterAdmin` nem
+>    `assertAgencyActor`.
+> 7. `test/import-graph.ts`: extraia de `test/architecture.test.ts` os
+>    `importsDeValor`, o `resolverBackend` e um `alcancaveis(arquivo)`
+>    transitivo. O `architecture.test.ts` passa a importá-los **sem mudar
+>    nenhuma asserção**.
+> 8. Trava `test/tenant-scope.arch.test.ts`:
+>    - encontra `@TenantScoped()` em `Back_end/src/**/*.controller.ts` e
+>      `withTenantScope(` em `Front_End/src/app/**/route.ts`, sem contar
+>      testes;
+>    - compara com `Back_end/infra/rotas-tenant-scoped.txt`, que fica vazio
+>      (formato `Controller#metodo` ou o caminho da rota Next);
+>    - reprova `@TenantScoped()` aplicado a classe;
+>    - nenhum arquivo alcançável a partir de um arquivo marcado pode:
+>      - casar com `(TENANT_ID|tenantId)\s*[:=]\s*["']leadforge["']`;
+>      - chamar `getDefaultTenantId(` fora de
+>        `lib/tenant/{default,context,actor-tenancy}.ts`;
+>      - citar `triggerAutomationsByType`;
+>      - estar em `lib/ai/`.
+>    - a lista de exceções começa vazia;
+>    - prova que não passa em branco: o caminhante acusa
+>      `lib/crm/repository.ts` e `lib/automacoes/repository.ts`.
+>
+> **Testes:**
+>
+> - Unitários do escopo: as quatro saídas de `requireTenantAuth`; `tenant`
+>   por chave → 403; dois `withTenantScope` concorrentes não misturam o
+>   escopo. Mock do principal no padrão de `auth-guard.test.ts`.
+> - Integração Nest no `leadforge_test`, com um controller **só de teste**
+>   (`Test.createTestingModule({ imports: [AppModule], controllers: [Sonda] })`).
+>   Ele tem um handler marcado e um não marcado, e os dois devolvem
+>   `getCurrentTenantId()`, `getActiveSpaceId()` e `getAllowedSpaceIds()`:
+>   - conta de tenant próprio por sessão: marcado → 200 com o próprio tenant
+>     e `marketing`; não marcado → 403;
+>   - mesma conta com `lf_space`, header da aba e `lf_admin_tenant` forjados:
+>     o mesmo resultado;
+>   - conta do cadastro sem vínculo, com vínculo revogado ou com vínculo
+>     ambíguo: 403 nos dois;
+>   - agência (admin, colaborador, Master e chave): 200 nos dois, com o mesmo
+>     resultado de hoje;
+>   - `requireAdmin()` chamado dentro do handler marcado por tenant próprio:
+>     403;
+>   - chave de agente de tenant fora da agência no handler marcado: 403.
+> - As suítes de isolamento existentes passam sem alteração.
+>
+> **Validação.** Testes focados, `npm run typecheck`, lint dos arquivos
+> tocados e `make check-fast`. **Não** rode o `make check` completo, não
+> commite e não abra PR: o Opus revisa antes.
+>
+> **Aceite:**
+>
+> - snapshot vazio;
+> - trava verde e provadamente não vazia;
+> - nenhuma rota real marcada;
+> - o diff não toca repositório de domínio, schema, migration, telas nem
+>   rotas da agência;
+> - "Andamento" atualizado na Feature-017 e no Bug-021.
+>
+> **Pare e escale ao Opus se:**
+>
+> - o escopo gravado no guard não aparecer no handler do Nest;
+> - for preciso mudar `requireAuth` ou `assertAgencyActor`;
+> - extrair o caminhante mudar alguma asserção do `architecture.test.ts`;
+> - algum teste só passar marcando uma rota real;
+> - houver ciclo de import entre `auth-guard`, `tenant/context` e
+>   `spaces/server`.
+
 ## 12. Andamento
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
+| 2026-11-10 | Revisão do roadmap | Seção 14.12: estado confirmado, decisões técnicas T1–T7 da I.3, riscos R1–R7, acréscimos de aceite, critérios de encerramento do ciclo e prompt executável da I.3 | — | Só documentação, sem commit. Dono decidiu concluir o ciclo antes de publicar. I.3 não iniciada. Ollama não usado |
 | 2026-11-10 | I.2 — pré-deploy | Parecer **APTO** condicionado (Bug-021, seção 6.7): SHA `6f87b811`, sem migration nem schema desde `e4d244dc`; afeta `frontcode` e `leadforge_api` | — | Só documentação. Falta o dono conferir na VPS o Watchtower do `leadforge_api` e `DEFAULT_TENANT_ID`; deploy manual, não executado. I.3 não iniciada |
 | 2026-11-09 | I.2 — mergeada | Gate completo verde; merge `6f87b811`; CI da `main` verde | #526 | Não publicada: produção segue em `e4d244dc`. As linhas abaixo que dizem "falta `make check`" ou "não iniciada" ficaram superadas |
 | 2026-11-09 | I.2 — código pronto na árvore | Classificador ligado: `requireAuth` e `AuthGuard` só deixam `agency` passar; `requireAccountAuth`/`requireSessionAuth` só identidade; `getCurrentTenantId`, `getActiveSpaceId` e `getAllowedSpaceIds` negam; layout do painel decide pelo classificador (`panel-access.ts`); Telegram pessoal exige agência. Unitários 235 e integração 174 verdes; typecheck limpo | — | Branch `fix/bug-021-i2-ligar-classificador`. **Falta:** `make check` completo e a consulta I.0 de produção (dono) antes de merge/deploy |

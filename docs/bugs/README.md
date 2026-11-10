@@ -132,7 +132,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [018](Bug-018-hub-nao-atualiza-apos-aceite.md) | Hub não atualizava a tela depois do aceite e da decisão | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 | [019](Bug-019-cartao-2fa-ilegivel-no-cadastro.md) | Cartão de 2FA ilegível no painel do cadastro | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
 | [020](Bug-020-cadastro-nao-ve-2fa-ativado.md) | Painel do cadastro não via o 2FA recém-ativado | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |
-| [021](Bug-021-cadastro-alcanca-dados-da-agencia.md) | Conta do cadastro Free alcança dados da agência por repositórios de tenant fixo | S1 | Aberto (latente; flag de cadastro desligada) | Feature-017, etapa 017.0 |
+| [021](Bug-021-cadastro-alcanca-dados-da-agencia.md) | Conta do cadastro Free alcança dados da agência por repositórios de tenant fixo | S1 | Aberto (latente; flag de cadastro desligada; I.2 mergeada no #526, não publicada; I.3 pendente) | Feature-017, etapa 017.0 |
 
 ## Antes deste padrão
 

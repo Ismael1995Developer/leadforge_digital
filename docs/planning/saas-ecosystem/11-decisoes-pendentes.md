@@ -46,7 +46,7 @@ Quem decide é o proprietário. D1 e D2 foram definidas nesta atualização. As 
 
 ## Bloqueiam o Ciclo 6 (direitos nos módulos operacionais)
 
-Origem: auditoria da `docs/features/Feature-017-saas-operacional-ciclo-6.md` (2026-11-07 e 2026-11-09). D33 a D36 estão aprovadas. D37, D39, D40, D41 e D42 foram **aprovadas** em 2026-11-09 conforme a sugestão; D38 segue **DECISÃO PENDENTE** até a consulta I.0 (seção 14.7 da Feature-017).
+Origem: auditoria da `docs/features/Feature-017-saas-operacional-ciclo-6.md` (2026-11-07 e 2026-11-09). D33 a D36 estão aprovadas. D37, D39, D40, D41 e D42 foram **aprovadas** em 2026-11-09 conforme a sugestão; D38 foi **decidida** em 2026-11-09 com o relatório externo da consulta I.0 (Bug-021, seção 6.6).
 
 | # | Decisão | Sugestão | Por que importa |
 | --- | --- | --- | --- |

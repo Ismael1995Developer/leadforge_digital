@@ -112,7 +112,7 @@ async function criarContaDeCadastro(rotulo: string) {
 }
 
 describe("isolamento do cadastro Free", () => {
-  it("conta sem rascunho continua no tenant padrão", async () => {
+  it("conta com vínculo da agência usa o tenant da agência; sem vínculo, 403 (D38)", async () => {
     const legacy = await prisma.user.create({
       data: {
         email: `${randomUUID()}@legado.test`,
@@ -122,6 +122,14 @@ describe("isolamento do cadastro Free", () => {
       },
     });
     ids.push(legacy.id);
+    // D38: sem vínculo não há acesso automático, nem por data de criação.
+    await expect(
+      runWithRequestContext(contexto(legacy.id), () => getCurrentTenantId()),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    await prisma.tenantMembership.create({
+      data: { tenantId: "leadforge", userId: legacy.id, active: true },
+    });
     const tenantId = await runWithRequestContext(contexto(legacy.id), () =>
       getCurrentTenantId(),
     );
@@ -193,7 +201,7 @@ describe("isolamento do cadastro Free", () => {
     expect(furos).toEqual([]);
   }, 120_000);
 
-  it("agência e conta legada mantêm o acesso: admin, colaborador com espaço e sem rascunho", async () => {
+  it("agência mantém o acesso: admin e colaborador com vínculo ativo", async () => {
     for (const dados of [
       { role: "admin", spaces: [] as string[] },
       { role: "colaborador", spaces: ["marketing"] },
@@ -208,6 +216,9 @@ describe("isolamento do cadastro Free", () => {
         },
       });
       ids.push(user.id);
+      await prisma.tenantMembership.create({
+        data: { tenantId: "leadforge", userId: user.id, active: true },
+      });
       const cookie = await cookieDaConta(user.id);
       for (const rota of [
         "/api/painel/acessos",
@@ -223,7 +234,7 @@ describe("isolamento do cadastro Free", () => {
     }
   });
 
-  it("conta do cadastro que ganha vínculo com tenant deixa de ser bloqueada", async () => {
+  it("conta do cadastro que ganha tenant próprio segue 403 nas rotas da agência (I.2)", async () => {
     const userId = await criarContaDeCadastro("vinculada");
     const cookie = await cookieDaConta(userId);
     const antes = await request(app.getHttpServer())
@@ -242,7 +253,48 @@ describe("isolamento do cadastro Free", () => {
     const depois = await request(app.getHttpServer())
       .get("/api/painel/notificacoes")
       .set("Cookie", cookie);
-    expect(depois.status).toBe(200);
+    expect(depois.status).toBe(403);
+  });
+
+  it("vínculo inativo ou ambíguo da agência: 403, sem corrigir nada", async () => {
+    const tenantId = `iso-${randomUUID().slice(0, 8)}`;
+    tenantsCriados.push(tenantId);
+    await prisma.tenant.create({
+      data: { id: tenantId, slug: tenantId, name: tenantId },
+    });
+    const criar = async (nome: string) => {
+      const u = await prisma.user.create({
+        data: {
+          email: `${randomUUID()}@${nome}.test`,
+          password: "x",
+          name: nome,
+          role: "admin",
+        },
+      });
+      ids.push(u.id);
+      return u.id;
+    };
+    const revogado = await criar("revogado");
+    await prisma.tenantMembership.create({
+      data: { tenantId: "leadforge", userId: revogado, active: false },
+    });
+    const duplo = await criar("duplo");
+    await prisma.tenantMembership.createMany({
+      data: [
+        { tenantId: "leadforge", userId: duplo, active: true },
+        { tenantId, userId: duplo, active: true },
+      ],
+    });
+    for (const userId of [revogado, duplo]) {
+      const res = await request(app.getHttpServer())
+        .get("/api/painel/notificacoes")
+        .set("Cookie", await cookieDaConta(userId));
+      expect(res.status, userId).toBe(403);
+    }
+    // Nada foi corrigido: os vínculos seguem como estavam.
+    expect(
+      await prisma.tenantMembership.count({ where: { userId: duplo } }),
+    ).toBe(2);
   });
 
   it("sessão inativa, expirada ou adulterada nunca chega ao dado (401)", async () => {

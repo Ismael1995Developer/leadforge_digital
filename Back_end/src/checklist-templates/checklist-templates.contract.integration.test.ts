@@ -30,11 +30,13 @@ import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
 import { BUILTIN_CHECKLIST_TEMPLATES } from "@backend/lib/checklist-templates/templates";
 import { AppModule } from "../app.module";
+import { installAgencyTenant } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-checklist-somente-local";
 const SPACE = "solar";
 const sfx = randomUUID().slice(0, 8);
 const TA = `cctr-a-${sfx}`;
+installAgencyTenant(TA);
 const criados = {
   users: [] as string[],
   tenants: [] as string[],

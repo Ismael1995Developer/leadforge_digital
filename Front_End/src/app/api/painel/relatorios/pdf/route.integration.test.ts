@@ -42,6 +42,10 @@ import { renderReportPdf } from "@backend/lib/relatorios/report-pdf";
 import type { ReportSnapshot } from "@backend/lib/relatorios/snapshot";
 import { GET } from "./route";
 import { GET as ticketsGET } from "../tickets/route";
+import {
+  removeSeededUsers,
+  seedAgencyUsers,
+} from "../../../../../../../test/agency-tenant";
 
 const TENANT = "leadforge";
 const SPACE: SpaceId = "myfamily";
@@ -81,6 +85,7 @@ function kpi(s: ReportSnapshot, label: string): string | undefined {
 }
 
 beforeAll(async () => {
+  await seedAgencyUsers([ADMIN, COLAB]);
   const base = 990_000 + Math.floor(Math.random() * 9_000);
   for (let i = 0; i < 3; i++) {
     const t = await prisma.ticket.create({
@@ -103,6 +108,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await removeSeededUsers([ADMIN, COLAB].map((u) => u.id));
   await prisma.ticket.deleteMany({ where: { id: { in: ticketIds } } });
 });
 

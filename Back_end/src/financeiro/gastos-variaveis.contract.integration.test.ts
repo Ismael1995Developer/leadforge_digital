@@ -24,10 +24,12 @@ import request from "supertest";
 import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
 import { AppModule } from "../app.module";
+import { installAgencyTenant } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-gastos-variaveis-somente-local";
 const SPACE = "particular";
 const TENANT = `gv-contrato-${randomUUID().slice(0, 8)}`;
+installAgencyTenant(TENANT);
 const OUTRO_TENANT = `gv-outro-${randomUUID().slice(0, 8)}`;
 const FINANCEIRO = "/api/painel/financeiro";
 const GASTOS = `${FINANCEIRO}/gastos-variaveis`;

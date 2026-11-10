@@ -54,11 +54,16 @@ import { PATCH as editar, DELETE as apagar } from "./[id]/route";
 import { POST as desligar2fa } from "./[id]/2fa/disable/route";
 import { GET as lerVinculos } from "./[id]/vinculos/route";
 import { GET as lerHorario, PUT as gravarHorario } from "./[id]/horario/route";
+import { installAgencyTenant } from "../../../../../../test/agency-tenant";
 
 const sfx = randomUUID().slice(0, 8);
 const TA = `seg-a-${sfx}`;
 const TB = `seg-b-${sfx}`;
 const TC = `seg-c-${sfx}`;
+// I.2: TA faz o papel da agência; os demais tenants viram "outro tenant".
+installAgencyTenant(TA);
+/** O tenant padrão real da instalação (a agência em produção). */
+const PADRAO_AGENCIA = "leadforge";
 const SENHA_ORIGINAL = "senha-original-do-alvo";
 
 const criados = { users: [] as string[], tenants: [] as string[] };
@@ -262,9 +267,22 @@ afterEach(async () => {
 // ---------------------------------------------------------------------------
 
 describe("alvo que NÃO é do tenant do ator: 404, e nada é gravado", () => {
-  const CASOS: [string, (contexto: "A" | "B") => Promise<{ id: string }>][] = [
+  const CASOS: [
+    string,
+    (contexto: "A" | "B") => Promise<{ id: string }>,
+    number?,
+  ][] = [
     ["membro de OUTRO tenant", () => alvo([[TB, "member"]])],
-    ["legado: nunca teve vínculo com tenant nenhum", () => alvo([])],
+    [
+      "legado: nunca teve vínculo com tenant nenhum",
+      // I.2: o legado pertence ao tenant padrão, que é a agência. O ator (dono
+      // de A) não é da agência: a recusa vem do guard (403), antes do alvo.
+      () => {
+        vi.stubEnv("DEFAULT_TENANT_ID", PADRAO_AGENCIA);
+        return alvo([]);
+      },
+      403,
+    ],
     ["vínculo REVOGADO neste tenant", () => alvo([[TA, "member", false]])],
     [
       "vínculo ativo só em outro tenant, revogado neste",
@@ -276,17 +294,17 @@ describe("alvo que NÃO é do tenant do ator: 404, e nada é gravado", () => {
     ],
   ];
 
-  for (const [descricao, criarAlvo] of CASOS) {
+  for (const [descricao, criarAlvo, esperado = 404] of CASOS) {
     describe(descricao, () => {
       for (const op of OPERACOES) {
-        it(`${op.nome} → 404 e o alvo fica idêntico`, async () => {
+        it(`${op.nome} → ${esperado} e o alvo fica idêntico`, async () => {
           const a = await criarAlvo("A");
           await dono(TA);
           const antes = await estado(a.id);
 
           const res = await op.rodar(a.id);
 
-          expect(res.status).toBe(404);
+          expect(res.status).toBe(esperado);
           expect(await estado(a.id)).toEqual(antes);
         });
       }
@@ -294,6 +312,7 @@ describe("alvo que NÃO é do tenant do ator: 404, e nada é gravado", () => {
   }
 
   it("o MASTER também não alcança o legado: sem vínculo, sem tenant por suposição", async () => {
+    vi.stubEnv("DEFAULT_TENANT_ID", PADRAO_AGENCIA); // o legado é do padrão, não de A
     const legado = await alvo([]);
     const master = await usuario({
       role: "admin",
@@ -310,6 +329,7 @@ describe("alvo que NÃO é do tenant do ator: 404, e nada é gravado", () => {
   });
 
   it("id, corpo, cookie e claim NÃO substituem a prova: dono de B, alvo de A", async () => {
+    vi.stubEnv("DEFAULT_TENANT_ID", TB); // I.2: B faz o papel da agência aqui
     const a = await alvo([[TA, "member"]]);
     const donoB = await usuario({ role: "admin", tenants: [[TB, "owner"]] });
     sessao(donoB, TB);
@@ -326,6 +346,7 @@ describe("alvo que NÃO é do tenant do ator: 404, e nada é gravado", () => {
   });
 
   it("token que AFIRMA o tenant de A, sendo dono só de B: 403 antes de qualquer alvo", async () => {
+    vi.stubEnv("DEFAULT_TENANT_ID", TB); // I.2: B faz o papel da agência aqui
     const a = await alvo([[TA, "member"]]);
     const donoB = await usuario({ role: "admin", tenants: [[TB, "owner"]] });
     sessao(donoB, TA);
@@ -389,7 +410,7 @@ describe("alvo do PRÓPRIO tenant, gerível: a operação acontece", () => {
     ).not.toBeNull();
   });
 
-  it("a jornada do PRÓPRIO usuário não pede escopo: ele a edita mesmo sem vínculo (legado)", async () => {
+  it("I.2: a jornada do PRÓPRIO usuário sem NENHUM vínculo com a agência é recusada (403)", async () => {
     const legado = await usuario({ role: "colaborador" });
     sessao(legado);
 
@@ -402,8 +423,11 @@ describe("alvo do PRÓPRIO tenant, gerível: a operação acontece", () => {
       ctx(legado.id),
     );
 
-    expect(ver.status).toBe(200);
-    expect(gravar.status).toBe(200);
+    // I.2 (D38): sem vínculo com a agência não há acesso a estas rotas, nem à
+    // própria jornada. O legado real (membro do tenant padrão) segue operando,
+    // coberto no grupo "conta LEGADA no tenant padrão".
+    expect(ver.status).toBe(403);
+    expect(gravar.status).toBe(403);
   });
 });
 
@@ -567,7 +591,7 @@ describe("quem PEDE: vínculo revogado, legado e papel", () => {
 });
 
 describe("a lista é do tenant", () => {
-  it("dono de A vê os membros de A — não os de B, nem o legado, nem o revogado", async () => {
+  it("dono de A vê os membros de A (A é a agência, logo o legado também) — não os de B, nem o revogado", async () => {
     const deA = await usuario({ tenants: [[TA, "member"]] });
     const deB = await usuario({ tenants: [[TB, "member"]] });
     const legado = await usuario({});
@@ -580,9 +604,11 @@ describe("a lista é do tenant", () => {
     const ids = users.map((u) => u.id);
 
     expect(ids).toContain(deA.id);
-    for (const fora of [deB.id, legado.id, revogado.id]) {
+    for (const fora of [deB.id, revogado.id]) {
       expect(ids).not.toContain(fora);
     }
+    // I.2: o legado pertence ao tenant padrão, que aqui é A (a agência).
+    expect(ids).toContain(legado.id);
   });
 
   it("a conta compartilhada aparece nos dois tenants — cada dono vê o que é do seu", async () => {
@@ -595,6 +621,7 @@ describe("a lista é do tenant", () => {
     await dono(TA);
     const emA = ((await (await listar()).json()) as { users: { id: string }[] })
       .users;
+    vi.stubEnv("DEFAULT_TENANT_ID", TB); // I.2: B faz o papel da agência
     await dono(TB);
     const emB = ((await (await listar()).json()) as { users: { id: string }[] })
       .users;
@@ -606,6 +633,7 @@ describe("a lista é do tenant", () => {
 
 describe("último administrador — por TENANT, não global", () => {
   it("o único admin de C não sai, mesmo com admins de sobra em A e B", async () => {
+    vi.stubEnv("DEFAULT_TENANT_ID", TC); // I.2: C faz o papel da agência
     await usuario({ role: "admin", tenants: [[TA, "member"]] });
     await usuario({ role: "admin", tenants: [[TB, "member"]] });
     const donoC = await usuario({ tenants: [[TC, "owner"]] }); // dono não-admin
@@ -636,6 +664,7 @@ describe("último administrador — por TENANT, não global", () => {
   });
 
   it("com um segundo admin no tenant, o primeiro pode sair", async () => {
+    vi.stubEnv("DEFAULT_TENANT_ID", TC); // I.2: C faz o papel da agência
     const donoC = await usuario({ tenants: [[TC, "owner"]] });
     const a1 = await usuario({ role: "admin", tenants: [[TC, "member"]] });
     await usuario({ role: "admin", tenants: [[TC, "member"]] });
@@ -647,6 +676,7 @@ describe("último administrador — por TENANT, não global", () => {
   });
 
   it("admin de OUTRO tenant não conta como reserva", async () => {
+    vi.stubEnv("DEFAULT_TENANT_ID", TC); // I.2: C faz o papel da agência
     // O outro admin do tenant C é membro só de B: não sustenta C.
     const donoC = await usuario({ tenants: [[TC, "owner"]] });
     const unico = await usuario({ role: "admin", tenants: [[TC, "member"]] });
@@ -661,6 +691,10 @@ describe("último administrador — por TENANT, não global", () => {
 
 describe("conta LEGADA no tenant padrão: preservada, visível — e sem operação sensível", () => {
   const PADRAO = "leadforge"; // o tenant padrão da instalação (DEFAULT_TENANT_ID ausente)
+  // I.2: neste grupo o tenant padrão volta a ser a agência (o que a produção é).
+  beforeEach(() => {
+    vi.stubEnv("DEFAULT_TENANT_ID", PADRAO);
+  });
   const SENSIVEIS = OPERACOES.filter(
     (o) => o.tipo === "gerir" && o.nome !== "horário PUT",
   );
@@ -727,7 +761,7 @@ describe("conta LEGADA no tenant padrão: preservada, visível — e sem operaç
     expect(gravar.status).toBe(200);
   });
 
-  it("admin LEGADO (ator) no tenant padrão continua LENDO a equipe — e não escreve nada", async () => {
+  it("I.2: admin LEGADO (ator, sem vínculo) é recusado no guard — não lê nem escreve", async () => {
     const legadoAdmin = await usuario({ role: "admin" });
     const alvoMembro = await alvo([[PADRAO, "member"]]);
     sessao(legadoAdmin, PADRAO);
@@ -735,17 +769,20 @@ describe("conta LEGADA no tenant padrão: preservada, visível — e sem operaç
     const lista = await listar();
     const edicao = await OPERACOES[0].rodar(alvoMembro.id);
 
-    expect(lista.status).toBe(200);
+    // I.2 (D38): admin sem NENHUM vínculo com a agência é recusado já no guard.
+    expect(lista.status).toBe(403);
     expect(edicao.status).toBe(403);
   });
 
-  it("o legado NÃO é visível em outro tenant: lá ele é 404, não 403", async () => {
+  it("I.2: dono de OUTRO tenant não alcança o legado: 403 no guard, nada muda", async () => {
     const legado = await alvo([]);
-    await dono(TA);
+    const antes = await estado(legado.id);
+    await dono(TA); // agência = PADRAO neste grupo: A é "outro tenant"
 
     for (const op of SENSIVEIS) {
-      expect((await op.rodar(legado.id)).status, op.nome).toBe(404);
+      expect((await op.rodar(legado.id)).status, op.nome).toBe(403);
     }
+    expect(await estado(legado.id)).toEqual(antes);
   });
 });
 
@@ -811,11 +848,13 @@ describe("DEFAULT_TENANT_ID definido e VAZIO: falha, sem escolher outro tenant",
     expect(depois.twoFactorEnabled).toBe(true);
   });
 
-  it("quem TEM vínculo não passa pelo padrão: segue funcionando com a variável vazia", async () => {
+  it("I.2: sem o tenant da agência definido nem quem tem vínculo é classificado (falha fechada)", async () => {
     vi.stubEnv("DEFAULT_TENANT_ID", "");
     const a = await alvo([[TA, "member"]]);
+    const antes = await estado(a.id);
     await dono(TA);
 
-    expect((await OPERACOES[0].rodar(a.id)).status).toBe(200);
+    expect((await OPERACOES[0].rodar(a.id)).status).toBe(500);
+    expect(await estado(a.id)).toEqual(antes);
   });
 });

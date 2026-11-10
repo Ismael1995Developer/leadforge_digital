@@ -6,7 +6,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireSessionAuth } from "@backend/lib/auth-guard";
+import { requireAgencySessionAuth } from "@backend/lib/auth-guard";
 import { handleApiError } from "@backend/lib/api";
 import { generateTelegramLinkCode } from "@backend/lib/telegram/link";
 
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST() {
   try {
-    const user = await requireSessionAuth();
+    const user = await requireAgencySessionAuth();
     const { code, expiresAt } = await generateTelegramLinkCode(user.id);
     return NextResponse.json({ code, expiresAt: expiresAt.toISOString() });
   } catch (error) {

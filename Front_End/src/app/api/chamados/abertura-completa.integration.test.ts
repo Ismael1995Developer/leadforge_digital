@@ -55,6 +55,7 @@ import {
   isVerifiedRasterImage,
   SIGNATURE_HEAD_BYTES,
 } from "@backend/lib/tickets/file-signature";
+import { grantAgencyMembership } from "../../../../../test/agency-tenant";
 
 /**
  * PNG mínimo de verdade — a rota confere a ASSINATURA dos bytes, então um
@@ -110,6 +111,7 @@ async function logarInterno() {
       spaces: ["myfamily"],
     },
   });
+  await grantAgencyMembership(user.id);
   criados.users.push(user.id);
   vi.mocked(auth).mockResolvedValue({
     user: {

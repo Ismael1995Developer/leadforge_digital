@@ -43,6 +43,10 @@ import {
 } from "@backend/lib/financeiro/authz";
 import { GET as GET_REPORT } from "./route";
 import { GET as GET_EXPORT } from "./exportar/route";
+import {
+  removeSeededUsers,
+  seedAgencyUsers,
+} from "../../../../../../../test/agency-tenant";
 
 const TENANT = "leadforge";
 const SPACE = "myfamily";
@@ -177,6 +181,7 @@ async function task(
 }
 
 beforeAll(async () => {
+  await seedAgencyUsers([USER]);
   const tech = await prisma.user.create({
     data: {
       email: `hd-tech-${randomUUID().slice(0, 8)}@example.test`,
@@ -395,6 +400,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await removeSeededUsers([USER].map((u) => u.id));
   const tickets = [
     ids.ta1,
     ids.ta2,

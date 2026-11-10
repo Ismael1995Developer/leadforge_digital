@@ -11,7 +11,7 @@ import {
   getRequestPrincipal,
   type PrincipalVia,
 } from "@backend/lib/auth/request-principal";
-import { assertNotSignupAccount } from "@backend/lib/saas-signup/guard";
+import { assertAgencyActor } from "@backend/lib/saas-signup/guard";
 
 export interface AuthUser {
   id: string;
@@ -26,39 +26,55 @@ export interface AuthUser {
 }
 
 /**
- * Exige alguém identificado — sessão OU chave de API de agente de IA (que
- * entra sempre como colaborador, no tenant e nos espaços dele). Conta a
- * requisição no limite da chave.
+ * Só identidade: sessão OU chave de API de agente de IA (que entra sempre como
+ * colaborador, no tenant e nos espaços dele). Conta a requisição no limite da
+ * chave. NÃO diz a que a conta pertence: use-o apenas nas rotas da PRÓPRIA
+ * conta (cadastro, 2FA, Hub, assinaturas, trust-device). Rota que lê ou grava
+ * dado da agência usa `requireAuth`.
  */
-export async function requireAuth(): Promise<AuthUser> {
+export async function requireAccountAuth(): Promise<AuthUser> {
   const user = await getRequestPrincipal({ countUsage: true });
   if (!user?.id) throw new UnauthorizedError();
   return user;
 }
 
 /**
- * `requireAuth` + recusa da conta do cadastro (Free) sem vínculo com tenant
- * (Bug-021). Para rota que lê ou grava dado da agência sem passar por
- * `getCurrentTenantId`/`getActiveSpaceId` (que já recusam essa conta): dado
- * sem tenant, recurso global ou integração da agência. Rota que o cliente SaaS
- * usa de verdade (cadastro, 2FA, Hub, assinaturas) continua em `requireAuth`.
+ * Exige identidade da AGÊNCIA (Bug-021, I.2): `requireAccountAuth` + o
+ * classificador de tenancy lido no banco. Conta do cadastro, conta com tenant
+ * SaaS próprio, vínculo revogado ou ambíguo recebem 403. É o padrão de toda
+ * rota atual, que usa dado da agência direta ou indiretamente.
  */
+export async function requireAuth(): Promise<AuthUser> {
+  const user = await requireAccountAuth();
+  await assertAgencyActor(user);
+  return user;
+}
+
+/** Mesmo que `requireAuth`; nome mantido por clareza nas rotas sem tenant. */
 export async function requireAgencyAuth(): Promise<AuthUser> {
-  const user = await requireAuth();
-  await assertNotSignupAccount(user);
+  return requireAuth();
+}
+
+/**
+ * Exige login no painel — recusa chave de API — e só identidade (conta
+ * própria: 2FA, cadastro). Para o que liga algo da agência use
+ * `requireAgencySessionAuth`.
+ */
+export async function requireSessionAuth(): Promise<AuthUser> {
+  const user = await requireAccountAuth();
+  if (user.via === "api-key") {
+    throw new ForbiddenError("Esta operação exige login no painel.");
+  }
   return user;
 }
 
 /**
- * Exige login no painel — recusa chave de API. Para o que é da PRÓPRIA
- * conta de uma pessoa (2FA, vínculo pessoal do Telegram): um agente com
- * chave nunca opera isso, mesmo sendo "ele mesmo".
+ * Sessão (nunca chave) E agência. Para o vínculo pessoal do Telegram, que liga
+ * notificações da agência.
  */
-export async function requireSessionAuth(): Promise<AuthUser> {
-  const user = await requireAuth();
-  if (user.via === "api-key") {
-    throw new ForbiddenError("Esta operação exige login no painel.");
-  }
+export async function requireAgencySessionAuth(): Promise<AuthUser> {
+  const user = await requireSessionAuth();
+  await assertAgencyActor(user);
   return user;
 }
 

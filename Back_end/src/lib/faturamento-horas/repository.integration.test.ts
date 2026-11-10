@@ -153,6 +153,8 @@ async function ticket(data: {
 
 beforeEach(async () => {
   TENANT = `fh-${randomUUID().slice(0, 8)}`;
+  // I.2: este tenant faz o papel da agência (única que as rotas atendem).
+  vi.stubEnv("DEFAULT_TENANT_ID", TENANT);
   scope = { tenantId: TENANT, space: SPACE, canSeeCost: true };
   for (const k of Object.keys(cookieStore)) delete cookieStore[k];
   cookieStore.lf_space = SPACE;
@@ -303,6 +305,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   const where = { tenantId: TENANT };
   await prisma.billingLine.deleteMany({ where });
   await prisma.payment.deleteMany({ where });
@@ -1083,6 +1086,9 @@ describe("fatura vinculada ao fechamento", () => {
   });
 
   it("fatura comum continua editável e excluível como antes", async () => {
+    // I.2: o repositório financeiro lê o espaço ativo da sessão; sem ator da
+    // agência armado, a sessão sobrando do teste anterior não vale.
+    await login("admin");
     const { createInvoice, updateInvoice, softDeleteInvoice } = await import(
       "@backend/lib/financeiro/repository"
     );
@@ -1305,6 +1311,9 @@ describe("autorização e exportação", () => {
         where: { userId: user.id },
         data: { tenantId: outro },
       });
+      // I.2: só a agência atende a rota; `outro` faz esse papel aqui, e o 404
+      // prova que o fechamento de TENANT continua inalcançável.
+      vi.stubEnv("DEFAULT_TENANT_ID", outro);
       vi.mocked(auth).mockResolvedValue({
         user: { id: user.id, role: "admin", name: "Pessoa", tenantId: outro },
       } as unknown as Awaited<ReturnType<typeof auth>>);
@@ -1324,6 +1333,7 @@ describe("autorização e exportação", () => {
         await prisma.invoice.count({ where: { billingRunId: run!.id } }),
       ).toBe(0);
     } finally {
+      vi.stubEnv("DEFAULT_TENANT_ID", TENANT);
       const members = await prisma.tenantMembership.findMany({
         where: { tenantId: outro },
         select: { userId: true },

@@ -25,6 +25,7 @@ import request from "supertest";
 import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
 import { AppModule } from "../app.module";
+import { grantAgencyMembership } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-arquivos-somente-local";
 const SPACE = "solar";
@@ -69,6 +70,7 @@ async function pessoa() {
       spaces: [SPACE],
     },
   });
+  await grantAgencyMembership(user.id);
   criados.users.push(user.id);
   const valor = await encode({
     token: { id: user.id },

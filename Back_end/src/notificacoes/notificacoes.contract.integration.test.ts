@@ -37,11 +37,13 @@ import { encode } from "next-auth/jwt";
 import { prisma } from "@backend/lib/prisma";
 import { generateApiKey, hashApiKey } from "@backend/lib/auth/api-key-format";
 import { AppModule } from "../app.module";
+import { installAgencyTenant } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-contrato-notificacoes-somente-local";
 const SPACE = "solar";
 const sfx = randomUUID().slice(0, 8);
 const TA = `nctr-a-${sfx}`;
+installAgencyTenant(TA);
 const criados = {
   users: [] as string[],
   tenants: [] as string[],

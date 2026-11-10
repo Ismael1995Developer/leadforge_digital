@@ -38,6 +38,7 @@ import { generateApiKey, hashApiKey } from "@backend/lib/auth/api-key-format";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import { AppModule } from "../app.module";
+import { installAgencyTenant } from "../../../test/agency-tenant";
 
 const SEGREDO = "segredo-de-teste-do-backend-somente-local";
 
@@ -57,6 +58,7 @@ class QuemSouController {
 
 const sfx = randomUUID().slice(0, 8);
 const TA = `nst-a-${sfx}`;
+installAgencyTenant(TA);
 const criados = { users: [] as string[], tenants: [] as string[] };
 let app: INestApplication;
 const segredoOriginal = process.env.AUTH_SECRET;

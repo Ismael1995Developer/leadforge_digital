@@ -31,6 +31,7 @@ describe("panelAccessFor", () => {
       "multiple_memberships",
       "membership_revoked",
       "draft_with_agency_membership",
+      "tenant_not_linked",
       "user_inactive",
       "unknown_user",
       "lookup_failed",

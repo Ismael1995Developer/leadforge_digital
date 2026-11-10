@@ -6,6 +6,7 @@ import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 
 import { SignupFlowError } from "./errors";
+import { ensureOrganizationTenant } from "./organization-tenant";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import type { SignupHome } from "./view";
 import { saasTransaction } from "../saas-billing/transaction";
@@ -103,6 +104,12 @@ async function concludeInTransaction(
     offerVersionId,
     idempotencyKey,
     now: input.now,
+  });
+  // 017.2 (D33): tenant próprio e vínculo `owner`, na mesma transação. Repetir
+  // o POST /concluir completa a organização que ainda não tem tenant.
+  await ensureOrganizationTenant(tx, {
+    organizationId: granted.organizationId,
+    userId: user.id,
   });
   const promotion = await tx.saasPromotionGrant.findUnique({
     where: { id: granted.promotionId },

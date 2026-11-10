@@ -51,6 +51,21 @@ export async function organizationIdForUser(
   return provision?.organization ?? null;
 }
 
+/**
+ * Organização dona de um tenant (017.2, achado 15). O `tenantId` vem de quem
+ * chama já resolvido no servidor (classificador); serve a qualquer membro, não
+ * só ao titular da chave de provisão. Tenant sem organização devolve `null`.
+ */
+export async function organizationForTenant(
+  tenantId: string,
+): Promise<{ id: string; name: string } | null> {
+  if (!tenantId) return null;
+  return prisma.saasOrganization.findUnique({
+    where: { tenantId },
+    select: { id: true, name: true },
+  });
+}
+
 /** Escopo do Hub. Ids vêm do vínculo aceito, nunca do corpo da requisição. */
 export async function resolveHubScope(
   userId: string,

@@ -192,6 +192,7 @@ model Tenant {
 
   memberships     TenantMembership[]
   channelAccounts ChannelAccount[]
+  saasOrganization SaasOrganization?
 }
 
 model TenantMembership {
@@ -6948,7 +6949,10 @@ model SaasOrganization {
   id        String   @id @default(cuid())
   name      String
   createdAt DateTime @default(now())
+  /// Tenant operacional próprio (Feature-017.2, D33). Nulo até a provisão; único: um tenant por organização.
+  tenantId  String?  @unique
 
+  tenant             Tenant?                   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   products           SaasOrganizationProduct[]
   promotions         SaasPromotionGrant[]
   packageAssignments SaasPackageAssignment[]

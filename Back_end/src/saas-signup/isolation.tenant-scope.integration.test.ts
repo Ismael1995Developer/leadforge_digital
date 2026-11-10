@@ -113,6 +113,10 @@ async function tenant(rotulo: string) {
   const id = `scope-${rotulo}-${randomUUID().slice(0, 8)}`;
   await prisma.tenant.create({ data: { id, slug: id, name: id } });
   tenantIds.push(id);
+  // 017.2: o classificador só reconhece tenant que pertence a uma organização.
+  await prisma.saasOrganization.create({
+    data: { name: `org ${id}`, tenantId: id },
+  });
   return id;
 }
 
@@ -198,6 +202,9 @@ afterAll(async () => {
     where: { userId: { in: userIds } },
   });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.saasOrganization.deleteMany({
+    where: { tenantId: { in: tenantIds } },
+  });
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
 });
 

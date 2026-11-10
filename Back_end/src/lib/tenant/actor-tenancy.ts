@@ -53,6 +53,7 @@ export type DeniedReason =
   | "membership_revoked"
   | "signup_not_provisioned"
   | "no_membership"
+  | "tenant_not_linked"
   | "api_key_user_invalid"
   | "api_key_membership_invalid"
   | "config_error"
@@ -79,6 +80,12 @@ export interface MembershipFact {
   tenantId: string;
   active: boolean;
   tenantActive: boolean;
+  /**
+   * O tenant pertence a uma organização SaaS (`SaasOrganization.tenantId`,
+   * 017.2). Tenant que não é da agência e não é de organização não é
+   * reconhecido: `tenant_not_linked`.
+   */
+  organizationLinked: boolean;
 }
 
 /** Fatos lidos do banco. Nada aqui vem do navegador. */
@@ -169,6 +176,7 @@ export function classifyActorTenancy(input: {
         basis: "agency_membership",
       };
     }
+    if (!only.organizationLinked) return denied("tenant_not_linked");
     return {
       kind: "tenant",
       tenantId: only.tenantId,
@@ -205,13 +213,14 @@ function classifyApiKey(
   if (!keyTenant || typeof keyTenant !== "string") {
     return denied("api_key_membership_invalid");
   }
-  const live = facts.memberships.some(
+  const link = facts.memberships.find(
     (m) => m.tenantId === keyTenant && m.active && m.tenantActive,
   );
-  if (!live) return denied("api_key_membership_invalid");
+  if (!link) return denied("api_key_membership_invalid");
   if (keyTenant === agencyTenantId) {
     return { kind: "agency", tenantId: keyTenant, basis: "api_key_agency" };
   }
+  if (!link.organizationLinked) return denied("tenant_not_linked");
   return { kind: "tenant", tenantId: keyTenant, basis: "api_key" };
 }
 
@@ -231,7 +240,12 @@ async function loadActorFacts(userId: string): Promise<ActorFacts | null> {
         select: {
           tenantId: true,
           active: true,
-          tenant: { select: { active: true } },
+          tenant: {
+            select: {
+              active: true,
+              saasOrganization: { select: { id: true } },
+            },
+          },
         },
       },
     },
@@ -250,6 +264,7 @@ async function loadActorFacts(userId: string): Promise<ActorFacts | null> {
         tenantId: m.tenantId,
         active: m.active,
         tenantActive: m.tenant.active,
+        organizationLinked: m.tenant.saasOrganization !== null,
       })),
     membershipsTruncated: row.tenantMemberships.length > MAX_MEMBERSHIPS_READ,
   };

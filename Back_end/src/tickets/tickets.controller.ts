@@ -20,8 +20,10 @@ import {
   Patch,
   Put,
   Query,
+  Res,
   StreamableFile,
 } from "@nestjs/common";
+import type { Response } from "express";
 import {
   BadRequestError,
   ForbiddenError,
@@ -76,11 +78,7 @@ import {
   getRequesterTicketTimeline,
   getTicketTimeline,
 } from "@backend/lib/tickets/timeline-repository";
-import { attachmentHeaders } from "@backend/lib/tickets/attachment-serving";
-import {
-  SIGNATURE_HEAD_BYTES,
-  isVerifiedRasterImage,
-} from "@backend/lib/tickets/file-signature";
+import { documentDownloadHeaders } from "@backend/lib/tickets/attachment-serving";
 import { readUpload } from "@backend/lib/uploads/storage";
 import {
   getTicketCommunication,
@@ -251,24 +249,30 @@ export class TicketsController {
   async baixarAnexo(
     @Param("id") id: string,
     @Param("attachmentId") attachmentId: string,
+    @Res({ passthrough: true }) res: Response,
   ) {
     await requireTicketsUser();
 
     const anexo = await getTicketAttachmentForDownload(id, attachmentId);
     if (!anexo) throw new NotFoundError("Anexo não encontrado");
 
-    const buf = await readUpload(anexo.filePath);
-    const raster = isVerifiedRasterImage(
-      anexo.fileName,
-      new Uint8Array(buf.subarray(0, SIGNATURE_HEAD_BYTES)),
-    );
-    const headers = attachmentHeaders(anexo.fileName, buf.length, raster);
+    // Arquivo ausente do volume ou caminho gravado fora da raiz: para quem
+    // clica é "não encontrado", nunca um 500 que vaza o caminho do servidor.
+    let buf: Buffer;
+    try {
+      buf = await readUpload(anexo.filePath);
+    } catch {
+      throw new NotFoundError(
+        "O arquivo deste anexo não está mais disponível. Peça o reenvio ao solicitante.",
+      );
+    }
 
-    return new StreamableFile(new Uint8Array(buf), {
-      type: headers["Content-Type"] ?? "application/octet-stream",
-      disposition: headers["Content-Disposition"],
-      length: buf.length,
-    });
+    // Mesma regra dos documentos de Projetos: tipo pela extensão, `inline`
+    // só para imagem raster e PDF confirmados pelos bytes (Word, Excel e o
+    // resto descem como download), com nosniff/CSP/no-store. A Nest não
+    // sobrescreve cabeçalho já definido ao servir o `StreamableFile`.
+    res.set(documentDownloadHeaders(anexo.fileName, buf));
+    return new StreamableFile(new Uint8Array(buf));
   }
 
   // ── GET/POST /api/painel/tickets/:id/comunicacao ────────────────────

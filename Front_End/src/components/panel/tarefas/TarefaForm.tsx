@@ -72,6 +72,7 @@ import {
 } from "@backend/lib/vinculos/types";
 import { EXECUTOR_META } from "./executors";
 import { LancarHorasModal } from "./LancarHorasModal";
+import { TicketOriginBlock } from "./TicketOriginBlock";
 import { getSpace } from "@backend/lib/spaces/config";
 import type {
   KanbanColumn,
@@ -949,6 +950,12 @@ export function TarefaForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      {initial?.ticketId && (
+        <TicketOriginBlock
+          ticketId={initial.ticketId}
+          ticketCode={initial.ticketCode}
+        />
+      )}
       {isLocked && (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">
           <Lock className="h-4 w-4 shrink-0" />

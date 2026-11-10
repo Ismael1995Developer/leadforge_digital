@@ -21,6 +21,9 @@
 import type { TicketAttachmentDTO } from "@backend/lib/tickets/types";
 import { formatBytes } from "@backend/lib/tickets/attachments";
 
+const linkCls =
+  "shrink-0 rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:border-white/25 hover:text-white";
+
 export function TicketAttachments({
   ticketId,
   attachments,
@@ -68,10 +71,19 @@ export function TicketAttachments({
                 {new Date(a.createdAt).toLocaleString("pt-BR")}
               </p>
             </div>
-            <a
-              href={hrefDe(a.id)}
-              className="shrink-0 rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-navy-100/70 transition-colors hover:border-white/25 hover:text-white"
-            >
+            {/* PDF e imagem abrem na aba (o servidor só serve `inline` quando
+             *  os bytes confirmam o formato); o resto só desce. */}
+            {(a.canPreview || /\.pdf$/i.test(a.fileName)) && (
+              <a
+                href={hrefDe(a.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${linkCls} text-navy-100/90`}
+              >
+                Abrir
+              </a>
+            )}
+            <a href={hrefDe(a.id)} download={a.fileName} className={linkCls}>
               Baixar
             </a>
           </li>

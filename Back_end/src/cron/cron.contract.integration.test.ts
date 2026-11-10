@@ -49,6 +49,7 @@ const CRON_JOBS = [
   "provedores-operacoes",
   "prospect-scrape-reaper",
   "retencao",
+  "saas-crm-sincronizar",
   "tarefas-atividade",
   "tickets-aprovacao-escalonamento",
   "tickets-fila-sla",

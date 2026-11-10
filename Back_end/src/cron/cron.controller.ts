@@ -33,6 +33,7 @@ import {
   renewContract,
 } from "@backend/lib/contratos/repository";
 import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
+import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
 import { reconcilePendingPayments } from "@backend/lib/pagamentos/reconciliacao";
 import { generatePartnerPayouts } from "@backend/lib/vinculos/repository";
 import { SPACE_IDS, getSpace } from "@backend/lib/spaces/config";
@@ -286,6 +287,20 @@ export class CronController {
   async crmInatividade(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await runDealIdleSweep();
+    return { ok: true, ...result };
+  }
+
+  // ── saas-crm-sincronizar (Feature-018.2) ────────────────────────────────
+
+  /**
+   * Converge o CRM "SaaS Gestão" com o estado real das organizações: backfill
+   * das já existentes e transições que não passam por gancho. Idempotente.
+   */
+  @Post("saas-crm-sincronizar")
+  @HttpCode(200)
+  async saasCrmSincronizar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await syncAllOrganizationDeals();
     return { ok: true, ...result };
   }
 

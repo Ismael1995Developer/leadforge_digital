@@ -8,6 +8,7 @@ import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import { SignupFlowError } from "./errors";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
+import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
 import type { SignupHome } from "./view";
 import { saasTransaction } from "../saas-billing/transaction";
 
@@ -33,7 +34,24 @@ export async function completeFreeSignup(input: {
   action: "defer" | "provision";
   now: Date;
 }): Promise<ConcludeResult> {
-  return saasTransaction(prisma, (tx) => concludeInTransaction(tx, input));
+  const result = await saasTransaction(prisma, (tx) =>
+    concludeInTransaction(tx, input),
+  );
+  if (result.kind === "provisioned") {
+    // 018.2: o negócio no CRM "SaaS Gestão" nasce DEPOIS do commit, e uma
+    // falha dele vira evento na trilha — nunca desfaz nem atrasa a provisão.
+    const provision = await prisma.saasProvision.findUnique({
+      where: {
+        idempotencyKey: provisionIdempotencyKey(
+          input.userId,
+          SIGNUP_PRODUCT_KEY,
+        ),
+      },
+      select: { organizationId: true },
+    });
+    if (provision) await syncOrganizationDealSafe(provision.organizationId);
+  }
+  return result;
 }
 
 async function concludeInTransaction(

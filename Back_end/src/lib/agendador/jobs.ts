@@ -40,6 +40,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Fim do teste e atrasos se medem em dias; de hora em hora basta. O
   // pagamento não espera esta rotina: recalcula na hora (afterInvoiceSettled).
   { key: "ciclo-vida", schedule: { every: 60 } },
+  // CRM "SaaS Gestão" (Feature-018.2): converge a etapa dos negócios com o
+  // estado das organizações SaaS. Só grava no CRM da agência; sem efeito externo.
+  { key: "saas-crm-sincronizar", schedule: { every: 60 } },
   // Diárias.
   { key: "retencao", schedule: { daily: "02:00" } },
   { key: "financeiro-recorrentes", schedule: { daily: "03:00" } },

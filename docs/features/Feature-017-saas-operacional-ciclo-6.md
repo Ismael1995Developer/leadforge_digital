@@ -596,7 +596,8 @@ Estados obrigatórios em todas as telas:
 **Bloqueadores:**
 
 - **B1. I.0, com o dono.** A consulta somente leitura da seção 14.7 roda na VPS
-  antes da I.2.
+  antes da I.2. **Resolvido (2026-11-09):** relatório externo do dono, no
+  Bug-021, seção 6.6.
 - **B2.** I.2 e I.3 mergeadas antes de qualquer `TenantMembership` de
   organização SaaS. Um teste da 017.2 garante isso.
 - **B3.** O achado 10 é corrigido antes do opt-in do CRM.
@@ -616,7 +617,9 @@ Estados obrigatórios em todas as telas:
 | D42 | Escritas acima do teto ainda não confirmadas por texto | Confirmar o que o motor já faz: editar em `operate` acima do teto pode; exclusão lógica em `read_export` pode; reabrir negócio consome `openDeals`; ganho ou perda libera vaga; no downgrade ninguém é desativado e só o novo membro é recusado | — |
 
 **Status (2026-11-09):** D37, D39, D40, D41 e D42 **aprovadas** conforme a
-recomendação da tabela. D38 segue **pendente** do resultado da I.0.
+recomendação da tabela. D38 **decidida** em 2026-11-09 conforme a recomendação
+(`allowLegacyByCreationDate = false`), com o relatório externo da I.0 (Bug-021,
+seção 6.6).
 
 ### 14.6 Arquitetura mínima para finalizar
 
@@ -1236,6 +1239,8 @@ Com as cinco satisfeitas o parecer passa a **APTO**.
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
+| 2026-11-10 | I.2 — pré-deploy | Parecer **APTO** condicionado (Bug-021, seção 6.7): SHA `6f87b811`, sem migration nem schema desde `e4d244dc`; afeta `frontcode` e `leadforge_api` | — | Só documentação. Falta o dono conferir na VPS o Watchtower do `leadforge_api` e `DEFAULT_TENANT_ID`; deploy manual, não executado. I.3 não iniciada |
+| 2026-11-09 | I.2 — mergeada | Gate completo verde; merge `6f87b811`; CI da `main` verde | #526 | Não publicada: produção segue em `e4d244dc`. As linhas abaixo que dizem "falta `make check`" ou "não iniciada" ficaram superadas |
 | 2026-11-09 | I.2 — código pronto na árvore | Classificador ligado: `requireAuth` e `AuthGuard` só deixam `agency` passar; `requireAccountAuth`/`requireSessionAuth` só identidade; `getCurrentTenantId`, `getActiveSpaceId` e `getAllowedSpaceIds` negam; layout do painel decide pelo classificador (`panel-access.ts`); Telegram pessoal exige agência. Unitários 235 e integração 174 verdes; typecheck limpo | — | Branch `fix/bug-021-i2-ligar-classificador`. **Falta:** `make check` completo e a consulta I.0 de produção (dono) antes de merge/deploy |
 | 2026-11-09 | I.2 — não iniciada | Pedido de execução recebido; regra de parada aplicada: a I.0 não tem contagens de produção (memberships e contas que seriam bloqueadas) | — | Nenhum guard, teste ou código alterado. Bloqueador: o dono roda a consulta da 14.7 na VPS e devolve as contagens; depois, D38 se houver conta nas classes de risco |
 | 2026-11-09 | I.0 (auditoria preparada) | Consulta da 14.7 revisada (master, chaves de API, âncora da agência), validada no `leadforge_test`; parecer 14.11 | — | Só documentação. **BLOQUEADO** para a I.2 até o dono devolver as contagens da VPS. Sem acesso à VPS; D37, D39–D42 aprovadas, D38 pendente. Ollama não usado |

@@ -70,7 +70,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [014](Feature-014-client-hub.md) | Client Hub: vínculo, decisão e página | Back_end + Front_End + database | Em execução (014.1–014.3 mergeadas) | #519 |
 | [015](Feature-015-assinaturas-saas.md) | Assinaturas SaaS (Ciclo 5): Plus, Premium e complementos, cobrança independente da agência | Back_end + database | Em execução (015.1–015.6.3 mergeadas; sem tela, provedor real nem job) | #519, #520, #521 |
 | [016](Feature-016-landing-leadforge-flow.md) | Landing page do LeadForge Flow e seção da home | WebSite + rota Next | Mergeada | #522 |
-| [017](Feature-017-saas-operacional-ciclo-6.md) | SaaS operacional (Ciclo 6): direitos aplicados aos módulos do Flow | Back_end + Front_End + database | Em execução (017.0, 017.1 e Bug-021 I.1 mergeadas; I.2→017.7 planejadas, D37–D42 pendentes) | #523, #524, #525 |
+| [017](Feature-017-saas-operacional-ciclo-6.md) | SaaS operacional (Ciclo 6): direitos aplicados aos módulos do Flow | Back_end + Front_End + database | Em execução (017.0, 017.1, Bug-021 I.1 e I.2 mergeadas; I.2 não publicada; I.3→017.7 planejadas; D37–D42 decididas) | #523, #524, #525, #526 |
 
 ## Antes deste padrão
 

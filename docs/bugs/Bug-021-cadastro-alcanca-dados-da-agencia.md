@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                                                  |
 | ----------- | -------------------------------------------------------------------------------------- |
-| Status      | Corrigido para conta SEM tenant (017.0, #523); classificador I.1 mergeado e inerte (#525); BLOQUEADOR aberto para conta COM tenant até a I.2/I.3 (Feature-017, seção 14.7) |
+| Status      | Corrigido para conta SEM tenant (017.0, #523) e COM tenant próprio (I.2, #526, negação por padrão); I.2 mergeada e ainda não publicada (produção em `e4d244dc`); opt-in por rota pendente na I.3 (Feature-017, seção 14.7) |
 | Gravidade   | S1 (dado da agência exposto a conta externa)                                          |
 | Tipo        | Defeito antigo (desde a Feature-013)                                                   |
 | Área        | Back_end                                                                               |
@@ -294,6 +294,42 @@ independente nesta etapa; os números abaixo são o que foi informado.
 **D38 (decidida):** nenhuma conta sem vínculo recebe acesso à agência por data
 de criação (`allowLegacyByCreationDate = false`).
 
+## 6.7 Pré-deploy da I.2 (2026-11-10)
+
+**Parecer: APTO**, condicionado às duas conferências da VPS abaixo. Nada foi
+publicado; o deploy segue manual (`main.yml`) e é decisão do dono.
+
+- **SHA a publicar:** `6f87b811` (merge do #526), CI da `main` verde. Entre
+  `e4d244dc` (produção; `:latest` = `:e4d244dc` nas duas imagens) e ele há só
+  a I.2: sem migration, sem schema, sem `middleware`, `auth.ts`, login,
+  entrypoint, Dockerfile ou dependência.
+- **Serviços afetados:** `frontcode` (rotas Next e layout do painel) e
+  `leadforge_api` (`AuthGuard`). `wpp-gateway`, `prospect-scraper-worker` e
+  `postgres` não mudam.
+- **Cadastro e cobrança continuam fechados:** cobrança `off` por código com
+  `NODE_ENV=production` (`saas-billing/mode.ts`); cadastro depende de
+  `SAAS_PUBLIC_SIGNUP`, que o deploy não altera.
+- **403 indevido:** passa quem é Master ou tem um único vínculo ativo com a
+  agência; usuário criado pelo painel ganha o vínculo na mesma transação; chave
+  de API passa com agente de IA e vínculo vivo no tenant da chave. Com a I.0
+  (12 contas da agência, 0 nas classes de risco, 9 chaves sem impacto), não há
+  conta legítima prevista para negação.
+- **Conferências do dono na VPS (somente leitura), antes do deploy:**
+  1. o `leadforge_api` (projeto compose à parte) tem o rótulo do Watchtower;
+     sem ele, publicar o api com `up -d` do projeto `leadforge-api`;
+  2. `DEFAULT_TENANT_ID` ausente ou `leadforge` nos dois containers (vazia =
+     500 geral = **BLOQUEADO**); `SAAS_PUBLIC_SIGNUP` desligado;
+  3. containers saudáveis e 0 migrations pendentes ou com falha.
+- **Rollback só por imagem, sem restaurar banco:** `:latest` de volta para
+  `:e4d244dc…` nas duas imagens (Watchtower desfaz), ou `IMAGE_TAG` /
+  `API_IMAGE_TAG` fixos em `e4d244dc…` na VPS. Gatilhos: 403 ou "Acesso
+  indisponível" para conta da agência, chave legítima falhando, 500 com
+  "Autorização indisponível".
+- **Depois do deploy:** digest de `:latest` = `:6f87b811…` e buildId novo;
+  login da agência com dados no painel; Master em Configurações › SaaS; 2FA;
+  uma chamada real por chave de API; 30 min de logs sem pico de 403,
+  `config_error` ou `lookup_failed`.
+
 ## 7. Andamento
 
 | Data | O que aconteceu | PR |
@@ -303,4 +339,6 @@ de criação (`allowLegacyByCreationDate = false`).
 | 2026-11-09 | Gate verde (exit 0); validação final; bloqueador da 017.2 registrado | — |
 | 2026-11-09 | Etapa I.1: classificador `resolveActorTenancy`, sem ligação; 58 testes | — |
 | 2026-11-09 | I.1 mergeada (#525) e publicada (CD de `e4d244dc`), inerte; plano da I.0 a I.3 na Feature-017, seção 14 | #525 |
-| 2026-11-09 | I.2: classificador ligado (negação por padrão); `it.fails` virou `it`; testes verdes; evidência I.0 (relatório externo) e D38 registradas na seção 6.6 | — |
+| 2026-11-09 | I.2: classificador ligado (negação por padrão); `it.fails` virou `it`; testes verdes; evidência I.0 (relatório externo) e D38 registradas na seção 6.6 | #526 |
+| 2026-11-09 | I.2 mergeada (`6f87b811`); CI da `main` verde. Não publicada | #526 |
+| 2026-11-10 | Pré-deploy da I.2: **APTO** condicionado (seção 6.7); sem migration nem schema entre `e4d244dc` e `6f87b811` | — |

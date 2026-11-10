@@ -2138,6 +2138,7 @@ model Deal {
   // dos negócios existentes.
   pipelineId                String?
   stageId                   String?
+  saasOrganizationId        String?
   estimatedValue            Decimal?           @db.Decimal(10, 2)
   source                    String? // origem do lead (form, indicação, prospecção...)
   interest                  String? // combo/serviço de interesse
@@ -2231,6 +2232,12 @@ model Deal {
   assignee      User?          @relation("DealAssignee", fields: [assigneeId], references: [id])
   pipeline      Pipeline?      @relation(fields: [pipelineId], references: [id])
   pipelineStage PipelineStage? @relation(fields: [stageId], references: [id])
+  /// Organização SaaS que este negócio acompanha no CRM "SaaS Gestão"
+  /// (Feature-018). Nulo em todos os demais. No máximo um negócio por
+  /// (tenantId, space, saasOrganizationId): índice parcial único
+  /// (WHERE "saasOrganizationId" IS NOT NULL) só na migration, o Prisma não
+  /// representa índice com WHERE.
+  saasOrganization SaasOrganization? @relation(fields: [saasOrganizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   sitePackage   SitePackage?   @relation(fields: [sitePackageId], references: [id], onDelete: SetNull)
   combo         Combo?         @relation(fields: [comboId], references: [id], onDelete: SetNull)
   proposals     Proposal[]
@@ -6963,6 +6970,7 @@ model SaasOrganization {
   hubInvites         ClientHubInvite[]
   hubLinks           ClientHubLink[]
   versionTransitions SaasVersionTransition[]
+  deals              Deal[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.

@@ -101,8 +101,9 @@ antes, para ninguém procurar o vínculo no lugar errado.
 
 | Sintoma | Causa provável |
 |---|---|
+| `--info` mostra "URL registrada: (nenhuma)" | Webhook não registrado — o Telegram não manda nada, o vínculo nunca acontece e, sem chat vinculado, nenhum aviso sai. Rode o passo 5 (`--set`). Um Telegram Trigger do n8n desativado, um `--delete` ou um token novo do bot também deixam a URL vazia. **Causa do Bug-011.** |
 | `--info` mostra "Último erro: … 401" | Segredo do servidor diferente do registrado. Rode `--set` de novo. |
-| `--info` mostra "… 503" | `TELEGRAM_WEBHOOK_SECRET` ausente ou fora do formato **no container `api`** — quase sempre o `.env` foi editado e só o `website` foi recriado (Bug-011). |
+| `--info` mostra "… 503" | `TELEGRAM_WEBHOOK_SECRET` ausente ou fora do formato **no container `api`** — por exemplo, o `.env` foi editado e só o `website` foi recriado. |
 | Cron responde `disabled: true` | `TELEGRAM_BOT_TOKEN` ausente no container `api`. Mesma causa. |
 | `--info` mostra uma URL do n8n | Um workflow com Telegram Trigger retomou o webhook. Desative o workflow e rode `--set` de novo. |
 | Vinculou, mas o bot não respondeu | `TELEGRAM_BOT_TOKEN` ausente ou errado. O vínculo vale mesmo assim (a resposta é secundária); o log técnico registra `telegram / webhook-reply` com o código do erro. |

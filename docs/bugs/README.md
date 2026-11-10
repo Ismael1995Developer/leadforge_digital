@@ -122,7 +122,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [008](Bug-008-adiar-duplica-recorrente.md) | "Adiar" numa série recorrente duplica as ocorrências seguintes | S2 | Corrigido no código | `fix/bug-008-adiar-duplica-recorrente` |
 | [009](Bug-009-abas-espelham-espaco.md) | Abas do mesmo navegador espelham o espaço (gravação no espaço errado) | S2 | Corrigido no código | `fix/bug-009-espaco-por-aba` |
 | [010](Bug-010-recorrente-dia-31-deriva.md) | Série recorrente do dia 31 fica presa no dia 28 | S3 | Corrigido no código | `fix/bug-010-recorrente-dia-31` |
-| [011](Bug-011-telegram-avisos-producao.md) | Bot de avisos do Telegram configurado, mas sem funcionar em produção | S3 | Em análise (código corrigido; diagnóstico em produção com o dono) | `fix/bug-011-telegram-producao` |
+| [011](Bug-011-telegram-avisos-producao.md) | Bot de avisos do Telegram configurado, mas sem funcionar em produção | S3 | Causa confirmada (webhook não registrado); registro em produção com o dono | `fix/bug-011-telegram-producao` |
 | [012](Bug-012-telegram-perde-mensagem-sem-webhook.md) | Mensagem privada do Telegram se perdia se o webhook falhasse | S2 | Corrigido no código | `feat/feature-010-telegram-qr-conexao` |
 | [013](Bug-013-email-verificado-por-default.md) | Conta nova nascia com e-mail confirmado e dois links podiam valer juntos | S2 | Corrigido no código | working tree, sem commit |
 | [014](Bug-014-redirect-cadastro-porta-3000.md) | Redirect do cadastro Free ia para a porta 3000 | S3 | Corrigido no código | `feat/feature-013-cadastro-free`, sem commit |

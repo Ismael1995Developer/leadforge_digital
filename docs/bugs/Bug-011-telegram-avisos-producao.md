@@ -2,9 +2,9 @@
 
 | Campo       | Valor                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------- |
-| Status      | Em análise (correção de código pronta; causa em produção aguardando o diagnóstico do dono)  |
+| Status      | Causa confirmada; webhook sendo registrado em produção pelo dono                            |
 | Gravidade   | S3                                                                                          |
-| Tipo        | Regressão (Fase 9–11: webhook e cron do Telegram passaram para o NestJS)                    |
+| Tipo        | Ambiente (webhook não registrado) + Regressão de código (guard no Nest, Fase 9)             |
 | Área        | Back_end / infra / docs                                                                     |
 | Branch      | `fix/bug-011-telegram-producao`                                                             |
 | Aberto em   | 2026-11-02                                                                                  |
@@ -19,9 +19,10 @@ não funciona: o vínculo da conta e o aviso de ausência não acontecem.
 
 ## 2. Reprodução
 
-Em produção, ainda não reproduzido por mim (sem acesso à VPS). Roteiro só
-leitura entregue ao dono (seção "Conferir as variáveis sem expor valor" de
-`docs/telegram-ativacao.md`, mais `npx tsx scripts/telegram-webhook.ts --info`).
+Em produção, pelo roteiro só leitura rodado pelo dono em 2026-11-02 (seção
+"Conferir as variáveis sem expor valor" de `docs/telegram-ativacao.md`, mais
+`getWebhookInfo`): URL do webhook **vazia**, 0 updates pendentes, nenhuma
+chamada do Telegram nos logs das últimas 24 h.
 
 O defeito de código (A2) é reproduzido pelo teste de contrato:
 
@@ -41,24 +42,34 @@ depois: passa
 | `webhooks.controller.ts` (antes) | Guard próprio com `provided !== expected`, sem `isValidWebhookSecret` |
 | `cybersecurity/padrao-de-seguranca.md:94` | Regra vigente: segredo de webhook em tempo constante |
 | `lib/telegram/webhook.ts:60` | `requireTelegramWebhookSecret` correto, mas sem nenhum chamador desde a Fase 9 |
+| `docker exec leadforge_api` / `frontcode` (dono, 2026-11-02) | secret, token, username, agendador e cron: todos `ok` |
+| `getWebhookInfo` (dono, 2026-11-02) | URL vazia, 0 pendentes |
+| Logs das últimas 24 h | nenhuma chamada do Telegram |
 
-## 4. Hipótese (produção)
+## 4. Causa raiz (produção) — confirmada
 
-**A1 — o container `api` não leu as variáveis.** Desde a Fase 9/11 quem
-recebe `POST /api/webhooks/telegram` e roda o cron `notificacoes-telegram` é
-o NestJS. O guia continuou mandando recriar só o `website`. Container criado
-antes da edição do `.env` não vê a variável nova, então:
+**O webhook do bot não está registrado no Telegram.** Com a URL vazia, o
+Telegram não entrega update nenhum para `POST /api/webhooks/telegram`: o
+`/vincular` nunca chega, nenhum `User.telegramChatId` é gravado e, sem chat
+vinculado, o cron `notificacoes-telegram` não tem a quem entregar (marca
+"Usuário sem Telegram conectado"). Um único ponto parado explica os dois
+sintomas.
 
-- webhook sem `TELEGRAM_WEBHOOK_SECRET` → **503** (`webhooks.controller.ts`):
-  o Telegram registra o erro, e o `/vincular` nunca chega;
-- cron sem `TELEGRAM_BOT_TOKEN` → `disabled: true`
-  (`lib/notificacoes/telegramDispatch.ts:228`): nenhum aviso sai.
+Descartada: a hipótese inicial (**A1**, container `api` sem as variáveis). Os
+dois containers têm todas elas.
 
-O que falta para confirmar: a saída do `--info` (último erro 503) e das linhas
-`docker exec leadforge_api …` (sem `secret-ok`/`token-ok`). Hipóteses
-alternativas cobertas pelo mesmo roteiro: segredo divergente (401), webhook
-retomado por um Telegram Trigger do n8n (URL diferente), agendador interno
-desligado no `frontcode`.
+Por que a URL está vazia não dá para provar daqui (o Telegram não guarda
+histórico). Caminhos possíveis, todos fora do código do app:
+`--set` nunca concluído (o script recusa URL fora de HTTPS, caminho diferente
+ou segredo fora do formato antes de chamar o Telegram); um `--delete`; um
+Telegram Trigger do n8n desativado, que chama `deleteWebhook` no mesmo bot; ou
+um token novo do @BotFather, já que o webhook pertence ao bot.
+
+**Correção operacional:** registrar com `--set` apontando para
+`https://leadforgedigital.com.br/api/webhooks/telegram`, com o mesmo
+`TELEGRAM_WEBHOOK_SECRET` do `.env`. Conferir com `--info` (URL preenchida,
+sem último erro) e refazer o vínculo em **Minha conta → Telegram**. Não exige
+recriar container.
 
 ## 4b. Causa raiz (código) — confirmada
 
@@ -100,3 +111,4 @@ de conferir as variáveis.
 | Data | O que aconteceu | PR |
 | ---- | --------------- | -- |
 | 2026-11-02 | Auditoria; correção de código, testes e guia; roteiro de diagnóstico entregue ao dono | — |
+| 2026-11-02 | Diagnóstico do dono: variáveis ok nos dois containers, webhook não registrado (URL vazia). A1 descartada; registro do webhook em andamento | — |

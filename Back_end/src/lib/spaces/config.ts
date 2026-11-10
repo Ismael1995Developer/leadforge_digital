@@ -43,6 +43,14 @@ export const SPACE_IDS: SpaceId[] = [
 ];
 export const DEFAULT_SPACE: SpaceId = "marketing";
 
+/**
+ * Espaço do tenant SaaS (D37, Bug-021 I.3): chave fixa DENTRO do tenant
+ * próprio, nunca por omissão. O isolamento vem do `tenantId`; o espaço é só
+ * partição. Igual a `DEFAULT_SPACE` por decisão, não por acaso: não use um no
+ * lugar do outro.
+ */
+export const SAAS_SPACE: SpaceId = "marketing";
+
 export interface KanbanColumn {
   status: TaskStatus;
   label: string;

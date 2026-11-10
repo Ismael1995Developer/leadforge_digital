@@ -12,6 +12,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { importsDeValor, resolverBackend } from "./import-graph";
 import { SOURCE_ROOTS } from "./source-roots";
 
 const RAIZ = process.cwd();
@@ -71,52 +72,8 @@ const IMPURO_DIRETO =
   /^(next\/headers|next-auth(\/.*)?|nodemailer|server-only|@\/auth|(node:)?(fs|path|crypto|child_process|os|stream|zlib|net|tls|http|https|dns|worker_threads|async_hooks)(\/.*)?)$/;
 const ARQUIVO_PRISMA = `${BACKEND}/lib/prisma.ts`;
 
-// Imports de valor: ignora `import type`, `export type` e chaves só com `type`.
-const IMPORT_VALOR =
-  /\b(import|export)\s+(type\s+)?(?:([\w*{}\s,$]+?)\s+from\s+)?["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-
-function importsDeValor(arquivo: string): string[] {
-  const texto = readFileSync(join(RAIZ, arquivo), "utf8");
-  const specs: string[] = [];
-  for (const m of texto.matchAll(IMPORT_VALOR)) {
-    if (m[5]) {
-      specs.push(m[5]);
-      continue;
-    }
-    if (m[2]) continue; // import type / export type
-    const nomes = m[3]?.trim();
-    if (nomes?.startsWith("{")) {
-      const itens = nomes
-        .replace(/[{}]/g, "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (itens.length > 0 && itens.every((s) => s.startsWith("type "))) {
-        continue;
-      }
-    }
-    specs.push(m[4]);
-  }
-  return specs;
-}
-
-function resolverBackend(spec: string, de: string): string | null {
-  let base: string;
-  if (spec.startsWith("@backend/")) base = `${BACKEND}/${spec.slice(9)}`;
-  else if (spec.startsWith(".") && de.startsWith(`${BACKEND}/`)) {
-    base = join(de, "..", spec).split(sep).join("/");
-  } else return null;
-  for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
-    try {
-      if (readdirSync(join(RAIZ, c, "..")).includes(c.split("/").pop()!)) {
-        if (CODIGO.test(c)) return c;
-      }
-    } catch {
-      /* pasta inexistente: tenta o próximo */
-    }
-  }
-  return null;
-}
+// Imports de valor (`import type` não conta) e resolução de `@backend/`:
+// em `test/import-graph.ts`, compartilhados com a trava de tenant (I.3).
 
 /** Motivo da impureza ("arquivo -> dependência"), ou null se o módulo é puro. */
 const memoImpureza = new Map<string, string | null>();

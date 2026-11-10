@@ -342,3 +342,4 @@ publicado; o deploy segue manual (`main.yml`) e é decisão do dono.
 | 2026-11-09 | I.2: classificador ligado (negação por padrão); `it.fails` virou `it`; testes verdes; evidência I.0 (relatório externo) e D38 registradas na seção 6.6 | #526 |
 | 2026-11-09 | I.2 mergeada (`6f87b811`); CI da `main` verde. Não publicada | #526 |
 | 2026-11-10 | Pré-deploy da I.2: **APTO** condicionado (seção 6.7); sem migration nem schema entre `e4d244dc` e `6f87b811` | — |
+| 2026-11-10 | I.3: liberação explícita por rota (`@TenantScoped()`, `withTenantScope`) com lista versionada vazia e trava estrutural; tenant SaaS só passa em rota marcada, com tenant do banco e `SAAS_SPACE`; `make check` verde; sem commit (Feature-017, Andamento) | — |

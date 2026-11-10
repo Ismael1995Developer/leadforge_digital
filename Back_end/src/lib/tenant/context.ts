@@ -1,5 +1,6 @@
 import { prisma } from "@backend/lib/prisma";
 import { assertAgencyActor } from "@backend/lib/saas-signup/guard";
+import { tenantScopeFor } from "./scope-store";
 import type { ChannelProviderType } from "@prisma/client";
 
 // O valor mora em `./default` (arquivo-folha, sem Prisma nem NextAuth) e é
@@ -16,6 +17,10 @@ export async function getCurrentTenantId(): Promise<string> {
     "@backend/lib/auth/request-principal"
   );
   const principal = await getRequestPrincipal();
+  // Rota liberada a tenant SaaS (I.3): o tenant do classificador, gravado
+  // pelo guard da rota. Nunca o `tenantId` da sessão nem o padrão.
+  const scope = tenantScopeFor(principal);
+  if (scope) return scope.tenantId;
   await assertAgencyActor(principal);
   if (principal?.tenantId) return principal.tenantId;
 

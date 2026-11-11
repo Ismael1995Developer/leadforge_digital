@@ -140,7 +140,7 @@ export function SaasConsultaView({
         header: "Organização",
         cell: ({ row }) => (
           <Link
-            href={`/dashboard/configuracoes/saas/${row.original.id}`}
+            href={`/dashboard/saas/organizacoes/${row.original.id}`}
             className="font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
           >
             {row.original.name}
@@ -197,9 +197,9 @@ export function SaasConsultaView({
           <p className="text-xs font-medium uppercase tracking-wide text-cyan-300">
             Somente leitura
           </p>
-          <h1 className="text-xl font-semibold">
+          <h2 className="text-lg font-semibold">
             {detail ? detail.name : "Catálogo SaaS"}
-          </h1>
+          </h2>
           <p className="max-w-2xl text-sm text-navy-100/70">
             Produtos, organizações e direitos calculados no servidor. Versão sem
             limite aprovado permanece rascunho. Esta tela não publica nem cobra.
@@ -208,7 +208,7 @@ export function SaasConsultaView({
 
         {organizationId ? (
           <Link
-            href="/dashboard/configuracoes/saas"
+            href="/dashboard/saas/organizacoes"
             className="inline-flex text-sm font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
           >
             Voltar à lista
@@ -359,7 +359,7 @@ export function SaasConsultaView({
                       <Card className="border-white/10 bg-white/5 text-white">
                         <CardContent className="space-y-2 p-4">
                           <Link
-                            href={`/dashboard/configuracoes/saas/${item.id}`}
+                            href={`/dashboard/saas/organizacoes/${item.id}`}
                             className="font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                           >
                             {item.name}

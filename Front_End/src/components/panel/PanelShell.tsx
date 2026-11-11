@@ -29,6 +29,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   FolderKanban,
+  Layers,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/utils/utils";
@@ -67,6 +68,7 @@ export function PanelShell({
   space,
   spaceOptions = SPACE_OPTIONS,
   isAdmin = false,
+  isMasterAdmin = false,
   userName,
   userEmail,
   children,
@@ -74,6 +76,8 @@ export function PanelShell({
   space: SpaceConfig;
   spaceOptions?: SpaceOption[];
   isAdmin?: boolean;
+  /** Só controla a exibição do item; as páginas exigem Master de novo. */
+  isMasterAdmin?: boolean;
   userName: string;
   userEmail: string;
   children: React.ReactNode;
@@ -271,6 +275,12 @@ export function PanelShell({
       label: "Tickets",
       icon: Ticket,
       show: Boolean(space.showTickets),
+    },
+    {
+      href: "/dashboard/saas",
+      label: "Gestão SaaS",
+      icon: Layers,
+      show: isMasterAdmin && Boolean(space.showSaasAdmin),
     },
     {
       href: "/dashboard/arquivos",

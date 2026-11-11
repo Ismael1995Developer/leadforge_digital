@@ -465,10 +465,10 @@ function buildPersonalFeatures(
       key: "saas",
       icon: Layers,
       iconColor: "text-orange-300",
-      title: "Catálogo SaaS",
+      title: "Gestão SaaS",
       description:
         "Consulta de produtos, organizações e direitos. Sem publicação nem cobrança. Exclusivo de Administrador Master.",
-      href: "/dashboard/configuracoes/saas",
+      href: "/dashboard/saas",
       visible: isMasterAdmin,
     },
   ].filter((f) => f.visible !== false);

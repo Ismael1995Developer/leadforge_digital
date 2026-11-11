@@ -138,7 +138,7 @@ describe("SaasConsultaView", () => {
     for (const link of links) {
       expect(link).toHaveAttribute(
         "href",
-        "/dashboard/configuracoes/saas/org_ativa_01",
+        "/dashboard/saas/organizacoes/org_ativa_01",
       );
     }
     expect(screen.getByTestId("saas-tabela")).toHaveClass("hidden", "md:block");
@@ -198,7 +198,7 @@ describe("SaasConsultaView", () => {
     expect(await screen.findByText(/não gera fatura/)).toBeVisible();
     expect(screen.getByText(/plus · active · simulado/)).toBeVisible();
     const back = screen.getByRole("link", { name: "Voltar à lista" });
-    expect(back).toHaveAttribute("href", "/dashboard/configuracoes/saas");
+    expect(back).toHaveAttribute("href", "/dashboard/saas/organizacoes");
     back.focus();
     expect(back).toHaveFocus();
   });

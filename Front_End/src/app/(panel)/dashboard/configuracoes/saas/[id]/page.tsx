@@ -1,15 +1,11 @@
-import { requireMasterAdmin } from "@frontend/server/master-admin";
-import { SaasConsultaView } from "@frontend/components/panel/saas/SaasConsultaView";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-/** Detalhe da organização. O direito é recalculado na API, não nesta página. */
-export default async function SaasOrganizationPage({
+/** Endereço antigo (Feature-012): o detalhe vive em Gestão SaaS. */
+export default async function SaasOrganizationRedirect({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireMasterAdmin();
   const { id } = await params;
-  return <SaasConsultaView organizationId={id} />;
+  redirect(`/dashboard/saas/organizacoes/${encodeURIComponent(id)}`);
 }

@@ -161,3 +161,4 @@ parado), push e PR. Deploy segue manual.
 | Data       | Etapa | Entregue                          | PR | Observação                       |
 | ---------- | ----- | --------------------------------- | -- | -------------------------------- |
 | 2026-11-11 | Plano | Auditoria e plano escritos e aprovados | —  | Branch criada de `origin/main` |
+| 2026-11-11 | 019.1 | Item "Gestão SaaS" (flag `showSaasAdmin` só no `marketing` + prop `isMasterAdmin` no `PanelShell`), `TabBar` por rota em `components/ui` (3 testes), layout `/dashboard/saas` com `requireMasterAdmin` + `notFound` fora da agência, aba Organizações (reusa `SaasConsultaView`), `configuracoes/saas` redireciona, card de Configurações aponta para a nova área | — | Busca prévia: não havia `TabBar` compartilhado (4 cópias locais, não migradas). Testes focados verdes, tsc limpo. **Não visto no navegador** (fica para a 019.9). Paleta de comandos não ganhou o item (sem lista própria de rotas). Ollama não usado |

@@ -1,19 +1,36 @@
 /**
- * Consulta do catálogo SaaS. Só GET. Administrador Master.
- * O relógio do direito é o do servidor. Não publica versão nem grava concessão.
+ * Catálogo SaaS no painel. Administrador Master em todas as rotas.
+ * O relógio do direito é o do servidor. Leitura (GET) e, desde a 018.3,
+ * concessão de pacote e de complemento (POST) — registros simulados, sem
+ * cobrança. Publicar versão de oferta e editar módulos entram na 018.4.
  */
 
-import { Controller, Get, Param, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
+import {
+  adminAssignPackage,
+  adminGrantAddon,
+} from "@backend/lib/saas-catalog/admin-grants";
+import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
 import {
   getOrganizationAdminView,
   listCatalog,
   listOrganizations,
 } from "@backend/lib/saas-catalog/repository";
 import {
+  adminAddonBodySchema,
+  adminPackageBodySchema,
   organizationIdSchema,
   organizationListQuerySchema,
 } from "@backend/lib/saas-catalog/validation";
@@ -52,4 +69,67 @@ export class SaasCatalogController {
       throw error;
     }
   }
+
+  /**
+   * Concede ou encerra um pacote (registro simulado, sem cobrança). Idempotente:
+   * repetir o mesmo pedido não cria linha nova. Recusa (409) quem já tem
+   * assinatura paga em vigor.
+   */
+  @Post("organizacoes/:id/pacote")
+  @HttpCode(200)
+  async pacote(@Param("id") id: string, @Body() body: unknown) {
+    const actor = await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const parsed = adminPackageBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const result = await adminAssignPackage({
+      organizationId,
+      actorId: actor.id,
+      ...parsed.data,
+    }).catch(mapCatalogError);
+    // O CRM "SaaS Gestão" reflete a mudança agora; falha dele nunca desfaz a concessão.
+    if (result.created) await syncOrganizationDealSafe(organizationId);
+    return { ok: true, created: result.created };
+  }
+
+  /**
+   * Concede um módulo ou soma cota. A chave de idempotência vem do formulário;
+   * o módulo é lido da versão vinculada à organização, nunca do corpo.
+   */
+  @Post("organizacoes/:id/complemento")
+  @HttpCode(200)
+  async complemento(@Param("id") id: string, @Body() body: unknown) {
+    const actor = await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const parsed = adminAddonBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const { metric, amount, ...rest } = parsed.data;
+    const result = await adminGrantAddon({
+      organizationId,
+      actorId: actor.id,
+      ...rest,
+      metric: metric ?? null,
+      amount: amount ?? null,
+    }).catch(mapCatalogError);
+    if (result.created) await syncOrganizationDealSafe(organizationId);
+    return { ok: true, created: result.created };
+  }
+}
+
+/** Id da organização na URL: formato inválido vira 404, sem pista. */
+function organizationIdOr404(id: string): string {
+  const parsed = organizationIdSchema.safeParse(id);
+  if (!parsed.success) throw new NotFoundError("organização inexistente");
+  return parsed.data;
+}
+
+/** Erro de regra do catálogo → resposta HTTP; o resto sobe como está. */
+function mapCatalogError(error: unknown): never {
+  if (error instanceof SaasCatalogError) {
+    if (error.code === "NOT_FOUND") {
+      throw new NotFoundError("organização inexistente");
+    }
+    throw new BadRequestError(error.message);
+  }
+  throw error;
 }

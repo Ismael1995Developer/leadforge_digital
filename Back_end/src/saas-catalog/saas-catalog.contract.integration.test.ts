@@ -1193,3 +1193,83 @@ describe("Nest saas — organização: membros e histórico (019.5)", () => {
     }
   });
 });
+
+// ── 020.2 — métricas financeiras do SaaS ───────────────────────────────────
+
+const FINANCEIRO = `${BASE}/financeiro`;
+
+describe("Nest saas — financeiro: MRR, churn e inadimplência (020.2)", () => {
+  it("só o Master lê: anônimo 401, colaborador e admin comum 403", async () => {
+    const colab = await pessoa("colaborador");
+    const admin = await pessoa("admin");
+    for (const cookie of [undefined, colab.cookie, admin.cookie]) {
+      const res = await http()
+        .get(FINANCEIRO)
+        .set("Cookie", cookie ?? "");
+      expect(res.status).toBe(cookie ? 403 : 401);
+    }
+  });
+
+  it("calcula o MRR de ponta a ponta: preço da versão × concessão simulada, com o selo Simulado", async () => {
+    const antes = (
+      await http().get(FINANCEIRO).set("Cookie", masterCookie).expect(200)
+    ).body;
+
+    // Publica uma versão COM preço (pela rota real) e concede Plus a uma organização nova nela.
+    const b = await base();
+    const publicada = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: "Preço de teste para as métricas",
+      pricing: { plus: { monthlyCents: 6100, yearlyCents: 61000 } },
+    }).expect(200);
+    const created = await prisma.$transaction(async (tx) => {
+      const org = await provisionFreeOrganization(tx, {
+        name: `${RUN} financeiro`,
+        productKey: "erp_juridico",
+        offerVersionId: publicada.body.versionId,
+        idempotencyKey: `${RUN}-financeiro`,
+        now: new Date(),
+      });
+      await assignSimulatedPackage(tx, {
+        scope: AuthorizedOrganizationScope.fromLoadedRow({
+          id: org.organizationId,
+        }),
+        productKey: "erp_juridico",
+        packageCode: "plus",
+        standing: "active",
+        periodEndsAt: null,
+      });
+      return org.organizationId;
+    });
+
+    const depois = (
+      await http().get(FINANCEIRO).set("Cookie", masterCookie).expect(200)
+    ).body;
+    expect(depois.mrrCents - antes.mrrCents).toBe(6100);
+    expect(depois.arrCents).toBe(depois.mrrCents * 12);
+    expect(depois.simulated).toBe(true);
+    const linha = depois.revenuePerOrganization.find(
+      (r: { organizationId: string }) => r.organizationId === created,
+    );
+    expect(linha).toMatchObject({
+      monthlyCents: 6100,
+      packageCode: "plus",
+      simulated: true,
+    });
+    expect(depois.byPackage.plus.count - antes.byPackage.plus.count).toBe(1);
+    expect(depois.aiCostCents).toBe(0);
+    expect(depois.marginPercent).toBeNull();
+  });
+
+  it("não expõe dado pessoal nem id de assinatura e não mexe em cobrança", async () => {
+    const res = await http()
+      .get(FINANCEIRO)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(JSON.stringify(res.body)).not.toMatch(
+      /"email"|password|tenantId|idempotencyKey/,
+    );
+    expect(await prisma.invoice.count()).toBe(invoicesBefore);
+    expect(await prisma.payment.count()).toBe(paymentsBefore);
+  });
+});

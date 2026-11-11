@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
-| Status       | Planejada (depende da Feature-019 mergeada)                            |
+| Status       | Em execução (empilhada sobre a Feature-019, ainda não mergeada)                            |
 | Área         | Back_end + Front_End / database: migrations aditivas (020.1 e 020.4)   |
 | Branch       | `feat/feature-020-gestao-saas-financeiro`                              |
 | Criado em    | 2026-11-11                                                             |
@@ -73,3 +73,5 @@ Ao fechar a onda: navegador e um `make check`, depois push e PR.
 | Data       | Etapa | Entregue         | PR | Observação                  |
 | ---------- | ----- | ---------------- | -- | --------------------------- |
 | 2026-11-11 | Plano | Plano escrito    | —  | Aguarda a Feature-019       |
+| 2026-11-11 | 020.1 | **Escopo reduzido, por evidência:** a IA já é bloqueada por política para todo tenant SaaS (Feature-017.4c, `assertAiAllowed` e `aiCents` = 0 em todo pacote) e não existe um ponto único de chamada (6 módulos chamam provedores). O custo de IA por organização é zero por construção; `AiUsageEvent` seria infraestrutura especulativa e **não foi criada**. O registro de uso entra quando a IA virar complemento (D16). A Financeiro mostra R$ 0 com a razão e a margem como "indisponível" (sem custo cadastrado; mostrar 100% enganaria) | — | Sem migration |
+| 2026-11-11 | 020.2 | `lib/saas-metrics/` : `compute.ts` puro (MRR, ARR, variação do MRR na janela, receita média por organização, churn de logos e de receita, crescimento por mês, inadimplência, receita por organização, selo Simulado), `assignments.ts` puro (concessões simuladas → contratos: encerra por `ended`, troca de pacote e prazo vencido) e `load.ts` (assinaturas reais + eventos de cobrança + concessões + cobranças abertas vencidas, preço congelado na versão de cada contrato; assinatura real tem prioridade sobre concessão). `GET api/painel/saas/financeiro` (Nest, só Master). Definições escritas no topo de `compute.ts`. Testes: 21 unitários (bordas: sem base = percentual nulo, nunca NaN; virada de ano; um contrato por organização em quem paga) + 3 de contrato no banco de teste (401/403, MRR de ponta a ponta com versão de preço e concessão, sem dado pessoal e sem tocar em cobrança) | — | Com a cobrança desligada tudo é simulado (preço de teste × pacotes concedidos) e a tela marca o selo. Ollama não usado |

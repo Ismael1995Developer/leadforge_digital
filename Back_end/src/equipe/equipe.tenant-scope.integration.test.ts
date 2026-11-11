@@ -16,6 +16,7 @@ import {
   it,
   vi,
 } from "vitest";
+import "../../../test/pool-limit";
 import { requireTestDatabaseUrl } from "../../../test/guard-database";
 
 requireTestDatabaseUrl();
@@ -290,6 +291,22 @@ describe("equipe × tenant (017.3d)", () => {
       .set("Cookie", a.cookie)
       .send(novo("com vaga"))
       .expect(201);
+  });
+
+  it("enforce: 6 criações simultâneas com 2 vagas deixam passar só duas (D35, pool de 3)", async () => {
+    process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
+    const ta = await tenant("g");
+    const a = await pessoa("titular-g", ta, "owner");
+    assentos = 3; // titular + 2 vagas
+    const respostas = await Promise.all(
+      ["g1", "g2", "g3", "g4", "g5", "g6"].map((n) =>
+        http().post(`${BASE}/membros`).set("Cookie", a.cookie).send(novo(n)),
+      ),
+    );
+    expect(respostas.filter((r) => r.status === 201)).toHaveLength(2);
+    const recusadas = respostas.filter((r) => r.status === 409);
+    expect(recusadas).toHaveLength(4);
+    for (const r of recusadas) expect(r.body.code).toBe("PLAN_LIMIT");
   });
 
   it("desligar não apaga; religar no teto é 409; titular não se desliga; B não alcança A", async () => {

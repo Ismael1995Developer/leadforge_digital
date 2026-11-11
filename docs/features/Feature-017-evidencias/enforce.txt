@@ -1,0 +1,7 @@
+OK  conta: módulos=0
+OK  CRM enforce: 10 negócios no quadro (esperado 10; o 11º recusado)
+OK  CRM enforce: aviso do plano visível → Limite do plano atingidoVocê atingiu o limite do seu plano.
+OK  CRM enforce: leitura acima do teto → 200
+OK  CRM enforce: excluir acima do teto continua permitido (9 negócios)
+OK  CRM enforce: a vaga liberada pode ser usada de novo
+OK  Equipe enforce: 2º membro no Free recusado → Limite do plano atingidoVocê atingiu o limite do seu plano.

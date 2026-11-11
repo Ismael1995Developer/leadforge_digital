@@ -135,6 +135,7 @@ export function FlowCrm() {
             />
           </div>
           <Button
+            variant="primaryContrast"
             type="submit"
             size="sm"
             disabled={somenteLeitura || ocupado || !titulo.trim()}
@@ -180,6 +181,7 @@ export function FlowCrm() {
           />
           <div className="flex gap-2">
             <Button
+              variant="primaryContrast"
               type="submit"
               size="sm"
               disabled={motivo.trim().length < 3 || ocupado}

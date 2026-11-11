@@ -20,6 +20,7 @@ import {
   it,
   vi,
 } from "vitest";
+import "../../../test/pool-limit";
 import { requireTestDatabaseUrl } from "../../../test/guard-database";
 
 requireTestDatabaseUrl();
@@ -257,6 +258,26 @@ describe("arquivos × tenant SaaS (017.4b)", () => {
     expect(res.headers["content-security-policy"]).toContain("sandbox");
   });
 
+  it("download devolve exatamente os bytes enviados (binário, 256 valores)", async () => {
+    const a = await pessoa("a2b", await tenant("a2b"));
+    const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    const id = (await enviar(a.cookie, "dados.bin", bytes).expect(201)).body
+      .file.id;
+    const res = await http()
+      .get(`${BASE}/${id}/download`)
+      .set("Cookie", a.cookie)
+      .buffer(true)
+      .parse((r, done) => {
+        const partes: Buffer[] = [];
+        r.on("data", (c: Buffer) => partes.push(c));
+        r.on("end", () => done(null, Buffer.concat(partes)));
+      })
+      .expect(200);
+    expect(Buffer.compare(res.body as Buffer, bytes)).toBe(0);
+    expect(res.headers["content-length"]).toBe(String(bytes.length));
+    expect(res.headers["content-type"]).toContain("application/octet-stream");
+  });
+
   it("caminho forjado na linha (outro tenant ou fora do volume) nunca é lido", async () => {
     const ta = await tenant("a3");
     const tb = await tenant("b3");
@@ -365,20 +386,22 @@ describe("cota de armazenamento (storageMb)", () => {
     expect(await arquivosNoDisco(ta)).toHaveLength(2);
   });
 
-  it("enforce: 3 envios simultâneos num teto de 1 MB deixam passar só um", async () => {
+  it("enforce: 6 envios simultâneos num teto de 2 MB deixam passar só dois", async () => {
     process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
-    tetoMb = 1;
+    tetoMb = 2;
     const ta = await tenant("q2");
     const a = await pessoa("q2", ta);
     const mb = Buffer.alloc(MB, 2);
     const resultados = await Promise.all(
-      [1, 2, 3].map((n) =>
+      [1, 2, 3, 4, 5, 6].map((n) =>
         enviar(a.cookie, `${n}.bin`, mb, "application/octet-stream"),
       ),
     );
-    expect(resultados.map((r) => r.status).sort()).toEqual([201, 409, 409]);
-    expect(await prisma.spaceFile.count({ where: { tenantId: ta } })).toBe(1);
-    expect(await arquivosNoDisco(ta)).toHaveLength(1);
+    expect(resultados.map((r) => r.status).sort()).toEqual([
+      201, 201, 409, 409, 409, 409,
+    ]);
+    expect(await prisma.spaceFile.count({ where: { tenantId: ta } })).toBe(2);
+    expect(await arquivosNoDisco(ta)).toHaveLength(2);
   });
 
   it("enforce em só leitura: enviar é 409, ler e excluir continuam (D42)", async () => {

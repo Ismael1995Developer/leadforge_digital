@@ -145,7 +145,12 @@ function Titular({ onChange }: { onChange: () => void }) {
           </div>
         ))}
         <div className="flex items-end">
-          <Button type="submit" size="sm" disabled={ocupado}>
+          <Button
+            variant="primaryContrast"
+            type="submit"
+            size="sm"
+            disabled={ocupado}
+          >
             Criar conta do membro
           </Button>
         </div>

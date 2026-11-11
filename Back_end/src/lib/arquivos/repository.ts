@@ -1,5 +1,6 @@
 import { prisma } from "@backend/lib/prisma";
 import { BadRequestError } from "@backend/lib/api";
+import { documentDownloadHeaders } from "@backend/lib/tickets/attachment-serving";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import type { SpaceId } from "@backend/lib/spaces/config";
 import {
@@ -126,11 +127,18 @@ export async function createGeneratedSpaceFile(input: {
   );
 }
 
+/** Pasta onde `storeSpaceFile` grava os arquivos da agência neste espaço. */
+export function isAgencyFilePath(filePath: string, space: string): boolean {
+  return filePath.startsWith(`arquivos/${space}/`) && !filePath.includes("..");
+}
+
 export async function getSpaceFileForDownload(id: string): Promise<{
   fileName: string;
   mimeType: string;
   size: number;
   buffer: Buffer;
+  /** Tipo pela extensão, nosniff e CSP (SEC-014): nunca o `mimeType` do upload. */
+  headers: Record<string, string>;
 } | null> {
   const space = await getActiveSpaceId();
   const file = await prisma.spaceFile.findFirst({
@@ -143,11 +151,16 @@ export async function getSpaceFileForDownload(id: string): Promise<{
     },
   });
   if (!file) return null;
+  // Defesa em profundidade (SEC-014): a linha só aponta para a pasta da agência
+  // deste espaço; caminho de outro tenant ou com `..` é tratado como inexistente.
+  if (!isAgencyFilePath(file.filePath, space)) return null;
+  const buffer = await readUpload(file.filePath);
   return {
     fileName: file.fileName,
     mimeType: file.mimeType,
     size: file.size,
-    buffer: await readUpload(file.filePath),
+    buffer,
+    headers: documentDownloadHeaders(file.fileName, buffer),
   };
 }
 

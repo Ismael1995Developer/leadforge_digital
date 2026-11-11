@@ -1,12 +1,18 @@
 "use client";
 
-import { Building2, LayoutGrid, LifeBuoy, Megaphone, Tags } from "lucide-react";
+import {
+  Building2,
+  Coins,
+  LayoutGrid,
+  LifeBuoy,
+  Megaphone,
+  Tags,
+} from "lucide-react";
 import { TabBar } from "@frontend/components/ui/TabBar";
 
 /**
- * Abas da Gestão SaaS. Uma aba só entra aqui quando a tela dela é entregue
- * (sem "em breve"). Ordem do plano da Feature-019: Visão geral, Organizações,
- * Planos, Comunicação, Suporte.
+ * Abas da Gestão SaaS, da visão ao atendimento. Uma aba só entra aqui quando a
+ * tela dela é entregue (sem "em breve").
  */
 const ABAS = [
   {
@@ -15,9 +21,19 @@ const ABAS = [
     icon: LayoutGrid,
   },
   {
+    href: "/dashboard/saas/organizacoes",
+    label: "Organizações",
+    icon: Building2,
+  },
+  {
     href: "/dashboard/saas/planos",
     label: "Planos",
     icon: Tags,
+  },
+  {
+    href: "/dashboard/saas/financeiro",
+    label: "Financeiro",
+    icon: Coins,
   },
   {
     href: "/dashboard/saas/comunicacao",
@@ -28,11 +44,6 @@ const ABAS = [
     href: "/dashboard/saas/suporte",
     label: "Suporte",
     icon: LifeBuoy,
-  },
-  {
-    href: "/dashboard/saas/organizacoes",
-    label: "Organizações",
-    icon: Building2,
   },
 ];
 

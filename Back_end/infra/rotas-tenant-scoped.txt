@@ -5,3 +5,9 @@
 # Toda linha nova passa pela revisão e pela trava test/tenant-scope.arch.test.ts,
 # que confere esta lista contra o código e o que cada rota alcança.
 # Vazia na I.3: nenhuma rota real liberada. Só cresce a partir da 017.3.
+# 017.3b — Contatos do CRM (CRUD, busca e paginação).
+Back_end/src/crm/crm-contatos.controller.ts#listar
+Back_end/src/crm/crm-contatos.controller.ts#criar
+Back_end/src/crm/crm-contatos.controller.ts#ler
+Back_end/src/crm/crm-contatos.controller.ts#atualizar
+Back_end/src/crm/crm-contatos.controller.ts#apagar

@@ -5,6 +5,12 @@
  * WhatsApp repetido em outro contato responde 409 com a lista de possíveis
  * duplicatas (a UI decide se confirma) — mesmo contrato da rota Next, por isso
  * a resposta usa `@Res({ passthrough: true })` em vez de lançar exceção.
+ *
+ * Feature-017.3b: os cinco handlers são liberados a tenant SaaS
+ * (`@TenantScoped`, lista `Back_end/infra/rotas-tenant-scoped.txt`). O
+ * repositório lê tenant e espaço do escopo; criar, editar e excluir passam
+ * por `withQuota` (módulo do plano e "só leitura", D42). Para a agência nada
+ * muda: sem escopo, `withQuota` só abre a transação.
  */
 
 import {
@@ -33,6 +39,8 @@ import {
   createCrmContactSchema,
   updateCrmContactSchema,
 } from "@backend/lib/crm/contacts/validation";
+import { withQuota } from "@backend/lib/saas-quota/with-quota";
+import { TenantScoped } from "../platform/auth.guard";
 import { usuarioAutenticado } from "./crm-auth";
 
 const MSG_DUPLICADO =
@@ -46,6 +54,7 @@ function separarForce(body: unknown): { force: unknown; rest: unknown } {
 
 @Controller("api/painel/crm/contatos")
 export class CrmContatosController {
+  @TenantScoped()
   @Get()
   async listar(@Query("q") q?: string, @Query("clientId") clientId?: string) {
     await usuarioAutenticado();
@@ -56,6 +65,7 @@ export class CrmContatosController {
     return { contacts };
   }
 
+  @TenantScoped()
   @Post()
   @HttpCode(201)
   async criar(
@@ -78,10 +88,14 @@ export class CrmContatosController {
       }
     }
 
-    const contact = await createCrmContact(parsed, user.id);
+    const contact = await withQuota({
+      operation: "crm.contact.create",
+      write: (tx) => createCrmContact(parsed, user.id, tx),
+    });
     return { contact };
   }
 
+  @TenantScoped()
   @Get(":id")
   async ler(@Param("id") id: string) {
     await usuarioAutenticado();
@@ -90,6 +104,7 @@ export class CrmContatosController {
     return { contact };
   }
 
+  @TenantScoped()
   @Patch(":id")
   async atualizar(
     @Param("id") id: string,
@@ -113,14 +128,21 @@ export class CrmContatosController {
       }
     }
 
-    const contact = await updateCrmContact(id, parsed);
+    const contact = await withQuota({
+      operation: "crm.contact.update",
+      write: (tx) => updateCrmContact(id, parsed, tx),
+    });
     return { contact };
   }
 
+  @TenantScoped()
   @Delete(":id")
   async apagar(@Param("id") id: string) {
     await usuarioAutenticado();
-    await softDeleteCrmContact(id);
+    await withQuota({
+      operation: "crm.contact.delete",
+      write: (tx) => softDeleteCrmContact(id, tx),
+    });
     return { ok: true };
   }
 }

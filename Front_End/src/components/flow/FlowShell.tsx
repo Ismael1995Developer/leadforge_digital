@@ -6,10 +6,12 @@
  * (D40) não é anunciado na navegação, só na página do plano.
  */
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { FlowAnnouncements } from "./FlowAnnouncements";
+import { flowFetch } from "./api";
 
 export interface FlowNavItem {
   href: string;
@@ -26,6 +28,22 @@ export function FlowShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  // Novidades não lidas, para o contador da navegação. Falha some em silêncio.
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void flowFetch<{ unread: number }>("/api/flow/novidades").then((res) => {
+      if (alive && res.ok && typeof res.data?.unread === "number") {
+        setUnread(res.data.unread);
+      }
+    });
+    const clear = () => setUnread(0);
+    window.addEventListener("flow:novidades-lidas", clear);
+    return () => {
+      alive = false;
+      window.removeEventListener("flow:novidades-lidas", clear);
+    };
+  }, []);
   const active = (href: string) =>
     href === "/flow" ? pathname === "/flow" : pathname.startsWith(href);
 
@@ -64,6 +82,12 @@ export function FlowShell({
                   }`}
                 >
                   {item.label}
+                  {item.href === "/flow/novidades" && unread > 0 ? (
+                    <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
+                      {unread}
+                      <span className="sr-only"> não lidas</span>
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}

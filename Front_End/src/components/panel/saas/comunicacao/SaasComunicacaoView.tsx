@@ -11,6 +11,7 @@ import { toIso, toLocalInput } from "../dates";
 import type {
   AdminAnnouncementDTO,
   AnnouncementFormat,
+  AnnouncementKind,
   AnnouncementStatus,
 } from "@backend/lib/saas-announcements/types";
 
@@ -41,6 +42,7 @@ const PRODUCTS = [
 ] as const;
 
 interface FormState {
+  kind: AnnouncementKind;
   format: AnnouncementFormat;
   title: string;
   body: string;
@@ -55,6 +57,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
+  kind: "PROMO",
   format: "STRIP",
   title: "",
   body: "",
@@ -70,6 +73,7 @@ const EMPTY: FormState = {
 
 function fromRow(row: AdminAnnouncementDTO): FormState {
   return {
+    kind: row.kind,
     format: row.format,
     title: row.title,
     body: row.body,
@@ -86,7 +90,9 @@ function fromRow(row: AdminAnnouncementDTO): FormState {
 
 function toBody(form: FormState) {
   return {
-    format: form.format,
+    kind: form.kind,
+    // Novidade não é exibida em um formato: vai para a central de novidades.
+    format: form.kind === "NEWS" ? ("STRIP" as const) : form.format,
     status: form.status,
     title: form.title.trim(),
     body: form.body.trim(),
@@ -305,7 +311,8 @@ export function SaasComunicacaoView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-navy-100/70">
           Anúncios mostrados aos clientes dentro do sistema, por plano. O
-          cliente sempre pode dispensar, e vê no máximo um por formato.
+          cliente sempre pode dispensar, e vê no máximo um por formato. As
+          novidades vão para a central de novidades do sistema.
         </p>
         <Button
           type="button"
@@ -371,7 +378,9 @@ export function SaasComunicacaoView() {
                     </h2>
                     <div className="flex items-center gap-2">
                       <Badge variant="info" size="sm">
-                        {FORMAT_LABEL[row.format]}
+                        {row.kind === "NEWS"
+                          ? "Novidade"
+                          : FORMAT_LABEL[row.format]}
                       </Badge>
                       <Badge variant={STATUS_VARIANT[row.status]} size="sm">
                         {STATUS_LABEL[row.status]}
@@ -452,31 +461,52 @@ export function SaasComunicacaoView() {
           }
         >
           <div className="space-y-4 text-sm">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label
-                  htmlFor="an-formato"
+                  htmlFor="an-tipo"
                   className="mb-1 block text-xs text-navy-100/60"
                 >
-                  Formato
+                  Tipo
                 </label>
                 <select
-                  id="an-formato"
+                  id="an-tipo"
                   className={fieldCls}
-                  value={form.format}
+                  value={form.kind}
                   onChange={(e) =>
-                    set("format", e.target.value as AnnouncementFormat)
+                    set("kind", e.target.value as AnnouncementKind)
                   }
                 >
-                  {(Object.keys(FORMAT_LABEL) as AnnouncementFormat[]).map(
-                    (f) => (
-                      <option key={f} value={f}>
-                        {FORMAT_LABEL[f]}
-                      </option>
-                    ),
-                  )}
+                  <option value="PROMO">Anúncio (aparece como aviso)</option>
+                  <option value="NEWS">Novidade (central de novidades)</option>
                 </select>
               </div>
+              {form.kind === "PROMO" ? (
+                <div>
+                  <label
+                    htmlFor="an-formato"
+                    className="mb-1 block text-xs text-navy-100/60"
+                  >
+                    Formato
+                  </label>
+                  <select
+                    id="an-formato"
+                    className={fieldCls}
+                    value={form.format}
+                    onChange={(e) =>
+                      set("format", e.target.value as AnnouncementFormat)
+                    }
+                  >
+                    {(Object.keys(FORMAT_LABEL) as AnnouncementFormat[]).map(
+                      (f) => (
+                        <option key={f} value={f}>
+                          {FORMAT_LABEL[f]}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </div>
+              ) : null}
               <div>
                 <label
                   htmlFor="an-status"
@@ -650,7 +680,7 @@ export function SaasComunicacaoView() {
               </div>
             </div>
 
-            <Preview form={form} />
+            {form.kind === "PROMO" ? <Preview form={form} /> : null}
 
             {formError ? (
               <p role="alert" className="text-orange-200">

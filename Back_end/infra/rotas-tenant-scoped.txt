@@ -20,3 +20,12 @@ Back_end/src/crm/crm-pipelines.controller.ts#ler
 Back_end/src/crm/crm-pipelines.controller.ts#atualizar
 Back_end/src/crm/crm-pipelines.controller.ts#atualizarEtapa
 Back_end/src/crm/crm-pipelines.controller.ts#apagarEtapa
+# 017.3c-2 — Negócios pelo núcleo (sem efeito da agência).
+Back_end/src/crm/crm-negocios.controller.ts#quadro
+Back_end/src/crm/crm-negocios.controller.ts#opcoes
+Back_end/src/crm/crm-negocios.controller.ts#criar
+Back_end/src/crm/crm-negocios.controller.ts#ler
+Back_end/src/crm/crm-negocios.controller.ts#atualizar
+Back_end/src/crm/crm-negocios.controller.ts#mover
+Back_end/src/crm/crm-negocios.controller.ts#apagar
+Back_end/src/crm/crm-negocios.controller.ts#historico

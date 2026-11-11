@@ -67,6 +67,7 @@ import {
   DEAL_LOST_AUTOMATION_TYPE,
 } from "@backend/lib/automacoes/types";
 import { sendMetaPurchaseForWonDeal } from "@backend/lib/tracking/crmPurchase";
+import { wonLostAtPatch } from "@backend/lib/crm/deals/core";
 import { applyWonTransitionSideEffects } from "./wonTransition";
 import { logWarn, logCritical } from "@backend/lib/observability/logger";
 import { ensureKickoffTask } from "@backend/lib/clientes/kickoff";
@@ -225,20 +226,8 @@ function toPrismaData(input: DealCreateInput | DealUpdateInput) {
   };
 }
 
-/**
- * Marca `wonAt`/`lostAt` só na transição de entrada na categoria (CRM Fase
- * 5 — KPIs comerciais). Reaberto e ganho de novo depois? `wonAt` avança pra
- * data da nova vitória — o dado vale para a etapa atual, não a primeira vez.
- */
-function wonLostAtPatch(
-  fromStage: DealStage,
-  toStage: DealStage,
-): Prisma.DealUncheckedUpdateInput {
-  if (fromStage === toStage) return {};
-  if (toStage === "WON") return { wonAt: new Date() };
-  if (toStage === "LOST") return { lostAt: new Date() };
-  return {};
-}
+// `wonLostAtPatch` mora no núcleo de negócio (Feature-017.3c-2), comum à
+// agência e ao cliente SaaS: marca `wonAt`/`lostAt` só na ENTRADA da categoria.
 
 /**
  * Dispara a automação (n8n) do ciclo de vida do negócio (CRM Fase 6 —

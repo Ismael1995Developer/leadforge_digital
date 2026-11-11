@@ -27,6 +27,10 @@ import {
   getOfferDraft,
   publishNextOfferVersion,
 } from "@backend/lib/saas-catalog/offer-editing";
+import {
+  listOrganizationHistory,
+  listOrganizationMembers,
+} from "@backend/lib/saas-catalog/admin-org";
 import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
 import {
   getSignupAccess,
@@ -88,6 +92,30 @@ export class SaasCatalogController {
       }
       throw error;
     }
+  }
+
+  /** Membros da organização (nome, e-mail, papel, situação). Só Master. */
+  @Get("organizacoes/:id/membros")
+  async membros(@Param("id") id: string) {
+    await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    return listOrganizationMembers(prisma, organizationId).catch(
+      mapCatalogError,
+    );
+  }
+
+  /** Histórico (concessões e cobrança), do mais novo ao mais antigo. */
+  @Get("organizacoes/:id/historico")
+  async historico(@Param("id") id: string, @Query("page") page?: string) {
+    await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const n = Number(page ?? 1);
+    if (!Number.isInteger(n) || n < 1 || n > 500) {
+      throw new BadRequestError("parâmetros inválidos");
+    }
+    return listOrganizationHistory(prisma, organizationId, n).catch(
+      mapCatalogError,
+    );
   }
 
   /**

@@ -1051,3 +1051,145 @@ describe("Nest saas — cadastro Free: liga e desliga (019.4)", () => {
     expect(await prisma.payment.count()).toBe(paymentsBefore);
   });
 });
+
+// ── 019.5 — membros e histórico da organização ─────────────────────────────
+
+describe("Nest saas — organização: membros e histórico (019.5)", () => {
+  it("só o Master lê: anônimo 401, colaborador e admin comum 403", async () => {
+    const colab = await pessoa("colaborador");
+    const admin = await pessoa("admin");
+    for (const cookie of [undefined, colab.cookie, admin.cookie]) {
+      const esperado = cookie ? 403 : 401;
+      for (const sufixo of ["membros", "historico"]) {
+        const res = await http()
+          .get(`${BASE}/organizacoes/${ativaId}/${sufixo}`)
+          .set("Cookie", cookie ?? "");
+        expect(res.status, sufixo).toBe(esperado);
+      }
+    }
+  });
+
+  it("id inválido ou inexistente é 404 e página inválida é 400", async () => {
+    for (const sufixo of ["membros", "historico"]) {
+      const invalido = await http()
+        .get(`${BASE}/organizacoes/x/${sufixo}`)
+        .set("Cookie", masterCookie);
+      expect(invalido.status, sufixo).toBe(404);
+      const inexistente = await http()
+        .get(`${BASE}/organizacoes/${"c".repeat(25)}/${sufixo}`)
+        .set("Cookie", masterCookie);
+      expect(inexistente.status, sufixo).toBe(404);
+    }
+    const ruim = await http()
+      .get(`${BASE}/organizacoes/${ativaId}/historico?page=0`)
+      .set("Cookie", masterCookie);
+    expect(ruim.status).toBe(400);
+  });
+
+  it("sem tenant próprio não há membros; com tenant lista nome, e-mail, papel e situação", async () => {
+    const vazio = await http()
+      .get(`${BASE}/organizacoes/${ativaId}/membros`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(vazio.body).toEqual([]);
+
+    const tenant = await prisma.tenant.create({
+      data: {
+        slug: `${RUN}-tenant-membros`,
+        name: `${RUN} tenant`,
+        active: true,
+        aiEnabled: false,
+        aiAutoReplyEnabled: false,
+        prospectScrapeEnabled: false,
+      },
+    });
+    const titular = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@saas-membros.test`,
+        password: "x",
+        name: "Titular Teste",
+        role: "colaborador",
+        kind: "HUMAN",
+        spaces: [],
+      },
+    });
+    try {
+      await prisma.tenantMembership.create({
+        data: { tenantId: tenant.id, userId: titular.id, role: "owner" },
+      });
+      await prisma.saasOrganization.update({
+        where: { id: ativaId },
+        data: { tenantId: tenant.id },
+      });
+      const res = await http()
+        .get(`${BASE}/organizacoes/${ativaId}/membros`)
+        .set("Cookie", masterCookie)
+        .expect(200);
+      expect(res.body).toHaveLength(1);
+      expect(res.body[0]).toMatchObject({
+        name: "Titular Teste",
+        role: "owner",
+        active: true,
+        isOwner: true,
+      });
+      expect(Object.keys(res.body[0]).sort()).toEqual([
+        "active",
+        "email",
+        "isOwner",
+        "joinedAt",
+        "name",
+        "role",
+      ]);
+      // não vaza hash de senha nem id interno
+      expect(JSON.stringify(res.body)).not.toMatch(/password|"id"|tenantId/);
+    } finally {
+      await prisma.saasOrganization.update({
+        where: { id: ativaId },
+        data: { tenantId: null },
+      });
+      await prisma.tenantMembership.deleteMany({
+        where: { tenantId: tenant.id },
+      });
+      await prisma.tenant.delete({ where: { id: tenant.id } });
+      await prisma.user.delete({ where: { id: titular.id } });
+    }
+  });
+
+  it("o histórico traz as concessões, mais novas primeiro, sem payload cru", async () => {
+    const res = await http()
+      .get(`${BASE}/organizacoes/${ativaId}/historico`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(res.body).toMatchObject({ page: 1, pageSize: 20, hasMore: false });
+    const labels = res.body.items.map((i: { label: string }) => i.label);
+    expect(labels).toContain("Pacote concedido ou encerrado");
+    expect(labels).toContain("Complemento concedido");
+    const datas = res.body.items.map((i: { at: string }) => Date.parse(i.at));
+    expect([...datas].sort((a, b) => b - a)).toEqual(datas);
+    expect(Object.keys(res.body.items[0]).sort()).toEqual([
+      "actorName",
+      "at",
+      "id",
+      "label",
+      "source",
+    ]);
+    expect(JSON.stringify(res.body)).not.toMatch(
+      /payload|moduleSnapshot|actorId/,
+    );
+  });
+
+  it("organização encerrada não mostra o histórico da outra", async () => {
+    const a = await http()
+      .get(`${BASE}/organizacoes/${ativaId}/historico`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    const b = await http()
+      .get(`${BASE}/organizacoes/${encerradaId}/historico`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    const idsA = new Set(a.body.items.map((i: { id: string }) => i.id));
+    for (const item of b.body.items as { id: string }[]) {
+      expect(idsA.has(item.id)).toBe(false);
+    }
+  });
+});

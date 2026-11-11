@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@frontend/components/ui/Badge";
@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@frontend/components/ui/Tooltip";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { OrganizacaoGestao } from "./organizacoes/OrganizacaoGestao";
 import type {
   SaasAdminCatalog,
   SaasAdminOrganizationDetail,
@@ -60,12 +61,15 @@ export function SaasConsultaView({
   organizationId,
   basePath = SAAS_ORGANIZATIONS_PATH,
   standalone = false,
+  manage = false,
 }: {
   organizationId?: string;
   /** Prefixo dos links da lista e do "Voltar". Padrão: aba da Gestão SaaS. */
   basePath?: string;
   /** Fora da Gestão SaaS (card em Configurações) o título da tela é o h1. */
   standalone?: boolean;
+  /** Gestão SaaS: o detalhe ganha equipe, histórico e concessões. */
+  manage?: boolean;
 }) {
   const Title = standalone ? "h1" : "h2";
   const [catalog, setCatalog] = useState<SaasAdminCatalog | null>(null);
@@ -78,6 +82,8 @@ export function SaasConsultaView({
   const [forbidden, setForbidden] = useState(false);
   const [missing, setMissing] = useState(false);
   const [reload, setReload] = useState(0);
+  // Recarga depois de uma ação: mantém a tela montada (sem piscar o esqueleto).
+  const softReload = useRef(false);
   const [qInput, setQInput] = useState("");
   const [q, setQ] = useState("");
   const [product, setProduct] = useState("");
@@ -85,7 +91,8 @@ export function SaasConsultaView({
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    if (!softReload.current) setLoading(true);
+    softReload.current = false;
     setError(false);
     setForbidden(false);
     setMissing(false);
@@ -205,7 +212,7 @@ export function SaasConsultaView({
       <PanelPage className="mx-auto max-w-6xl space-y-4 overflow-x-hidden text-white">
         <header className="space-y-1">
           <p className="text-xs font-medium uppercase tracking-wide text-cyan-300">
-            Somente leitura
+            {manage && organizationId ? "Organização" : "Somente leitura"}
           </p>
           <Title className="text-lg font-semibold">
             {detail ? detail.name : "Catálogo SaaS"}
@@ -516,6 +523,22 @@ export function SaasConsultaView({
               </Card>
             ))
           : null}
+
+        {manage &&
+        organizationId &&
+        !loading &&
+        !forbidden &&
+        !error &&
+        detail ? (
+          <OrganizacaoGestao
+            organizationId={organizationId}
+            detail={detail}
+            onChanged={() => {
+              softReload.current = true;
+              setReload((n) => n + 1);
+            }}
+          />
+        ) : null}
       </PanelPage>
     </TooltipProvider>
   );

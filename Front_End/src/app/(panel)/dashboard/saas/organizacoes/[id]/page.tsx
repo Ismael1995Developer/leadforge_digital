@@ -7,5 +7,5 @@ export default async function SaasOrganizationPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <SaasConsultaView organizationId={id} />;
+  return <SaasConsultaView organizationId={id} manage />;
 }

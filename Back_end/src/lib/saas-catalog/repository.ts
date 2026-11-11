@@ -242,6 +242,8 @@ export async function assignSimulatedPackage(
     packageCode: Exclude<SaasPackageCode, "free">;
     standing: PaidStanding;
     periodEndsAt: Date | null;
+    /** Quem concedeu (painel). Ausente nos testes e em fluxos sem autor. */
+    actorId?: string;
   },
 ): Promise<{ id: string }> {
   const bound = await requireBinding(tx, input.scope, input.productKey);
@@ -267,6 +269,7 @@ export async function assignSimulatedPackage(
         packageCode: input.packageCode,
         standing: input.standing,
         simulated: true,
+        ...(input.actorId ? { actorId: input.actorId } : {}),
       },
     },
   });
@@ -286,6 +289,8 @@ export async function grantAddon(
     periodEndsAt: Date | null;
     idempotencyKey: string;
     module: CatalogModule | null;
+    /** Quem concedeu (painel). Ausente nos testes e em fluxos sem autor. */
+    actorId?: string;
   },
 ): Promise<{ id: string }> {
   if (!input.idempotencyKey.trim()) {
@@ -347,6 +352,7 @@ export async function grantAddon(
         stack: input.stack,
         idempotencyKey: input.idempotencyKey,
         simulated: true,
+        ...(input.actorId ? { actorId: input.actorId } : {}),
       },
     },
   });

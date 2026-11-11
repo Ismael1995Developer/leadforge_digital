@@ -40,6 +40,7 @@ import {
   publishOfferVersion,
 } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
+import { disableTriggersForTest } from "@backend/lib/saas-billing/ledger-test-support";
 import type { CatalogModule } from "@backend/lib/saas-catalog/types";
 import { AppModule } from "../app.module";
 
@@ -93,6 +94,11 @@ async function purgeProduct(id: string) {
   ];
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('saas.maintenance', 'on', true)`;
+    await disableTriggersForTest(tx);
+    // 018.2/018.3: o negócio do CRM "SaaS Gestão" e as assinaturas de teste
+    // referenciam a organização (FK Restrict).
+    await tx.deal.deleteMany({ where: { saasOrganizationId: { in: ids } } });
+    await tx.saasSubscription.deleteMany({ where: { productId: id } });
     await tx.saasProvision.deleteMany({ where: { productId: id } });
     await tx.saasGrantEvent.deleteMany({ where: { productId: id } });
     await tx.saasAddonGrant.deleteMany({ where: { productId: id } });
@@ -398,5 +404,290 @@ describe("Nest saas — consulta do master", () => {
       .get(`${BASE}/organizacoes/org_missing_00000001`)
       .set("Cookie", masterCookie);
     expect(ausente.status).toBe(404);
+  });
+});
+
+// ── 018.3 — concessões administrativas (pacote e complemento) ──────────────
+
+async function novaOrg(label: string): Promise<string> {
+  const v1 = await prisma.saasOfferVersion.findFirstOrThrow({
+    where: { productId, versionNumber: 1 },
+  });
+  const out = await prisma.$transaction((tx) =>
+    provisionFreeOrganization(tx, {
+      name: `${RUN} ${label}`,
+      productKey: "erp_juridico",
+      offerVersionId: v1.id,
+      idempotencyKey: `${RUN}-${label}-${randomUUID()}`,
+      now: new Date(),
+    }),
+  );
+  return out.organizationId;
+}
+
+const pacote = (id: string, body: object, cookie = masterCookie) =>
+  http()
+    .post(`${BASE}/organizacoes/${id}/pacote`)
+    .set("Cookie", cookie)
+    .send(body);
+const complemento = (id: string, body: object, cookie = masterCookie) =>
+  http()
+    .post(`${BASE}/organizacoes/${id}/complemento`)
+    .set("Cookie", cookie)
+    .send(body);
+
+const PLUS = {
+  productKey: "erp_juridico",
+  packageCode: "plus",
+  standing: "active",
+};
+const chave = () => `k-${randomUUID()}`;
+const ADD = {
+  productKey: "erp_juridico",
+  moduleKey: "flow.crm",
+  stack: "add",
+  metric: "openDeals",
+  amount: 5,
+};
+
+const dealDe = (organizationId: string) =>
+  prisma.deal.findFirst({
+    where: {
+      tenantId: "leadforge",
+      space: "marketing",
+      saasOrganizationId: organizationId,
+    },
+    include: { pipelineStage: true },
+  });
+
+describe("Nest saas — concessões administrativas (018.3)", () => {
+  it("só o Master concede: anônimo 401, colaborador e admin comum 403", async () => {
+    const org = await novaOrg("acesso");
+    for (const rota of ["pacote", "complemento"] as const) {
+      const url = `${BASE}/organizacoes/${org}/${rota}`;
+      expect((await http().post(url).send({})).status).toBe(401);
+      const colab = await pessoa("colaborador");
+      expect(
+        (await http().post(url).set("Cookie", colab.cookie).send({})).status,
+      ).toBe(403);
+      const admin = await pessoa("admin");
+      expect(
+        (await http().post(url).set("Cookie", admin.cookie).send({})).status,
+      ).toBe(403);
+    }
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: org },
+      }),
+    ).toBe(0);
+  });
+
+  it("concede Plus: grava, registra o autor, atualiza o CRM e não cria cobrança", async () => {
+    const org = await novaOrg("plus");
+    const res = await pacote(org, PLUS).expect(200);
+    expect(res.body).toEqual({ ok: true, created: true });
+
+    const evento = await prisma.saasGrantEvent.findFirstOrThrow({
+      where: { organizationId: org, kind: "package_assigned" },
+    });
+    expect(evento.payload).toMatchObject({
+      packageCode: "plus",
+      simulated: true,
+      actorId: masterId,
+    });
+    const deal = await dealDe(org);
+    expect(deal?.pipelineStage?.slug).toBe("saas_plus");
+
+    const detalhe = await http()
+      .get(`${BASE}/organizacoes/${org}`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(detalhe.body.products[0].rights.paidPackageApplies).toBe(true);
+    expect(detalhe.body.products[0].rights.generatesInvoice).toBe(false);
+  });
+
+  it("repetir o mesmo pacote não duplica; encerrar vira Cancelada no CRM", async () => {
+    const org = await novaOrg("idem");
+    await pacote(org, PLUS).expect(200);
+    const again = await pacote(org, PLUS).expect(200);
+    expect(again.body.created).toBe(false);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: org },
+      }),
+    ).toBe(1);
+
+    const fim = await pacote(org, { ...PLUS, standing: "ended" }).expect(200);
+    expect(fim.body.created).toBe(true);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: org },
+      }),
+    ).toBe(2);
+    expect((await dealDe(org))?.pipelineStage?.slug).toBe("saas_cancelada");
+  });
+
+  it("recusa 409 quando a organização tem assinatura paga em vigor", async () => {
+    const org = await novaOrg("paga");
+    const v1 = await prisma.saasOfferVersion.findFirstOrThrow({
+      where: { productId, versionNumber: 1 },
+    });
+    await prisma.$transaction(async (tx) => {
+      await disableTriggersForTest(tx);
+      await tx.saasSubscription.create({
+        data: {
+          organizationId: org,
+          productId,
+          offerVersionId: v1.id,
+          holderUserId: "titular-de-teste",
+          packageCode: "plus",
+          billingCycle: "monthly",
+          consentQuoteHash: "a".repeat(64),
+          consentAt: new Date(),
+          idempotencyKey: `${RUN}-sub-${randomUUID()}`,
+          status: "active",
+          currentPeriodStart: new Date(Date.now() - DAY),
+          currentPeriodEnd: new Date(Date.now() + 29 * DAY),
+        },
+      });
+    });
+    const res = await pacote(org, { ...PLUS, packageCode: "premium" });
+    expect(res.status).toBe(409);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: org },
+      }),
+    ).toBe(0);
+  });
+
+  it("valida o corpo: campo estranho, pacote free, passado e organização inexistente", async () => {
+    const org = await novaOrg("valida");
+    // O servidor decide a organização: corpo com organizationId é recusado.
+    expect(
+      (await pacote(org, { ...PLUS, organizationId: "outra-org-12345" }))
+        .status,
+    ).toBe(400);
+    expect((await pacote(org, { ...PLUS, packageCode: "free" })).status).toBe(
+      400,
+    );
+    expect(
+      (await pacote(org, { ...PLUS, periodEndsAt: "2020-01-01T00:00:00Z" }))
+        .status,
+    ).toBe(400);
+    expect((await pacote(org, { ...PLUS, standing: "past_due" })).status).toBe(
+      400,
+    );
+    expect((await pacote("org_missing_00000001", PLUS)).status).toBe(404);
+    expect((await pacote("x", PLUS)).status).toBe(404);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: org },
+      }),
+    ).toBe(0);
+  });
+
+  it("complemento: grava com autor, é idempotente pela chave e a chave não vaza entre organizações", async () => {
+    const a = await novaOrg("add-a");
+    const b = await novaOrg("add-b");
+    const key = chave();
+
+    const first = await complemento(a, { ...ADD, idempotencyKey: key }).expect(
+      200,
+    );
+    expect(first.body.created).toBe(true);
+    const repeat = await complemento(a, { ...ADD, idempotencyKey: key }).expect(
+      200,
+    );
+    expect(repeat.body.created).toBe(false);
+    expect(
+      await prisma.saasAddonGrant.count({ where: { organizationId: a } }),
+    ).toBe(1);
+    const evento = await prisma.saasGrantEvent.findFirstOrThrow({
+      where: { organizationId: a, kind: "addon_granted" },
+    });
+    expect(evento.payload).toMatchObject({
+      actorId: masterId,
+      simulated: true,
+    });
+
+    // A mesma chave em OUTRA organização: 409 e nada gravado nela.
+    expect((await complemento(b, { ...ADD, idempotencyKey: key })).status).toBe(
+      409,
+    );
+    expect(
+      await prisma.saasAddonGrant.count({ where: { organizationId: b } }),
+    ).toBe(0);
+  });
+
+  it("complemento: o módulo vem do snapshot da versão, nunca do corpo", async () => {
+    const org = await novaOrg("grant");
+    const base = {
+      productKey: "erp_juridico",
+      stack: "grant",
+      moduleKey: "flow.crm",
+    };
+    // Módulo que não existe na versão da organização → 400.
+    expect(
+      (
+        await complemento(org, {
+          ...base,
+          moduleKey: "flow.inexistente",
+          idempotencyKey: chave(),
+        })
+      ).status,
+    ).toBe(400);
+    // Snapshot enviado pelo cliente é recusado (corpo estrito).
+    expect(
+      (
+        await complemento(org, {
+          ...base,
+          idempotencyKey: chave(),
+          moduleSnapshot: { key: "flow.crm", limits: { openDeals: 999999 } },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      await prisma.saasAddonGrant.count({ where: { organizationId: org } }),
+    ).toBe(0);
+
+    await complemento(org, { ...base, idempotencyKey: chave() }).expect(200);
+    const grant = await prisma.saasAddonGrant.findFirstOrThrow({
+      where: { organizationId: org },
+    });
+    // Gravado a partir da versão congelada (openDeals do snapshot, não do cliente).
+    expect(grant.moduleSnapshot).toMatchObject({ key: "flow.crm" });
+    expect(JSON.stringify(grant.moduleSnapshot)).not.toContain("999999");
+  });
+
+  it("complemento: combinações inválidas de módulo, métrica e quantidade", async () => {
+    const org = await novaOrg("invalido");
+    const k = () => ({ idempotencyKey: chave() });
+    expect(
+      (await complemento(org, { ...ADD, ...k(), metric: null })).status,
+    ).toBe(400);
+    expect((await complemento(org, { ...ADD, ...k(), amount: 0 })).status).toBe(
+      400,
+    );
+    expect(
+      (await complemento(org, { ...ADD, ...k(), amount: 1.5 })).status,
+    ).toBe(400);
+    expect(
+      (
+        await complemento(org, {
+          productKey: "erp_juridico",
+          stack: "grant",
+          moduleKey: "flow.crm",
+          metric: "openDeals",
+          amount: 3,
+          ...k(),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await complemento(org, { ...ADD, idempotencyKey: "curta" })).status,
+    ).toBe(400);
+    expect(
+      await prisma.saasAddonGrant.count({ where: { organizationId: org } }),
+    ).toBe(0);
   });
 });

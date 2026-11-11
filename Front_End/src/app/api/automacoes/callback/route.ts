@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { recordRun } from "@backend/lib/automacoes/repository";
+import {
+  isCallbackAutomation,
+  recordRun,
+} from "@backend/lib/automacoes/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +33,13 @@ export async function POST(req: NextRequest) {
     if (!automationId) {
       return NextResponse.json(
         { error: "automationId é obrigatório." },
+        { status: 400 },
+      );
+    }
+    // 017.5: só automação da agência. Inexistente e de SaaS dão a mesma resposta.
+    if (!(await isCallbackAutomation(automationId))) {
+      return NextResponse.json(
+        { error: "Falha ao registrar (automação inexistente?)." },
         { status: 400 },
       );
     }

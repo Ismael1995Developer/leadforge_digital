@@ -528,12 +528,17 @@ describe("não concede acesso por si só (I.1)", () => {
     }
     // Ligação (Bug-021, I.2): o guard único e o layout do painel; `panel-access`
     // só usa o tipo. I.3: `requireTenantAuth` (rotas liberadas a tenant SaaS).
+    // Feature-017.6: o layout do `/flow` e a página `/cadastro/painel` só o
+    // usam para decidir PARA ONDE a sessão vai (tenant → /flow, agência →
+    // /dashboard, rascunho → cadastro); dado e permissão seguem nos guards.
     // Qualquer outro importador é uma ligação nova: revisar.
     expect(ligados.sort()).toEqual([
       "Back_end/src/lib/auth-guard.ts",
       "Back_end/src/lib/saas-signup/guard.ts",
       "Back_end/src/lib/tenant/panel-access.ts",
+      "Front_End/src/app/(flow)/flow/layout.tsx",
       "Front_End/src/app/(panel)/layout.tsx",
+      "Front_End/src/app/cadastro/painel/page.tsx",
     ]);
   });
 

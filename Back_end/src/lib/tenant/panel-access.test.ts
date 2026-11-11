@@ -12,14 +12,14 @@ describe("panelAccessFor", () => {
     expect(panelAccessFor(t)).toEqual({ action: "allow" });
   });
 
-  it("tenant SaaS e rascunho sem tenant vão para a casa da conta", () => {
+  it("tenant SaaS vai para o /flow e o rascunho sem tenant para o cadastro", () => {
     expect(
       panelAccessFor({
         kind: "tenant",
         tenantId: "t1",
         basis: "single_membership",
       }),
-    ).toEqual({ action: "redirect", to: "/cadastro/painel" });
+    ).toEqual({ action: "redirect", to: "/flow" });
     expect(
       panelAccessFor({ kind: "denied", reason: "signup_not_provisioned" }),
     ).toEqual({ action: "redirect", to: "/cadastro/painel" });

@@ -23,6 +23,7 @@ import { prisma } from "@backend/lib/prisma";
 import { getDefaultPipeline } from "@backend/lib/crm/pipelines/repository";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
+import { assertActiveTenantMember } from "@backend/lib/tenant/members";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -130,20 +131,6 @@ async function assertContact(
     select: { id: true },
   });
   if (!ok) throw INVALIDO("Contato");
-}
-
-/** Responsável: precisa ter vínculo ativo com o tenant do negócio. */
-async function assertAssignee(
-  db: Db,
-  id: string | null | undefined,
-  t: string,
-) {
-  if (!id) return;
-  const ok = await db.tenantMembership.findFirst({
-    where: { tenantId: t, userId: id, active: true, user: { active: true } },
-    select: { id: true },
-  });
-  if (!ok) throw INVALIDO("Responsável");
 }
 
 /** Etapa ativa de um funil ativo do mesmo tenant e espaço. */
@@ -282,7 +269,7 @@ export async function createDealCore(
 ): Promise<CoreDealDTO> {
   const { tenantId, space } = await scope();
   await assertContact(tx, input.contactId, tenantId, space);
-  await assertAssignee(tx, input.assigneeId, tenantId);
+  await assertActiveTenantMember(tx, tenantId, input.assigneeId);
 
   let stage: { id: string; pipelineId: string; category: DealStage };
   if (input.stageId) {
@@ -348,7 +335,7 @@ export async function updateDealCore(
   });
   if (!existing) throw new NotFoundError("Negócio não encontrado");
   await assertContact(tx, input.contactId, tenantId, space);
-  await assertAssignee(tx, input.assigneeId, tenantId);
+  await assertActiveTenantMember(tx, tenantId, input.assigneeId);
   const d = await tx.deal.update({
     where: { id },
     data: {

@@ -211,6 +211,20 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
         "Back_end/src/crm/crm-contatos.controller.ts#criar",
         "Back_end/src/crm/crm-contatos.controller.ts#ler",
         "Back_end/src/crm/crm-contatos.controller.ts#listar",
+        // 017.6 — conta do cliente SaaS
+        "Front_End/src/app/api/flow/conta/route.ts",
+        // 017.4b — arquivos pelo núcleo
+        "Back_end/src/arquivos/arquivos-itens.controller.ts#listar",
+        "Back_end/src/arquivos/arquivos-itens.controller.ts#enviar",
+        "Back_end/src/arquivos/arquivos-itens.controller.ts#baixar",
+        "Back_end/src/arquivos/arquivos-itens.controller.ts#apagar",
+        // 017.4a — tarefas pelo núcleo
+        "Back_end/src/tarefas/tarefas-itens.controller.ts#quadro",
+        "Back_end/src/tarefas/tarefas-itens.controller.ts#criar",
+        "Back_end/src/tarefas/tarefas-itens.controller.ts#ler",
+        "Back_end/src/tarefas/tarefas-itens.controller.ts#atualizar",
+        "Back_end/src/tarefas/tarefas-itens.controller.ts#mover",
+        "Back_end/src/tarefas/tarefas-itens.controller.ts#apagar",
         // 017.3d — equipe
         "Back_end/src/equipe/equipe.controller.ts#listar",
         "Back_end/src/equipe/equipe.controller.ts#membros",

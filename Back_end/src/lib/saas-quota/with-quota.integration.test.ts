@@ -35,7 +35,7 @@ import { runInTenantScope } from "@backend/lib/tenant/scope-store";
 import { triggerAutomationsByType } from "@backend/lib/automacoes/repository";
 import { DEAL_CREATED_AUTOMATION_TYPE } from "@backend/lib/automacoes/types";
 import { notifyDealAutomation } from "@backend/lib/crm/repository";
-import { withQuota } from "./with-quota";
+import { assertPlanAllows, withQuota } from "./with-quota";
 
 const RUN = `wq${Date.now()}`;
 const tenants: string[] = [];
@@ -293,5 +293,63 @@ describe("B3 — dado SaaS nunca aciona automação da agência", () => {
       title: comum.title,
     });
     expect(busca).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("assertPlanAllows — operação sem métrica (017.3c-1)", () => {
+  it("agência: não consulta o direito", async () => {
+    process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
+    await expect(
+      assertPlanAllows("crm.pipeline.create"),
+    ).resolves.toBeUndefined();
+    expect(loadEffectiveRights).not.toHaveBeenCalled();
+  });
+
+  it("enforce: módulo só leitura bloqueia criar e editar, mas deixa excluir (D42)", async () => {
+    process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
+    crm = { ...crm, write: false };
+    const tenantId = await tenantSaas();
+    await runInTenantScope(escopo(tenantId), async () => {
+      await expect(
+        assertPlanAllows("crm.pipeline.create"),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "PLAN_READ_ONLY",
+      });
+      await expect(
+        assertPlanAllows("crm.pipeline.update"),
+      ).rejects.toMatchObject({
+        code: "PLAN_READ_ONLY",
+      });
+      await expect(
+        assertPlanAllows("crm.pipeline.delete"),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  it("shadow: não bloqueia e registra na trilha do próprio tenant", async () => {
+    delete process.env.SAAS_ENTITLEMENTS_MODE;
+    crm = { ...crm, write: false };
+    const tenantId = await tenantSaas();
+    await runInTenantScope(escopo(tenantId), () =>
+      assertPlanAllows("crm.pipeline.create"),
+    );
+    const sombra = await prisma.commercialFlowEvent.findMany({
+      where: { type: "saas.entitlement_shadow", tenantId },
+    });
+    expect(sombra).toHaveLength(1);
+    expect(sombra[0]!.metadata).toMatchObject({
+      operation: "crm.pipeline.create",
+      outcome: "read_only",
+    });
+  });
+
+  it("operação com métrica é recusada: precisa da contagem do withQuota", async () => {
+    const tenantId = await tenantSaas();
+    await runInTenantScope(escopo(tenantId), async () => {
+      await expect(assertPlanAllows("crm.deal.create")).rejects.toThrow(
+        /withQuota/,
+      );
+    });
   });
 });

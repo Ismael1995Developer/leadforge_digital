@@ -55,6 +55,9 @@ import type { EntitlementDecision } from "@backend/lib/saas-entitlements/types";
 
 type Tx = Prisma.TransactionClient;
 
+/** Rotas tipam a operação por aqui: só esta camada importa o motor. */
+export type { OperationKey };
+
 /** Produto do cliente SaaS deste ciclo. */
 export const FLOW_PRODUCT_KEY: SaasProductKey = "leadforge_flow";
 
@@ -101,6 +104,32 @@ async function recordShadow(
   }
 }
 
+/** Organização do tenant e o direito dela agora. Falha vira `null` (decisão falha fechada). */
+async function rightsFor(
+  db: Tx | typeof prisma,
+  scope: TenantScope,
+  now: Date,
+) {
+  const org = await db.saasOrganization.findUnique({
+    where: { tenantId: scope.tenantId },
+    select: { id: true },
+  });
+  let rights: EffectiveRights | null = null;
+  if (org) {
+    try {
+      rights = await loadEffectiveRights(
+        db,
+        AuthorizedOrganizationScope.fromLoadedRow(org),
+        FLOW_PRODUCT_KEY,
+        { now },
+      );
+    } catch {
+      rights = null;
+    }
+  }
+  return { organizationId: org?.id ?? scope.tenantId, rights };
+}
+
 export async function withQuota<T>(input: WithQuotaInput<T>): Promise<T> {
   const scope = activeTenantScope();
   if (!scope) {
@@ -120,23 +149,7 @@ export async function withQuota<T>(input: WithQuotaInput<T>): Promise<T> {
     return await saasTransaction(prisma, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saas-quota:${scope.tenantId}:${spec.metric ?? spec.module}`})::bigint)`;
 
-      const org = await tx.saasOrganization.findUnique({
-        where: { tenantId: scope.tenantId },
-        select: { id: true },
-      });
-      let rights: EffectiveRights | null = null;
-      if (org) {
-        try {
-          rights = await loadEffectiveRights(
-            tx,
-            AuthorizedOrganizationScope.fromLoadedRow(org),
-            FLOW_PRODUCT_KEY,
-            { now },
-          );
-        } catch {
-          rights = null; // decisão falha fechada (`rights_unavailable`)
-        }
-      }
+      const { organizationId, rights } = await rightsFor(tx, scope, now);
 
       const usage =
         spec.metric && input.measure
@@ -148,12 +161,7 @@ export async function withQuota<T>(input: WithQuotaInput<T>): Promise<T> {
           : undefined;
 
       const result = runShadow(
-        {
-          kind: "saas",
-          organizationId: org?.id ?? scope.tenantId,
-          rights,
-          rightsAsOf: now,
-        },
+        { kind: "saas", organizationId, rights, rightsAsOf: now },
         requestFor(input.operation, {
           ...(input.delta !== undefined ? { delta: input.delta } : {}),
           ...(usage ? { usage } : {}),
@@ -175,5 +183,41 @@ export async function withQuota<T>(input: WithQuotaInput<T>): Promise<T> {
     if (records.length > 0) {
       await recordShadow(records, input.operation, scope);
     }
+  }
+}
+
+/**
+ * Checagem de plano para operação SEM métrica (ex.: configurar funil): exige
+ * o módulo e `write` e respeita "só leitura" (D42). Sem transação nem lock —
+ * não há consumo a contar. Agência: não faz nada. Mesmo modo do `withQuota`.
+ */
+export async function assertPlanAllows(
+  operation: OperationKey,
+  now: Date = new Date(),
+): Promise<void> {
+  const scope = activeTenantScope();
+  if (!scope) return;
+  const spec: { module: string; metric?: string } = OPERATIONS[operation];
+  if (spec.metric) {
+    // Operação que consome cota precisa da contagem na transação.
+    throw new Error(`${operation} tem métrica: use withQuota`);
+  }
+  const mode = entitlementsMode();
+  if (mode === "off") return;
+
+  const { organizationId, rights } = await rightsFor(prisma, scope, now);
+  const records: ShadowRecord[] = [];
+  const result = runShadow(
+    { kind: "saas", organizationId, rights, rightsAsOf: now },
+    requestFor(operation),
+    { now },
+    (record) => {
+      if (record.outcome !== "allow") records.push(record);
+    },
+  );
+  if (records.length > 0) await recordShadow(records, operation, scope);
+  if (mode === "enforce") {
+    const blocked = blockFor(result.failed ? null : result.decision);
+    if (blocked) throw blocked;
   }
 }

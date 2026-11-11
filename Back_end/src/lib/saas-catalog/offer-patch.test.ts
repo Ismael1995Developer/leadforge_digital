@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { applyOfferPatch, describeOfferChanges } from "./offer-patch";
+import { SaasCatalogError, parseOfferSnapshot } from "./publication";
+
+const crm = (openDeals: number) => ({
+  key: "flow.crm",
+  features: ["deal"],
+  write: true,
+  limits: { openDeals },
+});
+
+function base(over: Record<string, unknown> = {}) {
+  return parseOfferSnapshot({
+    packages: { free: [crm(10)], plus: [crm(100)], premium: [crm(1000)] },
+    promotion: { durationDays: 90, modules: [crm(1000)] },
+    pricing: {
+      stage: "internal_test",
+      currency: "BRL",
+      packages: {
+        plus: { monthlyCents: 4900, yearlyCents: 49000 },
+        premium: { monthlyCents: 9900 },
+      },
+    },
+    ...over,
+  });
+}
+
+describe("applyOfferPatch — preço", () => {
+  it("troca o preço mensal e mantém o anual e o resto", () => {
+    const out = applyOfferPatch(base(), {
+      pricing: { plus: { monthlyCents: 5900 } },
+    });
+    expect(out.pricing?.packages.plus).toEqual({
+      monthlyCents: 5900,
+      yearlyCents: 49000,
+    });
+    expect(out.pricing?.packages.premium).toEqual({ monthlyCents: 9900 });
+  });
+
+  it("yearlyCents null remove o anual; valor novo substitui", () => {
+    expect(
+      applyOfferPatch(base(), {
+        pricing: { plus: { monthlyCents: 4900, yearlyCents: null } },
+      }).pricing?.packages.plus,
+    ).toEqual({ monthlyCents: 4900 });
+    expect(
+      applyOfferPatch(base(), {
+        pricing: { premium: { monthlyCents: 9900, yearlyCents: 99000 } },
+      }).pricing?.packages.premium,
+    ).toEqual({ monthlyCents: 9900, yearlyCents: 99000 });
+  });
+
+  it("o resultado é sempre internal_test, nunca approved", () => {
+    const out = applyOfferPatch(base(), {
+      pricing: { plus: { monthlyCents: 5000 } },
+    });
+    expect(out.pricing?.stage).toBe("internal_test");
+  });
+
+  it("recusa editar preço de versão com preço aprovado (D6)", () => {
+    const approved = base({
+      pricing: {
+        stage: "approved",
+        currency: "BRL",
+        packages: { plus: { monthlyCents: 4900 } },
+      },
+    });
+    expect(() =>
+      applyOfferPatch(approved, { pricing: { plus: { monthlyCents: 1 } } }),
+    ).toThrowError(expect.objectContaining({ code: "PRICING_INVALID" }));
+  });
+
+  it("recusa centavos inválidos: zero, fracionado, negativo e acima do teto", () => {
+    for (const monthlyCents of [0, 49.9, -100, 10_000_001, Number.NaN]) {
+      expect(() =>
+        applyOfferPatch(base(), { pricing: { plus: { monthlyCents } } }),
+      ).toThrowError(SaasCatalogError);
+    }
+  });
+
+  it("cria preço quando a versão de origem não tinha", () => {
+    const sem = parseOfferSnapshot({
+      packages: { free: [crm(10)], plus: [crm(100)], premium: [crm(1000)] },
+      promotion: null,
+    });
+    const out = applyOfferPatch(sem, {
+      pricing: { plus: { monthlyCents: 3000 } },
+    });
+    expect(out.pricing).toEqual({
+      stage: "internal_test",
+      currency: "BRL",
+      packages: { plus: { monthlyCents: 3000 } },
+    });
+  });
+});
+
+describe("applyOfferPatch — limites", () => {
+  it("altera a cota de um módulo e métrica existentes, só naquele pacote", () => {
+    const out = applyOfferPatch(base(), {
+      limits: { plus: { "flow.crm": { openDeals: 250 } } },
+    });
+    expect(out.packages.plus[0]!.limits.openDeals).toBe(250);
+    expect(out.packages.free[0]!.limits.openDeals).toBe(10);
+    expect(out.packages.premium[0]!.limits.openDeals).toBe(1000);
+  });
+
+  it("não inventa módulo, métrica nem pacote", () => {
+    expect(() =>
+      applyOfferPatch(base(), { limits: { plus: { "flow.novo": { a: 1 } } } }),
+    ).toThrowError(expect.objectContaining({ code: "SNAPSHOT_INVALID" }));
+    expect(() =>
+      applyOfferPatch(base(), {
+        limits: { plus: { "flow.crm": { metricaNova: 1 } } },
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SNAPSHOT_INVALID" }));
+    expect(() =>
+      applyOfferPatch(base(), {
+        limits: {
+          gold: { "flow.crm": { openDeals: 1 } },
+        } as never,
+      }),
+    ).toThrow();
+  });
+
+  it("recusa cota negativa ou fracionada e chave perigosa", () => {
+    for (const amount of [-1, 1.5, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        applyOfferPatch(base(), {
+          limits: { plus: { "flow.crm": { openDeals: amount } } },
+        }),
+      ).toThrowError(SaasCatalogError);
+    }
+    expect(() =>
+      applyOfferPatch(base(), {
+        limits: JSON.parse('{"plus":{"flow.crm":{"__proto__":1}}}'),
+      }),
+    ).toThrowError(expect.objectContaining({ code: "SNAPSHOT_INVALID" }));
+  });
+});
+
+describe("applyOfferPatch — isolamento", () => {
+  it("não altera o snapshot de origem (a versão antiga é congelada)", () => {
+    const original = base();
+    const copia = JSON.stringify(original);
+    applyOfferPatch(original, {
+      pricing: { plus: { monthlyCents: 1234 } },
+      limits: { free: { "flow.crm": { openDeals: 99 } } },
+    });
+    expect(JSON.stringify(original)).toBe(copia);
+  });
+});
+
+describe("describeOfferChanges", () => {
+  it("lista só o que mudou, com antes e depois", () => {
+    const before = base();
+    const after = applyOfferPatch(before, {
+      pricing: { plus: { monthlyCents: 5900 } },
+      limits: { plus: { "flow.crm": { openDeals: 250 } } },
+    });
+    expect(describeOfferChanges(before, after)).toEqual([
+      "plus.mensal: 4900 → 5900",
+      "plus.flow.crm.openDeals: 100 → 250",
+    ]);
+    expect(describeOfferChanges(before, before)).toEqual([]);
+  });
+});

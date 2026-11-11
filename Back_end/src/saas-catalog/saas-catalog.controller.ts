@@ -2,7 +2,8 @@
  * Catálogo SaaS no painel. Administrador Master em todas as rotas.
  * O relógio do direito é o do servidor. Leitura (GET) e, desde a 018.3,
  * concessão de pacote e de complemento (POST) — registros simulados, sem
- * cobrança. Publicar versão de oferta e editar módulos entram na 018.4.
+ * cobrança — e, desde a 018.4, leitura e publicação de nova versão da oferta
+ * (preço e cotas). Publicar é inerte: não libera nem migra ninguém.
  */
 
 import {
@@ -22,6 +23,10 @@ import {
   adminAssignPackage,
   adminGrantAddon,
 } from "@backend/lib/saas-catalog/admin-grants";
+import {
+  getOfferDraft,
+  publishNextOfferVersion,
+} from "@backend/lib/saas-catalog/offer-editing";
 import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
 import {
   getOrganizationAdminView,
@@ -31,6 +36,8 @@ import {
 import {
   adminAddonBodySchema,
   adminPackageBodySchema,
+  offerPatchBodySchema,
+  offerProductKeySchema,
   organizationIdSchema,
   organizationListQuerySchema,
 } from "@backend/lib/saas-catalog/validation";
@@ -113,6 +120,42 @@ export class SaasCatalogController {
     }).catch(mapCatalogError);
     if (result.created) await syncOrganizationDealSafe(organizationId);
     return { ok: true, created: result.created };
+  }
+
+  /** Preço e cotas da última versão publicada: o que a tela edita. Só Master. */
+  @Get("ofertas/:productKey/atual")
+  async ofertaAtual(@Param("productKey") productKey: string) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    return getOfferDraft(key.data).catch(mapCatalogError);
+  }
+
+  /**
+   * Publica uma NOVA versão da oferta (preço de Plus/Premium e cotas já
+   * existentes). A versão antiga e quem a contratou não mudam. Preço sempre
+   * `internal_test` (D6). Inerte: liberar e migrar seguem em outro fluxo.
+   */
+  @Post("ofertas/:productKey/versoes")
+  @HttpCode(200)
+  async publicarVersao(
+    @Param("productKey") productKey: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const parsed = offerPatchBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const { baseVersionId, reason, ...patch } = parsed.data;
+    const published = await publishNextOfferVersion({
+      productKey: key.data,
+      actorId: actor.id,
+      baseVersionId,
+      reason,
+      patch,
+    }).catch(mapCatalogError);
+    return { ok: true, ...published };
   }
 }
 

@@ -691,3 +691,206 @@ describe("Nest saas — concessões administrativas (018.3)", () => {
     ).toBe(0);
   });
 });
+
+// ── 018.4 — edição de oferta (preço e cotas) por nova versão ───────────────
+
+const OFERTA = `${BASE}/ofertas/erp_juridico`;
+const atual = (cookie = masterCookie) =>
+  http().get(`${OFERTA}/atual`).set("Cookie", cookie);
+const publicar = (body: object, cookie = masterCookie) =>
+  http().post(`${OFERTA}/versoes`).set("Cookie", cookie).send(body);
+const MOTIVO = "Ajuste de teste do painel de preço";
+
+async function base() {
+  return (await atual().expect(200)).body as {
+    baseVersionId: string;
+    baseVersionNumber: number;
+    nextVersionNumber: number;
+    pricing: unknown;
+    packages: Record<
+      string,
+      { moduleKey: string; limits: Record<string, number> }[]
+    >;
+  };
+}
+
+describe("Nest saas — oferta: preço e cotas por nova versão (018.4)", () => {
+  it("só o Master lê e publica: anônimo 401, colaborador e admin comum 403", async () => {
+    const colab = await pessoa("colaborador");
+    const admin = await pessoa("admin");
+    for (const cookie of [undefined, colab.cookie, admin.cookie]) {
+      const esperado = cookie ? 403 : 401;
+      // Uma requisição por vez: o supertest fecha o servidor efêmero ao terminar.
+      const get = await http()
+        .get(`${OFERTA}/atual`)
+        .set("Cookie", cookie ?? "");
+      expect(get.status).toBe(esperado);
+      const post = await http()
+        .post(`${OFERTA}/versoes`)
+        .set("Cookie", cookie ?? "")
+        .send({});
+      expect(post.status).toBe(esperado);
+    }
+  });
+
+  it("a leitura mostra a última versão PUBLICADA (ignora rascunho) e esconde dado alheio", async () => {
+    const v1 = await prisma.saasOfferVersion.findFirstOrThrow({
+      where: { productId, versionNumber: 1 },
+    });
+    const res = await atual().expect(200);
+    expect(res.body.baseVersionId).toBe(v1.id);
+    expect(res.body.baseVersionNumber).toBe(1);
+    // A v2 de teste é rascunho não publicado: o próximo número a respeita.
+    expect(res.body.nextVersionNumber).toBe(3);
+    expect(res.body.pricing).toBeNull();
+    expect(res.body.packages.plus[0]).toMatchObject({
+      moduleKey: "flow.crm",
+      limits: { openDeals: 100 },
+    });
+    expect(JSON.stringify(res.body)).not.toMatch(
+      /secretQuota|"email"|"tenantId"/,
+    );
+    expect(
+      (
+        await http()
+          .get(`${BASE}/ofertas/desconhecido/atual`)
+          .set("Cookie", masterCookie)
+      ).status,
+    ).toBe(404);
+  });
+
+  it("publica a nova versão: preço internal_test, versão antiga e assinantes intactos, trilha com autor e motivo", async () => {
+    const b = await base();
+    const v1Antes = await prisma.saasOfferVersion.findUniqueOrThrow({
+      where: { id: b.baseVersionId },
+    });
+    const bindingAntes = await prisma.saasOrganizationProduct.findFirstOrThrow({
+      where: { organizationId: ativaId, productId },
+    });
+
+    const res = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      pricing: { plus: { monthlyCents: 4900, yearlyCents: 49000 } },
+      limits: { plus: { "flow.crm": { openDeals: 250 } } },
+    }).expect(200);
+    expect(res.body).toMatchObject({ ok: true, versionNumber: 3 });
+    expect(res.body.changes).toEqual([
+      "plus.mensal: — → 4900",
+      "plus.anual: — → 49000",
+      "plus.flow.crm.openDeals: 100 → 250",
+    ]);
+
+    const v3 = await prisma.saasOfferVersion.findFirstOrThrow({
+      where: { productId, versionNumber: 3 },
+    });
+    expect(v3.publishedAt).not.toBeNull();
+    expect(v3.snapshot).toMatchObject({
+      pricing: {
+        stage: "internal_test",
+        currency: "BRL",
+        packages: { plus: { monthlyCents: 4900, yearlyCents: 49000 } },
+      },
+    });
+
+    // A versão antiga é congelada e quem a contratou continua nela.
+    const v1Depois = await prisma.saasOfferVersion.findUniqueOrThrow({
+      where: { id: b.baseVersionId },
+    });
+    expect(JSON.stringify(v1Depois.snapshot)).toBe(
+      JSON.stringify(v1Antes.snapshot),
+    );
+    const bindingDepois = await prisma.saasOrganizationProduct.findFirstOrThrow(
+      {
+        where: { organizationId: ativaId, productId },
+      },
+    );
+    expect(bindingDepois.offerVersionId).toBe(bindingAntes.offerVersionId);
+
+    // Inerte: nada foi liberado para o cadastro nem migrado.
+    expect(await prisma.saasOfferRelease.count({ where: { productId } })).toBe(
+      0,
+    );
+
+    const evento = await prisma.commercialFlowEvent.findFirstOrThrow({
+      where: { type: "saas.offer_published", createdById: masterId },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(evento.metadata).toMatchObject({
+      productKey: "erp_juridico",
+      versionNumber: 3,
+      reason: MOTIVO,
+    });
+  });
+
+  it("versão-base desatualizada é 409, e a corrida entre dois publicadores deixa só um", async () => {
+    const b = await base();
+    const antes = await prisma.saasOfferVersion.count({ where: { productId } });
+    const patch = (n: number) => ({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      limits: { free: { "flow.crm": { openDeals: n } } },
+    });
+    const [x, y] = await Promise.all([
+      publicar(patch(11)),
+      publicar(patch(12)),
+    ]);
+    expect([x.status, y.status].sort()).toEqual([200, 409]);
+    expect(await prisma.saasOfferVersion.count({ where: { productId } })).toBe(
+      antes + 1,
+    );
+
+    // Repetir com a base antiga agora é 409.
+    expect((await publicar(patch(13))).status).toBe(409);
+    expect(await prisma.saasOfferVersion.count({ where: { productId } })).toBe(
+      antes + 1,
+    );
+  });
+
+  it("recusa publicar sem mudança real", async () => {
+    const b = await base();
+    const atualOpen = b.packages.free![0]!.limits.openDeals;
+    const res = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      limits: { free: { "flow.crm": { openDeals: atualOpen } } },
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("corpo estrito: stage, módulo/métrica/pacote inventados, preço inválido e motivo curto são 400", async () => {
+    const b = await base();
+    const ok = { baseVersionId: b.baseVersionId, reason: MOTIVO };
+    const antes = await prisma.saasOfferVersion.count({ where: { productId } });
+    const invalidos: object[] = [
+      { ...ok },
+      { ...ok, pricing: { plus: { monthlyCents: 100, stage: "approved" } } },
+      { ...ok, pricing: { free: { monthlyCents: 100 } } },
+      { ...ok, pricing: { plus: { monthlyCents: 0 } } },
+      { ...ok, pricing: { plus: { monthlyCents: 49.9 } } },
+      { ...ok, pricing: { plus: { monthlyCents: 10_000_001 } } },
+      { ...ok, limits: { plus: { "flow.novo": { openDeals: 1 } } } },
+      { ...ok, limits: { plus: { "flow.crm": { metricaNova: 1 } } } },
+      { ...ok, limits: { gold: { "flow.crm": { openDeals: 1 } } } },
+      { ...ok, limits: { plus: { "flow.crm": { openDeals: -1 } } } },
+      { ...ok, limits: { plus: { "flow.crm": { openDeals: 1.5 } } } },
+      { ...ok, reason: "curto", pricing: { plus: { monthlyCents: 100 } } },
+      {
+        ...ok,
+        modules: ["flow.novo"],
+        pricing: { plus: { monthlyCents: 100 } },
+      },
+      {
+        ...ok,
+        snapshot: { packages: {} },
+        pricing: { plus: { monthlyCents: 100 } },
+      },
+    ];
+    for (const body of invalidos) {
+      expect((await publicar(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await prisma.saasOfferVersion.count({ where: { productId } })).toBe(
+      antes,
+    );
+  });
+});

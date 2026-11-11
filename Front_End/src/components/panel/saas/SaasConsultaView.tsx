@@ -53,11 +53,21 @@ function VersionBadge({ published }: { published: boolean }) {
   );
 }
 
+/** Aba Organizações da Gestão SaaS (Feature-019). */
+export const SAAS_ORGANIZATIONS_PATH = "/dashboard/saas/organizacoes";
+
 export function SaasConsultaView({
   organizationId,
+  basePath = SAAS_ORGANIZATIONS_PATH,
+  standalone = false,
 }: {
   organizationId?: string;
+  /** Prefixo dos links da lista e do "Voltar". Padrão: aba da Gestão SaaS. */
+  basePath?: string;
+  /** Fora da Gestão SaaS (card em Configurações) o título da tela é o h1. */
+  standalone?: boolean;
 }) {
+  const Title = standalone ? "h1" : "h2";
   const [catalog, setCatalog] = useState<SaasAdminCatalog | null>(null);
   const [list, setList] = useState<SaasAdminOrganizationList | null>(null);
   const [detail, setDetail] = useState<SaasAdminOrganizationDetail | null>(
@@ -140,7 +150,7 @@ export function SaasConsultaView({
         header: "Organização",
         cell: ({ row }) => (
           <Link
-            href={`/dashboard/saas/organizacoes/${row.original.id}`}
+            href={`${basePath}/${row.original.id}`}
             className="font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
           >
             {row.original.name}
@@ -197,9 +207,9 @@ export function SaasConsultaView({
           <p className="text-xs font-medium uppercase tracking-wide text-cyan-300">
             Somente leitura
           </p>
-          <h2 className="text-lg font-semibold">
+          <Title className="text-lg font-semibold">
             {detail ? detail.name : "Catálogo SaaS"}
-          </h2>
+          </Title>
           <p className="max-w-2xl text-sm text-navy-100/70">
             Produtos, organizações e direitos calculados no servidor. Versão sem
             limite aprovado permanece rascunho. Esta tela não publica nem cobra.
@@ -208,7 +218,7 @@ export function SaasConsultaView({
 
         {organizationId ? (
           <Link
-            href="/dashboard/saas/organizacoes"
+            href={basePath}
             className="inline-flex text-sm font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
           >
             Voltar à lista
@@ -359,7 +369,7 @@ export function SaasConsultaView({
                       <Card className="border-white/10 bg-white/5 text-white">
                         <CardContent className="space-y-2 p-4">
                           <Link
-                            href={`/dashboard/saas/organizacoes/${item.id}`}
+                            href={`${basePath}/${item.id}`}
                             className="font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                           >
                             {item.name}

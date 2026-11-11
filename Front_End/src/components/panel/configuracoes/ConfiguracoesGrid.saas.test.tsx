@@ -18,9 +18,9 @@ describe("ConfiguracoesGrid — card do catálogo SaaS", () => {
         isMasterAdmin
       />,
     );
-    expect(screen.getByRole("link", { name: "Gestão SaaS" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Catálogo SaaS" })).toHaveAttribute(
       "href",
-      "/dashboard/saas",
+      "/dashboard/configuracoes/saas",
     );
   });
 
@@ -32,7 +32,7 @@ describe("ConfiguracoesGrid — card do catálogo SaaS", () => {
         isMasterAdmin={false}
       />,
     );
-    expect(screen.queryByText("Gestão SaaS")).not.toBeInTheDocument();
+    expect(screen.queryByText("Catálogo SaaS")).not.toBeInTheDocument();
     cleanup();
     render(
       <ConfiguracoesGrid
@@ -41,6 +41,6 @@ describe("ConfiguracoesGrid — card do catálogo SaaS", () => {
         isMasterAdmin={false}
       />,
     );
-    expect(screen.queryByText("Gestão SaaS")).not.toBeInTheDocument();
+    expect(screen.queryByText("Catálogo SaaS")).not.toBeInTheDocument();
   });
 });

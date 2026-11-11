@@ -8,6 +8,7 @@
  */
 
 import type { PrismaClient } from "@prisma/client";
+import { countOpenSupportRequests } from "@backend/lib/saas-support/admin";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
 import { AGENCY_CRM_SPACE, AGENCY_CRM_TENANT_ID } from "../saas-crm/agency";
 import { SAAS_PIPELINE_NAME, SAAS_STAGE_SEED } from "../saas-crm/pipeline";
@@ -34,6 +35,8 @@ export interface SaasAdminOverview {
   byStage: { slug: SaasCrmStageSlug; label: string; count: number }[];
   /** Etapa "Em risco" (cobrança atrasada, só leitura ou suspensa). */
   atRisk: number;
+  /** Chamados dos clientes ainda sem desfecho (019.8). */
+  openSupportRequests: number;
   signup: {
     /** `SAAS_PUBLIC_SIGNUP` ligada no servidor (chave-mestra). */
     serverEnabled: boolean;
@@ -69,26 +72,28 @@ export async function getSaasAdminOverview(
     deletedAt: null,
   } as const;
 
-  const [total, last30Days, stages, grouped, releases] = await Promise.all([
-    db.saasOrganization.count(),
-    db.saasOrganization.count({ where: { createdAt: { gte: since } } }),
-    db.pipelineStage.findMany({
-      where: {
-        pipeline: {
-          tenantId: AGENCY_CRM_TENANT_ID,
-          space: AGENCY_CRM_SPACE,
-          name: SAAS_PIPELINE_NAME,
+  const [total, last30Days, stages, grouped, releases, openSupport] =
+    await Promise.all([
+      db.saasOrganization.count(),
+      db.saasOrganization.count({ where: { createdAt: { gte: since } } }),
+      db.pipelineStage.findMany({
+        where: {
+          pipeline: {
+            tenantId: AGENCY_CRM_TENANT_ID,
+            space: AGENCY_CRM_SPACE,
+            name: SAAS_PIPELINE_NAME,
+          },
         },
-      },
-      select: { id: true, slug: true },
-    }),
-    db.deal.groupBy({
-      by: ["stageId"],
-      where: dealWhere,
-      _count: { _all: true },
-    }),
-    Promise.all(PRODUCT_KEYS.map((key) => currentSignupRelease(db, key))),
-  ]);
+        select: { id: true, slug: true },
+      }),
+      db.deal.groupBy({
+        by: ["stageId"],
+        where: dealWhere,
+        _count: { _all: true },
+      }),
+      Promise.all(PRODUCT_KEYS.map((key) => currentSignupRelease(db, key))),
+      countOpenSupportRequests(db),
+    ]);
 
   const slugById = new Map(stages.map((s) => [s.id, s.slug]));
   const counts = new Map<string, number>();
@@ -109,6 +114,7 @@ export async function getSaasAdminOverview(
     },
     byStage,
     atRisk: counts.get("saas_em_risco") ?? 0,
+    openSupportRequests: openSupport,
     signup: {
       serverEnabled: publicSignupEnabled(),
       products: PRODUCT_KEYS.map((productKey, i) => ({

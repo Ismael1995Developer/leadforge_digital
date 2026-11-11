@@ -31,6 +31,7 @@ import {
   listOrganizationHistory,
   listOrganizationMembers,
 } from "@backend/lib/saas-catalog/admin-org";
+import { listSupportRequestsAdmin } from "@backend/lib/saas-support/admin";
 import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
 import {
   getSignupAccess,
@@ -54,6 +55,13 @@ import {
 
 @Controller("api/painel/saas")
 export class SaasCatalogController {
+  /** Chamados abertos pelos clientes do SaaS (019.8). Só leitura, só Master. */
+  @Get("chamados")
+  async chamados() {
+    await requireMasterAdmin();
+    return { items: await listSupportRequestsAdmin(prisma) };
+  }
+
   /** Visão geral da Gestão SaaS (019.2): só contagens e estado do cadastro. */
   @Get("resumo")
   async resumo() {

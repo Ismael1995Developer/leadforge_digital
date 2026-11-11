@@ -51,3 +51,6 @@ Front_End/src/app/api/flow/conta/route.ts
 # 019.6 — Anúncios do SaaS: o cliente lê o que o servidor seleciona para a organização e dispensa o próprio.
 Front_End/src/app/api/flow/anuncios/route.ts
 Front_End/src/app/api/flow/anuncios/[id]/dispensar/route.ts
+# 019.8 — Chamados do cliente SaaS: registra e lê os pedidos da PRÓPRIA organização (a agência cria o ticket por rotina própria).
+Front_End/src/app/api/flow/chamados/route.ts
+Front_End/src/app/api/flow/chamados/[id]/route.ts

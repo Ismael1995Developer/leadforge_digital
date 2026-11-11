@@ -222,6 +222,9 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
         // 019.6 — anúncios do SaaS (ler o selecionado e dispensar o próprio)
         "Front_End/src/app/api/flow/anuncios/route.ts",
         "Front_End/src/app/api/flow/anuncios/[id]/dispensar/route.ts",
+        // 019.8 — chamados do cliente SaaS (pedido da própria organização)
+        "Front_End/src/app/api/flow/chamados/route.ts",
+        "Front_End/src/app/api/flow/chamados/[id]/route.ts",
         // 017.4b — arquivos pelo núcleo
         "Back_end/src/arquivos/arquivos-itens.controller.ts#listar",
         "Back_end/src/arquivos/arquivos-itens.controller.ts#enviar",

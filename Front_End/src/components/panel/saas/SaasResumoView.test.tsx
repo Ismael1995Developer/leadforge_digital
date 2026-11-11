@@ -22,6 +22,7 @@ const overview: SaasAdminOverview = {
     { slug: "saas_cancelada", label: "Cancelada", count: 0 },
   ],
   atRisk: 1,
+  openSupportRequests: 2,
   signup: {
     serverEnabled: true,
     products: [

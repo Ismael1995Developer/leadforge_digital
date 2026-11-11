@@ -85,6 +85,7 @@ model User {
   apiKeys             UserApiKey[]
   signupDraft         SaasSignupDraft?
   saasAnnouncementDismissals SaasAnnouncementDismissal[]
+  saasSupportRequests        SaasSupportRequest[]
 }
 
 /// Chave de acesso à API de um agente de IA (`User.kind = AI`) — a IA não
@@ -3746,6 +3747,7 @@ model Ticket {
   space    String // espaço: myfamily | marketing | solar
   number   Int // sequencial por espaço (1, 2, 3…)
   code     String // código exibível, ex.: "MF-0001"
+  saasSupportRequests SaasSupportRequest[]
 
   /// Protocolo/OS mostrado ao solicitante: "OS-2026-000123". Sequencial por
   /// TENANT e ANO — é o número que vai em e-mail, fila e relatório, e que a
@@ -6972,6 +6974,7 @@ model SaasOrganization {
   hubLinks           ClientHubLink[]
   versionTransitions SaasVersionTransition[]
   deals              Deal[]
+  supportRequests    SaasSupportRequest[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -7779,4 +7782,45 @@ model SaasAnnouncementDismissal {
 
   @@unique([announcementId, userId])
   @@index([userId])
+}
+
+// ---------- CHAMADOS DO CLIENTE SAAS (Feature-019.8) ----------
+// O cliente do /flow registra o pedido aqui (rota liberada a tenant, de alcance
+// mínimo). Uma rotina da agência o transforma em Ticket real na fila da
+// LeadForge (Tickets seguem single-tenant, dono `leadforge`). O cliente vê
+// só os pedidos da própria organização e o andamento do ticket.
+
+enum SaasSupportCategory {
+  PROBLEM
+  BILLING
+  PLAN
+  COUPON
+  OTHER
+}
+
+model SaasSupportRequest {
+  id              String              @id @default(cuid())
+  organizationId  String
+  /// Quem abriu; some (null) se a conta for removida.
+  requesterUserId String?
+  category        SaasSupportCategory
+  subject         String
+  description     String
+  /// Gerada no formulário: duplo clique e reenvio não abrem dois pedidos.
+  idempotencyKey  String              @unique
+  /// Ticket criado na fila da agência; nulo até a rotina processar.
+  ticketId        String?
+  materializedAt  DateTime?
+  attempts        Int                 @default(0)
+  /// Só um código curto da falha, nunca texto do cliente.
+  lastError       String?
+  createdAt       DateTime            @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  requester    User?            @relation(fields: [requesterUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  ticket       Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([materializedAt, createdAt])
+  @@index([ticketId])
 }

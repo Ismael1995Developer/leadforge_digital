@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2 } from "lucide-react";
+import { Building2, LayoutGrid } from "lucide-react";
 import { TabBar } from "@frontend/components/ui/TabBar";
 
 /**
@@ -9,6 +9,11 @@ import { TabBar } from "@frontend/components/ui/TabBar";
  * Planos, Comunicação, Suporte.
  */
 const ABAS = [
+  {
+    href: "/dashboard/saas/visao-geral",
+    label: "Visão geral",
+    icon: LayoutGrid,
+  },
   {
     href: "/dashboard/saas/organizacoes",
     label: "Organizações",

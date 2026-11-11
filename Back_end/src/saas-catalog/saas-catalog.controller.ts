@@ -27,6 +27,7 @@ import {
   getOfferDraft,
   publishNextOfferVersion,
 } from "@backend/lib/saas-catalog/offer-editing";
+import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
 import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
 import {
   getOrganizationAdminView,
@@ -44,6 +45,13 @@ import {
 
 @Controller("api/painel/saas")
 export class SaasCatalogController {
+  /** Visão geral da Gestão SaaS (019.2): só contagens e estado do cadastro. */
+  @Get("resumo")
+  async resumo() {
+    await requireMasterAdmin();
+    return getSaasAdminOverview(prisma);
+  }
+
   @Get("catalogo")
   async catalogo() {
     await requireMasterAdmin();

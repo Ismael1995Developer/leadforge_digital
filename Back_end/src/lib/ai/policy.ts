@@ -1,4 +1,5 @@
 import { prisma } from "@backend/lib/prisma";
+import { ForbiddenError } from "@backend/lib/api-errors";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
 
 export interface AiPolicy {
@@ -23,6 +24,29 @@ export function isAiAutoReplyGloballyEnabled(): boolean {
   );
 }
 
+/**
+ * O tenant pertence a uma organização SaaS (Feature-017.2)? IA é da agência:
+ * no SaaS só existiria como complemento pré-pago (D16, `aiCents` = 0 em todo
+ * pacote), e esse complemento não existe neste ciclo.
+ */
+async function isSaasOrganizationTenant(tenantId: string): Promise<boolean> {
+  return (await prisma.saasOrganization.count({ where: { tenantId } })) > 0;
+}
+
+/**
+ * Feature-017.4c: tenant de organização SaaS NUNCA tem IA, qualquer que seja a
+ * flag do tenant ou o kill switch. A trava vale na política, para uma rota de
+ * IA liberada por engano no futuro ou um `aiEnabled` ligado à mão não abrir IA
+ * da agência (chave, custo e dado) a um cliente SaaS. A agência segue pela
+ * política de sempre.
+ */
+export async function assertAiAllowed(tenantId?: string): Promise<void> {
+  const id = tenantId ?? (await getCurrentTenantId());
+  if (await isSaasOrganizationTenant(id)) {
+    throw new ForbiddenError("A IA não está disponível no seu plano.");
+  }
+}
+
 export async function getTenantAiPolicy(tenantId?: string): Promise<AiPolicy> {
   if (!isAiGloballyEnabled()) {
     return {
@@ -33,6 +57,13 @@ export async function getTenantAiPolicy(tenantId?: string): Promise<AiPolicy> {
   }
 
   const id = tenantId ?? (await getCurrentTenantId());
+  if (await isSaasOrganizationTenant(id)) {
+    return {
+      enabled: false,
+      autoReplyEnabled: false,
+      monthlyLimitCents: null,
+    };
+  }
   const tenant = await prisma.tenant.findUnique({
     where: { id },
     select: {

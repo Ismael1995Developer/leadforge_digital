@@ -4,8 +4,10 @@
 
 import { Module } from "@nestjs/common";
 import { TarefasController } from "./tarefas.controller";
+import { TarefasItensController } from "./tarefas-itens.controller";
 
 @Module({
-  controllers: [TarefasController],
+  // 017.4a: `itens` é estático sob /api/painel/tarefas — antes do `:id`.
+  controllers: [TarefasItensController, TarefasController],
 })
 export class TarefasModule {}

@@ -183,6 +183,26 @@ export async function softDeleteAutomation(id: string): Promise<void> {
   });
 }
 
+/**
+ * O callback do n8n (sem sessão) só pode registrar execução de automação que
+ * EXISTE e que é da agência: automação cujo tenant é de uma organização SaaS
+ * nunca é aceita (Feature-017.5, achado 6 da 11.1). Mesma resposta para
+ * "não existe" e "é de SaaS": o callback não vira oráculo de ids.
+ */
+export async function isCallbackAutomation(
+  automationId: string,
+): Promise<boolean> {
+  const automation = await prisma.automation.findFirst({
+    where: { id: automationId, deletedAt: null },
+    select: { tenantId: true },
+  });
+  if (!automation) return false;
+  const saas = await prisma.saasOrganization.count({
+    where: { tenantId: automation.tenantId },
+  });
+  return saas === 0;
+}
+
 /** Registra uma execução no histórico. */
 export async function recordRun(
   automationId: string,

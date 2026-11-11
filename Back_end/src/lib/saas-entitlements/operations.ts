@@ -44,7 +44,11 @@ export const OPERATIONS = {
   "crm.pipeline.delete": { module: "flow.crm", kind: "delete" },
   "users.add": { module: "flow.crm", kind: "create", metric: "users" },
   "files.upload": { module: "flow.crm", kind: "create", metric: "storageMb" },
+  // Excluir libera espaço e vale até em "só leitura" (D42).
+  "files.delete": { module: "flow.crm", kind: "delete" },
   "projects.task.create": { module: "flow.projetos", kind: "create" },
+  "projects.task.update": { module: "flow.projetos", kind: "update" },
+  "projects.task.delete": { module: "flow.projetos", kind: "delete" },
   "analytics.report.read": { module: "flow.analytics", kind: "read" },
   "analytics.report.export": { module: "flow.analytics", kind: "export" },
   "whatsapp.connect": {

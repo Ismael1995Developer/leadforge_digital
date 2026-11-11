@@ -34,3 +34,17 @@ Back_end/src/equipe/equipe.controller.ts#listar
 Back_end/src/equipe/equipe.controller.ts#membros
 Back_end/src/equipe/equipe.controller.ts#criarMembro
 Back_end/src/equipe/equipe.controller.ts#situacao
+# 017.4a — Tarefas pelo núcleo (sem efeito da agência).
+Back_end/src/tarefas/tarefas-itens.controller.ts#quadro
+Back_end/src/tarefas/tarefas-itens.controller.ts#criar
+Back_end/src/tarefas/tarefas-itens.controller.ts#ler
+Back_end/src/tarefas/tarefas-itens.controller.ts#atualizar
+Back_end/src/tarefas/tarefas-itens.controller.ts#mover
+Back_end/src/tarefas/tarefas-itens.controller.ts#apagar
+# 017.4b — Arquivos pelo núcleo (sem relatório arquivado nem documentação de projeto).
+Back_end/src/arquivos/arquivos-itens.controller.ts#listar
+Back_end/src/arquivos/arquivos-itens.controller.ts#enviar
+Back_end/src/arquivos/arquivos-itens.controller.ts#baixar
+Back_end/src/arquivos/arquivos-itens.controller.ts#apagar
+# 017.6 — Conta do cliente SaaS (plano, limites e uso medidos no servidor).
+Front_End/src/app/api/flow/conta/route.ts

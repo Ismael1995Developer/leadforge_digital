@@ -52,6 +52,11 @@ async function createTestUser(spaces: SpaceId[] = [SPACE]) {
       role: "colaborador",
       spaces,
       active: true,
+      // 017.3d: responsável precisa ser do tenant (vínculo ativo), como todo
+      // usuário real desde a I.2.
+      tenantMemberships: {
+        create: { tenantId: TENANT_ID, role: "member", active: true },
+      },
     },
   });
   createdUserIds.push(user.id);

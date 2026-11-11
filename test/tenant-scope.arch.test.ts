@@ -211,6 +211,11 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
         "Back_end/src/crm/crm-contatos.controller.ts#criar",
         "Back_end/src/crm/crm-contatos.controller.ts#ler",
         "Back_end/src/crm/crm-contatos.controller.ts#listar",
+        // 017.3d — equipe
+        "Back_end/src/equipe/equipe.controller.ts#listar",
+        "Back_end/src/equipe/equipe.controller.ts#membros",
+        "Back_end/src/equipe/equipe.controller.ts#criarMembro",
+        "Back_end/src/equipe/equipe.controller.ts#situacao",
         // 017.3c-2 — negócios pelo núcleo
         "Back_end/src/crm/crm-negocios.controller.ts#quadro",
         "Back_end/src/crm/crm-negocios.controller.ts#opcoes",

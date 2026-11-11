@@ -29,3 +29,8 @@ Back_end/src/crm/crm-negocios.controller.ts#atualizar
 Back_end/src/crm/crm-negocios.controller.ts#mover
 Back_end/src/crm/crm-negocios.controller.ts#apagar
 Back_end/src/crm/crm-negocios.controller.ts#historico
+# 017.3d — Equipe: lista por vínculo e membros da organização (titular).
+Back_end/src/equipe/equipe.controller.ts#listar
+Back_end/src/equipe/equipe.controller.ts#membros
+Back_end/src/equipe/equipe.controller.ts#criarMembro
+Back_end/src/equipe/equipe.controller.ts#situacao

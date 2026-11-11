@@ -3,58 +3,31 @@
  * CRUD de equipe com hash de senha (bcrypt) e horário de trabalho por usuário.
  */
 
-import { randomBytes } from "crypto";
 import { prisma } from "@backend/lib/prisma";
 import bcrypt from "bcryptjs";
-import type { Prisma, User, WorkSchedule } from "@prisma/client";
+import type { Prisma, WorkSchedule } from "@prisma/client";
 import {
   BadRequestError,
   NotFoundError,
   ConflictError,
   ForbiddenError,
 } from "@backend/lib/api";
-import { isSpaceId, type SpaceId } from "@backend/lib/spaces/config";
-import { isUserEmailNotificationKey } from "@backend/lib/notificacoes/email-permissions";
-import { getActiveSpaceId } from "@backend/lib/spaces/server";
+import type { SpaceId } from "@backend/lib/spaces/config";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { defaultSchedule, sanitizeBreaks, DEFAULT_TIMEZONE } from "./schedule";
+import { createUser, toUserDTO } from "./create-user";
+
+// Movidos na Feature-017.3d: criação de conta em `create-user.ts` e a lista
+// de equipe em `team.ts`. Reexportados para os chamadores não mudarem.
+export { createUser };
+export { listTeam } from "./team";
 import {
   assertCanManage,
   loadTenantMember,
   type UserScope,
 } from "./tenant-scope";
-import type {
-  UserDTO,
-  UserKind,
-  WorkScheduleDTO,
-  Role,
-  WorkBreak,
-} from "./types";
-import type {
-  CreateUserInput,
-  UpdateUserInput,
-  ScheduleInput,
-} from "./validation";
-
-function toUserDTO(u: User): UserDTO {
-  return {
-    id: u.id,
-    name: u.name,
-    email: u.email,
-    kind: u.kind,
-    role: (u.role === "admin" ? "admin" : "colaborador") as Role,
-    spaces: (u.spaces ?? []).filter(isSpaceId) as SpaceId[],
-    whatsappSpaces: (u.whatsappSpaces ?? []).filter(isSpaceId) as SpaceId[],
-    emailNotifications:
-      u.kind === "AI"
-        ? []
-        : (u.emailNotifications ?? []).filter(isUserEmailNotificationKey),
-    active: u.active,
-    twoFactorEnabled: u.twoFactorEnabled,
-    lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
-    createdAt: u.createdAt.toISOString(),
-  };
-}
+import type { UserDTO, WorkScheduleDTO, Role, WorkBreak } from "./types";
+import type { UpdateUserInput, ScheduleInput } from "./validation";
 
 /**
  * Os membros ATIVOS do tenant do ator. Quem nunca teve vínculo (legado) aparece
@@ -87,94 +60,6 @@ export async function listUsers(
  * ativo — para vincular responsável a uma tarefa. Admin (spaces vazio por
  * design) sempre aparece, já que ele acessa qualquer espaço.
  */
-export async function listTeam(): Promise<
-  { id: string; name: string; kind: UserKind }[]
-> {
-  const space = await getActiveSpaceId();
-  return prisma.user.findMany({
-    where: {
-      active: true,
-      OR: [{ role: "admin" }, { spaces: { has: space } }],
-    },
-    orderBy: { name: "asc" },
-    select: { id: true, name: true, kind: true },
-  });
-}
-
-/**
- * Cria a conta E o vínculo dela com o tenant, na MESMA transação: nunca sobra
- * um usuário sem tenant (invisível às provas de vínculo) por uma falha entre
- * as duas gravações.
- *
- * `tenantId` é OBRIGATÓRIO e não tem padrão: quem chama já o obteve do contexto
- * administrativo autenticado e o provou (`requireTenantAdmin` +
- * `assertTenantMembership`). Aqui a existência do tenant fica por conta da FK
- * de `TenantMembership` — tenant inexistente derruba a transação inteira, e o
- * usuário recém-inserido some junto.
- *
- * Só INSERE: e-mail já cadastrado é 409, sem tocar no usuário existente nem nos
- * vínculos dele. Por isso um vínculo revogado nunca é restaurado por aqui.
- *
- * O papel do vínculo é sempre `member`, mesmo para `role: "admin"`: `owner` dá
- * acesso a Configurações e não pode ser fabricado por quem cria contas. O
- * vínculo nasce ATIVO mesmo com a conta desligada (`active: false`) — quem
- * barra o login é `User.active`; um vínculo inativo significa "revogado", e
- * reativar a conta depois não pode deixá-la sem tenant.
- */
-export async function createUser(
-  input: CreateUserInput,
-  scope: { tenantId: string },
-): Promise<UserDTO> {
-  const email = input.email.toLowerCase();
-  const exists = await prisma.user.findUnique({ where: { email } });
-  if (exists) throw new ConflictError("Já existe um usuário com este e-mail.");
-
-  // IA não tem senha (o acesso dela é por chave de API): grava o hash de um
-  // segredo aleatório descartado na hora — nenhuma senha digitada casa com
-  // ele. O login ainda recusa `kind = AI` antes de comparar (Front_End/src/auth.ts).
-  const secret =
-    input.kind === "AI" ? randomBytes(32).toString("hex") : input.password;
-  if (!secret)
-    throw new BadRequestError("A senha deve ter ao menos 8 caracteres");
-  const password = await bcrypt.hash(secret, 10);
-  const spaces = input.role === "admin" ? [] : input.spaces;
-  const u = await prisma.$transaction(async (tx) => {
-    const created = await tx.user.create({
-      data: {
-        name: input.name,
-        email,
-        password,
-        kind: input.kind,
-        role: input.role,
-        spaces,
-        // whatsappSpaces é sempre um subconjunto de spaces — nunca libera o
-        // WhatsApp de um espaço ao qual o colaborador não tem acesso geral.
-        whatsappSpaces:
-          input.role === "admin"
-            ? []
-            : input.whatsappSpaces.filter((s) => spaces.includes(s)),
-        // IA nunca recebe notificação: a lista nasce vazia mesmo que a
-        // validação da borda seja contornada.
-        emailNotifications:
-          input.kind === "AI" ? [] : [...new Set(input.emailNotifications)],
-        active: input.active,
-        // Conta aberta por um administrador já nasce confirmada. O banco não
-        // tem default: o cadastro público futuro grava null até o link.
-        emailVerifiedAt: new Date(),
-      },
-    });
-    await tx.tenantMembership.create({
-      data: {
-        tenantId: scope.tenantId,
-        userId: created.id,
-        role: "member",
-        active: true,
-      },
-    });
-    return created;
-  });
-  return toUserDTO(u);
-}
 
 type Tx = Prisma.TransactionClient;
 

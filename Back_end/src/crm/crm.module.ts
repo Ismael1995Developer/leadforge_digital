@@ -12,6 +12,7 @@ import { CrmCatalogoController } from "./crm-catalogo.controller";
 import { CrmComercialController } from "./crm-comercial.controller";
 import { CrmContatosController } from "./crm-contatos.controller";
 import { CrmDealsController } from "./crm-deals.controller";
+import { CrmNegociosController } from "./crm-negocios.controller";
 import { CrmPipelinesController } from "./crm-pipelines.controller";
 
 @Module({
@@ -20,6 +21,8 @@ import { CrmPipelinesController } from "./crm-pipelines.controller";
     CrmCatalogoController,
     CrmContatosController,
     CrmComercialController,
+    // 017.3c-2: `negocios` é estático sob /api/painel/crm.
+    CrmNegociosController,
     // Por último: `:id` de negócio não pode engolir os caminhos acima.
     CrmDealsController,
   ],

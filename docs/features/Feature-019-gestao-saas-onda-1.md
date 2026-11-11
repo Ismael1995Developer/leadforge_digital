@@ -1,0 +1,163 @@
+# Feature-019 — Gestão SaaS, onda 1 (estrutura, planos, organizações, anúncios, tickets)
+
+| Campo        | Valor                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| Status       | Aprovada (2026-11-11)                                                                         |
+| Área         | Front_End + Back_end / database: migrations aditivas (019.6 e 019.8)                          |
+| Branch       | `feat/feature-019-gestao-saas`                                                                |
+| Criado em    | 2026-11-11                                                                                    |
+| Responsável  | proprietário (pedido) / Claude (execução por etapa)                                           |
+| Relacionados | Feature-011, 012, 015, 017, 018 (a 018.5 é absorvida pela 019.3); 020 e 021 (ondas seguintes) |
+
+## 1. Objetivo
+
+A equipe da LeadForge passa a administrar o SaaS (LeadForge Flow e ERP Jurídico)
+pelo próprio painel, numa área **Gestão SaaS** dentro do espaço LeadForge
+Digital (`marketing`), com abas. Nesta onda: resumo no dashboard, planos (valor,
+itens, Free/"Basic" ligado ou desligado), organizações, anúncios por plano no
+`/flow` e chamados abertos pelo cliente SaaS.
+
+## 2. Escopo
+
+- **Entra:** item de menu e layout com abas; visão geral; aba Planos (preço sem
+  cobrar, cotas, itens, liga/desliga do Free); aba Organizações (membros,
+  histórico, concessões); anúncios (faixa, cartão de canto, popup) filtrados por
+  pacote; tickets do cliente no `/flow`.
+- **Fica de fora:** financeiro, cupons e novidades (Feature-020); convites,
+  base de conhecimento, NPS, risco, votação, indicações e chat (Feature-021).
+  Cobrança real, preço visível ao cliente (D6) e Tickets multi-tenant seguem
+  fora.
+
+## 3. Decisões do proprietário (2026-11-11)
+
+| #   | Decisão                                                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| G-1 | Sem espaço novo: item "Gestão SaaS" no menu do espaço `marketing`, só Master, com abas.                                                  |
+| G-2 | Três ondas: 019, 020 e 021.                                                                                                              |
+| G-3 | Preço é editado sem cobrar. O cliente continua sem ver preço (D6) e a cobrança segue desligada.                                          |
+| G-4 | O chamado do cliente SaaS cai na fila da LeadForge, marcado com a organização. Tickets continuam single-tenant (`TICKETS_TENANT_ID`).   |
+| G-5 | Testes focados por etapa; `make check` uma vez ao fechar cada onda, depois push e PR. Commits locais `Feature-019.x`.                    |
+| G-6 | "Basic" é o Free atual, só no nome exibido. A chave interna continua `free`.                                                             |
+
+## 4. Fluxo atual
+
+- Admin: `configuracoes/saas` (só consulta, `SaasConsultaView`); Nest
+  `saas-catalog.controller.ts` (`api/painel/saas`, todas `requireMasterAdmin`):
+  catálogo, organizações, pacote, complemento, oferta atual e nova versão.
+- Free: duas travas, `SAAS_PUBLIC_SIGNUP` (env) e `SaasOfferRelease` canal
+  `signup_default` (`release.ts`); a rota `api/saas/admin/liberacoes` fecha em
+  produção.
+- Cliente: `/flow` (`(flow)/flow/layout.tsx`, `FlowShell`); `FlowAccountDTO`
+  sem chave de pacote; sem anúncio e sem chamado.
+- Tickets: single-tenant `leadforge` (`lib/tickets/scope.ts`); o cliente só
+  abre pelo portal público anônimo, sem sessão.
+
+## 5. O que já existe e será reutilizado
+
+| Necessidade                  | Existente                                                                                      | Decisão                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Menu por espaço e papel      | `PanelShell.tsx` (`NavItem.show`), `SpaceConfig`, `isMasterAdmin`                              | Estender: prop `isMasterAdmin` e flag `showSaasAdmin` só no `marketing`    |
+| Abas                         | barra copiada em `GastosVariaveisView`, `RelatoriosView`, `MonitoramentoPanel`, `Comercial`    | Extrair `TabBar` em `components/ui` (2ª repetição); telas antigas não migram |
+| Organizações                 | `SaasConsultaView`, `listOrganizations`, `getOrganizationAdminView`                            | Estender: vira a aba Organizações                                          |
+| Pacote e complemento         | `adminAssignPackage`, `adminGrantAddon` (018.3)                                                | Usar; só ganham tela                                                       |
+| Preço, cotas e itens         | `offer-patch.ts`, `publishNextOfferVersion` (018.4)                                            | Estender: incluir ou excluir módulo existente por pacote                   |
+| Ligar e desligar o Free      | `release.ts`, `adminReleases`                                                                  | Usar; abrir a trava de produção só desta rota                              |
+| Visual                       | `PanelPage`, `Card`, `Badge`, `Button`, `DataTable`, `Skeleton`, `Modal`, `CurrencyField`      | Usar                                                                       |
+| Seção no dashboard           | `UnifiedDashboard.tsx`                                                                         | Estender com seção SaaS para Master                                        |
+| Shell do cliente             | `FlowShell`, `loadFlowAccount`                                                                 | Estender (`announcements`, `packageCode`)                                  |
+| Tickets                      | `createTicket`, `on-opened.ts`, fila `dashboard/tickets`                                       | Reusar; nova origem `flow`                                                 |
+| Rota do tenant               | `@TenantScoped`, `rotas-tenant-scoped.txt`                                                     | Usar em toda rota nova do `/flow`                                          |
+| Trilha                       | `SaasGrantEvent`, `SaasBillingEvent`, `logCommercialEvent`                                     | Usar                                                                       |
+
+Não existem: anúncio, `TabBar` compartilhado, histórico por organização,
+membros vistos pela agência, rota de chamado do cliente.
+
+## 6. Arquitetura escolhida
+
+- Rotas: `app/(panel)/dashboard/saas/{visao-geral,organizacoes,planos,comunicacao,suporte}`
+  com layout aninhado (título, seletor de produto, `TabBar` por rota).
+  `configuracoes/saas` redireciona para `organizacoes`.
+- Regra em `Back_end/src/lib/saas-catalog` (estender), `lib/saas-announcements`
+  (novo) e `lib/tickets/flow.ts` (novo); borda no controller Nest existente e
+  em controllers novos `@TenantScoped` para `api/flow/*`.
+- **Anúncios no `/flow`:** no máximo um por formato; popup uma vez por usuário e
+  só na Início; faixa abaixo do header; cartão no canto inferior direito (faixa
+  no mobile); tudo dispensável e fechável por teclado; texto puro, link só
+  `https`.
+- Alternativas descartadas: espaço novo; tabela de chamado separada; HTML livre
+  em anúncio.
+
+## 7. Regras de negócio
+
+- Preço, limite, módulo e pacote do cliente vêm do servidor; a tela envia só a
+  intenção. Toda oferta publicada passa por `assertPublishableOffer`.
+- Editar plano = publicar nova versão imutável, valendo do próximo período;
+  quem já assina mantém a versão congelada.
+- Desligar o Free fecha só o cadastro; organizações Free existentes seguem.
+- O pacote do anúncio vem da organização da sessão, nunca do corpo.
+- O chamado leva `saasOrganizationId` da sessão; o cliente só vê os da própria
+  organização e só campos públicos.
+
+## 8. Dados e migrations
+
+Duas migrations aditivas, com `down.sql`, validadas no `leadforge_test`:
+019.6 cria `SaasAnnouncement` e `SaasAnnouncementDismissal`; 019.8 adiciona
+`Ticket.saasOrganizationId` (nula, FK `Restrict`) e `requesterUserId`. Sem
+backfill; dados atuais não mudam.
+
+## 9. Segurança
+
+- Guard: `requireMasterAdmin` na gestão; `@TenantScoped` + lista nas rotas do
+  `/flow`; nenhuma rota pública nova.
+- Tenant e espaço: dados da gestão em `leadforge`/`marketing`; leitura do
+  cliente filtra pela organização da sessão; teste A × B e IDOR em cada rota.
+- Dinheiro: transação, lock por produto, idempotência e trilha com autor, antes
+  e depois.
+- Abrir a trava de produção de `liberacoes` mantém Master + 2FA e o gatilho do
+  banco; percorrer `cybersecurity/padrao-de-seguranca.md` na 019.4 e na 019.8.
+- Efeito colateral (aviso do chamado) nunca derruba a abertura.
+- Sem dado pessoal em log.
+
+## 9.1 UX/UI e performance
+
+`docs/padroes-ux-ui.md`: quatro estados em todo dado, confirmação que nomeia o
+alvo e mostra "vale a partir de…", 360 e 1280 px, teclado, foco visível,
+contraste AA. No máximo sete abas; uma só aparece quando entregue. Listas
+paginadas, sem N+1.
+
+## 10. Etapas de entrega
+
+| Etapa | Entrega                                                                                     | Risco      |
+| ----- | ------------------------------------------------------------------------------------------- | ---------- |
+| 019.1 | Menu "Gestão SaaS", layout com `TabBar`, redirecionamento, `requireMasterAdmin` nas páginas | Baixo      |
+| 019.2 | Visão geral e seção SaaS no dashboard                                                       | Baixo      |
+| 019.3 | Aba Planos: preço, cotas e itens (ex-018.5); nome "Basic" num único mapa                    | Alto       |
+| 019.4 | Liga/desliga do Free; abre a trava de produção só da `liberacoes`                           | Alto       |
+| 019.5 | Aba Organizações: membros, histórico, concessões                                            | Médio      |
+| 019.6 | Anúncios, backend (migration, CRUD Master, `api/flow/anuncios`, `packageCode`)              | Médio      |
+| 019.7 | Anúncios, telas (aba Comunicação e exibição no `FlowShell`)                                 | Médio      |
+| 019.8 | Tickets do cliente (migration, `api/flow/chamados`, `/flow/suporte`, aba Suporte)           | Alto       |
+| 019.9 | Fechamento: navegador, docs, `make check`, PR                                               | —          |
+
+## 11. Validação
+
+Focados por etapa: Vitest para lógica pura; integração no `leadforge_test`
+(403 para não-Master, A × B, IDOR, corrida com `connection_limit=3`,
+idempotência, trava de SMTP). Ao fechar a onda: Playwright com Master, titular
+e membro, em 360 e 1280 px; depois um `make check` (NODE_OPTIONS=6144, dev
+parado), push e PR. Deploy segue manual.
+
+## 12. Riscos e pontos em aberto
+
+- Confirmar na 019.3 que o direito resolve pela versão congelada da organização
+  antes de permitir editar itens.
+- `<Toaster>` do sonner não está montado em lugar nenhum: tratar como Bug
+  separado; as telas novas não dependem de toast.
+- A liberação do Free só vale com `SAAS_PUBLIC_SIGNUP` ligada no servidor; a
+  tela avisa quando estiver desligada.
+
+## 13. Andamento
+
+| Data       | Etapa | Entregue                          | PR | Observação                       |
+| ---------- | ----- | --------------------------------- | -- | -------------------------------- |
+| 2026-11-11 | Plano | Auditoria e plano escritos e aprovados | —  | Branch criada de `origin/main` |

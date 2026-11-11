@@ -15,7 +15,11 @@ import { countOpenDeals } from "@backend/lib/crm/deals/core";
 import { measureStorageMb } from "@backend/lib/arquivos/core";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
-import type { ResolvedModule } from "@backend/lib/saas-catalog/types";
+import type {
+  ResolvedModule,
+  SaasPackageCode,
+  SaasProductKey,
+} from "@backend/lib/saas-catalog/types";
 import { isTenantOwner } from "@backend/lib/tenant/ownership";
 import { FLOW_METRICS, FLOW_MODULES } from "@backend/lib/saas-catalog/labels";
 
@@ -45,6 +49,8 @@ export interface FlowModuleDTO {
 
 export interface FlowAccountDTO {
   organizationName: string;
+  /** Plano atual: `free` (exibido como Basic), `plus` ou `premium`. */
+  packageCode: SaasPackageCode;
   isOwner: boolean;
   promotion: { applies: boolean; endsAt: string | null };
   modules: FlowModuleDTO[];
@@ -93,6 +99,7 @@ export async function loadFlowAccount(
 
   return {
     organizationName: org.name,
+    packageCode: rights.packageCode,
     isOwner: await isTenantOwner(userId, tenantId),
     promotion: {
       applies: rights.promotionApplies,
@@ -119,6 +126,31 @@ export async function loadFlowAccount(
       return { key, label, state: stateOf(m, planned === true), limits };
     }),
   };
+}
+
+/**
+ * Segmento da organização para comunicação (anúncios): pacote efetivo e
+ * produto. Só lê; não mede consumo. `null` fora de uma organização SaaS.
+ */
+export async function loadFlowSegment(
+  tenantId: string,
+  now: Date = new Date(),
+): Promise<{
+  packageCode: SaasPackageCode;
+  productKey: SaasProductKey;
+} | null> {
+  const org = await prisma.saasOrganization.findUnique({
+    where: { tenantId },
+    select: { id: true },
+  });
+  if (!org) return null;
+  const rights = await loadEffectiveRights(
+    prisma,
+    AuthorizedOrganizationScope.fromLoadedRow(org),
+    FLOW_PRODUCT_KEY,
+    { now },
+  );
+  return { packageCode: rights.packageCode, productKey: FLOW_PRODUCT_KEY };
 }
 
 export interface FlowSecurityDTO {

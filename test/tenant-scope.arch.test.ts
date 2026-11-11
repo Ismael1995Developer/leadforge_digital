@@ -169,7 +169,13 @@ const BASE_AUDITADA: Record<string, string> = {
  * Exceções por rota: arquivo alcançado → teste que prova que o caminho a
  * partir de uma rota liberada é seguro. Começa vazia (I.3).
  */
-const EXCECOES: Record<string, string> = {};
+const EXCECOES: Record<string, string> = {
+  // 019.6: o dono dos anúncios é a agência por definição (comunicado aos
+  // clientes). O cliente nunca lê nem escreve o dono: só recebe o que o
+  // servidor seleciona para a organização da sessão.
+  "Back_end/src/lib/saas-announcements/owner.ts":
+    "Back_end/src/lib/saas-announcements/announcements.integration.test.ts",
+};
 
 const memoBase = new Set<string>();
 function base(): Set<string> {
@@ -213,6 +219,9 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
         "Back_end/src/crm/crm-contatos.controller.ts#listar",
         // 017.6 — conta do cliente SaaS
         "Front_End/src/app/api/flow/conta/route.ts",
+        // 019.6 — anúncios do SaaS (ler o selecionado e dispensar o próprio)
+        "Front_End/src/app/api/flow/anuncios/route.ts",
+        "Front_End/src/app/api/flow/anuncios/[id]/dispensar/route.ts",
         // 017.4b — arquivos pelo núcleo
         "Back_end/src/arquivos/arquivos-itens.controller.ts#listar",
         "Back_end/src/arquivos/arquivos-itens.controller.ts#enviar",

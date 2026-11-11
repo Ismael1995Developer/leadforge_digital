@@ -30,6 +30,7 @@ import { ModelosContratoModule } from "./modelos-contrato/modelos-contrato.modul
 import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
+import { SaasAnnouncementsModule } from "./saas-announcements/saas-announcements.module";
 import { SaasCatalogModule } from "./saas-catalog/saas-catalog.module";
 import { OnboardingModule } from "./onboarding/onboarding.module";
 import { PagamentosModule } from "./pagamentos/pagamentos.module";
@@ -68,6 +69,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     TarefasModule,
     ObservabilidadeModule,
     SaasCatalogModule,
+    SaasAnnouncementsModule,
     OnboardingModule,
     ModelosContratoModule,
     ContratosModule,

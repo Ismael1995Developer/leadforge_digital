@@ -84,6 +84,7 @@ model User {
   billableRates       BillableRate[]
   apiKeys             UserApiKey[]
   signupDraft         SaasSignupDraft?
+  saasAnnouncementDismissals SaasAnnouncementDismissal[]
 }
 
 /// Chave de acesso à API de um agente de IA (`User.kind = AI`) — a IA não
@@ -7713,4 +7714,69 @@ model SaasVersionTransition {
   @@index([organizationId, productId, status])
   @@index([toVersionId])
   @@index([subscriptionId])
+}
+
+// ---------- ANÚNCIOS DO SAAS (Feature-019.6) ----------
+// Faixa, cartão de canto ou popup mostrado aos clientes do LeadForge Flow
+// (/flow), segmentado por pacote e produto. Pertence à agência (tenant
+// `leadforge`, espaço `marketing`); o cliente só lê o que o servidor seleciona
+// para a organização da sessão e só dispensa o próprio. Soft delete.
+
+enum SaasAnnouncementKind {
+  PROMO
+  NEWS
+}
+
+enum SaasAnnouncementFormat {
+  STRIP
+  CORNER
+  MODAL
+}
+
+enum SaasAnnouncementStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+}
+
+model SaasAnnouncement {
+  id          String                 @id @default(cuid())
+  tenantId    String                 @default("leadforge")
+  space       String                 @default("marketing")
+  kind        SaasAnnouncementKind   @default(PROMO)
+  format      SaasAnnouncementFormat
+  status      SaasAnnouncementStatus @default(DRAFT)
+  title       String
+  body        String
+  linkLabel   String?
+  linkUrl     String?
+  /// free | plus | premium. Vazio = todos os pacotes.
+  packages    String[]
+  /// leadforge_flow | erp_juridico. Vazio = todos os produtos.
+  products    String[]
+  startsAt    DateTime?
+  endsAt      DateTime?
+  priority    Int                    @default(0)
+  createdById String?
+  updatedById String?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  deletedAt   DateTime?
+
+  dismissals SaasAnnouncementDismissal[]
+
+  @@index([tenantId, space, status, deletedAt])
+}
+
+model SaasAnnouncementDismissal {
+  id             String   @id @default(cuid())
+  announcementId String
+  userId         String
+  createdAt      DateTime @default(now())
+
+  announcement SaasAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([announcementId, userId])
+  @@index([userId])
 }

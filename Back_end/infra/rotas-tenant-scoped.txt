@@ -48,3 +48,6 @@ Back_end/src/arquivos/arquivos-itens.controller.ts#baixar
 Back_end/src/arquivos/arquivos-itens.controller.ts#apagar
 # 017.6 — Conta do cliente SaaS (plano, limites e uso medidos no servidor).
 Front_End/src/app/api/flow/conta/route.ts
+# 019.6 — Anúncios do SaaS: o cliente lê o que o servidor seleciona para a organização e dispensa o próprio.
+Front_End/src/app/api/flow/anuncios/route.ts
+Front_End/src/app/api/flow/anuncios/[id]/dispensar/route.ts

@@ -38,6 +38,7 @@ export type CommercialEventType =
   // publicar é inerte (não libera nem migra ninguém).
   | "saas.offer_published"
   | "saas.signup_access_changed"
+  | "saas.announcement_changed"
   // Motor de direitos em modo sombra (Feature-017.3): operação de tenant SaaS
   // que SERIA negada. Só campos permitidos (`toShadowRecord`).
   | "saas.entitlement_shadow"

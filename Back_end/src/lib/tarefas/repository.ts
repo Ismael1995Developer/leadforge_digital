@@ -845,8 +845,14 @@ async function userHasSpaceAccess(
   userId: string,
   space: SpaceId,
 ): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
+  // Feature-017.3d: precisa ser do tenant corrente (vínculo ativo). Sem isto,
+  // um usuário de outro tenant com o mesmo espaço passava como responsável.
+  const tenantId = await getCurrentTenantId();
+  const user = await prisma.user.findFirst({
+    where: {
+      id: userId,
+      tenantMemberships: { some: { tenantId, active: true } },
+    },
     select: { active: true, role: true, spaces: true },
   });
   return Boolean(

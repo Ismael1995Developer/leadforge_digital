@@ -57,6 +57,11 @@ async function createTestUser(spaces: SpaceId[] = [SPACE, OTHER_SPACE]) {
       name: "Colaborador de Teste (Fase 8.6)",
       role: "colaborador",
       spaces,
+      // 017.3d: responsável/executor precisa ser do tenant (vínculo ativo),
+      // como todo usuário real desde a I.2.
+      tenantMemberships: {
+        create: { tenantId: TENANT_ID, role: "member", active: true },
+      },
     },
   });
   createdUserIds.push(user.id);
@@ -71,6 +76,11 @@ async function createAdmin() {
       name: "Admin de Teste (Fase 8.6)",
       role: "admin",
       spaces: [],
+      // 017.3d: responsável/executor precisa ser do tenant (vínculo ativo),
+      // como todo usuário real desde a I.2.
+      tenantMemberships: {
+        create: { tenantId: TENANT_ID, role: "member", active: true },
+      },
     },
   });
   createdUserIds.push(admin.id);

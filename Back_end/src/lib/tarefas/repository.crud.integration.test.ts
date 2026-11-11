@@ -55,6 +55,11 @@ async function createTestUser(spaces: SpaceId[]) {
       name: "Colaborador de Teste (Fase 8.4)",
       role: "colaborador",
       spaces,
+      // 017.3d: responsável/executor precisa ser do tenant (vínculo ativo),
+      // como todo usuário real desde a I.2.
+      tenantMemberships: {
+        create: { tenantId: TENANT_ID, role: "member", active: true },
+      },
     },
   });
   createdUserIds.push(user.id);
@@ -231,6 +236,9 @@ describe("4. responsável fora do Space é bloqueado no backend", () => {
         name: "Admin de Teste",
         role: "admin",
         spaces: [],
+        tenantMemberships: {
+          create: { tenantId: TENANT_ID, role: "member", active: true },
+        },
       },
     });
     createdUserIds.push(admin.id);

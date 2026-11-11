@@ -252,6 +252,9 @@ afterEach(async () => {
 
 afterAll(async () => {
   await app?.close();
+  await prisma.saasCoupon.deleteMany({
+    where: { code: { startsWith: RUN.toUpperCase() } },
+  });
   if (productId) await purgeProduct(productId);
   const users = [...criados, masterId].filter(Boolean);
   if (users.length > 0) {
@@ -1269,6 +1272,205 @@ describe("Nest saas — financeiro: MRR, churn e inadimplência (020.2)", () => 
     expect(JSON.stringify(res.body)).not.toMatch(
       /"email"|password|tenantId|idempotencyKey/,
     );
+    expect(await prisma.invoice.count()).toBe(invoicesBefore);
+    expect(await prisma.payment.count()).toBe(paymentsBefore);
+  });
+});
+
+// ── 020.4 — cupons de desconto de plano ────────────────────────────────────
+
+const CUPONS = `${BASE}/cupons`;
+const CODIGO = (sufixo: string) => `${RUN.toUpperCase()}${sufixo}`;
+const cupom = (over: object = {}) => ({
+  code: CODIGO("A"),
+  discountType: "PERCENT",
+  discountValue: 20,
+  ...over,
+});
+const criarCupom = (body: object, cookie = masterCookie) =>
+  http().post(CUPONS).set("Cookie", cookie).send(body);
+
+describe("Nest saas — cupons (020.4)", () => {
+  it("só o Master: anônimo 401, colaborador e admin comum 403, e nada é gravado", async () => {
+    const colab = await pessoa("colaborador");
+    const admin = await pessoa("admin");
+    for (const cookie of [undefined, colab.cookie, admin.cookie]) {
+      const esperado = cookie ? 403 : 401;
+      expect(
+        (
+          await http()
+            .get(CUPONS)
+            .set("Cookie", cookie ?? "")
+        ).status,
+      ).toBe(esperado);
+      expect((await criarCupom(cupom(), cookie ?? "")).status).toBe(esperado);
+      const simular = await http()
+        .post(`${CUPONS}/simular`)
+        .set("Cookie", cookie ?? "")
+        .send({});
+      expect(simular.status).toBe(esperado);
+    }
+    expect(
+      await prisma.saasCoupon.count({
+        where: { code: { startsWith: RUN.toUpperCase() } },
+      }),
+    ).toBe(0);
+  });
+
+  it("cria com o código em maiúsculas, o autor e os padrões; código repetido é 409", async () => {
+    const res = await criarCupom(
+      cupom({ code: CODIGO("a").toLowerCase() }),
+    ).expect(201);
+    expect(res.body).toMatchObject({
+      code: CODIGO("A"),
+      discountType: "PERCENT",
+      discountValue: 20,
+      durationCycles: 1,
+      status: "ACTIVE",
+      usageCount: 0,
+    });
+    const db = await prisma.saasCoupon.findUniqueOrThrow({
+      where: { id: res.body.id },
+    });
+    expect(db.createdById).toBeTruthy();
+    expect((await criarCupom(cupom())).status).toBe(409);
+  });
+
+  it("corpo estrito: percentual fora de 1–90, campo extra e código curto são 400 e nada grava", async () => {
+    const antes = await prisma.saasCoupon.count();
+    for (const extra of [
+      { discountValue: 95 },
+      { usageCount: 99 },
+      { tenantId: "outro" },
+      { code: "ab" },
+      { packages: ["free"] },
+      { durationCycles: 0 },
+    ]) {
+      const res = await criarCupom(cupom({ code: CODIGO("X"), ...extra }));
+      expect(res.status, JSON.stringify(extra)).toBe(400);
+    }
+    expect(await prisma.saasCoupon.count()).toBe(antes);
+  });
+
+  it("edição parcial preserva o resto; o limite não pode ficar abaixo dos usos", async () => {
+    const criado = await criarCupom(
+      cupom({
+        code: CODIGO("P"),
+        packages: ["plus"],
+        durationCycles: 3,
+        usageLimit: 10,
+      }),
+    ).expect(201);
+    const res = await http()
+      .patch(`${CUPONS}/${criado.body.id}`)
+      .set("Cookie", masterCookie)
+      .send({ status: "PAUSED" })
+      .expect(200);
+    expect(res.body).toMatchObject({
+      status: "PAUSED",
+      packages: ["plus"],
+      durationCycles: 3,
+      usageLimit: 10,
+      discountValue: 20,
+    });
+
+    await prisma.saasCoupon.update({
+      where: { id: criado.body.id },
+      data: { usageCount: 4 },
+    });
+    const abaixo = await http()
+      .patch(`${CUPONS}/${criado.body.id}`)
+      .set("Cookie", masterCookie)
+      .send({ usageLimit: 3 });
+    expect(abaixo.status).toBe(400);
+    const codigoUsado = await http()
+      .patch(`${CUPONS}/${criado.body.id}`)
+      .set("Cookie", masterCookie)
+      .send({ code: CODIGO("Q") });
+    expect(codigoUsado.status).toBe(400); // já usado: o código não muda
+  });
+
+  it("apagar é soft delete: some da lista, libera o código e o registro fica", async () => {
+    const criado = await criarCupom(cupom({ code: CODIGO("D") })).expect(201);
+    await http()
+      .delete(`${CUPONS}/${criado.body.id}`)
+      .set("Cookie", masterCookie)
+      .expect(204);
+    const db = await prisma.saasCoupon.findUniqueOrThrow({
+      where: { id: criado.body.id },
+    });
+    expect(db.deletedAt).not.toBeNull();
+    const lista = await http()
+      .get(CUPONS)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(lista.body.items.map((i: { id: string }) => i.id)).not.toContain(
+      criado.body.id,
+    );
+    // o código volta a ficar livre
+    await criarCupom(cupom({ code: CODIGO("D") })).expect(201);
+    expect(
+      (
+        await http()
+          .delete(`${CUPONS}/${criado.body.id}`)
+          .set("Cookie", masterCookie)
+      ).status,
+    ).toBe(404);
+  });
+
+  it("simula com o PREÇO DA OFERTA PUBLICADA e recusa pelo motivo certo", async () => {
+    const preco = (await base()).pricing as {
+      packages: { plus: { monthlyCents: number } };
+    };
+    const mensal = preco.packages.plus.monthlyCents;
+    await criarCupom(
+      cupom({
+        code: CODIGO("S"),
+        discountValue: 25,
+        durationCycles: 2,
+        packages: ["plus"],
+      }),
+    ).expect(201);
+    const simular = (body: object) =>
+      http().post(`${CUPONS}/simular`).set("Cookie", masterCookie).send(body);
+    const escolha = {
+      code: CODIGO("s").toLowerCase(),
+      productKey: "erp_juridico",
+      packageCode: "plus",
+      billingCycle: "monthly",
+    };
+
+    const ok = await simular(escolha).expect(200);
+    expect(ok.body).toEqual({
+      ok: true,
+      baseCents: mensal,
+      discountCents: Math.round(mensal * 0.25),
+      finalCents: mensal - Math.round(mensal * 0.25),
+      durationCycles: 2,
+    });
+
+    const outroPlano = await simular({
+      ...escolha,
+      packageCode: "premium",
+    }).expect(200);
+    expect(outroPlano.body).toMatchObject({
+      ok: false,
+      reason: "PACKAGE_NOT_ELIGIBLE",
+    });
+    const inexistente = await simular({
+      ...escolha,
+      code: CODIGO("NAO"),
+    }).expect(200);
+    expect(inexistente.body).toMatchObject({
+      ok: false,
+      reason: "NOT_FOUND",
+      message: "Cupom não encontrado.",
+    });
+    // o corpo não escolhe valor
+    expect((await simular({ ...escolha, amountCents: 1 })).status).toBe(400);
+  });
+
+  it("não mexe em cobrança nem em assinatura", async () => {
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
   });

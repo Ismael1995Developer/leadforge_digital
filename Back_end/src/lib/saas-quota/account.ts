@@ -17,6 +17,7 @@ import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
 import type { ResolvedModule } from "@backend/lib/saas-catalog/types";
 import { isTenantOwner } from "@backend/lib/tenant/ownership";
+import { FLOW_METRICS, FLOW_MODULES } from "@backend/lib/saas-catalog/labels";
 
 import { countTenantSeats } from "./seats";
 import { FLOW_PRODUCT_KEY } from "./with-quota";
@@ -48,21 +49,6 @@ export interface FlowAccountDTO {
   promotion: { applies: boolean; endsAt: string | null };
   modules: FlowModuleDTO[];
 }
-
-/** Módulos do Flow na ordem da tela. `planned` = fora do escopo do ciclo (D40). */
-const MODULES: { key: string; label: string; planned?: boolean }[] = [
-  { key: "flow.crm", label: "CRM, equipe e arquivos" },
-  { key: "flow.projetos", label: "Tarefas" },
-  { key: "flow.analytics", label: "Relatórios", planned: true },
-  { key: "flow.whatsapp", label: "WhatsApp", planned: true },
-  { key: "flow.automacao", label: "Automações", planned: true },
-];
-
-const METRICS: Record<string, { label: string; unit: string | null }> = {
-  openDeals: { label: "Negócios abertos", unit: null },
-  users: { label: "Membros", unit: null },
-  storageMb: { label: "Armazenamento", unit: "MB" },
-};
 
 function stateOf(
   m: ResolvedModule | undefined,
@@ -112,11 +98,11 @@ export async function loadFlowAccount(
       applies: rights.promotionApplies,
       endsAt: grant ? grant.endsAt.toISOString() : null,
     },
-    modules: MODULES.map(({ key, label, planned }) => {
+    modules: FLOW_MODULES.map(({ key, label, planned }) => {
       const m = rights.modules.find((x) => x.moduleKey === key);
       const limits: FlowLimitDTO[] = m
         ? Object.entries(m.limits).flatMap(([metric, limit]) => {
-            const meta = METRICS[metric];
+            const meta = FLOW_METRICS[metric];
             // Métrica sem rótulo conhecido não aparece: a tela não inventa nome.
             if (!meta) return [];
             return [

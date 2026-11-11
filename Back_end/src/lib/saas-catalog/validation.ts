@@ -106,7 +106,8 @@ const PLAIN_KEY = z
 export const offerProductKeySchema = z.enum(PRODUCT_KEYS);
 
 /**
- * Patch estrito: só preço de Plus/Premium e cotas já existentes. `stage`,
+ * Patch estrito: preço de Plus/Premium, itens (módulos que já existem no
+ * catálogo da versão) e cotas já existentes. `stage`,
  * módulo novo, pacote novo ou qualquer outro campo são recusados.
  */
 export const offerPatchBodySchema = z
@@ -135,6 +136,17 @@ export const offerPatchBodySchema = z
       })
       .strict()
       .optional(),
+    modules: z
+      .partialRecord(
+        PACKAGE_KEY,
+        z
+          .object({
+            add: z.array(PLAIN_KEY).max(20).optional(),
+            remove: z.array(PLAIN_KEY).max(20).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     // Zod 4: `record` com chave enum é exaustivo; o patch é parcial.
     limits: z
       .partialRecord(
@@ -147,8 +159,12 @@ export const offerPatchBodySchema = z
       .optional(),
   })
   .strict()
-  .refine((v) => v.pricing !== undefined || v.limits !== undefined, {
-    message: "informe preço ou limites",
-  });
+  .refine(
+    (v) =>
+      v.pricing !== undefined ||
+      v.limits !== undefined ||
+      v.modules !== undefined,
+    { message: "informe preço, itens ou limites" },
+  );
 
 export type OfferPatchBody = z.infer<typeof offerPatchBodySchema>;

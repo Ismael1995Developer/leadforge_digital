@@ -115,4 +115,62 @@ describe("Nest arquivos", () => {
       .expect(200)
       .expect({ ok: true });
   });
+
+  // SEC-014: o tipo servido vem da extensão, nunca do `mimeType` do upload.
+  it("download seguro: bytes iguais, tipo pela extensão, nosniff e CSP", async () => {
+    const { cookie } = await pessoa();
+    const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+    const criado = await request(app.getHttpServer())
+      .post("/api/painel/arquivos")
+      .set("Cookie", cookie)
+      .attach("file", bytes, {
+        filename: "pagina.txt",
+        contentType: "text/html",
+      })
+      .expect(201);
+    criados.files.push(criado.body.file.id);
+
+    const dl = await request(app.getHttpServer())
+      .get(`/api/painel/arquivos/files/${criado.body.file.id}/download`)
+      .set("Cookie", cookie)
+      .buffer(true)
+      .parse((res, done) => {
+        const partes: Buffer[] = [];
+        res.on("data", (c: Buffer) => partes.push(c));
+        res.on("end", () => done(null, Buffer.concat(partes)));
+      })
+      .expect(200);
+    expect(Buffer.compare(dl.body as Buffer, bytes)).toBe(0);
+    expect(dl.headers["content-type"]).toContain("text/plain");
+    expect(dl.headers["content-type"]).not.toContain("html");
+    expect(dl.headers["x-content-type-options"]).toBe("nosniff");
+    expect(dl.headers["content-security-policy"]).toContain("sandbox");
+    expect(dl.headers["content-disposition"]).toMatch(/^attachment;/);
+  });
+
+  it("linha com caminho forjado (outro tenant ou `..`) nunca é lida", async () => {
+    const { cookie } = await pessoa();
+    for (const filePath of [
+      "tenants/outro-tenant/arquivos/solar/segredo.txt",
+      `arquivos/${SPACE}/../../tenants/x/a.txt`,
+      "arquivos/outro-espaco/a.txt",
+    ]) {
+      const linha = await prisma.spaceFile.create({
+        data: {
+          tenantId: "leadforge",
+          space: SPACE,
+          title: "forjado",
+          fileName: "a.txt",
+          filePath,
+          mimeType: "text/plain",
+          size: 1,
+        },
+      });
+      criados.files.push(linha.id);
+      await request(app.getHttpServer())
+        .get(`/api/painel/arquivos/files/${linha.id}/download`)
+        .set("Cookie", cookie)
+        .expect(404);
+    }
+  });
 });

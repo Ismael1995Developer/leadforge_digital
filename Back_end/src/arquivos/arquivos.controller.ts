@@ -13,7 +13,6 @@ import {
   Param,
   Post,
   Res,
-  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
@@ -77,15 +76,12 @@ export class ArquivosController {
   }
 
   @Get("files/:id/download")
-  async baixar(@Param("id") id: string) {
+  async baixar(@Param("id") id: string, @Res() res: Response) {
     await this.usuarioAutenticado();
     const file = await getSpaceFileForDownload(id);
     if (!file) throw new NotFoundError("Arquivo não encontrado");
-    return new StreamableFile(file.buffer, {
-      type: file.mimeType || "application/octet-stream",
-      disposition: `attachment; filename="${encodeURIComponent(file.fileName)}"`,
-      length: file.buffer.length || file.size,
-    });
+    // SEC-014: tipo pela extensão, nosniff e CSP; nunca o `mimeType` do upload.
+    res.set(file.headers).send(file.buffer);
   }
 
   @Delete("files/:id")

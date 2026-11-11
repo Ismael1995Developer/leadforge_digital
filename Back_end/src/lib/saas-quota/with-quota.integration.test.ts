@@ -15,6 +15,7 @@ import {
   it,
   vi,
 } from "vitest";
+import "../../../../test/pool-limit";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 requireTestDatabaseUrl();
 
@@ -214,6 +215,46 @@ describe("withQuota — tenant SaaS", () => {
       );
     }
     expect(await abertos(tenantId)).toBe(1);
+  });
+
+  it("enforce: teto exato passa, teto + 1 não; 5 ao mesmo tempo no teto 2 deixam passar só dois", async () => {
+    process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
+    crm = { ...crm, limits: { openDeals: 2 } };
+    const tenantId = await tenantSaas();
+    const resultados = await runInTenantScope(escopo(tenantId), () =>
+      Promise.allSettled(
+        Array.from({ length: 5 }, () => criarNegocio(tenantId)),
+      ),
+    );
+    expect(resultados.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    for (const r of resultados.filter((x) => x.status === "rejected")) {
+      expect((r as PromiseRejectedResult).reason).toBeInstanceOf(
+        PlanLimitError,
+      );
+    }
+    expect(await abertos(tenantId)).toBe(2);
+  });
+
+  it("enforce: downgrade abaixo do uso não apaga nada; só bloqueia criar até voltar a caber", async () => {
+    process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
+    crm = { ...crm, limits: { openDeals: 3 } };
+    const tenantId = await tenantSaas();
+    await runInTenantScope(escopo(tenantId), async () => {
+      for (let i = 0; i < 3; i += 1) await criarNegocio(tenantId);
+    });
+    // O plano cai para 1 negócio aberto: os 3 existentes continuam.
+    crm = { ...crm, limits: { openDeals: 1 } };
+    await runInTenantScope(escopo(tenantId), async () => {
+      await expect(criarNegocio(tenantId)).rejects.toMatchObject({
+        status: 409,
+        code: "PLAN_LIMIT",
+      });
+    });
+    expect(await abertos(tenantId)).toBe(3);
+    // Voltando a caber (teto novo acima do uso), cria de novo.
+    crm = { ...crm, limits: { openDeals: 4 } };
+    await runInTenantScope(escopo(tenantId), () => criarNegocio(tenantId));
+    expect(await abertos(tenantId)).toBe(4);
   });
 
   it("enforce: módulo só leitura devolve 409 PLAN_READ_ONLY", async () => {

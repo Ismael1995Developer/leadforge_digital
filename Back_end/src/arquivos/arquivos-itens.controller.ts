@@ -20,7 +20,6 @@ import {
   Param,
   Post,
   Res,
-  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
@@ -101,16 +100,13 @@ export class ArquivosItensController {
 
   @TenantScoped()
   @Get(":id/download")
-  async baixar(
-    @Param("id") id: string,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async baixar(@Param("id") id: string, @Res() res: Response) {
     await autenticado();
     const file = await getFileForDownloadCore(id);
     if (!file) throw new NotFoundError("Arquivo não encontrado");
-    // Tipo pela extensão, nosniff e CSP; a Nest não sobrescreve cabeçalho já definido.
-    res.set(file.headers);
-    return new StreamableFile(new Uint8Array(file.buffer));
+    // Tipo pela extensão, nosniff e CSP. Envio direto dos bytes (não
+    // `StreamableFile`, que em alguns runtimes saía serializado em JSON).
+    res.set(file.headers).send(file.buffer);
   }
 
   @TenantScoped()

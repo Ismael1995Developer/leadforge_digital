@@ -135,6 +135,7 @@ export function FlowContatos() {
         ))}
         <div className="flex items-end">
           <Button
+            variant="primaryContrast"
             type="submit"
             size="sm"
             disabled={ocupado || form.name.trim().length < 2}
@@ -160,6 +161,7 @@ export function FlowContatos() {
           </ul>
           <div className="flex gap-2">
             <Button
+              variant="primaryContrast"
               type="button"
               size="sm"
               onClick={() => void salvar(true)}

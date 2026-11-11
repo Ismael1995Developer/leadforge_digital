@@ -113,6 +113,7 @@ export function FlowTarefas() {
             />
           </div>
           <Button
+            variant="primaryContrast"
             type="submit"
             size="sm"
             disabled={somenteLeitura || ocupado || !titulo.trim()}

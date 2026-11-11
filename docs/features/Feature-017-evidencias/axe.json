@@ -1,0 +1,142 @@
+{
+  "axe": [
+    {
+      "tela": "inicio",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "crm",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "contatos",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "tarefas",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "arquivos",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "equipe",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "plano",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "configuracoes",
+      "largura": 1280,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "inicio",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "crm",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "contatos",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "tarefas",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "arquivos",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "equipe",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "plano",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    },
+    {
+      "tela": "configuracoes",
+      "largura": 360,
+      "tema": "light",
+      "violacoes": []
+    }
+  ],
+  "teclado": [
+    {
+      "tela": "inicio",
+      "alcancados": 14,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "crm",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "contatos",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "tarefas",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "arquivos",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "equipe",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "plano",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    },
+    {
+      "tela": "configuracoes",
+      "alcancados": 13,
+      "semFocoVisivel": []
+    }
+  ]
+}

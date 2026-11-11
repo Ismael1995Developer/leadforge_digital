@@ -57,6 +57,7 @@ import {
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { resolveEffectiveRights } from "@backend/lib/saas-catalog/resolve";
 import { internalFlowOfferSnapshot } from "@backend/lib/saas-signup/internal-offer";
+import { AGENCY_BLOCKED_MESSAGE } from "@backend/lib/saas-signup/guard";
 import { AppModule } from "../app.module";
 
 const SEGREDO = "segredo-homologacao-ciclo6-somente-local";
@@ -183,6 +184,55 @@ let cookieB = "";
 let cookieSolto = "";
 let cookieAgencia = "";
 let chaveSaas = "";
+let chaveAgencia = "";
+let cookieAdminAgencia = "";
+let cookieMaster = "";
+let cookieRascunho = "";
+let baseAgencia: Record<string, number> = {};
+
+/** Linhas da agência (tenant fixo) e contas que não são desta suíte. */
+async function contagensAgencia(): Promise<Record<string, number>> {
+  const t = { tenantId: AGENCIA };
+  const [
+    deal,
+    task,
+    invoice,
+    payment,
+    client,
+    contract,
+    contact,
+    file,
+    tenants,
+  ] = await Promise.all([
+    prisma.deal.count({ where: t }),
+    prisma.task.count({ where: t }),
+    prisma.invoice.count({ where: t }),
+    prisma.payment.count({ where: t }),
+    prisma.client.count({ where: t }),
+    prisma.contract.count({ where: t }),
+    prisma.crmContact.count({ where: t }),
+    prisma.spaceFile.count({ where: t }),
+    prisma.tenant.count({ where: { id: { notIn: tenantIds } } }),
+  ]);
+  const users = await prisma.user.count({
+    where: {
+      id: { notIn: userIds },
+      NOT: { email: { endsWith: `@novo-${RUN}.test` } },
+    },
+  });
+  return {
+    deal,
+    task,
+    invoice,
+    payment,
+    client,
+    contract,
+    contact,
+    file,
+    tenants,
+    users,
+  };
+}
 
 beforeAll(async () => {
   volume = await fs.mkdtemp(path.join(os.tmpdir(), "homolog-saas-"));
@@ -194,6 +244,25 @@ beforeAll(async () => {
   cookieB = await cookie(await pessoa("b", TB));
   cookieSolto = await cookie(await pessoa("solto", null));
   cookieAgencia = await cookie(await pessoa("agencia", AGENCIA, "member"));
+  // Atores da agência (admin e Master) e a conta de cadastro/Hub ainda sem tenant.
+  const idAdmin = await pessoa("admin-agencia", AGENCIA, "admin");
+  await prisma.user.update({ where: { id: idAdmin }, data: { role: "admin" } });
+  cookieAdminAgencia = await cookie(idAdmin);
+  const idMaster = await pessoa("master", AGENCIA, "admin");
+  await prisma.user.update({
+    where: { id: idMaster },
+    data: { role: "admin", isMasterAdmin: true },
+  });
+  cookieMaster = await cookie(idMaster);
+  const idRascunho = await pessoa("rascunho", null);
+  await prisma.saasSignupDraft.create({
+    data: {
+      userId: idRascunho,
+      organizationName: `org ${RUN} rascunho`,
+      productKey: "leadforge_flow",
+    },
+  });
+  cookieRascunho = await cookie(idRascunho);
   const agente = await pessoa("agente", TA, "member", "AI");
   const { key, prefix } = generateApiKey();
   await prisma.userApiKey.create({
@@ -206,11 +275,25 @@ beforeAll(async () => {
     },
   });
   chaveSaas = `Bearer ${key}`;
+  // Agente de IA da agência: a chave dele continua entrando (não é do SaaS).
+  const agenteAgencia = await pessoa("agente-agencia", AGENCIA, "member", "AI");
+  const par = generateApiKey();
+  await prisma.userApiKey.create({
+    data: {
+      tenantId: AGENCIA,
+      userId: agenteAgencia,
+      name: "sonda-agencia",
+      prefix: par.prefix,
+      keyHash: hashApiKey(par.key),
+    },
+  });
+  chaveAgencia = `Bearer ${par.key}`;
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
   app = modulo.createNestApplication({ logger: false });
   await app.init();
+  baseAgencia = await contagensAgencia();
 }, 120_000);
 
 afterAll(async () => {
@@ -320,6 +403,85 @@ describe("varredura de todas as rotas Nest de painel (017.7)", () => {
     }
     expect(r401).toEqual([]);
   }, 200_000);
+});
+
+// ── 1b. Atores da agência e contas sem tenant (fechamento do ciclo) ─────────
+
+describe("matriz completa de atores (fechamento do Ciclo 6)", () => {
+  const LEITURAS = ROTAS.filter((r) => r.metodo === "get");
+
+  async function resposta(r: Rota, cookieDoAtor: string) {
+    const res = await http()[r.metodo](r.url).set("Cookie", cookieDoAtor);
+    return {
+      status: res.status,
+      erro: String((res.body as { error?: unknown } | undefined)?.error ?? ""),
+    };
+  }
+
+  it("conta de cadastro/Hub ainda sem tenant (rascunho): 403 em TODAS as rotas, inclusive as liberadas", async () => {
+    const vazaram: string[] = [];
+    for (const r of ROTAS) {
+      const s = await status(r, { cookie: cookieRascunho });
+      if (s !== 403) vazaram.push(`${r.metodo.toUpperCase()} ${r.url} → ${s}`);
+    }
+    expect(vazaram).toEqual([]);
+  }, 400_000);
+
+  it("agência (colaborador, admin e Master) continua entrando em todas as leituras: nunca 401 e nunca o bloqueio de tenant", async () => {
+    expect(LEITURAS.length).toBeGreaterThan(100);
+    const problemas: string[] = [];
+    for (const [nome, c] of [
+      ["colaborador", cookieAgencia],
+      ["admin", cookieAdminAgencia],
+      ["master", cookieMaster],
+    ] as const) {
+      for (const r of LEITURAS) {
+        const { status: st, erro } = await resposta(r, c);
+        if (st === 401) problemas.push(`${nome} ${r.url} → 401`);
+        if (erro === AGENCY_BLOCKED_MESSAGE)
+          problemas.push(`${nome} ${r.url} → bloqueio de tenant`);
+      }
+    }
+    expect(problemas).toEqual([]);
+  }, 600_000);
+
+  it("chave de API de agente da agência: nunca recebe o bloqueio de tenant em nenhuma leitura (429 do limitador não conta)", async () => {
+    const problemas: string[] = [];
+    for (const r of LEITURAS) {
+      const res = await http().get(r.url).set("Authorization", chaveAgencia);
+      const erro = String(
+        (res.body as { error?: unknown } | undefined)?.error ?? "",
+      );
+      if (erro === AGENCY_BLOCKED_MESSAGE)
+        problemas.push(`${r.url} → bloqueio de tenant (${res.status})`);
+    }
+    expect(problemas).toEqual([]);
+  }, 300_000);
+
+  it("rotas liberadas: a agência (admin e Master) nunca recebe 401 nem o bloqueio de tenant", async () => {
+    const problemas: string[] = [];
+    for (const [nome, c] of [
+      ["admin", cookieAdminAgencia],
+      ["master", cookieMaster],
+    ] as const) {
+      for (const r of ROTAS.filter((x) => x.liberada)) {
+        const { status: st, erro } = await resposta(r, c);
+        if (st === 401 || erro === AGENCY_BLOCKED_MESSAGE)
+          problemas.push(`${nome} ${r.metodo.toUpperCase()} ${r.url} → ${st}`);
+      }
+    }
+    expect(problemas).toEqual([]);
+  }, 300_000);
+
+  it("rota de Master (concessão de pacote e oferta): sessão SaaS recebe 403, colaborador e admin comum da agência não passam", async () => {
+    const mestres = ROTAS.filter((r) => r.url.includes("/api/painel/saas/"));
+    expect(mestres.length).toBeGreaterThan(0);
+    for (const r of mestres) {
+      for (const c of [cookieA, cookieB, cookieAgencia]) {
+        expect(await status(r, { cookie: c })).toBe(403);
+      }
+    }
+  }, 120_000);
 });
 
 // ── 2. Rotas Next de painel ─────────────────────────────────────────────────
@@ -604,5 +766,11 @@ describe("matriz cron × tenant (017.7)", () => {
       "Back_end/src/cron/cron.controller.ts",
       "Back_end/src/lib/comercial/reconciliacao.ts",
     ]);
+  });
+});
+
+describe("a agência fica intacta (critério 7 do Ciclo 6)", () => {
+  it("contagens de Deal, Task, Invoice, Payment, Client, Contract, contatos, arquivos, tenants e usuários iguais antes e depois de tudo", async () => {
+    expect(await contagensAgencia()).toEqual(baseAgencia);
   });
 });

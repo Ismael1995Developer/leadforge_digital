@@ -1,0 +1,110 @@
+[
+ {
+  "arquivo": "arquivos_desktop",
+  "url": "/flow/arquivos",
+  "nota": 98,
+  "falhas": [
+   "heading-order"
+  ]
+ },
+ {
+  "arquivo": "arquivos_mobile",
+  "url": "/flow/arquivos",
+  "nota": 98,
+  "falhas": [
+   "heading-order"
+  ]
+ },
+ {
+  "arquivo": "configuracoes_desktop",
+  "url": "/flow/configuracoes",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "configuracoes_mobile",
+  "url": "/flow/configuracoes",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "contatos_desktop",
+  "url": "/flow/contatos",
+  "nota": 98,
+  "falhas": [
+   "heading-order"
+  ]
+ },
+ {
+  "arquivo": "contatos_mobile",
+  "url": "/flow/contatos",
+  "nota": 98,
+  "falhas": [
+   "heading-order"
+  ]
+ },
+ {
+  "arquivo": "crm_desktop",
+  "url": "/flow/crm",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "crm_mobile",
+  "url": "/flow/crm",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "equipe_desktop",
+  "url": "/flow/equipe",
+  "nota": 98,
+  "falhas": [
+   "heading-order"
+  ]
+ },
+ {
+  "arquivo": "equipe_mobile",
+  "url": "/flow/equipe",
+  "nota": 98,
+  "falhas": [
+   "heading-order"
+  ]
+ },
+ {
+  "arquivo": "home_desktop",
+  "url": "/flow",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "home_mobile",
+  "url": "/flow",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "plano_desktop",
+  "url": "/flow/plano",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "plano_mobile",
+  "url": "/flow/plano",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "tarefas_desktop",
+  "url": "/flow/tarefas",
+  "nota": 100,
+  "falhas": []
+ },
+ {
+  "arquivo": "tarefas_mobile",
+  "url": "/flow/tarefas",
+  "nota": 100,
+  "falhas": []
+ }
+]

@@ -90,3 +90,65 @@ export const adminAddonBodySchema = z
   );
 
 export type AdminAddonBody = z.infer<typeof adminAddonBodySchema>;
+
+// ── Edição de oferta (Feature-018.4) ───────────────────────────────────────
+
+const CENTS = z.number().int().min(1).max(10_000_000);
+const PACKAGE_KEY = z.enum(["free", "plus", "premium"]);
+const PLAIN_KEY = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[A-Za-z0-9_.-]+$/);
+
+/** Chave de produto na URL. Fora da lista conhecida vira 404 no controller. */
+export const offerProductKeySchema = z.enum(PRODUCT_KEYS);
+
+/**
+ * Patch estrito: só preço de Plus/Premium e cotas já existentes. `stage`,
+ * módulo novo, pacote novo ou qualquer outro campo são recusados.
+ */
+export const offerPatchBodySchema = z
+  .object({
+    baseVersionId: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9_-]{8,40}$/),
+    reason: z.string().trim().min(10).max(300),
+    pricing: z
+      .object({
+        plus: z
+          .object({
+            monthlyCents: CENTS,
+            yearlyCents: CENTS.nullable().optional(),
+          })
+          .strict()
+          .optional(),
+        premium: z
+          .object({
+            monthlyCents: CENTS,
+            yearlyCents: CENTS.nullable().optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    // Zod 4: `record` com chave enum é exaustivo; o patch é parcial.
+    limits: z
+      .partialRecord(
+        PACKAGE_KEY,
+        z.record(
+          PLAIN_KEY,
+          z.record(PLAIN_KEY, z.number().int().min(0).max(1_000_000_000)),
+        ),
+      )
+      .optional(),
+  })
+  .strict()
+  .refine((v) => v.pricing !== undefined || v.limits !== undefined, {
+    message: "informe preço ou limites",
+  });
+
+export type OfferPatchBody = z.infer<typeof offerPatchBodySchema>;

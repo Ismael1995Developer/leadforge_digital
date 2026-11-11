@@ -1,0 +1,211 @@
+/**
+ * Edição de oferta pelo painel — Feature-018.4.
+ *
+ * Editar é PUBLICAR UMA NOVA VERSÃO, imutável, a partir da última versão
+ * publicada: preço de Plus/Premium e cotas de módulos que já existem. A versão
+ * antiga nunca muda — quem já assina mantém exatamente a que contratou
+ * (`SaasOrganizationProduct.offerVersionId` não é tocado).
+ *
+ * Publicar é INERTE: não libera para o cadastro nem migra ninguém. Liberar e
+ * migrar são os atos separados, auditados e fechados em produção da
+ * Feature-015 (`release.ts`, `version-admin.ts`). O preço sai sempre como
+ * `internal_test` (D6); o preço aprovado não existe ainda.
+ *
+ * Garantias: Master humano (conferido de novo aqui), um publicador por produto
+ * por vez (advisory lock), a versão-base enviada precisa ser a última
+ * publicada (outro Master pode ter publicado antes) e uma publicação que não
+ * muda nada é recusada.
+ */
+
+import { ConflictError } from "@backend/lib/api-errors";
+import { logCommercialEvent } from "@backend/lib/comercial/eventos";
+import {
+  AGENCY_CRM_SPACE,
+  AGENCY_CRM_TENANT_ID,
+} from "@backend/lib/saas-crm/agency";
+import { prisma } from "@backend/lib/prisma";
+import { saasTransaction } from "@backend/lib/saas-billing/transaction";
+
+import {
+  applyOfferPatch,
+  describeOfferChanges,
+  type OfferPatch,
+} from "./offer-patch";
+import { SaasCatalogError, parseOfferSnapshot } from "./publication";
+import { assertAuthorizedActor } from "./release";
+import { publishOfferVersion } from "./repository";
+import type {
+  LimitMap,
+  OfferPricingStage,
+  SaasPackageCode,
+  SaasProductKey,
+} from "./types";
+
+type Db = Pick<typeof prisma, "saasProduct" | "saasOfferVersion">;
+
+/** Última versão PUBLICADA de um produto, já validada. */
+async function latestPublished(db: Db, productKey: SaasProductKey) {
+  const product = await db.saasProduct.findUnique({
+    where: { key: productKey },
+    select: { id: true },
+  });
+  if (!product) throw new SaasCatalogError("NOT_FOUND", "produto inexistente");
+  const version = await db.saasOfferVersion.findFirst({
+    where: { productId: product.id, publishedAt: { not: null } },
+    orderBy: { versionNumber: "desc" },
+    select: { id: true, versionNumber: true, snapshot: true },
+  });
+  if (!version) {
+    throw new SaasCatalogError("NOT_FOUND", "produto sem versão publicada");
+  }
+  const highest = await db.saasOfferVersion.findFirst({
+    where: { productId: product.id },
+    orderBy: { versionNumber: "desc" },
+    select: { versionNumber: true },
+  });
+  return {
+    productId: product.id,
+    versionId: version.id,
+    versionNumber: version.versionNumber,
+    nextVersionNumber: (highest?.versionNumber ?? version.versionNumber) + 1,
+    snapshot: parseOfferSnapshot(version.snapshot),
+  };
+}
+
+export interface OfferDraftView {
+  productKey: SaasProductKey;
+  baseVersionId: string;
+  baseVersionNumber: number;
+  nextVersionNumber: number;
+  pricing: {
+    stage: OfferPricingStage;
+    packages: Partial<
+      Record<
+        "plus" | "premium",
+        { monthlyCents: number; yearlyCents: number | null }
+      >
+    >;
+  } | null;
+  /** Módulos e cotas por pacote. Só o que já existe; módulo novo não se cria aqui. */
+  packages: Record<
+    SaasPackageCode,
+    { moduleKey: string; write: boolean; limits: LimitMap }[]
+  >;
+}
+
+/** O que a tela edita: preço e cotas da última versão publicada. Só Master. */
+export async function getOfferDraft(
+  productKey: SaasProductKey,
+): Promise<OfferDraftView> {
+  const base = await latestPublished(prisma, productKey);
+  const { snapshot } = base;
+  const pack = (code: SaasPackageCode) =>
+    snapshot.packages[code].map((m) => ({
+      moduleKey: m.key,
+      write: m.write,
+      limits: { ...m.limits },
+    }));
+  return {
+    productKey,
+    baseVersionId: base.versionId,
+    baseVersionNumber: base.versionNumber,
+    nextVersionNumber: base.nextVersionNumber,
+    pricing: snapshot.pricing
+      ? {
+          stage: snapshot.pricing.stage,
+          packages: Object.fromEntries(
+            Object.entries(snapshot.pricing.packages).map(([code, price]) => [
+              code,
+              {
+                monthlyCents: price.monthlyCents,
+                yearlyCents: price.yearlyCents ?? null,
+              },
+            ]),
+          ),
+        }
+      : null,
+    packages: {
+      free: pack("free"),
+      plus: pack("plus"),
+      premium: pack("premium"),
+    },
+  };
+}
+
+export interface PublishedOffer {
+  versionId: string;
+  versionNumber: number;
+  changes: string[];
+}
+
+export async function publishNextOfferVersion(input: {
+  productKey: SaasProductKey;
+  actorId: string;
+  baseVersionId: string;
+  patch: OfferPatch;
+  /** Por que a oferta mudou. Vai para a trilha. */
+  reason: string;
+  now?: Date;
+}): Promise<PublishedOffer> {
+  const published = await saasTransaction(prisma, async (tx) => {
+    await assertAuthorizedActor(tx, input.actorId);
+    const product = await tx.saasProduct.findUnique({
+      where: { key: input.productKey },
+      select: { id: true },
+    });
+    if (!product)
+      throw new SaasCatalogError("NOT_FOUND", "produto inexistente");
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`saas-offer-publish:${product.id}`})::bigint)`;
+
+    const base = await latestPublished(tx, input.productKey);
+    if (base.versionId !== input.baseVersionId) {
+      throw new ConflictError(
+        "Outra versão foi publicada. Recarregue a oferta e refaça a alteração.",
+      );
+    }
+
+    const next = applyOfferPatch(base.snapshot, input.patch);
+    const changes = describeOfferChanges(base.snapshot, next);
+    if (changes.length === 0) {
+      throw new SaasCatalogError(
+        "SNAPSHOT_INVALID",
+        "a versão não mudaria nada",
+      );
+    }
+
+    const created = await publishOfferVersion(tx, {
+      productId: base.productId,
+      versionNumber: base.nextVersionNumber,
+      limitsApproved: true,
+      snapshot: next,
+      now: input.now ?? new Date(),
+    });
+    return {
+      versionId: created.id,
+      versionNumber: base.nextVersionNumber,
+      baseVersionNumber: base.versionNumber,
+      changes,
+    };
+  });
+
+  // Trilha depois do commit; nunca lança. Só chaves, números e o motivo.
+  await logCommercialEvent({
+    tenantId: AGENCY_CRM_TENANT_ID,
+    space: AGENCY_CRM_SPACE,
+    type: "saas.offer_published",
+    message: `Oferta ${input.productKey} publicada na versão ${published.versionNumber}`,
+    userId: input.actorId,
+    metadata: {
+      productKey: input.productKey,
+      versionNumber: published.versionNumber,
+      baseVersionNumber: published.baseVersionNumber,
+      reason: input.reason,
+      changes: published.changes,
+    },
+  });
+  return {
+    versionId: published.versionId,
+    versionNumber: published.versionNumber,
+    changes: published.changes,
+  };
+}

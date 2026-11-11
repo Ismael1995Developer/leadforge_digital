@@ -16,6 +16,7 @@ import type {
   AnnouncementKind,
   AnnouncementStatus,
   FlowAnnouncementDTO,
+  FlowNewsDTO,
 } from "./types";
 
 export interface AnnouncementRow {
@@ -62,6 +63,39 @@ export function isEligible(
     return false;
   }
   return !ctx.dismissedIds.has(row.id);
+}
+
+const NEWS_LIMIT = 30;
+
+/**
+ * Central de novidades: todas as novidades elegíveis (mesma janela e mesma
+ * segmentação), da mais nova para a mais antiga, no máximo 30. Diferente dos
+ * avisos, não há "um por formato": a central é uma lista. `read` vem das
+ * marcações de leitura do usuário.
+ */
+export function selectNews(
+  rows: readonly AnnouncementRow[],
+  ctx: Omit<SelectionContext, "kind" | "dismissedIds"> & {
+    readIds: ReadonlySet<string>;
+  },
+): FlowNewsDTO[] {
+  const { readIds, ...rest } = ctx;
+  return rows
+    .filter((row) =>
+      isEligible(row, { ...rest, kind: "NEWS", dismissedIds: new Set() }),
+    )
+    .map((row) => ({ row, at: row.startsAt ?? row.createdAt }))
+    .sort((a, b) => b.at.getTime() - a.at.getTime())
+    .slice(0, NEWS_LIMIT)
+    .map(({ row, at }) => ({
+      id: row.id,
+      title: row.title,
+      body: row.body,
+      linkLabel: row.linkLabel,
+      linkUrl: row.linkUrl,
+      publishedAt: at.toISOString(),
+      read: readIds.has(row.id),
+    }));
 }
 
 export function selectAnnouncements(

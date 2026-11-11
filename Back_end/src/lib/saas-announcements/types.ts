@@ -23,6 +23,19 @@ export interface FlowAnnouncementDTO {
   linkUrl: string | null;
 }
 
+/** Uma novidade na central do cliente (Feature-020.5). */
+export interface FlowNewsDTO {
+  id: string;
+  title: string;
+  body: string;
+  linkLabel: string | null;
+  linkUrl: string | null;
+  /** Início da vigência ou, sem ele, a criação. */
+  publishedAt: string;
+  /** O usuário já abriu a central depois que ela foi publicada. */
+  read: boolean;
+}
+
 /** O que a equipe da agência vê e edita. */
 export interface AdminAnnouncementDTO extends FlowAnnouncementDTO {
   status: AnnouncementStatus;

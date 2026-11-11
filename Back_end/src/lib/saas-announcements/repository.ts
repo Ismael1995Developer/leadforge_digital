@@ -14,8 +14,16 @@ import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { loadFlowSegment } from "@backend/lib/saas-quota/account";
 
 import { ANNOUNCEMENT_OWNER } from "./owner";
-import { selectAnnouncements, type AnnouncementRow } from "./select";
-import type { AdminAnnouncementDTO, FlowAnnouncementDTO } from "./types";
+import {
+  selectAnnouncements,
+  selectNews,
+  type AnnouncementRow,
+} from "./select";
+import type {
+  AdminAnnouncementDTO,
+  FlowAnnouncementDTO,
+  FlowNewsDTO,
+} from "./types";
 import {
   announcementCreateSchema,
   type AnnouncementCreate,
@@ -234,4 +242,50 @@ export async function dismissAnnouncement(
     data: [{ announcementId: row.id, userId: input.userId }],
     skipDuplicates: true,
   });
+}
+
+/** Novidades que o usuário vê agora, com o que já leu. `null` fora do SaaS. */
+export async function listFlowNews(
+  db: PrismaClient,
+  input: { tenantId: string; userId: string; now?: Date },
+): Promise<{ items: FlowNewsDTO[]; unread: number } | null> {
+  const now = input.now ?? new Date();
+  const segment = await loadFlowSegment(input.tenantId, now);
+  if (!segment) return null;
+
+  const rows = await db.saasAnnouncement.findMany({
+    where: { ...ACTIVE_OWNER, status: "ACTIVE", kind: "NEWS" },
+    take: 200,
+  });
+  if (rows.length === 0) return { items: [], unread: 0 };
+  const read = await db.saasAnnouncementDismissal.findMany({
+    where: {
+      userId: input.userId,
+      announcementId: { in: rows.map((row) => row.id) },
+    },
+    select: { announcementId: true },
+  });
+  const items = selectNews(rows as AnnouncementRow[], {
+    now,
+    packageCode: segment.packageCode,
+    productKey: segment.productKey,
+    readIds: new Set(read.map((r) => r.announcementId)),
+  });
+  return { items, unread: items.filter((i) => !i.read).length };
+}
+
+/** Marca como lidas, para o próprio usuário, as novidades que ele vê agora. */
+export async function markNewsRead(
+  db: PrismaClient,
+  input: { tenantId: string; userId: string; now?: Date },
+): Promise<number> {
+  const news = await listFlowNews(db, input);
+  if (!news) return 0;
+  const unread = news.items.filter((i) => !i.read);
+  if (unread.length === 0) return 0;
+  const result = await db.saasAnnouncementDismissal.createMany({
+    data: unread.map((i) => ({ announcementId: i.id, userId: input.userId })),
+    skipDuplicates: true,
+  });
+  return result.count;
 }

@@ -211,6 +211,15 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
         "Back_end/src/crm/crm-contatos.controller.ts#criar",
         "Back_end/src/crm/crm-contatos.controller.ts#ler",
         "Back_end/src/crm/crm-contatos.controller.ts#listar",
+        // 017.3c-1 — funis e etapas
+        "Back_end/src/crm/crm-pipelines.controller.ts#listar",
+        "Back_end/src/crm/crm-pipelines.controller.ts#criar",
+        "Back_end/src/crm/crm-pipelines.controller.ts#reordenarEtapas",
+        "Back_end/src/crm/crm-pipelines.controller.ts#criarEtapa",
+        "Back_end/src/crm/crm-pipelines.controller.ts#ler",
+        "Back_end/src/crm/crm-pipelines.controller.ts#atualizar",
+        "Back_end/src/crm/crm-pipelines.controller.ts#atualizarEtapa",
+        "Back_end/src/crm/crm-pipelines.controller.ts#apagarEtapa",
       ].sort(),
     );
   });

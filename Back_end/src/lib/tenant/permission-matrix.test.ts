@@ -151,6 +151,13 @@ const INVOLUCROS = [
     arquivo: "Back_end/src/lib/tickets/scope.ts",
     nivel: "requireTenantAdmin",
   },
+  // Feature-017.3c-1: na agência, `requireTenantAdmin` (como antes); no tenant
+  // SaaS, o titular (`owner`) daquele tenant — o equivalente do dono da conta.
+  {
+    nome: "gestorDoFunil",
+    arquivo: "Back_end/src/crm/crm-pipelines.controller.ts",
+    nivel: "requireTenantAdmin",
+  },
 ] as const;
 
 /** Caminho Nest relativo ao @Controller, a partir da rota do painel. */
@@ -334,6 +341,18 @@ describe("invólucros de escopo chamam o guard de papel que dizem envolver", () 
     const proxima = fonte.indexOf("\nexport ", inicio + 1);
     const corpo = fonte.slice(inicio, proxima === -1 ? undefined : proxima);
     expect(corpo).toContain(`${nivel}(`);
+  });
+
+  it("gestorDoFunil: no tenant SaaS exige o titular daquele tenant", () => {
+    const fonte = readFileSync(
+      "Back_end/src/crm/crm-pipelines.controller.ts",
+      "utf8",
+    );
+    const inicio = fonte.indexOf("export async function gestorDoFunil(");
+    const fim = fonte.indexOf("\n}\n", inicio);
+    const corpo = fonte.slice(inicio, fim);
+    expect(corpo).toContain('auth.kind === "agency"');
+    expect(corpo).toContain("isTenantOwner(auth.user.id, auth.scope.tenantId)");
   });
 });
 

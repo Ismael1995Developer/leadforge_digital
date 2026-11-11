@@ -258,9 +258,21 @@ export async function notifyDealAutomation(
   // perda. É o ponto único dos cinco chamadores abaixo.
   const saas = await prisma.deal.findUnique({
     where: { id: deal.id },
-    select: { saasOrganizationId: true },
+    select: { saasOrganizationId: true, tenantId: true },
   });
   if (saas?.saasOrganizationId) return;
+  // Feature-017.3 (B3): negócio que mora no tenant de uma organização SaaS
+  // também nunca aciona a agência — inclusive fora de uma requisição (cron,
+  // reprocesso), onde não há escopo de tenant para a trava de
+  // `triggerAutomationsByType`.
+  if (
+    saas &&
+    (await prisma.saasOrganization.count({
+      where: { tenantId: saas.tenantId },
+    })) > 0
+  ) {
+    return;
+  }
   await triggerAutomationsByType(space, type, {
     dealId: deal.id,
     title: deal.title,

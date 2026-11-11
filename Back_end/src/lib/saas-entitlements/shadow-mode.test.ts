@@ -1,8 +1,9 @@
 /**
  * Garante o modo sombra da 017.1 pela estrutura do código:
  * (1) o motor é puro (sem banco, rede, disco, log, Next/Nest);
- * (2) nada fora da pasta o importa (nenhuma rota, guard, job ou gateway).
- * Quando a 017.3 ligar a primeira rota, este teste muda de propósito.
+ * (2) fora da pasta, só a camada de aplicação `lib/saas-quota` o importa
+ *     (017.3): nenhuma rota, guard, job ou gateway o chama direto. Rotas usam
+ *     `withQuota`, que é quem decide modo, transação e trilha.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -53,7 +54,8 @@ describe("modo sombra (017.1)", () => {
     }
   });
 
-  it("nenhuma rota, guard, job ou serviço fora da pasta importa o motor", () => {
+  it("fora da pasta, só lib/saas-quota importa o motor", () => {
+    const APLICACAO = join(ROOT, "Back_end", "src", "lib", "saas-quota");
     const raizes = [
       join(ROOT, "Back_end", "src"),
       join(ROOT, "Front_End", "src"),
@@ -63,6 +65,7 @@ describe("modo sombra (017.1)", () => {
     for (const raiz of raizes) {
       for (const f of arquivos(raiz)) {
         if (f.startsWith(PASTA + sep)) continue;
+        if (f.startsWith(APLICACAO + sep)) continue;
         if (/saas-entitlements/.test(readFileSync(f, "utf8"))) {
           ligados.push(relative(ROOT, f));
         }

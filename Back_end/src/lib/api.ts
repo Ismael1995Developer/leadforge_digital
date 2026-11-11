@@ -21,6 +21,7 @@ import {
   UnauthorizedError,
   ForbiddenError,
   ConflictError,
+  PlanLimitError,
   BadRequestError,
   ServiceUnavailableError,
   TooManyRequestsError,
@@ -31,6 +32,7 @@ export {
   UnauthorizedError,
   ForbiddenError,
   ConflictError,
+  PlanLimitError,
   BadRequestError,
   ServiceUnavailableError,
   TooManyRequestsError,
@@ -39,7 +41,8 @@ export {
 /** Resposta de erro sem dependência de framework (status + corpo JSON). */
 export interface HttpErrorResponse {
   status: number;
-  body: { error: string; issues?: unknown };
+  /** `code` só em erro de plano SaaS (`PLAN_LIMIT`/`PLAN_READ_ONLY`). */
+  body: { error: string; issues?: unknown; code?: string };
 }
 
 /**
@@ -74,7 +77,13 @@ export async function toHttpErrorResponse(
     error instanceof ServiceUnavailableError ||
     error instanceof TooManyRequestsError
   ) {
-    return { status: error.status, body: { error: error.message } };
+    return {
+      status: error.status,
+      body:
+        error instanceof PlanLimitError
+          ? { error: error.message, code: error.code }
+          : { error: error.message },
+    };
   }
 
   const isError = error instanceof Error;

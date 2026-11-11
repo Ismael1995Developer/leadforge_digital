@@ -217,6 +217,12 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
       "Back_end/src/lib/tenant/scope-store.ts",
       "Back_end/src/lib/tenant/context.ts",
       "Back_end/src/lib/spaces/server.ts",
+      // Feature-017.3a: LEEM o escopo para RESTRINGIR, nunca para liberar.
+      // Cota do plano (`withQuota`) e trava B3 (automação da agência não
+      // dispara sob escopo SaaS). Provados em
+      // `Back_end/src/lib/saas-quota/with-quota.integration.test.ts`.
+      "Back_end/src/lib/saas-quota/with-quota.ts",
+      "Back_end/src/lib/automacoes/repository.ts",
     ]);
     const daLista = new Set(lista().map(entrada));
     const usam = [

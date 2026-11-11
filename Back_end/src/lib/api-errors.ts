@@ -46,6 +46,25 @@ export class ConflictError extends Error {
   }
 }
 
+/**
+ * Limite do plano SaaS (Feature-017.3) → HTTP 409, com `code` no corpo para a
+ * tela distinguir teto atingido (`PLAN_LIMIT`) de módulo só leitura
+ * (`PLAN_READ_ONLY`). É um `ConflictError`: quem já trata 409 continua igual.
+ */
+export class PlanLimitError extends ConflictError {
+  readonly code: "PLAN_LIMIT" | "PLAN_READ_ONLY";
+  constructor(
+    code: "PLAN_LIMIT" | "PLAN_READ_ONLY",
+    message = code === "PLAN_LIMIT"
+      ? "Você atingiu o limite do seu plano."
+      : "Seu plano permite só consultar este recurso.",
+  ) {
+    super(message);
+    this.name = "PlanLimitError";
+    this.code = code;
+  }
+}
+
 /** Requisição inválida → HTTP 400. */
 export class BadRequestError extends Error {
   status = 400;

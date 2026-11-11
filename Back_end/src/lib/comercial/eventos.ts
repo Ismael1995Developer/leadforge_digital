@@ -37,6 +37,9 @@ export type CommercialEventType =
   // Oferta SaaS (Feature-018.4): nova versão publicada pelo Master. Só a trilha;
   // publicar é inerte (não libera nem migra ninguém).
   | "saas.offer_published"
+  // Motor de direitos em modo sombra (Feature-017.3): operação de tenant SaaS
+  // que SERIA negada. Só campos permitidos (`toShadowRecord`).
+  | "saas.entitlement_shadow"
   | "acquisition.entitlement_granted"
   | "deal.assignee_changed"
   | "deal.temperature_changed"

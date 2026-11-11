@@ -4,6 +4,7 @@
  */
 
 import { prisma } from "@backend/lib/prisma";
+import { activeTenantScope } from "@backend/lib/tenant/scope-store";
 import type { Automation, Prisma } from "@prisma/client";
 import {
   NotFoundError,
@@ -269,6 +270,10 @@ export async function triggerAutomationsByType(
   type: string,
   payload?: Record<string, unknown>,
 ): Promise<number> {
+  // Feature-017.3 (B3): requisição de tenant SaaS nunca aciona as automações
+  // (n8n) da agência — qualquer que seja o chamador. As automações são da
+  // agência; dado de cliente SaaS não sai por elas.
+  if (activeTenantScope()) return 0;
   try {
     const automations = await prisma.automation.findMany({
       where: {

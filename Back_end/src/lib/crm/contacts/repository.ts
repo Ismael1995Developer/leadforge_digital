@@ -7,7 +7,7 @@
 
 import { prisma } from "@backend/lib/prisma";
 import type { CrmContact, Prisma } from "@prisma/client";
-import { NotFoundError } from "@backend/lib/api";
+import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import type {
@@ -171,13 +171,37 @@ export async function findCrmContactDuplicates(input: {
   });
 }
 
+type Db = Prisma.TransactionClient | typeof prisma;
+
+/**
+ * O cliente (empresa) vinculado precisa ser do MESMO tenant e espaço. Sem
+ * isto, um id de cliente de outro tenant gravaria o vínculo e o DTO devolveria
+ * o nome da empresa alheia (`clientName`). Mensagem genérica: não diz de quem
+ * é o id. `null` desvincula.
+ */
+async function assertClientInScope(
+  db: Db,
+  clientId: string | null | undefined,
+  tenantId: string,
+  space: string,
+): Promise<void> {
+  if (!clientId) return;
+  const found = await db.client.findFirst({
+    where: { id: clientId, tenantId, space, deletedAt: null },
+    select: { id: true },
+  });
+  if (!found) throw new BadRequestError("Cliente inválido.");
+}
+
 export async function createCrmContact(
   input: CrmContactCreateInput,
   userId?: string,
+  db: Db = prisma,
 ): Promise<CrmContactDTO> {
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
-  const c = await prisma.crmContact.create({
+  await assertClientInScope(db, input.clientId, tenantId, space);
+  const c = await db.crmContact.create({
     data: {
       ...(toPrismaData(input) as Prisma.CrmContactUncheckedCreateInput),
       tenantId,
@@ -192,10 +216,17 @@ export async function createCrmContact(
 export async function updateCrmContact(
   id: string,
   input: CrmContactUpdateInput,
+  db: Db = prisma,
 ): Promise<CrmContactDTO> {
   const existing = await getCrmContact(id);
   if (!existing) throw new NotFoundError("Contato não encontrado");
-  const c = await prisma.crmContact.update({
+  await assertClientInScope(
+    db,
+    input.clientId,
+    existing.tenantId,
+    existing.space,
+  );
+  const c = await db.crmContact.update({
     where: { id },
     data: toPrismaData(input) as Prisma.CrmContactUncheckedUpdateInput,
     include: includeClient,
@@ -203,10 +234,13 @@ export async function updateCrmContact(
   return toCrmContactDTO(c);
 }
 
-export async function softDeleteCrmContact(id: string): Promise<void> {
+export async function softDeleteCrmContact(
+  id: string,
+  db: Db = prisma,
+): Promise<void> {
   const existing = await getCrmContact(id);
   if (!existing) throw new NotFoundError("Contato não encontrado");
-  await prisma.crmContact.update({
+  await db.crmContact.update({
     where: { id },
     data: { deletedAt: new Date() },
   });

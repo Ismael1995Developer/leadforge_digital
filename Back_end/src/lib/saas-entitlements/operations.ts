@@ -35,6 +35,9 @@ export const OPERATIONS = {
   "crm.deal.delete": { module: "flow.crm", kind: "delete" },
   // Contato não tem teto próprio na matriz: só exige o módulo e `write`.
   "crm.contact.create": { module: "flow.crm", kind: "create" },
+  // Editar exige `operate`; excluir (lógico) vale até em leitura (D42).
+  "crm.contact.update": { module: "flow.crm", kind: "update" },
+  "crm.contact.delete": { module: "flow.crm", kind: "delete" },
   "users.add": { module: "flow.crm", kind: "create", metric: "users" },
   "files.upload": { module: "flow.crm", kind: "create", metric: "storageMb" },
   "projects.task.create": { module: "flow.projetos", kind: "create" },

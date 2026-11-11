@@ -19,8 +19,9 @@
  *  - **Modo** (`mode.ts`): `shadow` (padrão do ciclo) grava e registra o que
  *    seria negado; `enforce` bloqueia; `off` só grava.
  *
- * O registro da sombra vai para a trilha DEPOIS da transação, só com campos
- * permitidos (`toShadowRecord`): nada de nome, e-mail ou conteúdo.
+ * O registro da sombra vai para a trilha do próprio tenant DEPOIS da
+ * transação, só com campos permitidos (`toShadowRecord`): nada de nome,
+ * e-mail ou conteúdo.
  */
 
 import type { Prisma } from "@prisma/client";
@@ -34,10 +35,6 @@ import type {
   EffectiveRights,
   SaasProductKey,
 } from "@backend/lib/saas-catalog/types";
-import {
-  AGENCY_CRM_SPACE,
-  AGENCY_CRM_TENANT_ID,
-} from "@backend/lib/saas-crm/agency";
 import {
   activeTenantScope,
   type TenantScope,
@@ -86,12 +83,17 @@ function blockFor(decision: EntitlementDecision | null): Error | null {
   return new ForbiddenError("Este recurso não está disponível no seu plano.");
 }
 
-async function recordShadow(records: ShadowRecord[], operation: OperationKey) {
+async function recordShadow(
+  records: ShadowRecord[],
+  operation: OperationKey,
+  scope: TenantScope,
+) {
   for (const record of records) {
-    // Trilha da agência: é quem observa a sombra antes de ligar o `enforce`.
+    // Trilha do PRÓPRIO tenant SaaS: código alcançável por rota SaaS nunca
+    // escreve no tenant da agência. O Master observa a sombra por consulta.
     await logCommercialEvent({
-      tenantId: AGENCY_CRM_TENANT_ID,
-      space: AGENCY_CRM_SPACE,
+      tenantId: scope.tenantId,
+      space: scope.space,
       type: "saas.entitlement_shadow",
       message: `Sombra: ${operation} seria ${record.outcome} (${record.reason})`,
       metadata: { operation, ...record },
@@ -170,6 +172,8 @@ export async function withQuota<T>(input: WithQuotaInput<T>): Promise<T> {
     });
   } finally {
     // Depois da transação (commit ou rollback), fora da conexão dela.
-    if (records.length > 0) await recordShadow(records, input.operation);
+    if (records.length > 0) {
+      await recordShadow(records, input.operation, scope);
+    }
   }
 }

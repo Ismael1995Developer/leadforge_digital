@@ -199,8 +199,20 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
     expect(rotasMarcadas()).toEqual(lista());
   });
 
-  it("na I.3 a lista está vazia: nenhuma rota real liberada", () => {
-    expect(lista()).toEqual([]);
+  // Snapshot do opt-in (Feature-017, 017.3): cada rota liberada a tenant SaaS
+  // entra aqui de propósito, na mesma revisão que a marca no código. Lista
+  // vazia na I.3; cresce por etapa.
+  it("as rotas liberadas são exatamente as aprovadas", () => {
+    expect([...lista()].sort()).toEqual(
+      [
+        // 017.3b — contatos do CRM
+        "Back_end/src/crm/crm-contatos.controller.ts#apagar",
+        "Back_end/src/crm/crm-contatos.controller.ts#atualizar",
+        "Back_end/src/crm/crm-contatos.controller.ts#criar",
+        "Back_end/src/crm/crm-contatos.controller.ts#ler",
+        "Back_end/src/crm/crm-contatos.controller.ts#listar",
+      ].sort(),
+    );
   });
 
   it("@TenantScoped() nunca em classe", () => {

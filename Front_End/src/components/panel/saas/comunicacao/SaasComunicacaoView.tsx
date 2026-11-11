@@ -7,6 +7,7 @@ import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
+import { toIso, toLocalInput } from "../dates";
 import type {
   AdminAnnouncementDTO,
   AnnouncementFormat,
@@ -66,17 +67,6 @@ const EMPTY: FormState = {
   priority: "0",
   status: "DRAFT",
 };
-
-/** ISO → valor de `datetime-local` (hora local, sem segundos). */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
 
 function fromRow(row: AdminAnnouncementDTO): FormState {
   return {

@@ -65,6 +65,7 @@ describe("SaasResumoView", () => {
     mockFetch(200);
     render(<SaasResumoView />);
     expect(await screen.findByText("Novas em 30 dias")).toBeInTheDocument();
+    expect(screen.getByText("Chamados em aberto")).toBeInTheDocument();
     expect(screen.getByText("Free ativo")).toBeInTheDocument();
     expect(screen.getByText("Cadastro Free aberto")).toBeInTheDocument();
     expect(screen.getByText("Cadastro Free fechado")).toBeInTheDocument();

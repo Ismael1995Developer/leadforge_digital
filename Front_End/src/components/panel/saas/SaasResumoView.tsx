@@ -106,7 +106,7 @@ export function SaasResumoView({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-4">
         <Stat label="Organizações" value={organizations.total} />
         <Stat label="Novas em 30 dias" value={organizations.last30Days} />
         <Stat
@@ -114,6 +114,12 @@ export function SaasResumoView({ compact = false }: { compact?: boolean }) {
           value={atRisk}
           hint="cobrança atrasada, só leitura ou suspensa"
           alert={atRisk > 0}
+        />
+        <Stat
+          label="Chamados em aberto"
+          value={data.openSupportRequests}
+          hint="abertos pelos clientes"
+          alert={data.openSupportRequests > 0}
         />
       </div>
 

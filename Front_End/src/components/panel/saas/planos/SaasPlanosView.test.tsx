@@ -38,7 +38,21 @@ const draft: OfferDraftView = {
 };
 
 function stubApi(get: { status: number; body?: unknown }, post = 200) {
-  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/cadastro")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          productKey: "leadforge_flow",
+          serverEnabled: true,
+          released: false,
+          releasedVersionNumber: null,
+          releasedAt: null,
+          latestVersionNumber: 1,
+        }),
+      };
+    }
     if (init?.method === "POST") {
       return {
         ok: post === 200,

@@ -102,6 +102,14 @@ const PLAIN_KEY = z
   .max(80)
   .regex(/^[A-Za-z0-9_.-]+$/);
 
+/** Liga/desliga o cadastro Free (019.4): só a ação e o motivo escrito. */
+export const signupAccessBodySchema = z
+  .object({
+    action: z.enum(["enable", "disable"]),
+    reason: z.string().trim().min(10).max(300),
+  })
+  .strict();
+
 /** Chave de produto na URL. Fora da lista conhecida vira 404 no controller. */
 export const offerProductKeySchema = z.enum(PRODUCT_KEYS);
 

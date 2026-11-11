@@ -5,6 +5,7 @@ import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
+import { SaasCadastroCard } from "./SaasCadastroCard";
 import { Modal } from "@frontend/components/panel/Modal";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
 import { currencyToNumber, formatCurrencyValue } from "@backend/lib/currency";
@@ -260,6 +261,12 @@ export function SaasPlanosView() {
           </p>
         ) : null}
       </div>
+
+      <SaasCadastroCard
+        key={productKey}
+        productKey={productKey}
+        productLabel={PRODUCTS.find((p) => p.key === productKey)?.label ?? ""}
+      />
 
       <p className="max-w-3xl text-sm text-navy-100/70">
         Valores são de teste: não geram cobrança e o cliente não os vê. Uma

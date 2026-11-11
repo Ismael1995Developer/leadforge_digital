@@ -28,6 +28,10 @@ import {
   publishNextOfferVersion,
 } from "@backend/lib/saas-catalog/offer-editing";
 import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
+import {
+  getSignupAccess,
+  setSignupAccess,
+} from "@backend/lib/saas-catalog/signup-access";
 import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
 import {
   getOrganizationAdminView,
@@ -41,6 +45,7 @@ import {
   offerProductKeySchema,
   organizationIdSchema,
   organizationListQuerySchema,
+  signupAccessBodySchema,
 } from "@backend/lib/saas-catalog/validation";
 
 @Controller("api/painel/saas")
@@ -137,6 +142,39 @@ export class SaasCatalogController {
     const key = offerProductKeySchema.safeParse(productKey);
     if (!key.success) throw new NotFoundError("produto inexistente");
     return getOfferDraft(key.data).catch(mapCatalogError);
+  }
+
+  /** Estado do cadastro Free do produto (019.4). Só leitura, só Master. */
+  @Get("ofertas/:productKey/cadastro")
+  async cadastro(@Param("productKey") productKey: string) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    return getSignupAccess(prisma, key.data).catch(mapCatalogError);
+  }
+
+  /**
+   * Liga ou desliga o cadastro Free (libera a última versão publicada ou
+   * retira a liberação). Só afeta cadastros novos; idempotente. A chave
+   * `SAAS_PUBLIC_SIGNUP` do servidor continua mandando.
+   */
+  @Post("ofertas/:productKey/cadastro")
+  @HttpCode(200)
+  async alterarCadastro(
+    @Param("productKey") productKey: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const parsed = signupAccessBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const result = await setSignupAccess({
+      productKey: key.data,
+      actorId: actor.id,
+      ...parsed.data,
+    }).catch(mapCatalogError);
+    return { ok: true, ...result };
   }
 
   /**

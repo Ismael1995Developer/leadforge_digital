@@ -64,6 +64,7 @@ Usados pelo painel e pelas páginas do Next. Base: Radix UI +
 | Cartão                             | `Card`, `CardHeader`, `CardContent`, `CardFooter`             |                                                                    |
 | Grade de cards de destaque         | `BentoGrid`, `BentoCard` (`ui/magicui/`)                      | também `MagicCard`, `AnimatedGridPattern`                          |
 | Selo / status                      | `Badge` (`badgeVariants`)                                     |                                                                    |
+| Abas por rota (cada aba é uma página) | `TabBar` (`ui/TabBar.tsx`)                                 | links com `aria-current`; mantém a aba pai ativa em rota filha. Aba local (estado, sem URL) segue com a marcação própria de `GastosVariaveisView` e similares |
 | Tabela                             | `Table`; `DataTable` para tabela com dados e colunas          |                                                                    |
 | Modal acessível                    | `Dialog*` (Radix)                                             | no painel, prefira `panel/Modal` (abaixo)                          |
 | Painel lateral                     | `Drawer*`                                                     |                                                                    |

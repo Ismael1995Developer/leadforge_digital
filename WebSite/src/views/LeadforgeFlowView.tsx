@@ -24,6 +24,7 @@ import {
   FlowPublico,
   FlowSeguranca,
 } from "@website/components/sections/leadforge-flow/FlowOperacao";
+import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
 import { FlowCtaFinal } from "@website/components/sections/leadforge-flow/FlowCtaFinal";
 import {
   FLOW_FAQ,
@@ -31,7 +32,12 @@ import {
   flowSoftwareSchema,
 } from "@website/content/leadforge-flow";
 
-export function LeadforgeFlowView() {
+export function LeadforgeFlowView({
+  oferta = null,
+}: {
+  /** Oferta comercial publicada (Feature-022.3); sem ela, só a estrutura. */
+  oferta?: PublicOffer | null;
+}) {
   return (
     <>
       <script
@@ -48,7 +54,7 @@ export function LeadforgeFlowView() {
         <FlowCanais />
         <FlowPassos />
         <FlowPublico />
-        <FlowPlanos />
+        <FlowPlanos oferta={oferta} />
         <FlowSeguranca />
         <Section background="muted" id="perguntas">
           <Container size="md">

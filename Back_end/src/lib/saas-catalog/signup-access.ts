@@ -43,6 +43,8 @@ export interface SignupAccessView {
   releasedAt: string | null;
   /** Última versão publicada: a que "ligar" libera. Null = nada a liberar. */
   latestVersionNumber: number | null;
+  /** Etapa do preço da última versão: `approved` exige confirmar ao ligar. */
+  latestStage: "internal_test" | "approved" | null;
 }
 
 type Db = Pick<typeof prisma, "saasProduct" | "saasOfferVersion"> &
@@ -57,9 +59,15 @@ async function latestPublished(db: Db, productKey: SaasProductKey) {
   const version = await db.saasOfferVersion.findFirst({
     where: { productId: product.id, publishedAt: { not: null } },
     orderBy: { versionNumber: "desc" },
-    select: { id: true, versionNumber: true },
+    select: { id: true, versionNumber: true, snapshot: true },
   });
   return { productId: product.id, version };
+}
+
+function stageOf(snapshot: unknown): "internal_test" | "approved" | null {
+  const stage = (snapshot as { pricing?: { stage?: unknown } } | null)?.pricing
+    ?.stage;
+  return stage === "approved" || stage === "internal_test" ? stage : null;
 }
 
 export async function getSignupAccess(
@@ -81,6 +89,7 @@ export async function getSignupAccess(
     releasedVersionNumber: released?.versionNumber ?? null,
     releasedAt: current?.releasedAt.toISOString() ?? null,
     latestVersionNumber: version?.versionNumber ?? null,
+    latestStage: stageOf(version?.snapshot),
   };
 }
 
@@ -89,6 +98,10 @@ export async function setSignupAccess(input: {
   actorId: string;
   action: "enable" | "disable";
   reason: string;
+  /** Obrigatória quando a versão a liberar tem preço comercial. */
+  confirmCommercial?: boolean;
+  /** Vigência futura (P-5): até lá vale a liberação anterior. */
+  effectiveFrom?: Date | null;
 }): Promise<{ changed: boolean; view: SignupAccessView }> {
   const allowed = await consumeSharedRateLimit(
     `saas-signup-access:${input.actorId}`,
@@ -116,6 +129,8 @@ export async function setSignupAccess(input: {
         offerVersionId: version.id,
         actorUserId: input.actorId,
         reason: input.reason,
+        confirmCommercial: input.confirmCommercial,
+        effectiveFrom: input.effectiveFrom,
       });
       return true;
     }

@@ -6999,6 +6999,7 @@ model SaasProduct {
   provisions         SaasProvision[]
   subscriptions      SaasSubscription[]
   releases SaasOfferRelease[]
+  drafts   SaasOfferDraft[]
   versionTransitions SaasVersionTransition[]
 }
 
@@ -7034,6 +7035,7 @@ model SaasOfferVersion {
   subscriptions      SaasSubscription[]
   charges            SaasCharge[]
   releases           SaasOfferRelease[]
+  drafts             SaasOfferDraft[]
 
   @@unique([productId, versionNumber])
   transitionsFrom    SaasVersionTransition[] @relation("TransitionFrom")
@@ -7369,6 +7371,10 @@ model SaasSubscription {
   pendingPackageCode SaasPackageCode?
   /// Preenchido se, e somente se, o estado é `suspended` (check na migration).
   suspensionReason   SaasSuspensionReason?
+  /// Assinatura recorrente no provedor (Feature-022.4): gravada uma vez, nunca muda.
+  externalProvider       String?
+  externalSubscriptionId String?
+  refundRequests         SaasRefundRequest[]
   status             SaasSubscriptionStatus @default(pending_payment)
   currentPeriodStart DateTime?
   currentPeriodEnd   DateTime?
@@ -7425,6 +7431,7 @@ model SaasCharge {
   reconciliationItems SaasReconciliationItem[]
 
   versionTransition SaasVersionTransition?
+  refundRequests    SaasRefundRequest[]
 
   @@unique([subscriptionId, periodStart])
   @@unique([id, subscriptionId])
@@ -7653,12 +7660,34 @@ model SaasOfferRelease {
   status         SaasOfferReleaseStatus
   actorUserId    String
   reason         String
+  /// Vigência (Feature-022.2): nula = vale na hora; futura = só vale na data.
+  effectiveFrom  DateTime?
   createdAt      DateTime               @default(now())
 
   product      SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   offerVersion SaasOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([productId, channel, seq])
+}
+
+/// Rascunho da próxima versão de oferta (Feature-022.2): um por produto, sem
+/// efeito até a publicação. Guarda o patch, nunca um snapshot, e a versão-base.
+model SaasOfferDraft {
+  id              String   @id @default(cuid())
+  productId       String   @unique
+  baseVersionId   String
+  patch           Json
+  /// `internal_test` ou `approved` (preço comercial; exige confirmação ao publicar).
+  stage           String   @default("internal_test")
+  /// Vigência pretendida do cadastro com esta versão; nula = ao liberar.
+  effectiveFrom   DateTime?
+  reason          String?
+  updatedByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  product     SaasProduct      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  baseVersion SaasOfferVersion @relation(fields: [baseVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 }
 
 enum SaasTransitionStatus {
@@ -8061,4 +8090,39 @@ model SaasChatMessage {
 
   @@unique([threadId, idempotencyKey])
   @@index([threadId, createdAt])
+}
+
+/// Pedido de estorno de uma cobrança SaaS (Feature-022.7, D4): pedido pelo
+/// titular ou pelo Master, decidido e executado pelo Master, confirmado por
+/// releitura no provedor. Só uma solicitação viva por cobrança (índice parcial
+/// na migration). O dinheiro em si vive no livro (`SaasBillingEvent`).
+model SaasRefundRequest {
+  id                String    @id @default(cuid())
+  chargeId          String
+  subscriptionId    String
+  organizationId    String
+  attemptId         String
+  amountCents       Int
+  reason            String
+  /// requested, approved, executing, confirmed, failed, denied
+  status            String    @default("requested")
+  /// Dentro dos 7 dias do PRIMEIRO pagamento (direito de arrependimento, P-1).
+  withinWithdrawal  Boolean   @default(false)
+  requestedByUserId String
+  requestedByKind   String
+  decidedByUserId   String?
+  decidedAt         DateTime?
+  decisionNote      String?
+  executedAt        DateTime?
+  confirmedCents    Int?
+  failureCode       String?
+  idempotencyKey    String    @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  charge       SaasCharge       @relation(fields: [chargeId, subscriptionId], references: [id, subscriptionId], onDelete: Restrict, onUpdate: Cascade)
+  subscription SaasSubscription @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([chargeId, status])
+  @@index([status, createdAt])
 }

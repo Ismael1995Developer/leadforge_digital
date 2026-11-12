@@ -9,8 +9,10 @@
  * campo: o que não está no patch, nem no snapshot de origem, não existe.
  *
  * Regras (D6 segue pendente):
- *  - o preço resultante é SEMPRE `internal_test`; preço `approved` não se edita
- *    aqui (exige decisão do proprietário);
+ *  - o preço resultante é `internal_test`, salvo quando quem chama pede a
+ *    etapa `approved` (preço comercial, Feature-022.2): exige Plus e Premium
+ *    com preço mensal. Versão `approved` já publicada nunca é editada: o
+ *    patch gera outra versão, que precisa pedir `approved` de novo;
  *  - limite: só módulo que já está no pacote e só métrica que o módulo já tem,
  *    inteiro e não negativo;
  *  - itens: incluir um módulo num pacote só copia a definição de um módulo
@@ -50,19 +52,37 @@ export interface OfferPatch {
   >;
 }
 
+export interface ApplyOfferOptions {
+  /** Etapa do preço da versão nova. Padrão: a da base, ou `internal_test`. */
+  stage?: "internal_test" | "approved";
+}
+
 export function applyOfferPatch(
   base: OfferSnapshot,
   patch: OfferPatch,
+  options: ApplyOfferOptions = {},
 ): OfferSnapshot {
   const next = structuredClone(base) as OfferSnapshot;
+  const wanted = options.stage;
 
-  if (patch.pricing && Object.keys(patch.pricing).length > 0) {
-    if (base.pricing?.stage === "approved") {
+  if (base.pricing?.stage === "approved" && wanted !== "approved") {
+    // Uma versão aprovada só dá origem a outra aprovada: nada de voltar a
+    // "teste" em silêncio nem de mexer em preço sem a confirmação comercial.
+    if (patch.pricing && Object.keys(patch.pricing).length > 0) {
       throw new SaasCatalogError(
         "PRICING_INVALID",
-        "preço aprovado não é editado aqui: exige decisão do proprietário",
+        "preço aprovado só é alterado numa nova versão aprovada, com confirmação",
       );
     }
+    if (wanted === "internal_test") {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        "preço aprovado não volta para teste",
+      );
+    }
+  }
+
+  if (patch.pricing && Object.keys(patch.pricing).length > 0) {
     const packages: Partial<Record<SaasPricedPackageCode, PackagePrice>> = {
       ...(base.pricing?.packages ?? {}),
     };
@@ -79,12 +99,23 @@ export function applyOfferPatch(
       packages[code] = price;
     }
     const pricing: OfferPricing = {
-      stage: "internal_test",
+      stage: wanted ?? base.pricing?.stage ?? "internal_test",
       currency: "BRL",
       packages,
       ...(base.pricing?.addons ? { addons: base.pricing.addons } : {}),
     };
     next.pricing = pricing;
+  }
+
+  if (wanted && next.pricing) next.pricing.stage = wanted;
+  if (wanted === "approved") {
+    const priced = next.pricing?.packages;
+    if (!priced?.plus || !priced.premium) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        "preço comercial exige Plus e Premium com valor mensal",
+      );
+    }
   }
 
   const PACKAGE_ORDER: SaasPackageCode[] = ["premium", "plus", "free"];
@@ -156,6 +187,11 @@ export function describeOfferChanges(
   after: OfferSnapshot,
 ): string[] {
   const changes: string[] = [];
+  if (before.pricing?.stage !== after.pricing?.stage) {
+    changes.push(
+      `etapa do preço: ${before.pricing?.stage ?? "—"} → ${after.pricing?.stage ?? "—"}`,
+    );
+  }
   for (const code of ["plus", "premium"] as const) {
     const a = before.pricing?.packages[code];
     const b = after.pricing?.packages[code];

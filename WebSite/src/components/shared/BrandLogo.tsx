@@ -23,6 +23,7 @@ export function BrandLogo({
     );
   }
   return (
+    // eslint-disable-next-line @next/next/no-img-element -- site portável (Astro): sem next/image
     <img
       src={src}
       alt={nome}

@@ -1,9 +1,9 @@
 # SaaS da LeadForge Digital
 
-| Produto | Para quê | Onde mora | Como acessar |
-| ------- | -------- | --------- | ------------ |
-| **LeadForge Flow** | gestão comercial (CRM, tarefas, contatos) | `Front_End/src/app/(flow)`, `Back_end/src/lib/saas-*` | [leadforge-flow/README.md](leadforge-flow/README.md) |
-| **Legispro** | gestão jurídica (processos, prazos, financeiro) | repositório próprio em `legispro/` (Next + Prisma) | `legispro/README.md` ("Rodar junto do LeadForge") |
+| Produto            | Para quê                                        | Onde mora                                             | Como acessar                                         |
+| ------------------ | ----------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------- |
+| **LeadForge Flow** | gestão comercial (CRM, tarefas, contatos)       | `Front_End/src/app/(flow)`, `Back_end/src/lib/saas-*` | [leadforge-flow/README.md](leadforge-flow/README.md) |
+| **Legispro**       | gestão jurídica (processos, prazos, financeiro) | repositório próprio em `legispro/` (Next + Prisma)    | `legispro/README.md` ("Rodar junto do LeadForge")    |
 
 Catálogo, planos e preços dos dois ficam em **Gestão SaaS › Planos**
 (`/dashboard/saas/planos`; chaves `leadforge_flow` e `erp_juridico`, esta última

@@ -78,8 +78,8 @@ describe("ensureInitialOffer", () => {
       expect(snapshot.packages.free.length).toBeGreaterThan(0);
       const modules = new Set(spec.modules.map((m) => m.key));
       for (const code of ["free", "plus", "premium"] as const) {
-        for (const module of snapshot.packages[code]) {
-          expect(modules.has(module.key)).toBe(true);
+        for (const item of snapshot.packages[code]) {
+          expect(modules.has(item.key)).toBe(true);
         }
       }
     }

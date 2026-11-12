@@ -113,11 +113,11 @@ export async function ensureInitialOffer(input: {
             where: { productId },
             select: { key: true },
           })
-        ).map((module) => module.key),
+        ).map((mod) => mod.key),
       );
-      for (const module of spec.modules) {
-        if (!known.has(module.key)) {
-          await insertModule(tx, { productId, ...module });
+      for (const mod of spec.modules) {
+        if (!known.has(mod.key)) {
+          await insertModule(tx, { productId, ...mod });
         }
       }
       await publishOfferVersion(tx, {

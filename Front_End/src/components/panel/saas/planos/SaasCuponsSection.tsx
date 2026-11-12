@@ -22,7 +22,7 @@ const fieldCls =
 
 const PRODUCTS = [
   { key: "leadforge_flow", label: "LeadForge Flow" },
-  { key: "erp_juridico", label: "ERP Jurídico" },
+  { key: "erp_juridico", label: "Legispro" },
 ] as const;
 const PAID = ["plus", "premium"] as const;
 

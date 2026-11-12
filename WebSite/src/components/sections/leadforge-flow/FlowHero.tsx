@@ -4,10 +4,12 @@ import { LeadCtaButton } from "@website/components/shared/LeadCtaButton";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { SectionLink } from "@website/components/shared/SectionLink";
 import { FLOW_BREADCRUMB, FLOW_HERO } from "@website/content/leadforge-flow";
+import { BrandLogo } from "@website/components/shared/BrandLogo";
+import { ProductAccessLinks } from "@website/components/shared/ProductAccessLinks";
 import { FlowPreview } from "./FlowPreview";
 
 /** Único H1 da página. Proposta de valor, CTA de demonstração e a prévia. */
-export function FlowHero() {
+export function FlowHero({ comOferta = false }: { comOferta?: boolean }) {
   return (
     <section
       aria-labelledby="flow-titulo"
@@ -28,6 +30,12 @@ export function FlowHero() {
         />
         <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
           <div>
+            <div className="mb-5">
+              <BrandLogo
+                src="/brand/leadforge-flow/logo-branco.svg"
+                nome="LeadForge Flow"
+              />
+            </div>
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-1.5 text-sm font-semibold text-cyan-200">
               {FLOW_HERO.selo}
             </p>
@@ -62,6 +70,10 @@ export function FlowHero() {
                 {FLOW_HERO.ctaSecundario}
                 <ChevronDown aria-hidden="true" className="h-5 w-5" />
               </SectionLink>
+              <ProductAccessLinks
+                entrarHref="/login"
+                criarContaHref={comOferta ? "/cadastro" : null}
+              />
             </div>
             <ul className="mt-8 space-y-2.5">
               {FLOW_HERO.apoio.map((item) => (

@@ -339,7 +339,7 @@ export function SaasConsultaView({
                 >
                   <option value="">Todos</option>
                   <option value="leadforge_flow">LeadForge Flow</option>
-                  <option value="erp_juridico">ERP jurídico</option>
+                  <option value="erp_juridico">Legispro</option>
                 </select>
               </label>
               <Button

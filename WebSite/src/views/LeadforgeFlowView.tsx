@@ -48,7 +48,7 @@ export function LeadforgeFlowView({
       />
       <HeaderHome />
       <main>
-        <FlowHero />
+        <FlowHero comOferta={Boolean(oferta)} />
         <FlowProblemas />
         <FlowRecursos />
         <FlowCanais />

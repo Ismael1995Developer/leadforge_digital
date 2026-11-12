@@ -1,0 +1,16 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { LegisproView } from "@website/views/LegisproView";
+import { LEGISPRO, LEGISPRO_SEO } from "@website/content/legispro";
+
+// URL do app Legispro (env pública). Sem ela, o botão "Entrar" não aparece.
+const appUrl = import.meta.env.PUBLIC_LEGISPRO_APP_URL || null;
+---
+<BaseLayout
+  absoluteTitle={true}
+  title={LEGISPRO_SEO.title}
+  description={LEGISPRO_SEO.description}
+  canonical={LEGISPRO.path}
+>
+  <LegisproView client:load appUrl={appUrl} />
+</BaseLayout>

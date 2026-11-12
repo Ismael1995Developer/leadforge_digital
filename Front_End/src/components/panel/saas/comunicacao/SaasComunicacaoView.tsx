@@ -38,7 +38,7 @@ const STATUS_VARIANT = {
 const PACKAGES = ["free", "plus", "premium"] as const;
 const PRODUCTS = [
   { key: "leadforge_flow", label: "LeadForge Flow" },
-  { key: "erp_juridico", label: "ERP Jurídico" },
+  { key: "erp_juridico", label: "Legispro" },
 ] as const;
 
 interface FormState {

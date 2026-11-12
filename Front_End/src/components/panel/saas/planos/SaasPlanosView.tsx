@@ -29,7 +29,7 @@ import {
 
 const PRODUCTS = [
   { key: "leadforge_flow", label: "LeadForge Flow" },
-  { key: "erp_juridico", label: "ERP Jurídico" },
+  { key: "erp_juridico", label: "Legispro" },
 ] as const;
 type ProductKey = (typeof PRODUCTS)[number]["key"];
 
@@ -74,6 +74,9 @@ export function SaasPlanosView() {
   const [confirmCommercial, setConfirmCommercial] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [confirmInitial, setConfirmInitial] = useState(false);
+  const [creatingInitial, setCreatingInitial] = useState(false);
+  const [initialError, setInitialError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -208,6 +211,29 @@ export function SaasPlanosView() {
         : w,
     );
   };
+
+  async function createInitial() {
+    setCreatingInitial(true);
+    setInitialError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/saas/ofertas/${productKey}/inicial`,
+        {
+          method: "POST",
+        },
+      );
+      if (res.ok) {
+        setConfirmInitial(false);
+        setReload((n) => n + 1);
+        return;
+      }
+      setInitialError("Não foi possível criar a versão inicial agora.");
+    } catch {
+      setInitialError("Não foi possível criar a versão inicial agora.");
+    } finally {
+      setCreatingInitial(false);
+    }
+  }
 
   async function publish() {
     if (!draft) return;
@@ -374,10 +400,44 @@ export function SaasPlanosView() {
       ) : null}
 
       {!loading && status === "no-version" ? (
-        <p role="status" className="text-sm text-navy-100/70">
-          Este produto ainda não tem versão publicada. Quando houver, os planos
-          aparecem aqui para edição.
-        </p>
+        <div role="status" className="space-y-3">
+          <p className="text-sm text-navy-100/70">
+            Este produto ainda não tem versão publicada. Crie a versão inicial
+            (sem preço) para poder editar planos e valores.
+          </p>
+          {confirmInitial ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm text-white">
+                Criar a versão 1 de{" "}
+                {PRODUCTS.find((p) => p.key === productKey)?.label}?
+              </span>
+              <Button
+                type="button"
+                disabled={creatingInitial}
+                onClick={createInitial}
+              >
+                {creatingInitial ? "Criando…" : "Confirmar"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={creatingInitial}
+                onClick={() => setConfirmInitial(false)}
+              >
+                Cancelar
+              </Button>
+            </div>
+          ) : (
+            <Button type="button" onClick={() => setConfirmInitial(true)}>
+              Criar versão inicial
+            </Button>
+          )}
+          {initialError ? (
+            <p role="alert" className="text-sm text-orange-200">
+              {initialError}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {!loading && status === "error" ? (

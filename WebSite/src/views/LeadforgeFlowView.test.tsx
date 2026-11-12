@@ -100,9 +100,10 @@ describe("LeadforgeFlowView", () => {
     expect(within(planos).getByText("Premium")).toBeInTheDocument();
     expect(planos.textContent).not.toMatch(/R\$|\d/);
     expect(planos.textContent).toMatch(/em definição/);
+    // "Entrar" (/login) é permitido; cadastro e contratação, não (sem oferta).
     for (const link of screen.queryAllByRole("link")) {
       expect(link.getAttribute("href") ?? "").not.toMatch(
-        /cadastro|checkout|assinar|contratar|\/login/,
+        /cadastro|checkout|assinar|contratar/,
       );
     }
   });
@@ -148,7 +149,11 @@ describe("LeadforgeFlowView", () => {
 
   it("nenhuma imagem remota ou sem alternativa (sem CLS, sem dado real)", () => {
     render(<LeadforgeFlowView />);
-    expect(document.querySelectorAll("img").length).toBe(0);
+    // Só a logo do produto (/brand/, com fallback em texto) é permitida.
+    const imagens = [...document.querySelectorAll("img")].filter(
+      (img) => !(img.getAttribute("src") ?? "").startsWith("/brand/"),
+    );
+    expect(imagens.length).toBe(0);
     expect(document.querySelectorAll("video, iframe").length).toBe(0);
   });
 });

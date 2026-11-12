@@ -9,7 +9,7 @@
  *
  * Regras (Feature-016):
  *  - **Sem valor comercial.** Preço, cota, limite, teste grátis e link de
- *    contratação dependem da D6 (pendente) e do cadastro público (desligado).
+ *    contratação dependem da oferta comercial publicada (Feature-022, D6) e do cadastro público (desligado até a ativação).
  *    O teste `leadforge-flow.test.ts` barra "R$", "grátis", "teste", "dias" e
  *    "checkout" neste arquivo.
  *  - **Disponibilidade por evidência, nunca por nome de módulo.** `Disponível`

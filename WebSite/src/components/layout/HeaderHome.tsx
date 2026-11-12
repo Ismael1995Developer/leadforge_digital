@@ -28,6 +28,22 @@ const homeSections = [
   { name: "Dúvidas", section: "faq" },
 ];
 
+// Telas de entrada dos produtos. O acesso da equipe da LeadForge (sistema
+// interno) existe, mas não é o principal: fica por último, em texto menor.
+const entradas = [
+  {
+    nome: "LeadForge Flow",
+    detalhe: "Gestão comercial (CRM)",
+    href: "/login?produto=flow",
+  },
+  {
+    nome: "Legispro",
+    detalhe: "Gestão para advocacia",
+    href: "/legispro",
+  },
+] as const;
+const ENTRADA_EQUIPE = { nome: "Acesso da equipe LeadForge", href: "/login" };
+
 /** Cor dos links: clara sobre o hero escuro (cabeçalho transparente). */
 function linkClassFor(transparent: boolean) {
   return transparent
@@ -119,6 +135,88 @@ function InicioMenu({ transparent }: { transparent: boolean }) {
   );
 }
 
+/** "Entrar": escolhe o produto (Flow ou Legispro); equipe interna por último. */
+function EntrarMenu({ transparent }: { transparent: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function fecharFora(e: globalThis.MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function fecharEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", fecharFora);
+    document.addEventListener("keydown", fecharEsc);
+    return () => {
+      document.removeEventListener("mousedown", fecharFora);
+      document.removeEventListener("keydown", fecharEsc);
+    };
+  }, [open]);
+
+  const itemClass =
+    "block rounded-lg px-3 py-2 text-sm text-navy-800 transition-colors hover:bg-navy-50 hover:text-cyan-600 dark:text-zinc-300 dark:hover:bg-white/5 dark:hover:text-cyan-400";
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="menu-entrar"
+        onClick={() => setOpen((v) => !v)}
+        className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+          transparent
+            ? "border-white/30 text-white hover:border-white/60 hover:bg-white/10"
+            : "border-navy-200 text-navy-700 hover:border-navy-400 hover:text-navy-900"
+        }`}
+      >
+        <UserCircle className="h-4 w-4" aria-hidden />
+        Entrar
+        <ChevronDown
+          className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden
+        />
+      </button>
+      {open && (
+        <ul
+          id="menu-entrar"
+          className="absolute right-0 top-full mt-3 w-64 rounded-xl border border-navy-900/10 bg-white p-2 shadow-lg dark:border-white/10 dark:bg-navy-950"
+        >
+          {entradas.map((e) => (
+            <li key={e.nome}>
+              <Link
+                href={e.href}
+                onClick={() => setOpen(false)}
+                className={itemClass}
+              >
+                <span className="block font-semibold">{e.nome}</span>
+                <span className="block text-xs text-navy-600 dark:text-zinc-400">
+                  {e.detalhe}
+                </span>
+              </Link>
+            </li>
+          ))}
+          <li
+            role="separator"
+            className="my-1 border-t border-navy-900/10 dark:border-white/10"
+          />
+          <li>
+            <Link
+              href={ENTRADA_EQUIPE.href}
+              onClick={() => setOpen(false)}
+              className="block rounded-lg px-3 py-1.5 text-xs text-navy-600 transition-colors hover:bg-navy-50 hover:text-navy-900 dark:text-zinc-400 dark:hover:bg-white/5"
+            >
+              {ENTRADA_EQUIPE.nome}
+            </Link>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function HeaderHomeComponent() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileInicioOpen, setMobileInicioOpen] = useState(false);
@@ -184,18 +282,7 @@ function HeaderHomeComponent() {
                 {item.name}
               </Link>
             ))}
-            <Link
-              href="/login"
-              className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                transparent
-                  ? "border-white/30 text-white hover:border-white/60 hover:bg-white/10"
-                  : "border-navy-200 text-navy-700 hover:border-navy-400 hover:text-navy-900"
-              }`}
-              aria-label="Área restrita"
-            >
-              <UserCircle className="h-4 w-4" />
-              Entrar
-            </Link>
+            <EntrarMenu transparent={transparent} />
             <LeadCtaButton
               origin="Header"
               className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.03]"
@@ -277,14 +364,32 @@ function HeaderHomeComponent() {
                   {item.name}
                 </Link>
               ))}
-              <Link
-                href="/login"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center justify-center gap-2 rounded-lg border border-navy-200 px-4 py-2 text-sm font-medium text-navy-700 hover:border-navy-400"
-              >
-                <UserCircle className="h-4 w-4" />
-                Entrar
-              </Link>
+              <div className="rounded-lg border border-navy-200 p-2">
+                <p className="flex items-center gap-2 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-navy-600">
+                  <UserCircle className="h-4 w-4" aria-hidden />
+                  Entrar
+                </p>
+                {entradas.map((e) => (
+                  <Link
+                    key={e.nome}
+                    href={e.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block rounded-md px-2 py-2 text-sm font-semibold text-navy-800 hover:bg-navy-50"
+                  >
+                    {e.nome}
+                    <span className="block text-xs font-normal text-navy-600">
+                      {e.detalhe}
+                    </span>
+                  </Link>
+                ))}
+                <Link
+                  href={ENTRADA_EQUIPE.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block px-2 py-1.5 text-xs text-navy-600 hover:text-navy-900"
+                >
+                  {ENTRADA_EQUIPE.nome}
+                </Link>
+              </div>
               <LeadCtaButton
                 origin="Header (mobile)"
                 onClick={() => setMobileMenuOpen(false)}

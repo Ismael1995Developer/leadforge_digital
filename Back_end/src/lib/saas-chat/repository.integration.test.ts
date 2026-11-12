@@ -114,16 +114,48 @@ describe("chat do cliente SaaS (021.7)", () => {
     expect(depois.clientUnread).toBe(0);
   });
 
-  it("cursor devolve só o que é novo", async () => {
+  it("cursor devolve o que é novo e não o que ficou antes da janela", async () => {
     const a = await org();
     const primeira = await client(a, "primeira");
-    await new Promise((r) => setTimeout(r, 15));
-    await client(a, "segunda");
+    const segunda = await client(a, "segunda");
+    await prisma.saasChatMessage.update({
+      where: { id: primeira.message.id },
+      data: { createdAt: new Date(Date.now() - 5 * 60_000) },
+    });
     const novas = await readClientChat(prisma, {
       organizationId: a,
-      after: primeira.message.createdAt,
+      after: segunda.message.createdAt,
     });
     expect(novas.messages.map((m) => m.text)).toEqual(["segunda"]);
+  });
+
+  it("Bug-025: mensagem que comita depois de outra mais nova não se perde", async () => {
+    // `createdAt` é o início da transação: uma transação lenta comita DEPOIS
+    // de outra mais nova e ganha data ANTERIOR ao cursor do polling.
+    const a = await org();
+    const primeira = await client(a, "primeira");
+    const nova = await client(a, "nova");
+    const t = await prisma.saasChatThread.findUniqueOrThrow({
+      where: { organizationId: a },
+    });
+    const cursor = nova.message.createdAt;
+    await prisma.saasChatMessage.create({
+      data: {
+        threadId: t.id,
+        direction: "STAFF",
+        authorUserId: "master-1",
+        authorName: "Ana",
+        text: "tardia",
+        createdAt: new Date(new Date(cursor).getTime() - 2000),
+      },
+    });
+    const lidas = await readClientChat(prisma, {
+      organizationId: a,
+      after: cursor,
+    });
+    expect(lidas.messages.map((m) => m.text)).toContain("tardia");
+    // A janela repete mensagens já vistas; o cliente deduplica por id.
+    expect(lidas.messages.map((m) => m.id)).toContain(primeira.message.id);
   });
 
   it("limite por hora por pessoa", async () => {

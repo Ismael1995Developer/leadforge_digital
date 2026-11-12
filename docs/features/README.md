@@ -54,7 +54,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 
 | Feature | Nome | Área | Status | Branch / PR |
 | ------- | ---- | ---- | ------ | ----------- |
-| [001](Feature-001-checkout-pagamento-layout.md) | Layout do checkout de pagamento | WebSite + Front_End | Planejada | — |
+| [001](Feature-001-checkout-pagamento-layout.md) | Layout do checkout de pagamento | WebSite + Front_End | Em execução | — |
 | [002](Feature-002-metas-inicio-periodos.md) | Metas: início por espaço e visão trimestral/quadrimestral | Back_end + Front_End + database | Implementada | #494 |
 | [003](Feature-003-fase-11-remover-reservas-next.md) | Fase 11: remover reservas Next dos prefixos Nest | Front_End + Back_end + docs + test | Implementada | #495 |
 | [004](Feature-004-padronizacao-engenharia.md) | Padronização de engenharia (Skill, padrões, gates e CI) | docs + infra | Em execução (PR aberto, aguardando merge) | `feat/feature-004-padronizacao-engenharia` |
@@ -77,6 +77,11 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [021](Feature-021-gestao-saas-relacionamento.md) | Gestão SaaS, onda 3: convites, ajuda, satisfação, risco, votação, indicações e chat | Back_end + Front_End + database | Mergeada | `feat/feature-021-gestao-saas-relacionamento` |
 | [022](Feature-022-lancamento-saas-mercadopago.md) | Lançamento da Gestão SaaS: Mercado Pago recorrente, oferta comercial publicada e fechamento | Back_end + Front_End + WebSite + database | Em execução | `feat/feature-022-lancamento-saas-mercadopago` |
 | [023](Feature-023-saas-flow-legispro.md) | Dois SaaS: LeadForge Flow e Legispro (planos, acesso, páginas, unificação do ERP jurídico) | Back_end + Front_End + WebSite | Em execução | `feat/feature-022-lancamento-saas-mercadopago` |
+| [024](Feature-024-legispro-base-karine-modulos.md) | Legispro: base da Karine, marca própria e módulos por plano | saas/legispro + Back_end + infra | Implementada parcialmente (resto na 025) | `feat/feature-024-legispro-base-karine-modulos` (Legispro) |
+| [025](Feature-025-legispro-fluxos-sij-api-whatsapp.md) | Legispro: fluxos, SIJ, valores do processo, API e WhatsApp por tenant | saas/legispro + infra | Aprovada | — |
+| [026](Feature-026-legispro-acesso-e-cadastro.md) | Legispro: recuperação de acesso por código e cadastro do cliente | saas/legispro + Back_end + Front_End | Em execução (026.1) | — |
+| [027](Feature-027-ia-modelos-saldo-tokens.md) | IA nos SaaS: modelos da plataforma e saldo por tokens | Back_end + Front_End + saas/legispro | Anotada (sem plano) | — |
+| [028](Feature-028-planos-nome-e-basic-pago.md) | Planos: nome editável e Basic com preço | Back_end + Front_End + database | 028.1 feita; 028.2 planejada | — |
 
 ## Antes deste padrão
 

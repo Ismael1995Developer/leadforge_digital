@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
-import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import { toIso, toLocalInput } from "../dates";
 import type {
   AdminAnnouncementDTO,
@@ -106,13 +106,12 @@ function toBody(form: FormState) {
   };
 }
 
-function audience(row: AdminAnnouncementDTO): string {
+function audience(
+  row: AdminAnnouncementDTO,
+  labels: Record<string, string>,
+): string {
   const packs = row.packages.length
-    ? row.packages
-        .map(
-          (p) => SAAS_PACKAGE_LABEL[p as keyof typeof SAAS_PACKAGE_LABEL] ?? p,
-        )
-        .join(", ")
+    ? row.packages.map((p) => labels[p as keyof typeof labels] ?? p).join(", ")
     : "Todos os planos";
   const prods = row.products.length
     ? row.products
@@ -194,6 +193,7 @@ function toggle(list: string[], value: string, on: boolean): string[] {
  * delete). A regra de quem vê o quê é do servidor.
  */
 export function SaasComunicacaoView() {
+  const packageLabels = usePackageLabels();
   const [items, setItems] = useState<AdminAnnouncementDTO[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -390,7 +390,9 @@ export function SaasComunicacaoView() {
                   <p className="whitespace-pre-line text-sm text-navy-100/80">
                     {row.body}
                   </p>
-                  <p className="text-xs text-navy-100/60">{audience(row)}</p>
+                  <p className="text-xs text-navy-100/60">
+                    {audience(row, packageLabels)}
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     {row.status === "ACTIVE" ? (
                       <Button
@@ -607,7 +609,7 @@ export function SaasComunicacaoView() {
                   <Check
                     key={p}
                     id={`an-plano-${p}`}
-                    label={`Plano ${SAAS_PACKAGE_LABEL[p]}`}
+                    label={`Plano ${packageLabels[p]}`}
                     checked={form.packages.includes(p)}
                     onChange={(on) =>
                       set("packages", toggle(form.packages, p, on))

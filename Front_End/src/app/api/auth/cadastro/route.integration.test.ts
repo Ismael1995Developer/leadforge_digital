@@ -22,6 +22,19 @@ requireTestDatabaseUrl();
 
 const ids: string[] = [];
 
+const contact = {
+  fullName: "Maria da Silva",
+  personType: "PF",
+  cpfCnpj: "529.982.247-25",
+  phone: "(51) 99999-0000",
+  zipCode: "90010-000",
+  streetName: "Rua das Flores",
+  streetNumber: "100",
+  neighborhood: "Centro",
+  city: "Porto Alegre",
+  state: "RS",
+};
+
 function post(body: unknown, ip: string) {
   return POST(
     new NextRequest("http://localhost/api/auth/cadastro", {
@@ -64,6 +77,7 @@ describe("POST /api/auth/cadastro", () => {
     const res = await post(
       {
         organizationName: "Oficina",
+        contact,
         email,
         password: "senha-longa",
       },
@@ -80,6 +94,7 @@ describe("POST /api/auth/cadastro", () => {
     const res = await post(
       {
         organizationName: "Oficina",
+        contact,
         email,
         password: "senha-longa",
       },
@@ -95,6 +110,7 @@ describe("POST /api/auth/cadastro", () => {
     const res = await post(
       {
         organizationName: "Oficina",
+        contact,
         email,
         password: "senha-longa",
         organizationId: "org-cliente",
@@ -115,6 +131,7 @@ describe("POST /api/auth/cadastro", () => {
     const ip = "203.0.113.20";
     const body = {
       organizationName: "Oficina Norte",
+      contact,
       email,
       password: "senha-longa",
     };
@@ -141,6 +158,14 @@ describe("POST /api/auth/cadastro", () => {
       where: { userId: user.id },
     });
     expect(draft.productKey).toBe("leadforge_flow");
+    expect(draft).toMatchObject({
+      contactName: "Maria da Silva",
+      personType: "PF",
+      cpfCnpj: "52998224725",
+      phone: "51999990000",
+      zipCode: "90010000",
+      state: "RS",
+    });
     expect(draft.organizationName).toBe("Oficina Norte");
     expect(sendEmail).toHaveBeenCalledTimes(2);
     const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
@@ -171,6 +196,7 @@ describe("POST /api/auth/cadastro", () => {
     const res = await post(
       {
         organizationName: "Invasão",
+        contact,
         email,
         password: "outra-senha-123",
       },
@@ -196,7 +222,12 @@ describe("POST /api/auth/cadastro", () => {
     for (let i = 0; i < 5; i++) {
       const email = `${randomUUID()}@cadastro.test`;
       const res = await post(
-        { organizationName: "Oficina", email, password: "senha-longa" },
+        {
+          organizationName: "Oficina",
+          email,
+          password: "senha-longa",
+          contact,
+        },
         ip,
       );
       expect(res.status).toBe(200);
@@ -209,6 +240,7 @@ describe("POST /api/auth/cadastro", () => {
     const blocked = await post(
       {
         organizationName: "Oficina",
+        contact,
         email: `${randomUUID()}@cadastro.test`,
         password: "senha-longa",
       },

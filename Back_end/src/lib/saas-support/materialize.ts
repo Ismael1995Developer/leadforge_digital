@@ -20,7 +20,7 @@ import { createTicket, logTicketEvent } from "@backend/lib/tickets/repository";
 import { runTicketOpenedSideEffects } from "@backend/lib/tickets/on-opened";
 import { publicTicketSchema } from "@backend/lib/tickets/validation";
 import { loadFlowSegment } from "@backend/lib/saas-quota/account";
-import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
+import { loadPackageLabels } from "@backend/lib/saas-catalog/package-labels";
 
 import {
   MAX_ATTEMPTS,
@@ -57,7 +57,9 @@ async function planLabelOf(tenantId: string | null): Promise<string | null> {
   if (!tenantId) return null;
   try {
     const segment = await loadFlowSegment(tenantId);
-    return segment ? SAAS_PACKAGE_LABEL[segment.packageCode] : null;
+    return segment
+      ? (await loadPackageLabels(prisma))[segment.packageCode]
+      : null;
   } catch {
     return null; // o plano é só contexto; nunca impede o ticket
   }

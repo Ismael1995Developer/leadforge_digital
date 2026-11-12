@@ -132,6 +132,7 @@ const brl = (cents: number | null) =>
 export function describePatch(
   original: OfferDraftView,
   patch: OfferPatch,
+  labels: Record<string, string> = SAAS_PACKAGE_LABEL,
 ): string[] {
   const lines: string[] = [];
   const originalPricing = pricingOf(original);
@@ -139,7 +140,7 @@ export function describePatch(
     const edit = patch.pricing?.[code];
     if (!edit) continue;
     const was = originalPricing[code];
-    const label = SAAS_PACKAGE_LABEL[code];
+    const label = labels[code];
     if (edit.monthlyCents !== was.monthlyCents) {
       lines.push(
         `${label}: valor mensal ${brl(was.monthlyCents)} → ${brl(edit.monthlyCents)}`,
@@ -152,7 +153,7 @@ export function describePatch(
     }
   }
   for (const pkg of PACKAGE_CODES) {
-    const label = SAAS_PACKAGE_LABEL[pkg];
+    const label = labels[pkg];
     for (const key of patch.modules?.[pkg]?.add ?? []) {
       lines.push(`${label}: passa a incluir ${moduleLabel(key)}`);
     }

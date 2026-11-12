@@ -1,16 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
-import {
-  SAAS_PACKAGE_LABEL,
-  metricLabel,
-  moduleLabel,
-} from "@backend/lib/saas-catalog/labels";
+import { metricLabel, moduleLabel } from "@backend/lib/saas-catalog/labels";
 import type {
   OrganizationHistoryPage,
   OrganizationHistoryRow,
@@ -258,6 +255,7 @@ function Acoes({
   detail: SaasAdminOrganizationDetail;
   onChanged: () => void;
 }) {
+  const packageLabels = usePackageLabels();
   const products = detail.products;
   const [productKey, setProductKey] = useState(products[0]?.key ?? "");
   const [packageCode, setPackageCode] = useState<"plus" | "premium">("plus");
@@ -400,8 +398,8 @@ function Acoes({
                   setPackageCode(e.target.value as "plus" | "premium")
                 }
               >
-                <option value="plus">{SAAS_PACKAGE_LABEL.plus}</option>
-                <option value="premium">{SAAS_PACKAGE_LABEL.premium}</option>
+                <option value="plus">{packageLabels.plus}</option>
+                <option value="premium">{packageLabels.premium}</option>
               </select>
             </div>
             <div>
@@ -608,7 +606,7 @@ function Acoes({
               {intent.kind === "package"
                 ? `${
                     intent.standing === "active" ? "Conceder" : "Encerrar"
-                  } o plano ${SAAS_PACKAGE_LABEL[intent.packageCode]}${
+                  } o plano ${packageLabels[intent.packageCode]}${
                     intent.periodEndsAt
                       ? ` até ${when(intent.periodEndsAt)}`
                       : ""

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -11,14 +12,51 @@ import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ProgressBar } from "@/components/panel/shared/ProgressBar";
 
-const STEPS = ["Organização", "Acesso", "E-mail", "Segurança"] as const;
+const STEPS = ["Organização", "Dados", "Acesso", "E-mail"] as const;
+
+const maskCep = (value: string) => {
+  const digits = value.replace(/\D/g, "").slice(0, 8);
+  return digits.length > 5
+    ? `${digits.slice(0, 5)}-${digits.slice(5)}`
+    : digits;
+};
+
+interface ContactForm {
+  fullName: string;
+  personType: "PF" | "PJ";
+  cpfCnpj: string;
+  phone: string;
+  zipCode: string;
+  streetName: string;
+  streetNumber: string;
+  complement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}
+
+const EMPTY_CONTACT: ContactForm = {
+  fullName: "",
+  personType: "PF",
+  cpfCnpj: "",
+  phone: "",
+  zipCode: "",
+  streetName: "",
+  streetNumber: "",
+  complement: "",
+  neighborhood: "",
+  city: "",
+  state: "",
+};
 
 export function CadastroWizard() {
   const [step, setStep] = useState(1);
   const [organizationName, setOrganizationName] = useState("");
+  const [contact, setContact] = useState<ContactForm>(EMPTY_CONTACT);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [siteKey, setSiteKey] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -26,6 +64,8 @@ export function CadastroWizard() {
   const [ref, setRef] = useState("");
   const [turnstileReset, setTurnstileReset] = useState(0);
   const [mounted, setMounted] = useState(false);
+  const [code, setCode] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -38,6 +78,11 @@ export function CadastroWizard() {
       .catch(() => setSiteKey(null));
   }, []);
 
+  const setField = <K extends keyof ContactForm>(
+    key: K,
+    value: ContactForm[K],
+  ) => setContact((current) => ({ ...current, [key]: value }));
+
   const submit = async () => {
     setLoading(true);
     setError(null);
@@ -49,6 +94,10 @@ export function CadastroWizard() {
           organizationName,
           email,
           password,
+          contact: {
+            ...contact,
+            complement: contact.complement || undefined,
+          },
           ...(turnstileToken ? { turnstileToken } : {}),
           ...(ref ? { ref } : {}),
         }),
@@ -59,13 +108,53 @@ export function CadastroWizard() {
         setError(json.error ?? "Não foi possível concluir o cadastro.");
         return;
       }
-      setStep(3);
+      setStep(4);
     } catch {
       setError("Não foi possível concluir o cadastro.");
     } finally {
       setLoading(false);
     }
   };
+
+  const confirmCode = async () => {
+    setLoading(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await fetch("/api/auth/verificar-email/codigo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(json.error ?? "Código inválido ou expirado.");
+        return;
+      }
+      setConfirmed(true);
+    } catch {
+      setError("Não foi possível confirmar o e-mail.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resend = async () => {
+    setError(null);
+    setInfo(null);
+    await fetch("/api/auth/verificar-email/reenviar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    }).catch(() => undefined);
+    setInfo("Se o e-mail puder receber a mensagem, enviamos um novo código.");
+  };
+
+  const errorBlock = error ? (
+    <p id="cadastro-erro" role="alert" className="text-sm text-red-600">
+      {error}
+    </p>
+  ) : null;
 
   return (
     <main className="min-h-screen bg-background px-4 py-8 text-foreground">
@@ -93,6 +182,7 @@ export function CadastroWizard() {
           </CardHeader>
           <CardContent className="space-y-4">
             {!mounted ? <Skeleton className="h-11 w-full" /> : null}
+
             {mounted && step === 1 ? (
               <form
                 className="space-y-4"
@@ -108,7 +198,6 @@ export function CadastroWizard() {
                     name="organizationName"
                     autoComplete="organization"
                     value={organizationName}
-                    aria-invalid={error ? true : undefined}
                     onChange={(event) =>
                       setOrganizationName(event.target.value)
                     }
@@ -128,6 +217,183 @@ export function CadastroWizard() {
             ) : null}
 
             {mounted && step === 2 ? (
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setStep(3);
+                }}
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="nome">Nome completo</Label>
+                  <Input
+                    id="nome"
+                    autoComplete="name"
+                    value={contact.fullName}
+                    onChange={(event) =>
+                      setField("fullName", event.target.value)
+                    }
+                    required
+                    minLength={5}
+                    maxLength={120}
+                  />
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">
+                    Tipo de pessoa
+                  </legend>
+                  <div className="flex gap-4">
+                    {(["PF", "PJ"] as const).map((type) => (
+                      <label
+                        key={type}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <input
+                          type="radio"
+                          name="personType"
+                          value={type}
+                          checked={contact.personType === type}
+                          onChange={() => {
+                            setField("personType", type);
+                            setField("cpfCnpj", "");
+                          }}
+                        />
+                        {type === "PF" ? "Pessoa física" : "Pessoa jurídica"}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="space-y-2">
+                  <Label htmlFor="documento">
+                    {contact.personType === "PF" ? "CPF" : "CNPJ"}
+                  </Label>
+                  <Input
+                    id="documento"
+                    inputMode="numeric"
+                    value={contact.cpfCnpj}
+                    onChange={(event) =>
+                      setField(
+                        "cpfCnpj",
+                        maskCpfCnpj(event.target.value, contact.personType),
+                      )
+                    }
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="telefone">Telefone (com DDD)</Label>
+                  <Input
+                    id="telefone"
+                    type="tel"
+                    autoComplete="tel"
+                    value={contact.phone}
+                    onChange={(event) =>
+                      setField("phone", maskPhone(event.target.value))
+                    }
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="cep">CEP</Label>
+                  <Input
+                    id="cep"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    value={contact.zipCode}
+                    onChange={(event) =>
+                      setField("zipCode", maskCep(event.target.value))
+                    }
+                    required
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="rua">Rua</Label>
+                    <Input
+                      id="rua"
+                      autoComplete="address-line1"
+                      value={contact.streetName}
+                      onChange={(event) =>
+                        setField("streetName", event.target.value)
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="numero">Número</Label>
+                    <Input
+                      id="numero"
+                      value={contact.streetNumber}
+                      onChange={(event) =>
+                        setField("streetNumber", event.target.value)
+                      }
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="complemento">Complemento (opcional)</Label>
+                  <Input
+                    id="complemento"
+                    autoComplete="address-line2"
+                    value={contact.complement}
+                    onChange={(event) =>
+                      setField("complement", event.target.value)
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="bairro">Bairro</Label>
+                  <Input
+                    id="bairro"
+                    value={contact.neighborhood}
+                    onChange={(event) =>
+                      setField("neighborhood", event.target.value)
+                    }
+                    required
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="cidade">Cidade</Label>
+                    <Input
+                      id="cidade"
+                      autoComplete="address-level2"
+                      value={contact.city}
+                      onChange={(event) => setField("city", event.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="uf">UF</Label>
+                    <Input
+                      id="uf"
+                      autoComplete="address-level1"
+                      maxLength={2}
+                      value={contact.state}
+                      onChange={(event) =>
+                        setField("state", event.target.value.toUpperCase())
+                      }
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setStep(1)}
+                  >
+                    Voltar
+                  </Button>
+                  <Button type="submit" variant="primaryContrast">
+                    Continuar
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {mounted && step === 3 ? (
               <form
                 className="space-y-4"
                 onSubmit={(event) => {
@@ -174,22 +440,14 @@ export function CadastroWizard() {
                     resetKey={turnstileReset}
                   />
                 ) : null}
-                {error ? (
-                  <p
-                    id="cadastro-erro"
-                    role="alert"
-                    className="text-sm text-red-600"
-                  >
-                    {error}
-                  </p>
-                ) : null}
+                {errorBlock}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     onClick={() => {
                       setError(null);
-                      setStep(1);
+                      setStep(2);
                     }}
                   >
                     Voltar
@@ -205,27 +463,65 @@ export function CadastroWizard() {
               </form>
             ) : null}
 
-            {mounted && step === 3 ? (
-              <div className="space-y-3">
+            {mounted && step === 4 && !confirmed ? (
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void confirmCode();
+                }}
+              >
                 <h1 className="text-xl font-semibold">Confirme seu e-mail</h1>
                 <p className="text-sm text-muted-foreground">
-                  Se o endereço puder receber a mensagem, enviamos um link. A
-                  organização ainda não existe e a promoção não começou.
+                  Se o endereço puder receber a mensagem, enviamos um código de
+                  6 dígitos. Digite-o abaixo. A organização ainda não existe e a
+                  promoção não começou.
                 </p>
+                <div className="space-y-2">
+                  <Label htmlFor="codigo">Código recebido por e-mail</Label>
+                  <Input
+                    id="codigo"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={code}
+                    onChange={(event) =>
+                      setCode(event.target.value.replace(/\D/g, ""))
+                    }
+                    required
+                  />
+                </div>
+                {errorBlock}
+                {info ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {info}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    variant="primaryContrast"
+                    disabled={loading || code.length !== 6}
+                  >
+                    {loading ? "Confirmando…" : "Confirmar e-mail"}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={resend}>
+                    Reenviar código
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {mounted && step === 4 && confirmed ? (
+              <div className="space-y-3">
+                <h1 className="text-xl font-semibold">E-mail confirmado</h1>
                 <p className="text-sm">
-                  Depois de confirmar, entre e continue em{" "}
+                  Pronto. Agora entre e continue em{" "}
                   <a className="underline" href="/cadastro/painel">
                     /cadastro/painel
                   </a>
                   .
                 </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setStep(2)}
-                >
-                  Voltar
-                </Button>
               </div>
             ) : null}
           </CardContent>

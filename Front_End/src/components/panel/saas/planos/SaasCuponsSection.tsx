@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
@@ -8,7 +9,6 @@ import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
 import { currencyToNumber, formatCurrencyValue } from "@backend/lib/currency";
-import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type {
   AdminCouponDTO,
   CouponSimulation,
@@ -106,13 +106,9 @@ function discountLabel(row: AdminCouponDTO): string {
   return `${value} por ${row.durationCycles} ${row.durationCycles === 1 ? "ciclo" : "ciclos"}`;
 }
 
-function audience(row: AdminCouponDTO): string {
+function audience(row: AdminCouponDTO, labels: Record<string, string>): string {
   const packs = row.packages.length
-    ? row.packages
-        .map(
-          (p) => SAAS_PACKAGE_LABEL[p as keyof typeof SAAS_PACKAGE_LABEL] ?? p,
-        )
-        .join(", ")
+    ? row.packages.map((p) => labels[p as keyof typeof labels] ?? p).join(", ")
     : "Todos os planos pagos";
   const prods = row.products.length
     ? row.products
@@ -158,6 +154,7 @@ function Check({
  * ser ligado, e a tela diz isso.
  */
 export function SaasCuponsSection() {
+  const packageLabels = usePackageLabels();
   const [items, setItems] = useState<AdminCouponDTO[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -392,7 +389,7 @@ export function SaasCuponsSection() {
                     </Badge>
                   </div>
                   <p className="text-sm text-navy-100/80">
-                    {discountLabel(row)} · {audience(row)}
+                    {discountLabel(row)} · {audience(row, packageLabels)}
                   </p>
                   <p className="text-xs text-navy-100/60">
                     Usos: {row.usageCount}
@@ -501,7 +498,7 @@ export function SaasCuponsSection() {
               >
                 {PAID.map((p) => (
                   <option key={p} value={p}>
-                    {SAAS_PACKAGE_LABEL[p]}
+                    {packageLabels[p]}
                   </option>
                 ))}
               </select>
@@ -701,7 +698,7 @@ export function SaasCuponsSection() {
                   <Check
                     key={p}
                     id={`cp-plano-${p}`}
-                    label={`Plano ${SAAS_PACKAGE_LABEL[p]}`}
+                    label={`Plano ${packageLabels[p]}`}
                     checked={form.packages.includes(p)}
                     onChange={(on) =>
                       set("packages", toggle(form.packages, p, on))

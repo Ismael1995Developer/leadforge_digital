@@ -43,6 +43,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // CRM "SaaS Gestão" (Feature-018.2): converge a etapa dos negócios com o
   // estado das organizações SaaS. Só grava no CRM da agência; sem efeito externo.
   { key: "saas-crm-sincronizar", schedule: { every: 60 } },
+  // Chamados do cliente SaaS (Feature-019.8): vira o pedido em Ticket na fila
+  // da LeadForge. Só grava ticket e avisa a equipe; nada sai para o cliente.
+  { key: "saas-suporte-materializar", schedule: { every: 5 } },
   // Diárias.
   { key: "retencao", schedule: { daily: "02:00" } },
   { key: "financeiro-recorrentes", schedule: { daily: "03:00" } },

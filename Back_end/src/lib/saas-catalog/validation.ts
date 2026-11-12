@@ -102,11 +102,20 @@ const PLAIN_KEY = z
   .max(80)
   .regex(/^[A-Za-z0-9_.-]+$/);
 
+/** Liga/desliga o cadastro Free (019.4): só a ação e o motivo escrito. */
+export const signupAccessBodySchema = z
+  .object({
+    action: z.enum(["enable", "disable"]),
+    reason: z.string().trim().min(10).max(300),
+  })
+  .strict();
+
 /** Chave de produto na URL. Fora da lista conhecida vira 404 no controller. */
 export const offerProductKeySchema = z.enum(PRODUCT_KEYS);
 
 /**
- * Patch estrito: só preço de Plus/Premium e cotas já existentes. `stage`,
+ * Patch estrito: preço de Plus/Premium, itens (módulos que já existem no
+ * catálogo da versão) e cotas já existentes. `stage`,
  * módulo novo, pacote novo ou qualquer outro campo são recusados.
  */
 export const offerPatchBodySchema = z
@@ -135,6 +144,17 @@ export const offerPatchBodySchema = z
       })
       .strict()
       .optional(),
+    modules: z
+      .partialRecord(
+        PACKAGE_KEY,
+        z
+          .object({
+            add: z.array(PLAIN_KEY).max(20).optional(),
+            remove: z.array(PLAIN_KEY).max(20).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     // Zod 4: `record` com chave enum é exaustivo; o patch é parcial.
     limits: z
       .partialRecord(
@@ -147,8 +167,12 @@ export const offerPatchBodySchema = z
       .optional(),
   })
   .strict()
-  .refine((v) => v.pricing !== undefined || v.limits !== undefined, {
-    message: "informe preço ou limites",
-  });
+  .refine(
+    (v) =>
+      v.pricing !== undefined ||
+      v.limits !== undefined ||
+      v.modules !== undefined,
+    { message: "informe preço, itens ou limites" },
+  );
 
 export type OfferPatchBody = z.infer<typeof offerPatchBodySchema>;

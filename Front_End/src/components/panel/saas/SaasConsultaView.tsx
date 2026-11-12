@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@frontend/components/ui/Badge";
@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@frontend/components/ui/Tooltip";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { OrganizacaoGestao } from "./organizacoes/OrganizacaoGestao";
 import type {
   SaasAdminCatalog,
   SaasAdminOrganizationDetail,
@@ -53,11 +54,24 @@ function VersionBadge({ published }: { published: boolean }) {
   );
 }
 
+/** Aba Organizações da Gestão SaaS (Feature-019). */
+export const SAAS_ORGANIZATIONS_PATH = "/dashboard/saas/organizacoes";
+
 export function SaasConsultaView({
   organizationId,
+  basePath = SAAS_ORGANIZATIONS_PATH,
+  standalone = false,
+  manage = false,
 }: {
   organizationId?: string;
+  /** Prefixo dos links da lista e do "Voltar". Padrão: aba da Gestão SaaS. */
+  basePath?: string;
+  /** Fora da Gestão SaaS (card em Configurações) o título da tela é o h1. */
+  standalone?: boolean;
+  /** Gestão SaaS: o detalhe ganha equipe, histórico e concessões. */
+  manage?: boolean;
 }) {
+  const Title = standalone ? "h1" : "h2";
   const [catalog, setCatalog] = useState<SaasAdminCatalog | null>(null);
   const [list, setList] = useState<SaasAdminOrganizationList | null>(null);
   const [detail, setDetail] = useState<SaasAdminOrganizationDetail | null>(
@@ -68,6 +82,8 @@ export function SaasConsultaView({
   const [forbidden, setForbidden] = useState(false);
   const [missing, setMissing] = useState(false);
   const [reload, setReload] = useState(0);
+  // Recarga depois de uma ação: mantém a tela montada (sem piscar o esqueleto).
+  const softReload = useRef(false);
   const [qInput, setQInput] = useState("");
   const [q, setQ] = useState("");
   const [product, setProduct] = useState("");
@@ -75,7 +91,8 @@ export function SaasConsultaView({
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
+    if (!softReload.current) setLoading(true);
+    softReload.current = false;
     setError(false);
     setForbidden(false);
     setMissing(false);
@@ -140,7 +157,7 @@ export function SaasConsultaView({
         header: "Organização",
         cell: ({ row }) => (
           <Link
-            href={`/dashboard/configuracoes/saas/${row.original.id}`}
+            href={`${basePath}/${row.original.id}`}
             className="font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
           >
             {row.original.name}
@@ -183,7 +200,7 @@ export function SaasConsultaView({
         },
       },
     ],
-    [],
+    [basePath],
   );
 
   const totalPages = list
@@ -195,11 +212,11 @@ export function SaasConsultaView({
       <PanelPage className="mx-auto max-w-6xl space-y-4 overflow-x-hidden text-white">
         <header className="space-y-1">
           <p className="text-xs font-medium uppercase tracking-wide text-cyan-300">
-            Somente leitura
+            {manage && organizationId ? "Organização" : "Somente leitura"}
           </p>
-          <h1 className="text-xl font-semibold">
+          <Title className="text-lg font-semibold">
             {detail ? detail.name : "Catálogo SaaS"}
-          </h1>
+          </Title>
           <p className="max-w-2xl text-sm text-navy-100/70">
             Produtos, organizações e direitos calculados no servidor. Versão sem
             limite aprovado permanece rascunho. Esta tela não publica nem cobra.
@@ -208,7 +225,7 @@ export function SaasConsultaView({
 
         {organizationId ? (
           <Link
-            href="/dashboard/configuracoes/saas"
+            href={basePath}
             className="inline-flex text-sm font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
           >
             Voltar à lista
@@ -359,7 +376,7 @@ export function SaasConsultaView({
                       <Card className="border-white/10 bg-white/5 text-white">
                         <CardContent className="space-y-2 p-4">
                           <Link
-                            href={`/dashboard/configuracoes/saas/${item.id}`}
+                            href={`${basePath}/${item.id}`}
                             className="font-medium text-cyan-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                           >
                             {item.name}
@@ -506,6 +523,22 @@ export function SaasConsultaView({
               </Card>
             ))
           : null}
+
+        {manage &&
+        organizationId &&
+        !loading &&
+        !forbidden &&
+        !error &&
+        detail ? (
+          <OrganizacaoGestao
+            organizationId={organizationId}
+            detail={detail}
+            onChanged={() => {
+              softReload.current = true;
+              setReload((n) => n + 1);
+            }}
+          />
+        ) : null}
       </PanelPage>
     </TooltipProvider>
   );

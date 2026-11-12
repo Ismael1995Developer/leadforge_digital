@@ -11,6 +11,7 @@ import { WhatsAppProvider } from "@frontend/components/panel/whatsapp/WhatsAppPr
 import { getSchedule } from "@backend/lib/usuarios/repository";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { panelAccessFor } from "@backend/lib/tenant/panel-access";
+import { isMasterAdmin } from "@backend/lib/auth-guard";
 
 export default async function PanelLayout({
   children,
@@ -53,6 +54,9 @@ export default async function PanelLayout({
     getAllowedSpaceIds(),
   ]);
   const schedule = await getSchedule(user.id, space.id);
+  // Só decide se o item "Gestão SaaS" aparece; cada página dela exige
+  // `requireMasterAdmin()` de novo (esconder link não é controle de acesso).
+  const isMaster = isAdmin ? await isMasterAdmin(user.id) : false;
 
   const spaceOptions = SPACE_OPTIONS.filter((o) => allowedIds.includes(o.id));
 
@@ -71,6 +75,7 @@ export default async function PanelLayout({
           space={space}
           spaceOptions={spaceOptions}
           isAdmin={isAdmin}
+          isMasterAdmin={isMaster}
           userName={user.name ?? "Usuário"}
           userEmail={user.email ?? ""}
         >

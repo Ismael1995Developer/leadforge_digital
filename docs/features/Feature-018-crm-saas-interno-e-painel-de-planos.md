@@ -144,7 +144,7 @@ sincronizador faz uma consulta por organização, sem N+1.
 | 018.2 | `syncOrganizationDeal` ligado à provisão e a mudanças de pacote; comando de backfill | `lib/saas-crm/*`, `saas-signup/provision.ts` | Médio | Provisão repetida e simultânea gera 1 negócio; falha não derruba provisão; sem automação da agência |
 | 018.3 | Endpoints admin: pacote, complemento | `saas-catalog.controller.ts`, `lib/saas-catalog` | Alto (dinheiro) | Idempotente; trilha; 403 para não-agência |
 | 018.4 | Endpoints admin: nova versão de oferta e módulos | idem | Alto | Versão antiga congelada; vale no próximo período; `assertPublishableOffer` |
-| 018.5 | Tela do painel: ações (pacote, complemento, oferta, módulos) | `configuracoes/saas/**` | Médio | Visto no navegador; estados e confirmação |
+| 018.5 | **Absorvida pela Feature-019.3** (aba Planos da Gestão SaaS, 2026-11-11). Tela do painel: ações (pacote, complemento, oferta, módulos) | `configuracoes/saas/**` | Médio | Visto no navegador; estados e confirmação |
 
 ## 10. Validação
 

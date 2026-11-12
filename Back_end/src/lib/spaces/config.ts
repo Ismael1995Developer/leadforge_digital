@@ -124,6 +124,10 @@ export interface SpaceConfig {
    *  pública /abrir-chamado/[espaço]). A config do formulário fica em
    *  Back_end/src/lib/tickets/form-config.ts. */
   showTickets?: boolean;
+  /** Exibe "Gestão SaaS" (administração do SaaS: planos, organizações,
+   *  anúncios, suporte). Só o espaço da agência; o item continua exigindo
+   *  Administrador Master (Feature-019). */
+  showSaasAdmin?: boolean;
   /** Caminho comercial/divulgável do formulário, no domínio do LeadForge
    *  (ex.: "/ChamadosMyfamilybrasil"). O middleware reescreve esse path pra
    *  /abrir-chamado/[espaço] — REWRITE, nunca redirect: a URL divulgada
@@ -270,6 +274,7 @@ export const SPACES: Record<SpaceId, SpaceConfig> = {
     showProspecting: true,
     showJourney: true,
     showTickets: true,
+    showSaasAdmin: true,
     showProjectWorkspace: true,
     showFiles: true,
     showMeetings: true,

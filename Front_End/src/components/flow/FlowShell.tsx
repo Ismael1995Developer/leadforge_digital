@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { FlowAnnouncements } from "./FlowAnnouncements";
 
 export interface FlowNavItem {
   href: string;
@@ -69,6 +70,7 @@ export function FlowShell({
           </ul>
         </nav>
       </header>
+      <FlowAnnouncements />
       <main className="mx-auto w-full max-w-6xl px-4 py-6">{children}</main>
     </div>
   );

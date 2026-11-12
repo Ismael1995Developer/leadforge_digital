@@ -252,8 +252,14 @@ function buildCode(prefix: string, n: number): string {
 export async function createTicket(
   input: PublicTicketInput,
   opts: {
-    source?: "public" | "panel";
+    source?: "public" | "panel" | "flow";
     createdById?: string;
+    /**
+     * Pedido do cliente SaaS (Feature-019.8): a organização não é um Client da
+     * agência, então não se exige e-mail cadastrado. Só a rotina da agência
+     * que materializa o pedido usa isto; o portal público nunca.
+     */
+    skipRegisteredClient?: boolean;
     /** Evidências enviadas junto da abertura. Já validadas pela rota
      *  (`rejectAttachmentSet`) — aqui só se grava. */
     attachments?: File[];
@@ -268,7 +274,7 @@ export async function createTicket(
   // uma correspondência é ambígua e falha fechado; escolher "a primeira"
   // poderia vincular o chamado à empresa errada.
   let linkedClientId: string | null = null;
-  if (cfg?.requireRegisteredClient) {
+  if (cfg?.requireRegisteredClient && !opts.skipRegisteredClient) {
     const email = input.requesterEmail.trim();
     const matches = await prisma.client.findMany({
       where: {

@@ -9,5 +9,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function SaasCatalogPage() {
   await requireMasterAdmin();
-  return <SaasConsultaView />;
+  return (
+    <SaasConsultaView basePath="/dashboard/configuracoes/saas" standalone />
+  );
 }

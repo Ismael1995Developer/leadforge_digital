@@ -33,6 +33,7 @@ import {
   renewContract,
 } from "@backend/lib/contratos/repository";
 import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
+import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
 import { reconcilePendingPayments } from "@backend/lib/pagamentos/reconciliacao";
 import { generatePartnerPayouts } from "@backend/lib/vinculos/repository";
@@ -301,6 +302,20 @@ export class CronController {
   async saasCrmSincronizar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await syncAllOrganizationDeals();
+    return { ok: true, ...result };
+  }
+
+  // ── saas-suporte-materializar (Feature-019.8) ───────────────────────────
+
+  /**
+   * Cria o Ticket na fila da agência para cada pedido do cliente SaaS que
+   * ainda não virou ticket. Idempotente e seguro de repetir.
+   */
+  @Post("saas-suporte-materializar")
+  @HttpCode(200)
+  async saasSuporteMaterializar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await materializeSupportRequests();
     return { ok: true, ...result };
   }
 

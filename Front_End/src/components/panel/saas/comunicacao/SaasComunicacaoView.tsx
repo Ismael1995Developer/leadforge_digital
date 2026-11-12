@@ -1,0 +1,708 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Badge } from "@frontend/components/ui/Badge";
+import { Button } from "@frontend/components/ui/Button";
+import { Card, CardContent } from "@frontend/components/ui/Card";
+import { Skeleton } from "@frontend/components/ui/Skeleton";
+import { Modal } from "@frontend/components/panel/Modal";
+import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
+import type {
+  AdminAnnouncementDTO,
+  AnnouncementFormat,
+  AnnouncementStatus,
+} from "@backend/lib/saas-announcements/types";
+
+const URL_BASE = "/api/painel/saas/anuncios";
+
+const fieldCls =
+  "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
+
+const FORMAT_LABEL: Record<AnnouncementFormat, string> = {
+  STRIP: "Faixa (abaixo do topo)",
+  CORNER: "Cartão de canto",
+  MODAL: "Popup (só na Início)",
+};
+const STATUS_LABEL: Record<AnnouncementStatus, string> = {
+  DRAFT: "Rascunho",
+  ACTIVE: "No ar",
+  PAUSED: "Pausado",
+};
+const STATUS_VARIANT = {
+  DRAFT: "default",
+  ACTIVE: "success",
+  PAUSED: "warning",
+} as const;
+const PACKAGES = ["free", "plus", "premium"] as const;
+const PRODUCTS = [
+  { key: "leadforge_flow", label: "LeadForge Flow" },
+  { key: "erp_juridico", label: "ERP Jurídico" },
+] as const;
+
+interface FormState {
+  format: AnnouncementFormat;
+  title: string;
+  body: string;
+  linkLabel: string;
+  linkUrl: string;
+  packages: string[];
+  products: string[];
+  startsAt: string;
+  endsAt: string;
+  priority: string;
+  status: AnnouncementStatus;
+}
+
+const EMPTY: FormState = {
+  format: "STRIP",
+  title: "",
+  body: "",
+  linkLabel: "",
+  linkUrl: "",
+  packages: [],
+  products: [],
+  startsAt: "",
+  endsAt: "",
+  priority: "0",
+  status: "DRAFT",
+};
+
+/** ISO → valor de `datetime-local` (hora local, sem segundos). */
+function toLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
+
+function fromRow(row: AdminAnnouncementDTO): FormState {
+  return {
+    format: row.format,
+    title: row.title,
+    body: row.body,
+    linkLabel: row.linkLabel ?? "",
+    linkUrl: row.linkUrl ?? "",
+    packages: row.packages,
+    products: row.products,
+    startsAt: toLocalInput(row.startsAt),
+    endsAt: toLocalInput(row.endsAt),
+    priority: String(row.priority),
+    status: row.status,
+  };
+}
+
+function toBody(form: FormState) {
+  return {
+    format: form.format,
+    status: form.status,
+    title: form.title.trim(),
+    body: form.body.trim(),
+    linkLabel: form.linkUrl.trim() ? form.linkLabel.trim() || null : null,
+    linkUrl: form.linkUrl.trim() || null,
+    packages: form.packages,
+    products: form.products,
+    startsAt: toIso(form.startsAt),
+    endsAt: toIso(form.endsAt),
+    priority: Number(form.priority) || 0,
+  };
+}
+
+function audience(row: AdminAnnouncementDTO): string {
+  const packs = row.packages.length
+    ? row.packages
+        .map(
+          (p) => SAAS_PACKAGE_LABEL[p as keyof typeof SAAS_PACKAGE_LABEL] ?? p,
+        )
+        .join(", ")
+    : "Todos os planos";
+  const prods = row.products.length
+    ? row.products
+        .map((p) => PRODUCTS.find((x) => x.key === p)?.label ?? p)
+        .join(", ")
+    : "todos os produtos";
+  return `${packs} · ${prods}`;
+}
+
+/** Como o cliente vê, em caixa clara (o /flow usa o tema claro). */
+function Preview({ form }: { form: FormState }) {
+  const title = form.title.trim() || "Título do anúncio";
+  const body = form.body.trim() || "Texto do anúncio.";
+  const link =
+    form.linkUrl.trim() && form.linkLabel.trim() ? form.linkLabel.trim() : null;
+  return (
+    <div
+      aria-label="Pré-visualização"
+      className="rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900"
+    >
+      <p className="mb-2 text-xs text-slate-500">
+        Pré-visualização: {FORMAT_LABEL[form.format]}
+      </p>
+      {form.format === "STRIP" ? (
+        <p className="rounded bg-slate-100 px-3 py-2">
+          <strong>{title}</strong>{" "}
+          <span className="whitespace-pre-line">{body}</span>{" "}
+          {link ? <span className="font-medium underline">{link}</span> : null}
+        </p>
+      ) : (
+        <div
+          className={
+            form.format === "CORNER"
+              ? "ml-auto max-w-xs rounded-lg border border-slate-300 p-3 shadow"
+              : "mx-auto max-w-sm rounded-2xl border border-slate-300 p-5 shadow-lg"
+          }
+        >
+          <strong className="block">{title}</strong>
+          <span className="block whitespace-pre-line">{body}</span>
+          {link ? <span className="font-medium underline">{link}</span> : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Check({
+  id,
+  label,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <label htmlFor={id} className="flex items-center gap-2 text-sm">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4 accent-orange-400"
+      />
+      {label}
+    </label>
+  );
+}
+
+function toggle(list: string[], value: string, on: boolean): string[] {
+  return on ? [...new Set([...list, value])] : list.filter((v) => v !== value);
+}
+
+/**
+ * Aba Comunicação da Gestão SaaS (Feature-019.7): anúncios no `/flow`
+ * segmentados por plano. Cria, edita, coloca no ar, pausa e apaga (soft
+ * delete). A regra de quem vê o quê é do servidor.
+ */
+export function SaasComunicacaoView() {
+  const [items, setItems] = useState<AdminAnnouncementDTO[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [editing, setEditing] = useState<{
+    id: string | null;
+    form: FormState;
+  } | null>(null);
+  const [removing, setRemoving] = useState<AdminAnnouncementDTO | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(false);
+    (async () => {
+      try {
+        const res = await fetch(URL_BASE, { signal: controller.signal });
+        if (!res.ok) throw new Error("api");
+        const body = (await res.json()) as { items: AdminAnnouncementDTO[] };
+        setItems(body.items);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [reload]);
+
+  const closeForm = useCallback(() => {
+    setEditing(null);
+    setFormError(null);
+  }, []);
+
+  async function save() {
+    if (!editing) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      const res = await fetch(
+        editing.id ? `${URL_BASE}/${editing.id}` : URL_BASE,
+        {
+          method: editing.id ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(toBody(editing.form)),
+        },
+      );
+      if (res.ok) {
+        setDone(editing.id ? "Anúncio atualizado." : "Anúncio criado.");
+        closeForm();
+        setReload((n) => n + 1);
+        return;
+      }
+      setFormError(
+        res.status === 400
+          ? "Confira os campos: título, texto, link (https) e as datas."
+          : "Não foi possível salvar agora. Tente de novo.",
+      );
+    } catch {
+      setFormError("Não foi possível salvar agora. Tente de novo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setStatus(
+    row: AdminAnnouncementDTO,
+    status: AnnouncementStatus,
+  ) {
+    setMessage(null);
+    setDone(null);
+    try {
+      const res = await fetch(`${URL_BASE}/${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error("api");
+      setDone(status === "ACTIVE" ? "Anúncio no ar." : "Anúncio pausado.");
+      setReload((n) => n + 1);
+    } catch {
+      setMessage("Não foi possível alterar o anúncio agora.");
+    }
+  }
+
+  async function remove() {
+    if (!removing) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`${URL_BASE}/${removing.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("api");
+      setDone("Anúncio excluído.");
+      setRemoving(null);
+      setReload((n) => n + 1);
+    } catch {
+      setMessage("Não foi possível excluir agora.");
+      setRemoving(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const form = editing?.form;
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setEditing((e) => (e ? { ...e, form: { ...e.form, [key]: value } } : e));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-navy-100/70">
+          Anúncios mostrados aos clientes dentro do sistema, por plano. O
+          cliente sempre pode dispensar, e vê no máximo um por formato.
+        </p>
+        <Button
+          type="button"
+          onClick={() => {
+            setDone(null);
+            setEditing({ id: null, form: EMPTY });
+          }}
+        >
+          Novo anúncio
+        </Button>
+      </div>
+
+      {done ? (
+        <p role="status" className="text-sm text-emerald-300">
+          {done}
+        </p>
+      ) : null}
+      {message ? (
+        <p role="alert" className="text-sm text-orange-200">
+          {message}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <div aria-busy="true" aria-live="polite" className="space-y-3">
+          <Skeleton className="h-20 w-full bg-white/10" />
+          <span className="sr-only">Carregando anúncios</span>
+        </div>
+      ) : null}
+
+      {!loading && error ? (
+        <div role="alert" className="space-y-3">
+          <p className="text-sm text-orange-200">
+            Não foi possível carregar os anúncios.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="text-orange-300"
+            onClick={() => setReload((n) => n + 1)}
+          >
+            Tentar de novo
+          </Button>
+        </div>
+      ) : null}
+
+      {!loading && !error && items && items.length === 0 ? (
+        <p role="status" className="text-sm text-navy-100/70">
+          Nenhum anúncio ainda. Crie o primeiro para falar com os clientes
+          dentro do sistema.
+        </p>
+      ) : null}
+
+      {!loading && !error && items && items.length > 0 ? (
+        <ul className="space-y-3">
+          {items.map((row) => (
+            <li key={row.id}>
+              <Card className="border-white/10 bg-white/5">
+                <CardContent className="space-y-2 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="min-w-0 break-words text-base font-semibold">
+                      {row.title}
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="info" size="sm">
+                        {FORMAT_LABEL[row.format]}
+                      </Badge>
+                      <Badge variant={STATUS_VARIANT[row.status]} size="sm">
+                        {STATUS_LABEL[row.status]}
+                      </Badge>
+                    </div>
+                  </div>
+                  <p className="whitespace-pre-line text-sm text-navy-100/80">
+                    {row.body}
+                  </p>
+                  <p className="text-xs text-navy-100/60">{audience(row)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {row.status === "ACTIVE" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setStatus(row, "PAUSED")}
+                      >
+                        Pausar
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setStatus(row, "ACTIVE")}
+                      >
+                        Colocar no ar
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setDone(null);
+                        setEditing({ id: row.id, form: fromRow(row) });
+                      }}
+                    >
+                      Editar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-red-300"
+                      onClick={() => setRemoving(row)}
+                    >
+                      Excluir
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {editing && form ? (
+        <Modal
+          title={editing.id ? "Editar anúncio" : "Novo anúncio"}
+          onClose={() => (saving ? undefined : closeForm())}
+          contentClassName="max-w-3xl"
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={closeForm}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={saving || !form.title.trim() || !form.body.trim()}
+                onClick={save}
+              >
+                {saving ? "Salvando…" : "Salvar"}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="an-formato"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Formato
+                </label>
+                <select
+                  id="an-formato"
+                  className={fieldCls}
+                  value={form.format}
+                  onChange={(e) =>
+                    set("format", e.target.value as AnnouncementFormat)
+                  }
+                >
+                  {(Object.keys(FORMAT_LABEL) as AnnouncementFormat[]).map(
+                    (f) => (
+                      <option key={f} value={f}>
+                        {FORMAT_LABEL[f]}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="an-status"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Situação
+                </label>
+                <select
+                  id="an-status"
+                  className={fieldCls}
+                  value={form.status}
+                  onChange={(e) =>
+                    set("status", e.target.value as AnnouncementStatus)
+                  }
+                >
+                  {(Object.keys(STATUS_LABEL) as AnnouncementStatus[]).map(
+                    (s) => (
+                      <option key={s} value={s}>
+                        {STATUS_LABEL[s]}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="an-titulo"
+                className="mb-1 block text-xs text-navy-100/60"
+              >
+                Título (até 80)
+              </label>
+              <input
+                id="an-titulo"
+                className={fieldCls}
+                maxLength={80}
+                value={form.title}
+                onChange={(e) => set("title", e.target.value)}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="an-texto"
+                className="mb-1 block text-xs text-navy-100/60"
+              >
+                Texto (até 280, sem formatação)
+              </label>
+              <textarea
+                id="an-texto"
+                className={fieldCls}
+                rows={3}
+                maxLength={280}
+                value={form.body}
+                onChange={(e) => set("body", e.target.value)}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="an-link-texto"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Texto do link (opcional)
+                </label>
+                <input
+                  id="an-link-texto"
+                  className={fieldCls}
+                  maxLength={30}
+                  value={form.linkLabel}
+                  onChange={(e) => set("linkLabel", e.target.value)}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="an-link-url"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Endereço do link (https)
+                </label>
+                <input
+                  id="an-link-url"
+                  type="url"
+                  className={fieldCls}
+                  placeholder="https://"
+                  value={form.linkUrl}
+                  onChange={(e) => set("linkUrl", e.target.value)}
+                />
+              </div>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-xs text-navy-100/60">
+                Quem vê (sem nenhum marcado, todos veem)
+              </legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {PACKAGES.map((p) => (
+                  <Check
+                    key={p}
+                    id={`an-plano-${p}`}
+                    label={`Plano ${SAAS_PACKAGE_LABEL[p]}`}
+                    checked={form.packages.includes(p)}
+                    onChange={(on) =>
+                      set("packages", toggle(form.packages, p, on))
+                    }
+                  />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {PRODUCTS.map((p) => (
+                  <Check
+                    key={p.key}
+                    id={`an-produto-${p.key}`}
+                    label={p.label}
+                    checked={form.products.includes(p.key)}
+                    onChange={(on) =>
+                      set("products", toggle(form.products, p.key, on))
+                    }
+                  />
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="an-inicio"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Começa em (opcional)
+                </label>
+                <input
+                  id="an-inicio"
+                  type="datetime-local"
+                  className={fieldCls}
+                  value={form.startsAt}
+                  onChange={(e) => set("startsAt", e.target.value)}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="an-fim"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Termina em (opcional)
+                </label>
+                <input
+                  id="an-fim"
+                  type="datetime-local"
+                  className={fieldCls}
+                  value={form.endsAt}
+                  onChange={(e) => set("endsAt", e.target.value)}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="an-prioridade"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Prioridade
+                </label>
+                <input
+                  id="an-prioridade"
+                  type="number"
+                  min={-100}
+                  max={100}
+                  className={fieldCls}
+                  value={form.priority}
+                  onChange={(e) => set("priority", e.target.value)}
+                />
+              </div>
+            </div>
+
+            <Preview form={form} />
+
+            {formError ? (
+              <p role="alert" className="text-orange-200">
+                {formError}
+              </p>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
+
+      {removing ? (
+        <Modal
+          title="Excluir anúncio?"
+          onClose={() => (saving ? undefined : setRemoving(null))}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setRemoving(null)}
+                autoFocus
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={saving}
+                onClick={remove}
+              >
+                {saving ? "Excluindo…" : "Excluir"}
+              </Button>
+            </div>
+          }
+        >
+          <p className="text-sm">
+            O anúncio <strong>{removing.title}</strong> sai do ar e some da
+            lista. O histórico fica guardado.
+          </p>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}

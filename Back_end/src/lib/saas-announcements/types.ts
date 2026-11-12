@@ -1,0 +1,36 @@
+/**
+ * Anúncios do SaaS (Feature-019.6): faixa, cartão de canto e popup no `/flow`,
+ * segmentados por pacote e produto. Tipos puros, sem banco.
+ */
+
+export const ANNOUNCEMENT_KINDS = ["PROMO", "NEWS"] as const;
+export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number];
+
+export const ANNOUNCEMENT_FORMATS = ["STRIP", "CORNER", "MODAL"] as const;
+export type AnnouncementFormat = (typeof ANNOUNCEMENT_FORMATS)[number];
+
+export const ANNOUNCEMENT_STATUSES = ["DRAFT", "ACTIVE", "PAUSED"] as const;
+export type AnnouncementStatus = (typeof ANNOUNCEMENT_STATUSES)[number];
+
+/** O que o cliente recebe: nada de segmentação, autor nem datas internas. */
+export interface FlowAnnouncementDTO {
+  id: string;
+  kind: AnnouncementKind;
+  format: AnnouncementFormat;
+  title: string;
+  body: string;
+  linkLabel: string | null;
+  linkUrl: string | null;
+}
+
+/** O que a equipe da agência vê e edita. */
+export interface AdminAnnouncementDTO extends FlowAnnouncementDTO {
+  status: AnnouncementStatus;
+  packages: string[];
+  products: string[];
+  startsAt: string | null;
+  endsAt: string | null;
+  priority: number;
+  createdAt: string;
+  updatedAt: string;
+}

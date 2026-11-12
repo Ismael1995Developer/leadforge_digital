@@ -15,8 +15,13 @@ import { countOpenDeals } from "@backend/lib/crm/deals/core";
 import { measureStorageMb } from "@backend/lib/arquivos/core";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
-import type { ResolvedModule } from "@backend/lib/saas-catalog/types";
+import type {
+  ResolvedModule,
+  SaasPackageCode,
+  SaasProductKey,
+} from "@backend/lib/saas-catalog/types";
 import { isTenantOwner } from "@backend/lib/tenant/ownership";
+import { FLOW_METRICS, FLOW_MODULES } from "@backend/lib/saas-catalog/labels";
 
 import { countTenantSeats } from "./seats";
 import { FLOW_PRODUCT_KEY } from "./with-quota";
@@ -44,25 +49,12 @@ export interface FlowModuleDTO {
 
 export interface FlowAccountDTO {
   organizationName: string;
+  /** Plano atual: `free` (exibido como Basic), `plus` ou `premium`. */
+  packageCode: SaasPackageCode;
   isOwner: boolean;
   promotion: { applies: boolean; endsAt: string | null };
   modules: FlowModuleDTO[];
 }
-
-/** Módulos do Flow na ordem da tela. `planned` = fora do escopo do ciclo (D40). */
-const MODULES: { key: string; label: string; planned?: boolean }[] = [
-  { key: "flow.crm", label: "CRM, equipe e arquivos" },
-  { key: "flow.projetos", label: "Tarefas" },
-  { key: "flow.analytics", label: "Relatórios", planned: true },
-  { key: "flow.whatsapp", label: "WhatsApp", planned: true },
-  { key: "flow.automacao", label: "Automações", planned: true },
-];
-
-const METRICS: Record<string, { label: string; unit: string | null }> = {
-  openDeals: { label: "Negócios abertos", unit: null },
-  users: { label: "Membros", unit: null },
-  storageMb: { label: "Armazenamento", unit: "MB" },
-};
 
 function stateOf(
   m: ResolvedModule | undefined,
@@ -107,16 +99,17 @@ export async function loadFlowAccount(
 
   return {
     organizationName: org.name,
+    packageCode: rights.packageCode,
     isOwner: await isTenantOwner(userId, tenantId),
     promotion: {
       applies: rights.promotionApplies,
       endsAt: grant ? grant.endsAt.toISOString() : null,
     },
-    modules: MODULES.map(({ key, label, planned }) => {
+    modules: FLOW_MODULES.map(({ key, label, planned }) => {
       const m = rights.modules.find((x) => x.moduleKey === key);
       const limits: FlowLimitDTO[] = m
         ? Object.entries(m.limits).flatMap(([metric, limit]) => {
-            const meta = METRICS[metric];
+            const meta = FLOW_METRICS[metric];
             // Métrica sem rótulo conhecido não aparece: a tela não inventa nome.
             if (!meta) return [];
             return [
@@ -133,6 +126,31 @@ export async function loadFlowAccount(
       return { key, label, state: stateOf(m, planned === true), limits };
     }),
   };
+}
+
+/**
+ * Segmento da organização para comunicação (anúncios): pacote efetivo e
+ * produto. Só lê; não mede consumo. `null` fora de uma organização SaaS.
+ */
+export async function loadFlowSegment(
+  tenantId: string,
+  now: Date = new Date(),
+): Promise<{
+  packageCode: SaasPackageCode;
+  productKey: SaasProductKey;
+} | null> {
+  const org = await prisma.saasOrganization.findUnique({
+    where: { tenantId },
+    select: { id: true },
+  });
+  if (!org) return null;
+  const rights = await loadEffectiveRights(
+    prisma,
+    AuthorizedOrganizationScope.fromLoadedRow(org),
+    FLOW_PRODUCT_KEY,
+    { now },
+  );
+  return { packageCode: rights.packageCode, productKey: FLOW_PRODUCT_KEY };
 }
 
 export interface FlowSecurityDTO {

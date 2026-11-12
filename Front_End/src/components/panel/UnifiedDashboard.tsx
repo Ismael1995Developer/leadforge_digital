@@ -14,6 +14,7 @@ import { ComercialDashboardKpis } from "./dashboard/ComercialDashboardKpis";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import { GoalsMonthSection } from "./metas/GoalsMonthSection";
 import { useGoalsOverview } from "./metas/useGoalsOverview";
+import { SaasResumoView } from "./saas/SaasResumoView";
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -34,9 +35,12 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 export function UnifiedDashboard({
   space,
   userName,
+  showSaasSummary = false,
 }: {
   space: SpaceConfig;
   userName: string;
+  /** Master com 2FA no espaço da agência (decidido no servidor pela página). */
+  showSaasSummary?: boolean;
 }) {
   const { accountIds } = useWhatsApp();
   const hasWhatsApp = accountIds.includes(space.id as SpaceId);
@@ -66,6 +70,13 @@ export function UnifiedDashboard({
       </section>
 
       <GoalsMonthSection overview={goals} />
+
+      {showSaasSummary && (
+        <section>
+          <SectionTitle>SaaS · Organizações</SectionTitle>
+          <SaasResumoView compact />
+        </section>
+      )}
 
       {space.showCrm && (
         <section>

@@ -203,6 +203,7 @@ export function resolveEffectiveRights(
       offerVersionId: input.offer.id,
       promotionApplies: false,
       paidPackageApplies: false,
+      packageCode: "free",
       generatesInvoice: false,
       modules: [],
     };
@@ -275,6 +276,10 @@ export function resolveEffectiveRights(
     offerVersionId: input.offer.id,
     promotionApplies: promoOn,
     paidPackageApplies: paid !== "off",
+    packageCode:
+      paid !== "off" && input.paidPackage
+        ? input.paidPackage.packageCode
+        : "free",
     generatesInvoice: false,
     modules,
   };

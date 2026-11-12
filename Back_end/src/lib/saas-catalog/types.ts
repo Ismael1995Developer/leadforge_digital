@@ -248,6 +248,12 @@ export interface EffectiveRights {
   offerVersionId: string;
   promotionApplies: boolean;
   paidPackageApplies: boolean;
+  /**
+   * Pacote efetivo da organização: o pago em vigor (`plus`/`premium`) ou
+   * `free` quando não há pacote em vigor (a promoção não muda o plano).
+   * Serve para segmentar comunicação; não decide direito algum.
+   */
+  packageCode: SaasPackageCode;
   /** Esta função nunca emite cobrança. Promoção não gera fatura. */
   generatesInvoice: false;
   modules: readonly ResolvedModule[];

@@ -11,5 +11,11 @@ export default async function SaasOrganizationPage({
 }) {
   await requireMasterAdmin();
   const { id } = await params;
-  return <SaasConsultaView organizationId={id} />;
+  return (
+    <SaasConsultaView
+      organizationId={id}
+      basePath="/dashboard/configuracoes/saas"
+      standalone
+    />
+  );
 }

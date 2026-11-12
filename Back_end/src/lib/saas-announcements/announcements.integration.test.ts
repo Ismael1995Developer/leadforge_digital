@@ -1,0 +1,376 @@
+/**
+ * Anúncios do SaaS para o cliente (Feature-019.6): quem vê o quê por pacote,
+ * um por formato, dispensa por usuário e isolamento A × B × agência.
+ * Justifica a exceção de `owner.ts` em `test/tenant-scope.arch.test.ts`: o
+ * cliente só recebe o que o servidor seleciona e nunca o dono nem a
+ * segmentação.
+ *
+ *   node scripts/run-with-test-env.mjs npx vitest run Back_end/src/lib/saas-announcements/announcements.integration.test.ts --maxWorkers=1
+ */
+import { randomUUID } from "crypto";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { NextRequest } from "next/server";
+import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+
+requireTestDatabaseUrl();
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@backend/lib/saas-catalog/repository", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@backend/lib/saas-catalog/repository")
+  >()),
+  loadEffectiveRights: vi.fn(),
+}));
+
+import { auth } from "@/auth";
+import { prisma } from "@backend/lib/prisma";
+import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
+import { resolveEffectiveRights } from "@backend/lib/saas-catalog/resolve";
+import type { CatalogModule } from "@backend/lib/saas-catalog/types";
+import { GET } from "../../../../Front_End/src/app/api/flow/anuncios/route";
+import { POST } from "../../../../Front_End/src/app/api/flow/anuncios/[id]/dispensar/route";
+
+const RUN = `an${Date.now()}`;
+const DAY = 24 * 60 * 60 * 1000;
+const userIds: string[] = [];
+const tenantIds: string[] = [];
+const orgIds: string[] = [];
+const announcementIds: string[] = [];
+/** Pacote pago por organização (a ausência = Basic/free). */
+const paidByOrg = new Map<string, "plus" | "premium">();
+
+const crm: CatalogModule = {
+  key: "flow.crm",
+  features: ["deal"],
+  write: true,
+  limits: { openDeals: 10 },
+};
+
+beforeAll(async () => {
+  // Banco dedicado de teste: parte sem anúncio algum, para a seleção ser exata.
+  await prisma.saasAnnouncement.deleteMany({});
+});
+
+beforeEach(() => {
+  vi.mocked(loadEffectiveRights).mockImplementation(
+    async (_db, scope, productKey, opts) => {
+      const paid = paidByOrg.get(scope.organizationId);
+      return resolveEffectiveRights({
+        organizationId: scope.organizationId,
+        productKey,
+        offer: {
+          id: "oferta-id-interno",
+          productKey,
+          limitsApproved: true,
+          packages: { free: [crm], plus: [crm], premium: [crm] },
+          promotion: null,
+        },
+        promotion: null,
+        paidPackage: paid
+          ? {
+              organizationId: scope.organizationId,
+              productKey,
+              offerVersionId: "oferta-id-interno",
+              packageCode: paid,
+              standing: "active",
+              periodEndsAt: null,
+            }
+          : null,
+        addons: [],
+        usage: opts.usage ?? {},
+        now: opts.now,
+      });
+    },
+  );
+});
+
+afterEach(() => vi.mocked(auth).mockReset());
+
+afterAll(async () => {
+  await prisma.saasAnnouncement.deleteMany({
+    where: { id: { in: announcementIds } },
+  });
+  await prisma.tenantMembership.deleteMany({
+    where: { userId: { in: userIds } },
+  });
+  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  await prisma.saasOrganization.deleteMany({
+    where: { tenantId: { in: tenantIds } },
+  });
+  await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+});
+
+async function organizacao(rotulo: string, paid?: "plus" | "premium") {
+  const id = `${RUN}-${rotulo}-${randomUUID().slice(0, 6)}`;
+  await prisma.tenant.create({ data: { id, slug: id, name: id } });
+  tenantIds.push(id);
+  const org = await prisma.saasOrganization.create({
+    data: { name: `Oficina ${rotulo}`, tenantId: id },
+  });
+  orgIds.push(org.id);
+  if (paid) paidByOrg.set(org.id, paid);
+  return id;
+}
+
+async function pessoa(tenantId: string | null, master = false) {
+  const user = await prisma.user.create({
+    data: {
+      email: `${randomUUID()}@${RUN}.test`,
+      password: "x",
+      name: `${RUN} pessoa`,
+      role: master ? "admin" : "colaborador",
+      kind: "HUMAN",
+      spaces: ["marketing"],
+      isMasterAdmin: master,
+      twoFactorEnabled: master,
+    },
+  });
+  userIds.push(user.id);
+  if (tenantId) {
+    await prisma.tenantMembership.create({
+      data: { tenantId, userId: user.id, role: "owner", active: true },
+    });
+  }
+  return user.id;
+}
+
+async function anuncio(
+  titulo: string,
+  data: Partial<
+    Parameters<typeof prisma.saasAnnouncement.create>[0]["data"]
+  > = {},
+) {
+  const row = await prisma.saasAnnouncement.create({
+    data: {
+      format: "STRIP",
+      status: "ACTIVE",
+      title: `${RUN} ${titulo}`,
+      body: "Texto do anúncio",
+      packages: [],
+      products: [],
+      ...data,
+    },
+  });
+  announcementIds.push(row.id);
+  return row.id;
+}
+
+function como(userId: string) {
+  vi.mocked(auth).mockResolvedValue({
+    user: { id: userId, role: "colaborador" },
+  } as never);
+}
+
+async function ver(userId: string) {
+  como(userId);
+  const res = await GET();
+  const body = await res.json();
+  return { status: res.status, items: (body.items ?? []) as { id: string }[] };
+}
+
+async function dispensar(userId: string, id: string) {
+  como(userId);
+  return POST(
+    new NextRequest(`http://localhost/api/flow/anuncios/${id}/dispensar`, {
+      method: "POST",
+    }),
+    { params: Promise.resolve({ id }) },
+  );
+}
+
+const ids = (items: { id: string }[]) => items.map((i) => i.id).sort();
+
+describe("anúncios no /flow (019.6)", () => {
+  it("segmenta por pacote: Basic, Plus e todos", async () => {
+    const basic = await organizacao("basic");
+    const plus = await organizacao("plus", "plus");
+    const uBasic = await pessoa(basic);
+    const uPlus = await pessoa(plus);
+    const soBasic = await anuncio("so-basic", {
+      packages: ["free"],
+      format: "STRIP",
+    });
+    const soPlus = await anuncio("so-plus", {
+      packages: ["plus"],
+      format: "CORNER",
+    });
+    const todos = await anuncio("todos", { format: "MODAL" });
+
+    expect(ids((await ver(uBasic)).items)).toEqual(
+      ids([{ id: soBasic }, { id: todos }]),
+    );
+    expect(ids((await ver(uPlus)).items)).toEqual(
+      ids([{ id: soPlus }, { id: todos }]),
+    );
+  });
+
+  it("segmenta por produto e ignora novidades (outra tela)", async () => {
+    const t = await organizacao("produto");
+    const u = await pessoa(t);
+    const erp = await anuncio("erp", {
+      products: ["erp_juridico"],
+      format: "CORNER",
+    });
+    const flow = await anuncio("flow", {
+      products: ["leadforge_flow"],
+      format: "CORNER",
+      priority: 5,
+    });
+    const novidade = await anuncio("novidade", {
+      kind: "NEWS",
+      format: "MODAL",
+    });
+    const visiveis = ids((await ver(u)).items);
+    expect(visiveis).toContain(flow);
+    expect(visiveis).not.toContain(erp);
+    expect(visiveis).not.toContain(novidade);
+  });
+
+  it("no máximo um por formato: vence a maior prioridade e, no empate, o mais novo", async () => {
+    const t = await organizacao("formato");
+    const u = await pessoa(t);
+    const baixa = await anuncio("baixa", {
+      format: "STRIP",
+      priority: 1,
+      packages: ["free"],
+    });
+    const alta = await anuncio("alta", {
+      format: "STRIP",
+      priority: 9,
+      packages: ["free"],
+    });
+    const velha = await anuncio("velha", {
+      format: "MODAL",
+      packages: ["free"],
+    });
+    const nova = await anuncio("nova", { format: "MODAL", packages: ["free"] });
+    const visiveis = ids((await ver(u)).items);
+    expect(visiveis).toContain(alta);
+    expect(visiveis).not.toContain(baixa);
+    expect(visiveis).toContain(nova);
+    expect(visiveis).not.toContain(velha);
+  });
+
+  it("rascunho, pausado, apagado, futuro e vencido não aparecem", async () => {
+    const t = await organizacao("janela");
+    const u = await pessoa(t);
+    const marcador = {
+      packages: ["free"],
+      format: "CORNER" as const,
+      priority: 50,
+    };
+    const rascunho = await anuncio("rascunho", {
+      ...marcador,
+      status: "DRAFT",
+    });
+    const pausado = await anuncio("pausado", { ...marcador, status: "PAUSED" });
+    const apagado = await anuncio("apagado", {
+      ...marcador,
+      deletedAt: new Date(),
+    });
+    const futuro = await anuncio("futuro", {
+      ...marcador,
+      startsAt: new Date(Date.now() + DAY),
+    });
+    const vencido = await anuncio("vencido", {
+      ...marcador,
+      endsAt: new Date(Date.now() - DAY),
+    });
+    const vigente = await anuncio("vigente", {
+      ...marcador,
+      priority: 60,
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + DAY),
+    });
+    const visiveis = ids((await ver(u)).items);
+    for (const fora of [rascunho, pausado, apagado, futuro, vencido]) {
+      expect(visiveis).not.toContain(fora);
+    }
+    expect(visiveis).toContain(vigente);
+  });
+
+  it("a resposta tem só o necessário para exibir: sem segmentação, autor nem datas", async () => {
+    const t = await organizacao("dto");
+    const u = await pessoa(t);
+    await anuncio("dto", {
+      packages: ["free"],
+      products: ["leadforge_flow"],
+      format: "CORNER",
+      priority: 99,
+      createdById: "autor-interno",
+      linkLabel: "Ver",
+      linkUrl: "https://exemplo.com/oferta",
+    });
+    como(u);
+    const body = JSON.stringify(await (await GET()).json());
+    expect(body).toContain("https://exemplo.com/oferta");
+    expect(body).not.toMatch(
+      /packages|products|createdById|autor-interno|priority|startsAt|endsAt|tenantId|deletedAt|status/,
+    );
+  });
+
+  it("dispensar vale só para o próprio usuário, é idempotente e não afeta outra organização", async () => {
+    const a = await organizacao("disp-a");
+    const b = await organizacao("disp-b");
+    const ana = await pessoa(a);
+    const beto = await pessoa(a);
+    const carla = await pessoa(b);
+    const id = await anuncio("dispensavel", {
+      format: "MODAL",
+      priority: 100,
+      packages: [],
+    });
+
+    expect(ids((await ver(ana)).items)).toContain(id);
+    expect((await dispensar(ana, id)).status).toBe(200);
+    expect((await dispensar(ana, id)).status).toBe(200); // repetir não duplica
+    expect(
+      await prisma.saasAnnouncementDismissal.count({
+        where: { announcementId: id, userId: ana },
+      }),
+    ).toBe(1);
+
+    expect(ids((await ver(ana)).items)).not.toContain(id);
+    expect(ids((await ver(beto)).items)).toContain(id); // outro membro da mesma organização
+    expect(ids((await ver(carla)).items)).toContain(id); // outra organização
+    expect(
+      await prisma.saasAnnouncementDismissal.count({
+        where: { announcementId: id, userId: { in: [beto, carla] } },
+      }),
+    ).toBe(0);
+  });
+
+  it("anúncio inexistente ou apagado é 404 e id malformado também", async () => {
+    const t = await organizacao("404");
+    const u = await pessoa(t);
+    const apagado = await anuncio("apagado-404", { deletedAt: new Date() });
+    expect((await dispensar(u, apagado)).status).toBe(404);
+    expect((await dispensar(u, "c".repeat(25))).status).toBe(404);
+    expect((await dispensar(u, "x")).status).toBe(404);
+  });
+
+  it("a agência (Master) recebe 403 e quem não está logado recebe 401", async () => {
+    const master = await pessoa(null, true);
+    como(master);
+    expect((await GET()).status).toBe(403);
+    const id = await anuncio("agencia", { format: "STRIP" });
+    expect((await dispensar(master, id)).status).toBe(403);
+    expect(
+      await prisma.saasAnnouncementDismissal.count({
+        where: { userId: master },
+      }),
+    ).toBe(0);
+
+    vi.mocked(auth).mockResolvedValue(null as never);
+    expect((await GET()).status).toBe(401);
+  });
+});

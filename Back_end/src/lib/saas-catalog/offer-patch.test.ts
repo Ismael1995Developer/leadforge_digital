@@ -164,3 +164,92 @@ describe("describeOfferChanges", () => {
     expect(describeOfferChanges(before, before)).toEqual([]);
   });
 });
+
+describe("applyOfferPatch — itens (módulos)", () => {
+  const wa = (messages: number) => ({
+    key: "flow.whatsapp",
+    features: ["inbox"],
+    write: true,
+    limits: { messages },
+  });
+  const withWhatsapp = () =>
+    base({
+      packages: {
+        free: [crm(10)],
+        plus: [crm(100)],
+        premium: [crm(1000), wa(5000)],
+      },
+    });
+
+  it("inclui um módulo que já existe em outro pacote, copiando a definição", () => {
+    const out = applyOfferPatch(withWhatsapp(), {
+      modules: { plus: { add: ["flow.whatsapp"] } },
+    });
+    expect(out.packages.plus.map((m) => m.key)).toEqual([
+      "flow.crm",
+      "flow.whatsapp",
+    ]);
+    expect(out.packages.plus[1].limits).toEqual({ messages: 5000 });
+    // não mexe nos outros pacotes
+    expect(out.packages.free.map((m) => m.key)).toEqual(["flow.crm"]);
+  });
+
+  it("a cota do módulo incluído pode ser ajustada na mesma alteração", () => {
+    const out = applyOfferPatch(withWhatsapp(), {
+      modules: { plus: { add: ["flow.whatsapp"] } },
+      limits: { plus: { "flow.whatsapp": { messages: 800 } } },
+    });
+    expect(out.packages.plus[1].limits).toEqual({ messages: 800 });
+    expect(out.packages.premium[1].limits).toEqual({ messages: 5000 });
+  });
+
+  it("exclui um módulo do pacote", () => {
+    const out = applyOfferPatch(withWhatsapp(), {
+      modules: { premium: { remove: ["flow.whatsapp"] } },
+    });
+    expect(out.packages.premium.map((m) => m.key)).toEqual(["flow.crm"]);
+  });
+
+  it("recusa módulo inexistente, repetido ou ausente do pacote", () => {
+    const snap = withWhatsapp();
+    expect(() =>
+      applyOfferPatch(snap, { modules: { plus: { add: ["flow.inventado"] } } }),
+    ).toThrow(SaasCatalogError);
+    expect(() =>
+      applyOfferPatch(snap, { modules: { plus: { add: ["flow.crm"] } } }),
+    ).toThrow(/já está/);
+    expect(() =>
+      applyOfferPatch(snap, {
+        modules: { plus: { remove: ["flow.whatsapp"] } },
+      }),
+    ).toThrow(/não está/);
+  });
+
+  it("não deixa o Free sem módulo nenhum", () => {
+    expect(() =>
+      applyOfferPatch(withWhatsapp(), {
+        modules: { free: { remove: ["flow.crm"] } },
+      }),
+    ).toThrow(SaasCatalogError);
+  });
+
+  it("não altera o snapshot de origem e a trilha lista +/-", () => {
+    const before = withWhatsapp();
+    const frozen = JSON.stringify(before);
+    const after = applyOfferPatch(before, {
+      modules: { plus: { add: ["flow.whatsapp"] } },
+    });
+    expect(JSON.stringify(before)).toBe(frozen);
+    expect(describeOfferChanges(before, after)).toContain(
+      "plus: +flow.whatsapp",
+    );
+    expect(
+      describeOfferChanges(
+        after,
+        applyOfferPatch(after, {
+          modules: { plus: { remove: ["flow.whatsapp"] } },
+        }),
+      ),
+    ).toContain("plus: -flow.whatsapp");
+  });
+});

@@ -46,7 +46,7 @@ export function assertEnabled(
   mode: SaasBillingMode | undefined,
   env?: Readonly<Record<string, string | undefined>>,
 ): void {
-  if (effectiveSaasBillingMode(mode, env) !== "simulated") {
+  if (effectiveSaasBillingMode(mode, env) === "off") {
     throw new SaasBillingError("BILLING_DISABLED", "indisponível");
   }
 }

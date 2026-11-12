@@ -85,7 +85,7 @@ export async function receiveWebhook(
   },
 ): Promise<ReceiveResult> {
   // Desligado: nem a assinatura é olhada, e o banco não é tocado.
-  if (effectiveSaasBillingMode(input.mode) !== "simulated") {
+  if (effectiveSaasBillingMode(input.mode) === "off") {
     return { accepted: false, reason: "disabled" };
   }
   const verification = input.provider.verifyWebhook({
@@ -149,7 +149,7 @@ export async function processReceivedEvents(
     failed: 0,
     skipped: 0,
   };
-  if (effectiveSaasBillingMode(options.mode) !== "simulated") {
+  if (effectiveSaasBillingMode(options.mode) === "off") {
     return summary;
   }
   const { provider, now } = options;
@@ -167,15 +167,71 @@ export async function processReceivedEvents(
   });
 
   for (const event of events) {
-    const attempt = await db.saasPaymentAttempt.findUnique({
-      where: {
-        provider_externalId: {
-          provider: provider.key,
+    // Provedores que identificam o evento por outro id (ex.: Mercado Pago)
+    // traduzem para a cobrança local por releitura, fora de transação.
+    let lookupId = event.externalId;
+    if (provider.resolveAttemptExternalId) {
+      try {
+        const resolved = await provider.resolveAttemptExternalId({
+          eventId: event.eventId,
           externalId: event.externalId,
-        },
-      },
-      select: { id: true, subscriptionId: true, chargeId: true },
-    });
+          eventType: event.eventType,
+          eventTimestamp: event.eventTimestamp,
+          payloadDigest: event.payloadDigest,
+        });
+        if (resolved === null) {
+          await db.saasWebhookEvent.update({
+            where: { id: event.id },
+            data: {
+              status: "ignored",
+              processedAt: now,
+              processingAttempts: { increment: 1 },
+              failureCode: "event_not_billing",
+            },
+          });
+          summary.ignored += 1;
+          continue;
+        }
+        lookupId = resolved;
+      } catch (error) {
+        await recordProcessingFailure(
+          db,
+          event,
+          `provider_unavailable:${errorCode(error)}`,
+        );
+        summary.failed += 1;
+        continue;
+      }
+    }
+
+    const attempt = lookupId.endsWith(":*")
+      ? await db.saasPaymentAttempt.findFirst({
+          where: {
+            provider: provider.key,
+            externalId: { startsWith: lookupId.slice(0, -1) },
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            subscriptionId: true,
+            chargeId: true,
+            externalId: true,
+          },
+        })
+      : await db.saasPaymentAttempt.findUnique({
+          where: {
+            provider_externalId: {
+              provider: provider.key,
+              externalId: lookupId,
+            },
+          },
+          select: {
+            id: true,
+            subscriptionId: true,
+            chargeId: true,
+            externalId: true,
+          },
+        });
 
     // O evento pode chegar antes de a tentativa gravar o identificador externo:
     // tenta de novo até o limite; depois vira pendência de conciliação.
@@ -218,7 +274,7 @@ export async function processReceivedEvents(
     // Releitura no provedor, fora de transação. O corpo do evento não vale.
     let provided: ProviderCharge;
     try {
-      provided = await provider.getCharge(event.externalId);
+      provided = await provider.getCharge(attempt.externalId ?? lookupId);
     } catch (error) {
       await recordProcessingFailure(
         db,

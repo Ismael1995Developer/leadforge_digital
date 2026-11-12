@@ -13,13 +13,22 @@
  */
 
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import { consumeSharedRateLimit } from "../rate-limit-store";
-import { SaasCatalogError } from "../saas-catalog/publication";
+import {
+  SaasCatalogError,
+  parseOfferSnapshot,
+} from "../saas-catalog/publication";
+import { toPublicOffer } from "../saas-catalog/public-offer";
 import { loadEffectiveRights } from "../saas-catalog/repository";
 import { HolderError, resolveHolder, type Holder } from "./holder";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
-import { reconcileAttempts, startPayment } from "./payments";
+import {
+  defaultCheckoutBackUrl,
+  reconcileAttempts,
+  startPayment,
+} from "./payments";
 import { FakeSaasBillingProvider } from "./provider/fake";
 import { getSaasBillingProvider } from "./provider/registry";
 import {
@@ -27,9 +36,11 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
   verifyPresentedQuote,
 } from "./quote";
+import { requestRefund } from "./refunds";
 import { createSubscriptionIntent } from "./repository";
 import { SaasBillingError } from "./types";
 import {
+  holderRefundRequestSchema,
   idempotencyKeySchema,
   simulateRequestSchema,
   subscribeInputSchema,
@@ -43,7 +54,7 @@ interface Context {
 }
 
 function assertEnabled(mode: SaasBillingMode | undefined): void {
-  if (effectiveSaasBillingMode(mode) !== "simulated") {
+  if (effectiveSaasBillingMode(mode) === "off") {
     throw new SaasBillingError("BILLING_DISABLED", "indisponível");
   }
 }
@@ -83,6 +94,8 @@ export interface SubscriptionView {
   currentPeriodEnd: string | null;
   createdAt: string;
   openCharge: ChargeView | null;
+  /** Última cobrança paga: base do pedido de estorno do titular (D4). */
+  lastPaidCharge: (ChargeView & { paidAt: string | null }) | null;
   /** Mudança de plano agendada para o próximo período, se houver (D21). */
   pendingChange: { toPackage: string; effectivePeriodStart: string } | null;
   /** Complementos vivos e encerrados; nada é apagado (D26). */
@@ -127,6 +140,7 @@ function chargeView(charge: SubscriptionRow["charges"][number]): ChargeView {
 
 function subscriptionView(row: SubscriptionRow): SubscriptionView {
   const open = row.charges.find((charge) => charge.status === "open");
+  const paid = row.charges.find((charge) => charge.status === "paid");
   return {
     id: row.id,
     productKey: row.product.key,
@@ -138,6 +152,9 @@ function subscriptionView(row: SubscriptionRow): SubscriptionView {
     currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     openCharge: open ? chargeView(open) : null,
+    lastPaidCharge: paid
+      ? { ...chargeView(paid), paidAt: paid.paidAt?.toISOString() ?? null }
+      : null,
     pendingChange:
       row.pendingPackageCode && row.currentPeriodEnd
         ? {
@@ -359,6 +376,225 @@ export async function getStatus(userId: string, context: Context) {
 }
 
 // ---------------------------------------------------------------------------
+// Checkout (Feature-022.8)
+// ---------------------------------------------------------------------------
+
+/** Só o domínio do Mercado Pago, em https, recebe o titular. */
+const CHECKOUT_HOST =
+  /(^|\.)(mercadopago\.com(\.br)?|mercadolibre\.com|mercadolivre\.com\.br)$/i;
+
+export function safeCheckoutUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || !CHECKOUT_HOST.test(url.hostname)) {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A oferta que ESTA organização pode contratar: a da versão congelada no
+ * vínculo dela (D28), pelo mesmo mapeador do site. É a mesma que a cotação usa.
+ * Sem preço comercial nessa versão, devolve `offer: null`.
+ */
+export async function getOrganizationOffer(
+  userId: string,
+  rawQuery: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const { productKey } = subscribeInputSchema
+    .pick({ productKey: true })
+    .parse(rawQuery);
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  const binding = await prisma.saasOrganizationProduct.findFirst({
+    where: {
+      organizationId: holder.organizationId,
+      product: { key: productKey },
+    },
+    include: { offerVersion: true },
+  });
+  if (!binding?.offerVersion.publishedAt) return { offer: null };
+  return {
+    offer: toPublicOffer(
+      productKey,
+      binding.offerVersion.versionNumber,
+      parseOfferSnapshot(binding.offerVersion.snapshot),
+    ),
+  };
+}
+
+const checkoutSubscriptionSchema = z
+  .object({ subscriptionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/) })
+  .strict();
+
+/**
+ * Leva o titular ao Mercado Pago para autorizar a cobrança da assinatura que
+ * ele acabou de contratar. O valor é o da cobrança congelada; a autorização do
+ * cartão acontece no Mercado Pago, nunca aqui. Ativar o direito só acontece
+ * quando o servidor relê o pagamento (`refreshCheckout`/webhook/conciliação).
+ */
+export async function startCheckout(
+  userId: string,
+  rawBody: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const body = checkoutSubscriptionSchema.parse(rawBody);
+  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  await limit(`saas-checkout:${userId}`, 10);
+
+  const subscription = await prisma.saasSubscription.findFirst({
+    where: { id: body.subscriptionId, organizationId: holder.organizationId },
+    select: { id: true },
+  });
+  if (!subscription) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  const charge = await prisma.saasCharge.findFirst({
+    where: {
+      subscriptionId: subscription.id,
+      organizationId: holder.organizationId,
+      status: "open",
+    },
+    orderBy: { periodStart: "asc" },
+  });
+  if (!charge) {
+    throw new SaasBillingError("CHARGE_NOT_OPEN", "não há cobrança aberta");
+  }
+  const provider = getSaasBillingProvider(context.mode);
+  if (!provider?.recurring) {
+    throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  }
+  const started = await startPayment(prisma, {
+    subscriptionId: subscription.id,
+    chargeId: charge.id,
+    provider,
+    now: context.now,
+    mode: context.mode,
+    backUrl: defaultCheckoutBackUrl(),
+  });
+  if (started.outcome === "provider_error") {
+    throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");
+  }
+  // Retomar um pagamento já iniciado devolve o link de novo.
+  const checkoutUrl = safeCheckoutUrl(
+    started.checkoutUrl ?? (await resumeCheckoutUrl(subscription.id, provider)),
+  );
+  if (!checkoutUrl && started.status === "pending") {
+    throw new SaasBillingError(
+      "PROVIDER_ERROR",
+      "link de pagamento indisponível",
+    );
+  }
+  return { status: started.status, checkoutUrl };
+}
+
+async function resumeCheckoutUrl(
+  subscriptionId: string,
+  provider: NonNullable<ReturnType<typeof getSaasBillingProvider>>,
+): Promise<string | undefined> {
+  if (!provider.resumeCheckoutUrl) return undefined;
+  const row = await prisma.saasSubscription.findUnique({
+    where: { id: subscriptionId },
+    select: { externalProvider: true, externalSubscriptionId: true },
+  });
+  if (row?.externalProvider !== provider.key || !row.externalSubscriptionId) {
+    return undefined;
+  }
+  return provider.resumeCheckoutUrl(row.externalSubscriptionId);
+}
+
+/**
+ * Chamado quando o titular volta do Mercado Pago (e pelo botão "Atualizar").
+ * Não confia em nada do navegador: relê as tentativas abertas da assinatura no
+ * provedor e só então devolve o estado. Seguro de repetir.
+ */
+export async function refreshCheckout(
+  userId: string,
+  rawBody: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const body = checkoutSubscriptionSchema.parse(rawBody);
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  await limit(`saas-checkout-refresh:${userId}`, 20);
+  const subscription = await prisma.saasSubscription.findFirst({
+    where: { id: body.subscriptionId, organizationId: holder.organizationId },
+    select: { id: true },
+  });
+  if (!subscription) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  const provider = getSaasBillingProvider(context.mode);
+  if (!provider) throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  const attempts = await prisma.saasPaymentAttempt.findMany({
+    where: {
+      subscriptionId: subscription.id,
+      provider: provider.key,
+      status: { in: ["initiated", "pending", "approved"] },
+    },
+    select: { id: true },
+    take: 5,
+  });
+  if (attempts.length > 0) {
+    await reconcileAttempts(prisma, {
+      provider,
+      now: context.now,
+      mode: context.mode,
+      onlyAttemptIds: attempts.map((a) => a.id),
+    });
+  }
+  const fresh = await prisma.saasSubscription.findFirstOrThrow({
+    where: { id: subscription.id, organizationId: holder.organizationId },
+    include: withProductAndCharges,
+  });
+  return { subscription: subscriptionView(fresh) };
+}
+
+// ---------------------------------------------------------------------------
+// Pedido de estorno pelo titular (Feature-022.7)
+// ---------------------------------------------------------------------------
+
+/**
+ * O titular pede o estorno de uma cobrança da PRÓPRIA organização (vem da
+ * sessão, nunca do corpo). Quem decide e executa é o Master. Funciona em
+ * qualquer modo ligado: o pedido é só um registro.
+ */
+export async function requestRefundAsHolder(
+  userId: string,
+  rawBody: unknown,
+  context: Context,
+) {
+  assertEnabled(context.mode);
+  const body = holderRefundRequestSchema.parse(rawBody);
+  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  await limit(`saas-refund-request:${userId}`, 5);
+  const created = await requestRefund(prisma, {
+    actor: {
+      kind: "holder",
+      userId,
+      organizationId: holder.organizationId,
+    },
+    chargeId: body.chargeId,
+    reason: body.reason,
+    idempotencyKey: body.idempotencyKey,
+    now: context.now,
+  });
+  return { ok: true as const, ...created };
+}
+
+// ---------------------------------------------------------------------------
 // Simulação de pagamento (provedor falso; só modo simulated, fora de produção)
 // ---------------------------------------------------------------------------
 
@@ -491,6 +727,9 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   QUOTE_EXPIRED: 410,
   TERMS_NOT_ACCEPTED: 400,
   PROVIDER_ERROR: 502,
+  CHARGE_NOT_FOUND: 404,
+  REFUND_INVALID: 400,
+  NOT_TEST_ACCOUNT: 404,
 };
 
 const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([

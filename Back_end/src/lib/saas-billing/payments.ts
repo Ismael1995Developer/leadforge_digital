@@ -20,6 +20,7 @@ import {
   openReconciliationItem,
 } from "./repository";
 import type {
+  CreateProviderChargeInput,
   ProviderCharge,
   ProviderPaymentStatus,
   SaasBillingProvider,
@@ -59,12 +60,113 @@ const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
 function assertSimulated(requested: SaasBillingMode | undefined): void {
-  if (effectiveSaasBillingMode(requested) !== "simulated") {
+  if (effectiveSaasBillingMode(requested) === "off") {
     throw new SaasBillingError(
       "BILLING_DISABLED",
       "cobrança SaaS desligada neste ambiente",
     );
   }
+}
+
+/** Para onde o titular volta depois de autorizar a cobrança no provedor. */
+export function defaultCheckoutBackUrl(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const base = (env.SAAS_CHECKOUT_BACK_URL || env.NEXT_PUBLIC_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  return env.SAAS_CHECKOUT_BACK_URL
+    ? base
+    : base
+      ? `${base}/flow/plano?retorno=mercadopago`
+      : "";
+}
+
+/**
+ * Entrada da criação da cobrança no provedor. Para provedor recorrente (Mercado
+ * Pago) inclui o que ele precisa: ordem do período, ciclo, e-mail do titular
+ * (só vai ao provedor), referência da assinatura SaaS e a assinatura já criada
+ * lá, quando há. O valor é sempre o da cobrança congelada.
+ */
+export async function buildProviderChargeInput(
+  db: PrismaClient,
+  provider: SaasBillingProvider,
+  charge: {
+    id: string;
+    subscriptionId: string;
+    amountCents: number;
+    dueAt: Date;
+    periodStart: Date;
+  },
+  idempotencyKey: string,
+  backUrl: string,
+): Promise<CreateProviderChargeInput> {
+  const base: CreateProviderChargeInput = {
+    chargeId: charge.id,
+    amountCents: charge.amountCents,
+    currency: "BRL",
+    description: `Assinatura SaaS ${charge.id}`,
+    idempotencyKey,
+    expiresAt: charge.dueAt,
+  };
+  if (!provider.recurring) return base;
+  const subscription = await db.saasSubscription.findUniqueOrThrow({
+    where: { id: charge.subscriptionId },
+    select: {
+      id: true,
+      billingCycle: true,
+      holderUserId: true,
+      externalProvider: true,
+      externalSubscriptionId: true,
+    },
+  });
+  const holder = await db.user.findUnique({
+    where: { id: subscription.holderUserId },
+    select: { email: true },
+  });
+  if (!holder?.email || !backUrl) {
+    throw new SaasBillingError(
+      "PROVIDER_ERROR",
+      "faltam dados do titular para a cobrança recorrente",
+    );
+  }
+  const periodOrdinal = await db.saasCharge.count({
+    where: {
+      subscriptionId: charge.subscriptionId,
+      periodStart: { lte: charge.periodStart },
+    },
+  });
+  return {
+    ...base,
+    recurring: {
+      subscriptionRef:
+        subscription.externalProvider === provider.key
+          ? subscription.externalSubscriptionId
+          : null,
+      periodOrdinal,
+      cycle: subscription.billingCycle === "yearly" ? "yearly" : "monthly",
+      payerEmail: holder.email,
+      externalReference: subscription.id,
+      backUrl,
+    },
+  };
+}
+
+/** Grava, uma vez, o vínculo com a assinatura criada no provedor. */
+async function rememberProviderSubscription(
+  db: PrismaClient,
+  subscriptionId: string,
+  provider: SaasBillingProvider,
+  created: ProviderCharge,
+): Promise<void> {
+  if (!created.subscriptionRef) return;
+  await db.saasSubscription.updateMany({
+    where: { id: subscriptionId, externalSubscriptionId: null },
+    data: {
+      externalProvider: provider.key,
+      externalSubscriptionId: created.subscriptionRef,
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -77,10 +179,18 @@ export interface StartPaymentInput {
   provider: SaasBillingProvider;
   now: Date;
   mode?: SaasBillingMode;
+  /** Retorno do titular ao `/flow` (provedor recorrente). */
+  backUrl?: string;
 }
 
 export type StartPaymentResult =
-  | { outcome: "started"; attemptId: string; status: AttemptStatus }
+  | {
+      outcome: "started";
+      attemptId: string;
+      status: AttemptStatus;
+      /** Link para autorizar a cobrança no provedor (só na criação). */
+      checkoutUrl?: string;
+    }
   | { outcome: "provider_error"; attemptId: string };
 
 export async function startPayment(
@@ -135,14 +245,21 @@ export async function startPayment(
   // 2) chamada externa, fora de transação. O valor é o da cobrança congelada.
   let created: ProviderCharge;
   try {
-    created = await provider.createCharge({
-      chargeId: charge.id,
-      amountCents: charge.amountCents,
-      currency: "BRL",
-      description: `Assinatura SaaS ${charge.id}`,
-      idempotencyKey: attempt.idempotencyKey,
-      expiresAt: charge.dueAt,
-    });
+    created = await provider.createCharge(
+      await buildProviderChargeInput(
+        db,
+        provider,
+        charge,
+        attempt.idempotencyKey,
+        input.backUrl ?? defaultCheckoutBackUrl(),
+      ),
+    );
+    await rememberProviderSubscription(
+      db,
+      charge.subscriptionId,
+      provider,
+      created,
+    );
   } catch {
     // Indisponibilidade do provedor: a tentativa fica `initiated` e a
     // repetição reaproveita a mesma chave. Nada do cliente é perdido.
@@ -166,6 +283,7 @@ export async function startPayment(
     outcome: "started",
     attemptId: attempt.id,
     status: status.attemptStatus,
+    ...(created.checkoutUrl ? { checkoutUrl: created.checkoutUrl } : {}),
   };
 }
 
@@ -416,14 +534,23 @@ export async function reconcileAttempts(
       // com a mesma chave (o provedor devolve a mesma cobrança).
       const provided = attempt.externalId
         ? await options.provider.getCharge(attempt.externalId)
-        : await options.provider.createCharge({
-            chargeId: attempt.chargeId,
-            amountCents: attempt.amountCents,
-            currency: "BRL",
-            description: `Assinatura SaaS ${attempt.chargeId}`,
-            idempotencyKey: attempt.idempotencyKey,
-            expiresAt: attempt.charge.dueAt,
-          });
+        : await options.provider.createCharge(
+            await buildProviderChargeInput(
+              db,
+              options.provider,
+              attempt.charge,
+              attempt.idempotencyKey,
+              defaultCheckoutBackUrl(),
+            ),
+          );
+      if (!attempt.externalId) {
+        await rememberProviderSubscription(
+          db,
+          attempt.subscriptionId,
+          options.provider,
+          provided,
+        );
+      }
       const result = await saasTransaction(db, (tx) =>
         applyProviderState(tx, {
           attemptId: attempt.id,

@@ -15,11 +15,12 @@ import {
   Patch,
   Post,
   Query,
-  StreamableFile,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
 import { z } from "zod";
 import {
   BadRequestError,
@@ -121,14 +122,16 @@ export class AcessosController {
   }
 
   @Get("import/template")
-  @Header("Content-Type", "text/csv; charset=utf-8")
-  @Header(
-    "Content-Disposition",
-    `attachment; filename="${ACCESS_IMPORT_TEMPLATE_FILENAME}"`,
-  )
-  async modeloImportacao() {
+  async modeloImportacao(@Res() res: Response) {
     await this.usuarioAutenticado();
-    return new StreamableFile(Buffer.from(ACCESS_IMPORT_TEMPLATE, "utf8"));
+    // Envio direto dos bytes: `StreamableFile` falha no `instanceof` quando o
+    // Nest 12 (ESM) roda sob `tsx` (CJS) e sai serializado em JSON (Bug-026).
+    res
+      .set({
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${ACCESS_IMPORT_TEMPLATE_FILENAME}"`,
+      })
+      .send(Buffer.from(ACCESS_IMPORT_TEMPLATE, "utf8"));
   }
 
   @Post("import")

@@ -17,7 +17,6 @@ import {
   Controller,
   Delete,
   Get,
-  Header,
   HttpCode,
   Param,
   Patch,
@@ -25,7 +24,6 @@ import {
   Put,
   Query,
   Res,
-  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
@@ -155,14 +153,16 @@ export class ClientesController {
   }
 
   @Get("import/template")
-  @Header("Content-Type", "text/csv; charset=utf-8")
-  @Header(
-    "Content-Disposition",
-    `attachment; filename="${CLIENT_IMPORT_TEMPLATE_FILENAME}"`,
-  )
-  async modeloImportacao() {
+  async modeloImportacao(@Res() res: Response) {
     await usuarioAutenticado();
-    return new StreamableFile(Buffer.from(CLIENT_IMPORT_TEMPLATE, "utf8"));
+    // Envio direto dos bytes: `StreamableFile` falha no `instanceof` quando o
+    // Nest 12 (ESM) roda sob `tsx` (CJS) e sai serializado em JSON (Bug-026).
+    res
+      .set({
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${CLIENT_IMPORT_TEMPLATE_FILENAME}"`,
+      })
+      .send(Buffer.from(CLIENT_IMPORT_TEMPLATE, "utf8"));
   }
 
   @Post("import")
@@ -388,14 +388,19 @@ export class ClientesController {
   async baixarDocumento(
     @Param("id") id: string,
     @Param("docId") docId: string,
+    @Res() res: Response,
   ) {
     await usuarioAutenticado();
     const doc = await getClientDocumentOrThrow(id, docId);
     const buf = await readUpload(doc.filePath);
-    return new StreamableFile(buf, {
-      type: doc.mimeType || "application/octet-stream",
-      disposition: `attachment; filename="${encodeURIComponent(doc.fileName)}"`,
-      length: buf.length,
-    });
+    // Envio direto dos bytes: `StreamableFile` falha no `instanceof` quando o
+    // Nest 12 (ESM) roda sob `tsx` (CJS) e sai serializado em JSON (Bug-026).
+    res
+      .set({
+        "Content-Type": doc.mimeType || "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(doc.fileName)}"`,
+        "Content-Length": String(buf.length),
+      })
+      .send(buf);
   }
 }

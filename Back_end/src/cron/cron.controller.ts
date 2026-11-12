@@ -81,6 +81,11 @@ import {
 import { logError, logWarn } from "@backend/lib/observability/logger";
 import type { WaMessage } from "@backend/lib/whatsapp/types";
 import { Public } from "../platform/auth.guard";
+import { resolveSaasBillingMode } from "@backend/lib/saas-billing/mode";
+import { reconcileAttempts } from "@backend/lib/saas-billing/payments";
+import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
+import { runSubscriptionJob } from "@backend/lib/saas-billing/repository";
+import { processReceivedEvents } from "@backend/lib/saas-billing/webhook";
 
 const RECONCILIATION_BATCH_LIMIT = 50;
 
@@ -349,6 +354,42 @@ export class CronController {
     this.requireCronSecret(cronSecret);
     const result = await processConversions(prisma);
     return { ok: true, ...result };
+  }
+
+  // ── saas-assinaturas e saas-conciliacao (Feature-022.6) ──────────────────
+
+  /**
+   * Régua das assinaturas SaaS: atraso, leitura, suspensão, fim e cobrança do
+   * próximo período. Com a cobrança desligada (e sempre em produção, até o modo
+   * live existir) não abre transação. O estado é o do relógio: um job atrasado
+   * nunca estende o acesso.
+   */
+  @Post("saas-assinaturas")
+  @HttpCode(200)
+  async saasAssinaturas(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runSubscriptionJob(prisma);
+    return { ok: true, ...result };
+  }
+
+  /**
+   * Conciliação com o provedor: reprocessa eventos que ficaram na caixa de
+   * entrada e relê as tentativas abertas ou aprovadas (pega estorno, chargeback
+   * e webhook perdido). Divergência vira pendência, nunca aprovação.
+   */
+  @Post("saas-conciliacao")
+  @HttpCode(200)
+  async saasConciliacao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    if (resolveSaasBillingMode() === "off") {
+      return { ok: true, ran: false };
+    }
+    const provider = getSaasBillingProvider();
+    if (!provider) return { ok: true, ran: false };
+    const now = new Date();
+    const events = await processReceivedEvents(prisma, { provider, now });
+    const attempts = await reconcileAttempts(prisma, { provider, now });
+    return { ok: true, ran: true, events, attempts };
   }
 
   // ── 9. distribuicao-socios ──────────────────────────────────────────────

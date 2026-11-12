@@ -29,6 +29,12 @@ export interface ProviderCharge {
   amountCents: number;
   currency: string;
   refundedCents: number;
+  /** Link para o titular autorizar a cobrança no provedor (só na criação). */
+  checkoutUrl?: string;
+  /** Identificador da assinatura no provedor, para as cobranças seguintes. */
+  subscriptionRef?: string;
+  /** Pagamento aprovado no provedor (necessário para estornar). */
+  paymentRef?: string;
 }
 
 export interface CreateProviderChargeInput {
@@ -39,6 +45,20 @@ export interface CreateProviderChargeInput {
   description: string;
   idempotencyKey: string;
   expiresAt: Date;
+  /** Recorrência (Feature-022.4): ignorados pelo provedor falso. */
+  recurring?: {
+    /** Assinatura já criada no provedor; ausente = criar agora. */
+    subscriptionRef: string | null;
+    /** Ordem do período (1 = primeira cobrança). */
+    periodOrdinal: number;
+    cycle: "monthly" | "yearly";
+    /** E-mail do titular (só vai ao provedor; nunca para log). */
+    payerEmail: string;
+    /** Identificador da assinatura SaaS, para conciliar do lado do provedor. */
+    externalReference: string;
+    /** Para onde o titular volta depois de autorizar. */
+    backUrl: string;
+  };
 }
 
 export interface VerifiedWebhook {
@@ -71,6 +91,8 @@ export interface WebhookInput {
 
 export interface SaasBillingProvider {
   readonly key: string;
+  /** Provedor com cobrança recorrente própria (assinatura): recebe `recurring`. */
+  readonly recurring?: boolean;
   createCharge(input: CreateProviderChargeInput): Promise<ProviderCharge>;
   getCharge(externalId: string): Promise<ProviderCharge>;
   cancelCharge(
@@ -78,4 +100,21 @@ export interface SaasBillingProvider {
     idempotencyKey: string,
   ): Promise<ProviderCharge>;
   verifyWebhook(input: WebhookInput): WebhookVerification;
+  /**
+   * Opcional. Traduz um evento verificado no identificador da cobrança local
+   * (`SaasPaymentAttempt.externalId`) por releitura no provedor. Termina em
+   * `:*` quando o evento vale para a assinatura toda (usa a tentativa mais
+   * nova). `null` = o evento não diz respeito a cobrança.
+   */
+  resolveAttemptExternalId?(event: VerifiedWebhook): Promise<string | null>;
+  /** Opcional. Estorno total ou parcial de um pagamento aprovado. */
+  refund?(input: {
+    externalId: string;
+    amountCents: number;
+    idempotencyKey: string;
+  }): Promise<ProviderCharge>;
+  /** Opcional. Link para o titular retomar a autorização ainda pendente. */
+  resumeCheckoutUrl?(subscriptionRef: string): Promise<string | undefined>;
+  /** Opcional. Cancela a assinatura recorrente no provedor (idempotente). */
+  cancelSubscription?(subscriptionRef: string): Promise<void>;
 }

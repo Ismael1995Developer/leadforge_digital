@@ -1,9 +1,11 @@
 /**
- * Modo de cobrança SaaS. Desligado por padrão e fail-closed: só o texto exato
- * `simulated` liga, e nunca em produção. Não existe valor `live` neste ciclo;
- * qualquer outro texto (inclusive `live`) conta como desligado.
+ * Modo de cobrança SaaS. Desligado por padrão e fail-closed: só os textos
+ * exatos `simulated` (provedor falso) e `sandbox` (Mercado Pago com credencial
+ * de USUÁRIO DE TESTE, Feature-022.4) ligam, e nunca em produção. Não existe
+ * valor `live` neste ciclo; qualquer outro texto (inclusive `live`) conta como
+ * desligado.
  */
-export type SaasBillingMode = "off" | "simulated";
+export type SaasBillingMode = "off" | "simulated" | "sandbox";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -19,7 +21,8 @@ export function effectiveSaasBillingMode(
 ): SaasBillingMode {
   if (env.NODE_ENV === "production") return "off";
   const raw = (requested ?? env.SAAS_BILLING_MODE)?.trim().toLowerCase();
-  return raw === "simulated" ? "simulated" : "off";
+  if (raw === "simulated" || raw === "sandbox") return raw;
+  return "off";
 }
 
 export function resolveSaasBillingMode(

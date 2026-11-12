@@ -332,6 +332,28 @@ describe("WebSite não depende do Front_End", () => {
   });
 });
 
+describe("download pelo Nest não usa StreamableFile (Bug-026)", () => {
+  // Nest 12 é ESM e o `tsx` compila o projeto como CJS: o `instanceof
+  // StreamableFile` do adaptador falha e o arquivo sai serializado em JSON.
+  // Use `@Res() res` + `res.set(...).send(buffer)`. A lista só encolhe.
+  const PENDENTES_STREAMABLE: string[] = [
+    "Back_end/src/observabilidade/observabilidade.controller.ts",
+    "Back_end/src/onboarding/onboarding.controller.ts",
+    "Back_end/src/projetos/projetos.controller.ts",
+    "Back_end/src/tickets/tickets.controller.ts",
+    "Back_end/src/whatsapp/whatsapp-account.controller.ts",
+  ];
+  it("controllers novos não criam StreamableFile", () => {
+    const achados = arquivos("Back_end/src")
+      .filter((f) => !TESTE.test(f))
+      .filter((f) =>
+        /\bnew\s+StreamableFile\s*\(/.test(readFileSync(join(RAIZ, f), "utf8")),
+      )
+      .sort();
+    expectSemNovos(achados, PENDENTES_STREAMABLE);
+  });
+});
+
 describe("a varredura enxerga o código", () => {
   it("todas as raízes de código têm arquivos (a trava não passa em branco)", () => {
     for (const raiz of SOURCE_ROOTS) {

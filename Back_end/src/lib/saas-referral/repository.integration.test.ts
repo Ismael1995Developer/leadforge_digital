@@ -64,9 +64,23 @@ async function user() {
 
 /** Provisão mínima: liga o usuário indicado à organização dele. */
 async function provision(userId: string, organizationId: string) {
-  const product = await prisma.saasProduct.findFirstOrThrow();
-  const version = await prisma.saasOfferVersion.findFirstOrThrow({
-    where: { productId: product.id },
+  // Produto e versão próprios: o banco do CI não traz o catálogo semeado.
+  const product = await prisma.saasProduct.upsert({
+    where: { key: `${RUN}-produto` },
+    create: { key: `${RUN}-produto`, name: RUN },
+    update: {},
+  });
+  const version = await prisma.saasOfferVersion.upsert({
+    where: {
+      productId_versionNumber: { productId: product.id, versionNumber: 1 },
+    },
+    create: {
+      productId: product.id,
+      versionNumber: 1,
+      limitsApproved: false,
+      snapshot: {},
+    },
+    update: {},
   });
   await prisma.saasProvision.create({
     data: {
@@ -88,6 +102,10 @@ afterAll(async () => {
     await tx.saasProvision.deleteMany({
       where: { organizationId: { in: orgIds } },
     });
+    await tx.saasOfferVersion.deleteMany({
+      where: { product: { key: `${RUN}-produto` } },
+    });
+    await tx.saasProduct.deleteMany({ where: { key: `${RUN}-produto` } });
   });
   await prisma.saasReferralCode.deleteMany({
     where: {

@@ -29,8 +29,10 @@ export async function sendVerificationEmail(userId: string): Promise<boolean> {
     const base = authorizedEmailOrigin();
     if (!base) return false;
     const token = await createEmailVerificationToken(userId);
-    // `null` = limite de códigos por hora: o link continua sendo enviado.
-    const code = await createEmailVerificationCode(userId);
+    // O código é um complemento: `null` = limite de emissões por hora OU falha ao
+    // gerá-lo (ex.: AUTH_SECRET ausente). Em qualquer caso o LINK continua sendo
+    // enviado — a confirmação do e-mail nunca depende do código.
+    const code = await createEmailVerificationCode(userId).catch(() => null);
     const result = await sendEmail({
       to: user.email,
       subject: "Confirme seu e-mail — LeadForge OS",

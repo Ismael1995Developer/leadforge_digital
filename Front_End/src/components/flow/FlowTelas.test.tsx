@@ -257,8 +257,9 @@ describe("Início e Plano", () => {
     expect(
       screen.getByRole("progressbar", { name: "Membros" }),
     ).toHaveAttribute("aria-valuetext", "1 de 1");
+    // O bloco de assinatura carrega a oferta por fetch próprio: espera.
     expect(
-      screen.getByText("Assinatura ainda não disponível."),
+      await screen.findByText("Assinatura ainda não disponível."),
     ).toBeInTheDocument();
   });
 });

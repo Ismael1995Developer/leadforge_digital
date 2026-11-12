@@ -55,7 +55,6 @@ export default defineConfig({
       ".worktrees/**",
       ".backups/**",
       // Repositórios jurídicos locais, com Git próprio (Bug-017).
-      "erp-juridico/**",
       "legispro/**",
       "**/*.smtp-real.test.ts",
     ],

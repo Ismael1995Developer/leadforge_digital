@@ -32,7 +32,6 @@ const eslintConfig = [
       // Dumps/snapshots locais — nunca no gate.
       ".backups/**",
       // Repositórios jurídicos locais, com Git próprio (Bug-017).
-      "erp-juridico/**",
       "legispro/**",
       // Relatórios do gate e sondas temporárias, fora do Git (.gitignore).
       ".make-reports/**",

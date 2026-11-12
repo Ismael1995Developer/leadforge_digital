@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
-| Status       | Em execução (empilhada sobre a Feature-019, ainda não mergeada)                            |
+| Status       | Implementada e mergeada (#546/#548)                            |
 | Área         | Back_end + Front_End / database: migrations aditivas (020.1 e 020.4)   |
 | Branch       | `feat/feature-020-gestao-saas-financeiro`                              |
 | Criado em    | 2026-11-11                                                             |

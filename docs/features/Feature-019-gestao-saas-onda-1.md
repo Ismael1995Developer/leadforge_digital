@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                         |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| Status       | Aprovada (2026-11-11)                                                                         |
+| Status       | Implementada e mergeada (#547)                                                                       |
 | Área         | Front_End + Back_end / database: migrations aditivas (019.6 e 019.8)                          |
 | Branch       | `feat/feature-019-gestao-saas`                                                                |
 | Criado em    | 2026-11-11                                                                                    |

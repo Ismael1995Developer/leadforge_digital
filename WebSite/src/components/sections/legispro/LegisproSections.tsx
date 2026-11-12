@@ -40,7 +40,13 @@ export function LegisproHero({ appUrl }: { appUrl: string | null }) {
         />
         <div className="max-w-3xl">
           <div className="mb-5">
-            <BrandLogo src="/brand/legispro/logo-branco.svg" nome="Legispro" />
+            <BrandLogo
+              src="/brand/legispro/logo.png"
+              nome="Legispro"
+              largura={171}
+              altura={128}
+              className="h-28 w-auto rounded-2xl bg-white p-2 shadow-lg shadow-black/20 sm:h-32"
+            />
           </div>
           <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-1.5 text-sm font-semibold text-cyan-200">
             {LEGISPRO_HERO.selo}

@@ -34,7 +34,8 @@ export function FlowHero({ comOferta = false }: { comOferta?: boolean }) {
               <BrandLogo
                 src="/brand/leadforge-flow/logo.png"
                 nome="LeadForge Flow"
-                tamanho={128}
+                largura={128}
+                altura={128}
                 className="h-28 w-28 rounded-2xl bg-white p-1 shadow-lg shadow-black/20 sm:h-32 sm:w-32"
               />
             </div>

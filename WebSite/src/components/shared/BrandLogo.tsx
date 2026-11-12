@@ -11,13 +11,15 @@ export function BrandLogo({
   src,
   nome,
   className = "h-10 w-auto",
-  tamanho,
+  largura,
+  altura,
 }: {
   src: string;
   nome: string;
   className?: string;
-  /** Lado em px de uma logo quadrada (width/height evitam salto de layout). */
-  tamanho?: number;
+  /** Dimensões em px da imagem (width/height evitam salto de layout). */
+  largura?: number;
+  altura?: number;
 }) {
   const [falhou, setFalhou] = useState(false);
   if (falhou) {
@@ -32,8 +34,8 @@ export function BrandLogo({
     <img
       src={src}
       alt={nome}
-      width={tamanho}
-      height={tamanho}
+      width={largura}
+      height={altura}
       className={className}
       onError={() => setFalhou(true)}
     />

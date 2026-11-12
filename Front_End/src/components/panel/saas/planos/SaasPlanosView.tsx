@@ -6,6 +6,7 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { SaasCadastroCard } from "./SaasCadastroCard";
+import { SaasOfertaRascunho } from "./SaasOfertaRascunho";
 import { Modal } from "@frontend/components/panel/Modal";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
 import { currencyToNumber, formatCurrencyValue } from "@backend/lib/currency";
@@ -67,6 +68,12 @@ export function SaasPlanosView() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [published, setPublished] = useState<number | null>(null);
+  const [stage, setStage] = useState<"internal_test" | "approved">(
+    "internal_test",
+  );
+  const [confirmCommercial, setConfirmCommercial] = useState(false);
+  const [draftSaved, setDraftSaved] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,6 +101,7 @@ export function SaasPlanosView() {
         const body = (await res.json()) as OfferDraftView;
         setDraft(body);
         setWorking(initialWorking(body));
+        setStage(body.pricing?.stage ?? "internal_test");
       } catch (e) {
         if ((e as Error).name !== "AbortError") setStatus("error");
       } finally {
@@ -107,12 +115,28 @@ export function SaasPlanosView() {
     () => (draft && working ? buildOfferPatch(draft, working) : {}),
     [draft, working],
   );
-  const changed = hasChanges(patch);
+  const originalStage = draft?.pricing?.stage ?? "internal_test";
+  const stageChanged = stage !== originalStage;
+  const changed = hasChanges(patch) || stageChanged;
   const lines = useMemo(
-    () => (draft ? describePatch(draft, patch) : []),
-    [draft, patch],
+    () =>
+      draft
+        ? [
+            ...(stageChanged
+              ? [
+                  "Preço passa de " +
+                    (originalStage === "approved" ? "comercial" : "de teste") +
+                    " para " +
+                    (stage === "approved" ? "comercial" : "de teste"),
+                ]
+              : []),
+            ...describePatch(draft, patch),
+          ]
+        : [],
+    [draft, patch, stageChanged, originalStage, stage],
   );
-  const priceLocked = draft?.pricing?.stage === "approved";
+  const commercial = stage === "approved";
+  const baseApproved = originalStage === "approved";
 
   const allModules = useMemo(() => {
     if (!draft) return [];
@@ -198,6 +222,8 @@ export function SaasPlanosView() {
           body: JSON.stringify({
             baseVersionId: draft.baseVersionId,
             reason: reason.trim(),
+            stage,
+            ...(commercial ? { confirmCommercial } : {}),
             ...patch,
           }),
         },
@@ -207,7 +233,9 @@ export function SaasPlanosView() {
         setPublished(body.versionNumber);
         setReviewing(false);
         setReason("");
+        setConfirmCommercial(false);
         setReload((n) => n + 1);
+        setRefreshKey((n) => n + 1);
         return;
       }
       if (res.status === 409) {
@@ -223,6 +251,42 @@ export function SaasPlanosView() {
       }
     } catch {
       setSaveError("Não foi possível publicar agora. Tente de novo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveDraft() {
+    if (!draft) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const res = await fetch(
+        "/api/painel/saas/ofertas/" + productKey + "/rascunho",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            baseVersionId: draft.baseVersionId,
+            reason: reason.trim(),
+            stage,
+            ...patch,
+          }),
+        },
+      );
+      if (res.ok) {
+        setReviewing(false);
+        setDraftSaved(true);
+        setRefreshKey((n) => n + 1);
+        return;
+      }
+      setSaveError(
+        res.status === 409
+          ? "Outra versão foi publicada. Recarregue a oferta e refaça a alteração."
+          : "O servidor recusou o rascunho (valores, itens ou etapa inválidos).",
+      );
+    } catch {
+      setSaveError("Não foi possível salvar o rascunho agora.");
     } finally {
       setSaving(false);
     }
@@ -269,10 +333,26 @@ export function SaasPlanosView() {
       />
 
       <p className="max-w-3xl text-sm text-navy-100/70">
-        Valores são de teste: não geram cobrança e o cliente não os vê. Uma
-        alteração vale para quem contratar a nova versão; quem já assina mantém
-        a versão atual.
+        Valor de teste não gera cobrança e o cliente não o vê. Preço comercial
+        só vale depois de publicado e confirmado, e apenas para quem contratar a
+        nova versão; quem já assina mantém a versão e o preço atuais.
       </p>
+
+      <SaasOfertaRascunho
+        productKey={productKey}
+        productLabel={PRODUCTS.find((p) => p.key === productKey)?.label ?? ""}
+        refreshKey={refreshKey}
+        onPublished={(n) => {
+          setPublished(n);
+          setReload((r) => r + 1);
+        }}
+      />
+
+      {draftSaved ? (
+        <p role="status" className="text-sm text-emerald-300">
+          Rascunho salvo. Ele não muda ninguém até ser publicado.
+        </p>
+      ) : null}
 
       {published !== null ? (
         <p role="status" className="text-sm text-emerald-300">
@@ -318,12 +398,37 @@ export function SaasPlanosView() {
 
       {!loading && status === "ok" && draft && working ? (
         <>
-          {priceLocked ? (
-            <p role="status" className="text-sm text-amber-200">
-              O preço desta versão está aprovado e não é editado aqui. Itens e
-              cotas continuam editáveis.
-            </p>
-          ) : null}
+          <fieldset className="flex flex-wrap items-center gap-4">
+            <legend className="mb-1 text-xs font-medium text-navy-100/60">
+              Tipo do preço desta alteração
+            </legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="planos-stage"
+                checked={stage === "internal_test"}
+                disabled={baseApproved}
+                onChange={() => setStage("internal_test")}
+                className="h-4 w-4 accent-orange-400"
+              />
+              Valor de teste
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="planos-stage"
+                checked={stage === "approved"}
+                onChange={() => setStage("approved")}
+                className="h-4 w-4 accent-orange-400"
+              />
+              Preço comercial
+            </label>
+            {baseApproved ? (
+              <span className="text-xs text-amber-200">
+                A versão atual já é comercial: a próxima também precisa ser.
+              </span>
+            ) : null}
+          </fieldset>
 
           <div className="grid gap-4 lg:grid-cols-3">
             {PACKAGE_CODES.map((pkg) => {
@@ -448,6 +553,8 @@ export function SaasPlanosView() {
               onClick={() => {
                 setSaveError(null);
                 setPublished(null);
+                setDraftSaved(false);
+                setConfirmCommercial(false);
                 setReviewing(true);
               }}
             >
@@ -487,7 +594,19 @@ export function SaasPlanosView() {
               </Button>
               <Button
                 type="button"
+                variant="outline"
                 disabled={saving || reason.trim().length < 10}
+                onClick={saveDraft}
+              >
+                Salvar como rascunho
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  saving ||
+                  reason.trim().length < 10 ||
+                  (commercial && !confirmCommercial)
+                }
                 onClick={publish}
               >
                 {saving
@@ -509,6 +628,20 @@ export function SaasPlanosView() {
                 <li key={line}>{line}</li>
               ))}
             </ul>
+            {commercial ? (
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 accent-orange-400"
+                  checked={confirmCommercial}
+                  onChange={(e) => setConfirmCommercial(e.target.checked)}
+                />
+                <span>
+                  Confirmo que estes são preços comerciais e que valem só para
+                  quem contratar a nova versão (necessário para publicar).
+                </span>
+              </label>
+            ) : null}
             <div>
               <label
                 htmlFor="planos-motivo"

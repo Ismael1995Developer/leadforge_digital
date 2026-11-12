@@ -1,0 +1,119 @@
+/**
+ * Oferta PÚBLICA do SaaS — Feature-022.3. Única fonte do que site, `/flow` e
+ * checkout mostram como "o plano e o preço de hoje".
+ *
+ * É a versão que o cadastro entrega a quem chega (`signup_default`, respeitando
+ * a vigência da liberação): a mesma da qual nasce a cotação de quem contrata
+ * depois (D28). Só aparece quando a versão tem preço COMERCIAL (`approved`) e
+ * Plus e Premium com valor mensal; preço de teste ou ausente devolve `null`, e
+ * a tela mostra o estado "sem valores publicados" em vez de inventar número.
+ *
+ * Saída pública: sem id interno, sem snapshot, sem métrica que o cliente não
+ * vê (`FLOW_METRICS`) e sem dado de organização. Nunca muda quem já assina.
+ */
+
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+import { FLOW_METRICS, FLOW_MODULES, SAAS_PACKAGE_LABEL } from "./labels";
+import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
+import { currentSignupRelease } from "./release";
+import type { SaasPackageCode, SaasProductKey } from "./types";
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+export interface PublicOfferLimit {
+  label: string;
+  unit: string | null;
+  amount: number;
+}
+
+export interface PublicOfferModule {
+  label: string;
+  write: boolean;
+  /** Fora do escopo do ciclo atual (D40): mostrado como "em breve". */
+  planned: boolean;
+  limits: PublicOfferLimit[];
+}
+
+export interface PublicOfferPackage {
+  code: SaasPackageCode;
+  label: string;
+  /** Centavos de BRL. Basic (free) não tem preço. */
+  monthlyCents: number | null;
+  yearlyCents: number | null;
+  modules: PublicOfferModule[];
+}
+
+export interface PublicOffer {
+  productKey: SaasProductKey;
+  versionNumber: number;
+  currency: "BRL";
+  packages: PublicOfferPackage[];
+}
+
+const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
+
+/** Mapeia um snapshot comercial para a forma pública. Puro. */
+export function toPublicOffer(
+  productKey: SaasProductKey,
+  versionNumber: number,
+  snapshot: OfferSnapshot,
+): PublicOffer | null {
+  const pricing = snapshot.pricing;
+  if (pricing?.stage !== "approved") return null;
+  const plus = pricing.packages.plus;
+  const premium = pricing.packages.premium;
+  if (!plus || !premium) return null;
+
+  const packages = ORDER.map((code): PublicOfferPackage => {
+    const price = code === "free" ? undefined : pricing.packages[code];
+    return {
+      code,
+      label: SAAS_PACKAGE_LABEL[code],
+      monthlyCents: price?.monthlyCents ?? null,
+      yearlyCents: price?.yearlyCents ?? null,
+      modules: snapshot.packages[code].map((module) => {
+        const meta = FLOW_MODULES.find((m) => m.key === module.key);
+        return {
+          label: meta?.label ?? module.key,
+          write: module.write,
+          planned: meta?.planned === true,
+          limits: Object.entries(module.limits).flatMap(([metric, amount]) => {
+            const visible = FLOW_METRICS[metric];
+            return visible
+              ? [{ label: visible.label, unit: visible.unit, amount }]
+              : [];
+          }),
+        };
+      }),
+    };
+  });
+  return { productKey, versionNumber, currency: "BRL", packages };
+}
+
+/**
+ * Oferta publicada hoje para um produto, ou `null` (sem liberação vigente, sem
+ * preço comercial ou versão ilegível). Nunca lança: o site segue sem preço.
+ */
+export async function getPublicOffer(
+  db: Db,
+  productKey: SaasProductKey,
+  now: Date = new Date(),
+): Promise<PublicOffer | null> {
+  try {
+    const release = await currentSignupRelease(db, productKey, now);
+    if (!release) return null;
+    const version = await db.saasOfferVersion.findUnique({
+      where: { id: release.offerVersionId },
+      select: { versionNumber: true, snapshot: true },
+    });
+    if (!version) return null;
+    return toPublicOffer(
+      productKey,
+      version.versionNumber,
+      parseOfferSnapshot(version.snapshot),
+    );
+  } catch {
+    return null;
+  }
+}

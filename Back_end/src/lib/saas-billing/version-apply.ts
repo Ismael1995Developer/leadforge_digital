@@ -516,7 +516,7 @@ export async function applyDueTransitions(
 ): Promise<ApplyDueResult> {
   const mode = effectiveSaasBillingMode(options.mode);
   const result: ApplyDueResult = { mode, ran: false, applied: 0, failures: [] };
-  if (mode !== "simulated") return result;
+  if (mode === "off") return result;
   result.ran = true;
   const due = await db.saasVersionTransition.findMany({
     where: {

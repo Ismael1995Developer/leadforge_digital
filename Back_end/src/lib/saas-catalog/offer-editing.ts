@@ -8,8 +8,9 @@
  *
  * Publicar é INERTE: não libera para o cadastro nem migra ninguém. Liberar e
  * migrar são os atos separados, auditados e fechados em produção da
- * Feature-015 (`release.ts`, `version-admin.ts`). O preço sai sempre como
- * `internal_test` (D6); o preço aprovado não existe ainda.
+ * Feature-015 (`release.ts`, `version-admin.ts`). O preço sai como
+ * `internal_test`, ou como `approved` (preço comercial, D6, Feature-022.2)
+ * quando quem publica pede e CONFIRMA a etapa comercial.
  *
  * Garantias: Master humano (conferido de novo aqui), um publicador por produto
  * por vez (advisory lock), a versão-base enviada precisa ser a última
@@ -44,7 +45,7 @@ import type {
 type Db = Pick<typeof prisma, "saasProduct" | "saasOfferVersion">;
 
 /** Última versão PUBLICADA de um produto, já validada. */
-async function latestPublished(db: Db, productKey: SaasProductKey) {
+export async function latestPublished(db: Db, productKey: SaasProductKey) {
   const product = await db.saasProduct.findUnique({
     where: { key: productKey },
     select: { id: true },
@@ -145,8 +146,17 @@ export async function publishNextOfferVersion(input: {
   patch: OfferPatch;
   /** Por que a oferta mudou. Vai para a trilha. */
   reason: string;
+  /** Preço comercial (`approved`). Exige `confirmCommercial: true`. */
+  stage?: "internal_test" | "approved";
+  confirmCommercial?: boolean;
   now?: Date;
 }): Promise<PublishedOffer> {
+  if (input.stage === "approved" && input.confirmCommercial !== true) {
+    throw new SaasCatalogError(
+      "PRICING_INVALID",
+      "preço comercial exige confirmação explícita",
+    );
+  }
   const published = await saasTransaction(prisma, async (tx) => {
     await assertAuthorizedActor(tx, input.actorId);
     const product = await tx.saasProduct.findUnique({
@@ -164,7 +174,9 @@ export async function publishNextOfferVersion(input: {
       );
     }
 
-    const next = applyOfferPatch(base.snapshot, input.patch);
+    const next = applyOfferPatch(base.snapshot, input.patch, {
+      stage: input.stage,
+    });
     const changes = describeOfferChanges(base.snapshot, next);
     if (changes.length === 0) {
       throw new SaasCatalogError(
@@ -200,6 +212,8 @@ export async function publishNextOfferVersion(input: {
       versionNumber: published.versionNumber,
       baseVersionNumber: published.baseVersionNumber,
       reason: input.reason,
+      stage: input.stage ?? "inherited",
+      commercialConfirmed: input.stage === "approved",
       changes: published.changes,
     },
   });

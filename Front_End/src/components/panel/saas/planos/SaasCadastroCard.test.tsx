@@ -23,6 +23,7 @@ const off: SignupAccessView = {
   releasedVersionNumber: null,
   releasedAt: null,
   latestVersionNumber: 3,
+  latestStage: "internal_test" as const,
 };
 const on: SignupAccessView = {
   ...off,

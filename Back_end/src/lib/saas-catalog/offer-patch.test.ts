@@ -253,3 +253,66 @@ describe("applyOfferPatch — itens (módulos)", () => {
     ).toContain("plus: -flow.whatsapp");
   });
 });
+
+describe("applyOfferPatch — etapa comercial (022.2)", () => {
+  it("approved exige Plus e Premium com valor mensal", () => {
+    const so = parseOfferSnapshot({
+      packages: { free: [crm(10)], plus: [crm(100)], premium: [crm(1000)] },
+      promotion: null,
+      pricing: {
+        stage: "internal_test",
+        currency: "BRL",
+        packages: { plus: { monthlyCents: 4900 } },
+      },
+    });
+    expect(() => applyOfferPatch(so, {}, { stage: "approved" })).toThrowError(
+      expect.objectContaining({ code: "PRICING_INVALID" }),
+    );
+    const ok = applyOfferPatch(
+      so,
+      { pricing: { premium: { monthlyCents: 9900 } } },
+      { stage: "approved" },
+    );
+    expect(ok.pricing?.stage).toBe("approved");
+  });
+
+  it("aprovado só gera outra aprovada: preço exige a etapa e não volta para teste", () => {
+    const aprovada = base({
+      pricing: {
+        stage: "approved",
+        currency: "BRL",
+        packages: {
+          plus: { monthlyCents: 4900 },
+          premium: { monthlyCents: 9900 },
+        },
+      },
+    });
+    expect(() =>
+      applyOfferPatch(aprovada, { pricing: { plus: { monthlyCents: 1 } } }),
+    ).toThrowError(expect.objectContaining({ code: "PRICING_INVALID" }));
+    expect(() =>
+      applyOfferPatch(aprovada, {}, { stage: "internal_test" }),
+    ).toThrowError(expect.objectContaining({ code: "PRICING_INVALID" }));
+    const nova = applyOfferPatch(
+      aprovada,
+      { pricing: { plus: { monthlyCents: 5900 } } },
+      { stage: "approved" },
+    );
+    expect(nova.pricing?.stage).toBe("approved");
+    expect(nova.pricing?.packages.plus?.monthlyCents).toBe(5900);
+    // só cotas: a etapa aprovada é mantida
+    expect(
+      applyOfferPatch(aprovada, {
+        limits: { plus: { "flow.crm": { openDeals: 150 } } },
+      }).pricing?.stage,
+    ).toBe("approved");
+  });
+
+  it("o resumo cita a mudança de etapa", () => {
+    const antes = base();
+    const depois = applyOfferPatch(antes, {}, { stage: "approved" });
+    expect(describeOfferChanges(antes, depois)).toEqual([
+      "etapa do preço: internal_test → approved",
+    ]);
+  });
+});

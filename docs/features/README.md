@@ -72,9 +72,10 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [016](Feature-016-landing-leadforge-flow.md) | Landing page do LeadForge Flow e seção da home | WebSite + rota Next | Mergeada | #522 |
 | [017](Feature-017-saas-operacional-ciclo-6.md) | SaaS operacional (Ciclo 6): direitos aplicados aos módulos do Flow | Back_end + Front_End + database | Em execução (017.0, 017.1, Bug-021 I.1 e I.2 mergeadas; I.2 não publicada; I.3→017.7 planejadas; D37–D42 decididas) | #523, #524, #525, #526 |
 | [018](Feature-018-crm-saas-interno-e-painel-de-planos.md) | CRM "SaaS" interno da agência e painel de planos, valores e módulos | Back_end + Front_End + database | Aprovada; 018.1 em PR |
-| [019](Feature-019-gestao-saas-onda-1.md) | Gestão SaaS, onda 1: estrutura, planos, organizações, anúncios e tickets do cliente | Front_End + Back_end + database | Aprovada | `feat/feature-019-gestao-saas` |
-| [020](Feature-020-gestao-saas-financeiro-novidades.md) | Gestão SaaS, onda 2: financeiro, cupons e novidades | Back_end + Front_End + database | Em execução (empilhada sobre a 019) | `feat/feature-020-gestao-saas-financeiro` |
-| [021](Feature-021-gestao-saas-relacionamento.md) | Gestão SaaS, onda 3: convites, ajuda, satisfação, risco, votação, indicações e chat | Back_end + Front_End + database | Planejada | `feat/feature-021-gestao-saas-relacionamento` |
+| [019](Feature-019-gestao-saas-onda-1.md) | Gestão SaaS, onda 1: estrutura, planos, organizações, anúncios e tickets do cliente | Front_End + Back_end + database | Mergeada | `feat/feature-019-gestao-saas` |
+| [020](Feature-020-gestao-saas-financeiro-novidades.md) | Gestão SaaS, onda 2: financeiro, cupons e novidades | Back_end + Front_End + database | Mergeada | `feat/feature-020-gestao-saas-financeiro` |
+| [021](Feature-021-gestao-saas-relacionamento.md) | Gestão SaaS, onda 3: convites, ajuda, satisfação, risco, votação, indicações e chat | Back_end + Front_End + database | Mergeada | `feat/feature-021-gestao-saas-relacionamento` |
+| [022](Feature-022-lancamento-saas-mercadopago.md) | Lançamento da Gestão SaaS: Mercado Pago recorrente, oferta comercial publicada e fechamento | Back_end + Front_End + WebSite + database | Em execução | `feat/feature-022-lancamento-saas-mercadopago` |
 
 ## Antes deste padrão
 

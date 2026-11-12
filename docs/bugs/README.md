@@ -136,6 +136,8 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [022](Bug-022-closure-auto-restaura-config-apagada.md) | Teste do encerramento automático não restaurava a configuração que apagou (flake de ordem) | S4 | Corrigido no código | `docs/feature-017-roadmap-ciclo-6` |
 | [023](Bug-023-faturamento-horas-numero-chamado-sorteado.md) | Número de chamado sorteado colidia no teste de faturamento por horas (flake) | S4 | Corrigido no código | `docs/feature-017-roadmap-ciclo-6` |
 | [024](Bug-024-financeiro-panel-teste-corrida-fetch.md) | Teste do FinanceiroPanel corre contra o fetch e falha no CI | S4 | Corrigido no código | `fix/bug-024-financeiro-panel-flake` |
+| [025](Bug-025-chat-saas-mensagem-tardia-perdida.md) | Chat SaaS perde mensagem gravada em transação lenta | S3 | Corrigido no código | `feat/feature-022-lancamento-saas-mercadopago` |
+| [026](Bug-026-nest-streamablefile-serializado-em-json.md) | Download pelo Nest sai como JSON (`StreamableFile`) | S3 | Corrigido em 5 pontos; 5 arquivos pendentes | `feat/feature-022-lancamento-saas-mercadopago` |
 
 ## Antes deste padrão
 

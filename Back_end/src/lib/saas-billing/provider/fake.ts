@@ -61,7 +61,8 @@ export class FakeSaasBillingProvider implements SaasBillingProvider {
   private readonly byKey = new Map<string, string>();
   private readonly failures: Array<"create" | "get" | "cancel"> = [];
   /** Quantas chamadas cada operação recebeu (para os testes de idempotência). */
-  readonly calls = { create: 0, get: 0, cancel: 0 };
+  readonly calls = { create: 0, get: 0, cancel: 0, refund: 0 };
+  private readonly refundsByKey = new Map<string, ProviderCharge>();
 
   constructor(private readonly options: FakeProviderOptions = {}) {}
 
@@ -157,6 +158,38 @@ export class FakeSaasBillingProvider implements SaasBillingProvider {
     }
     if (charge.status === "pending") charge.status = "cancelled";
     return this.snapshot(charge);
+  }
+
+  /** Estorno simulado (Feature-022.7): idempotente pela chave. */
+  async refund(input: {
+    externalId: string;
+    amountCents: number;
+    idempotencyKey: string;
+  }): Promise<ProviderCharge> {
+    this.calls.refund += 1;
+    const replay = this.refundsByKey.get(input.idempotencyKey);
+    if (replay) return replay;
+    const charge = this.charges.get(input.externalId);
+    if (!charge) {
+      throw new SaasBillingError("PROVIDER_ERROR", "cobrança desconhecida");
+    }
+    const remaining = charge.amountCents - charge.refundedCents;
+    if (
+      (charge.status !== "approved" &&
+        charge.status !== "partially_refunded") ||
+      input.amountCents <= 0 ||
+      input.amountCents > remaining
+    ) {
+      throw new SaasBillingError("PROVIDER_ERROR", "estorno recusado");
+    }
+    charge.refundedCents += input.amountCents;
+    charge.status =
+      charge.refundedCents >= charge.amountCents
+        ? "refunded"
+        : "partially_refunded";
+    const snapshot = this.snapshot(charge);
+    this.refundsByKey.set(input.idempotencyKey, snapshot);
+    return snapshot;
   }
 
   verifyWebhook(input: WebhookInput): WebhookVerification {

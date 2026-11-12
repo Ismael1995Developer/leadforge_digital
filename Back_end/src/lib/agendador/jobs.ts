@@ -48,6 +48,12 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   { key: "saas-suporte-materializar", schedule: { every: 5 } },
   // Clientes SaaS em risco de cancelar (Feature-021.4): só avisa a equipe.
   { key: "saas-risco-alertar", schedule: { daily: "09:30" } },
+  // Assinaturas SaaS (Feature-022.6): régua de atraso e cobrança do próximo
+  // período; inerte com a cobrança desligada e em produção.
+  { key: "saas-assinaturas", schedule: { every: 60 } },
+  // Conciliação com o provedor (Feature-022.6): eventos pendentes, estorno,
+  // chargeback e webhook perdido.
+  { key: "saas-conciliacao", schedule: { every: 30 } },
   // Indicações e afiliados (Feature-021.6): converte quem já pagou a 1ª cobrança.
   { key: "saas-indicacao-processar", schedule: { every: 60 } },
   // Diárias.

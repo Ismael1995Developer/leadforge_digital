@@ -107,6 +107,8 @@ export const signupAccessBodySchema = z
   .object({
     action: z.enum(["enable", "disable"]),
     reason: z.string().trim().min(10).max(300),
+    confirmCommercial: z.boolean().optional(),
+    effectiveFrom: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
 
@@ -118,13 +120,16 @@ export const offerProductKeySchema = z.enum(PRODUCT_KEYS);
  * catálogo da versão) e cotas já existentes. `stage`,
  * módulo novo, pacote novo ou qualquer outro campo são recusados.
  */
-export const offerPatchBodySchema = z
+const offerPatchObjectSchema = z
   .object({
     baseVersionId: z
       .string()
       .trim()
       .regex(/^[a-zA-Z0-9_-]{8,40}$/),
     reason: z.string().trim().min(10).max(300),
+    /** `approved` = preço comercial; exige `confirmCommercial: true`. */
+    stage: z.enum(["internal_test", "approved"]).optional(),
+    confirmCommercial: z.boolean().optional(),
     pricing: z
       .object({
         plus: z
@@ -166,13 +171,34 @@ export const offerPatchBodySchema = z
       )
       .optional(),
   })
-  .strict()
-  .refine(
-    (v) =>
-      v.pricing !== undefined ||
-      v.limits !== undefined ||
-      v.modules !== undefined,
-    { message: "informe preço, itens ou limites" },
-  );
+  .strict();
+
+const hasEdit = (v: {
+  pricing?: unknown;
+  limits?: unknown;
+  modules?: unknown;
+  stage?: unknown;
+}) =>
+  v.pricing !== undefined ||
+  v.limits !== undefined ||
+  v.modules !== undefined ||
+  v.stage !== undefined;
+
+export const offerPatchBodySchema = offerPatchObjectSchema.refine(hasEdit, {
+  message: "informe preço, itens, limites ou etapa",
+});
 
 export type OfferPatchBody = z.infer<typeof offerPatchBodySchema>;
+
+/** Rascunho da oferta (022.2): o patch + etapa + vigência, sem efeito até publicar. */
+export const offerDraftBodySchema = offerPatchObjectSchema
+  .omit({ confirmCommercial: true })
+  .extend({
+    effectiveFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  })
+  .strict()
+  .refine(hasEdit, { message: "informe preço, itens, limites ou etapa" });
+
+export const offerDraftPublishSchema = z
+  .object({ confirmCommercial: z.boolean().optional() })
+  .strict();

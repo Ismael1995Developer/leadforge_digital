@@ -586,7 +586,7 @@ describe("liberação de versão para o cadastro (015.6.1)", () => {
     }
   });
 
-  it("só versão publicada e de teste interno é liberada; preço aprovado e rascunho são recusados", async () => {
+  it("só versão publicada é liberada; preço aprovado exige confirmação e rascunho é recusado", async () => {
     const releaser = await admin("rel-4");
     const draft = await prisma.saasOfferVersion.findFirstOrThrow({
       where: { productId, versionNumber: 1 },
@@ -604,18 +604,19 @@ describe("liberação de versão para o cadastro (015.6.1)", () => {
     await expect(releaseAs(releaser, approved.id)).rejects.toMatchObject({
       code: "RELEASE_INVALID",
     });
-    // banco direto
+    // Com a confirmação comercial explícita (Feature-022.2) a liberação vale.
     await expect(
-      prisma.saasOfferRelease.create({
-        data: {
-          productId,
+      prisma.$transaction((tx) =>
+        releaseSignupVersion(tx, {
+          productKey: "leadforge_flow",
           offerVersionId: approved.id,
-          status: "released",
           actorUserId: releaser,
-          reason: "Tentativa direta no banco",
-        },
-      }),
-    ).rejects.toThrow(/saas_release_stage_not_allowed/);
+          reason: "Liberação comercial confirmada",
+          confirmCommercial: true,
+        }),
+      ),
+    ).resolves.toMatchObject({ id: expect.any(String) });
+    // banco direto: rascunho segue recusado
     await expect(
       prisma.saasOfferRelease.create({
         data: {

@@ -109,6 +109,7 @@ async function purgeProduct(id: string) {
     if (ids.length > 0) {
       await tx.saasOrganization.deleteMany({ where: { id: { in: ids } } });
     }
+    await tx.saasOfferDraft.deleteMany({ where: { productId: id } });
     await tx.saasOfferRelease.deleteMany({ where: { productId: id } });
     await tx.saasOfferVersion.deleteMany({ where: { productId: id } });
     await tx.saasModule.deleteMany({ where: { productId: id } });
@@ -781,6 +782,7 @@ describe("Nest saas — oferta: preço e cotas por nova versão (018.4)", () => 
     }).expect(200);
     expect(res.body).toMatchObject({ ok: true, versionNumber: 3 });
     expect(res.body.changes).toEqual([
+      "etapa do preço: — → internal_test",
       "plus.mensal: — → 4900",
       "plus.anual: — → 49000",
       "plus.flow.crm.openDeals: 100 → 250",
@@ -1473,5 +1475,268 @@ describe("Nest saas — cupons (020.4)", () => {
   it("não mexe em cobrança nem em assinatura", async () => {
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
+  });
+});
+
+// ── 022.2 — rascunho, comparação, preço comercial e vigência ──────────────
+
+const RASCUNHO = `${OFERTA}/rascunho`;
+const salvarRascunho = (body: object, cookie = masterCookie) =>
+  http().put(RASCUNHO).set("Cookie", cookie).send(body);
+const lerRascunho = (cookie = masterCookie) =>
+  http().get(RASCUNHO).set("Cookie", cookie);
+const publicarRascunho = (body: object = {}, cookie = masterCookie) =>
+  http().post(`${RASCUNHO}/publicar`).set("Cookie", cookie).send(body);
+const PRECO_COMERCIAL = {
+  plus: { monthlyCents: 7900, yearlyCents: 79000 },
+  premium: { monthlyCents: 14900 },
+};
+
+describe("Nest saas — oferta comercial: rascunho e publicação (022.2)", () => {
+  it("só o Master usa o rascunho: anônimo 401, colaborador e admin comum 403", async () => {
+    const colab = await pessoa("colaborador");
+    const admin = await pessoa("admin");
+    for (const cookie of [undefined, colab.cookie, admin.cookie]) {
+      const esperado = cookie ? 403 : 401;
+      expect(
+        (
+          await http()
+            .get(RASCUNHO)
+            .set("Cookie", cookie ?? "")
+        ).status,
+      ).toBe(esperado);
+      expect(
+        (
+          await http()
+            .put(RASCUNHO)
+            .set("Cookie", cookie ?? "")
+            .send({})
+        ).status,
+      ).toBe(esperado);
+      expect(
+        (
+          await http()
+            .get(`${OFERTA}/versoes`)
+            .set("Cookie", cookie ?? "")
+        ).status,
+      ).toBe(esperado);
+    }
+  });
+
+  it("rascunho não tem efeito: não cria versão nem liberação", async () => {
+    const b = await base();
+    const versoesAntes = await prisma.saasOfferVersion.count({
+      where: { productId },
+    });
+    const liberacoesAntes = await prisma.saasOfferRelease.count({
+      where: { productId },
+    });
+    await salvarRascunho({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      stage: "approved",
+      pricing: PRECO_COMERCIAL,
+    }).expect(200);
+    expect(await prisma.saasOfferVersion.count({ where: { productId } })).toBe(
+      versoesAntes,
+    );
+    expect(await prisma.saasOfferRelease.count({ where: { productId } })).toBe(
+      liberacoesAntes,
+    );
+    const lido = (await lerRascunho().expect(200)).body;
+    expect(lido.draft).toMatchObject({
+      baseVersionId: b.baseVersionId,
+      stage: "approved",
+    });
+    expect(lido.comparison).toMatchObject({
+      stageAfter: "approved",
+      stale: false,
+    });
+    expect(lido.comparison.changes).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("plus.mensal"),
+        expect.stringContaining("etapa do preço"),
+      ]),
+    );
+    // a comparação conta quem fica na versão antiga (D28)
+    expect(lido.comparison.organizationsOnBase).toBeGreaterThanOrEqual(0);
+  });
+
+  it("rascunho que não publicaria é recusado ao salvar", async () => {
+    const b = await base();
+    // aprovado sem Premium: preço comercial exige os dois
+    const semPremium = await salvarRascunho({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      stage: "approved",
+      pricing: { plus: { monthlyCents: 7900 } },
+    });
+    expect(semPremium.status).toBeGreaterThanOrEqual(400);
+    const velha = await salvarRascunho({
+      baseVersionId: "versao-que-nao-e-a-ultima",
+      reason: MOTIVO,
+      pricing: { plus: { monthlyCents: 7900 } },
+    });
+    expect(velha.status).toBe(409);
+  });
+
+  it("preço comercial sem confirmação não publica; com confirmação publica e preserva a versão antiga", async () => {
+    const b = await base();
+    const antes = await prisma.saasOfferVersion.findUniqueOrThrow({
+      where: { id: b.baseVersionId },
+    });
+    await salvarRascunho({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      stage: "approved",
+      pricing: PRECO_COMERCIAL,
+    }).expect(200);
+
+    const semConfirmar = await publicarRascunho({});
+    expect(semConfirmar.status).toBeGreaterThanOrEqual(400);
+    const proxima = b.nextVersionNumber;
+    expect(
+      await prisma.saasOfferVersion.count({
+        where: { productId, versionNumber: proxima },
+      }),
+    ).toBe(0);
+
+    const ok = await publicarRascunho({ confirmCommercial: true }).expect(200);
+    expect(ok.body).toMatchObject({ ok: true, versionNumber: proxima });
+    const nova = await prisma.saasOfferVersion.findFirstOrThrow({
+      where: { productId, versionNumber: proxima },
+    });
+    expect(nova.snapshot).toMatchObject({
+      pricing: { stage: "approved", packages: PRECO_COMERCIAL },
+    });
+    const depois = await prisma.saasOfferVersion.findUniqueOrThrow({
+      where: { id: b.baseVersionId },
+    });
+    expect(JSON.stringify(depois.snapshot)).toBe(
+      JSON.stringify(antes.snapshot),
+    );
+    expect((await lerRascunho().expect(200)).body.draft).toBeNull();
+    const evento = await prisma.commercialFlowEvent.findFirstOrThrow({
+      where: { type: "saas.offer_published", createdById: masterId },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(evento.metadata).toMatchObject({
+      stage: "approved",
+      commercialConfirmed: true,
+    });
+  });
+
+  it("versão aprovada não vira teste nem muda preço sem nova confirmação", async () => {
+    const b = await base();
+    const preco = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      pricing: { plus: { monthlyCents: 1000 } },
+    });
+    expect(preco.status).toBeGreaterThanOrEqual(400);
+    const voltar = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      stage: "internal_test",
+    });
+    expect(voltar.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("histórico lista as versões com etapa, preço e quem está em cada uma", async () => {
+    const res = await http()
+      .get(`${OFERTA}/versoes`)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    const versions = res.body.versions as {
+      versionNumber: number;
+      stage: string | null;
+      prices: { plus: number | null };
+      organizations: number;
+    }[];
+    const comercial = versions.find((v) => v.stage === "approved");
+    expect(comercial?.prices.plus).toBe(7900);
+    expect(
+      versions.find((v) => v.versionNumber === 1)?.organizations,
+    ).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(versions)).not.toContain("secretQuota");
+  });
+
+  it("liberar preço aprovado exige confirmação; com vigência futura só vale na data", async () => {
+    const liberacoesAntes = await prisma.saasOfferRelease.count({
+      where: { productId },
+    });
+    const semConfirmar = await alterar({
+      action: "enable",
+      reason: MOTIVO_CADASTRO,
+    });
+    expect(semConfirmar.status).toBeGreaterThanOrEqual(400);
+    expect(await prisma.saasOfferRelease.count({ where: { productId } })).toBe(
+      liberacoesAntes,
+    );
+
+    const futuro = new Date(Date.now() + 2 * DAY).toISOString();
+    await alterar({
+      action: "enable",
+      reason: MOTIVO_CADASTRO,
+      confirmCommercial: true,
+      effectiveFrom: futuro,
+    }).expect(200);
+    const view = (
+      await http().get(CADASTRO).set("Cookie", masterCookie).expect(200)
+    ).body;
+    // agendada: ainda não vale para o cadastro
+    expect(view.releasedVersionNumber).not.toBe(view.latestVersionNumber);
+
+    const linha = await prisma.saasOfferRelease.findFirstOrThrow({
+      where: { productId },
+      orderBy: { seq: "desc" },
+    });
+    expect(linha.effectiveFrom?.toISOString()).toBe(futuro);
+
+    const { currentSignupRelease } = await import(
+      "@backend/lib/saas-catalog/release"
+    );
+    const depois = await currentSignupRelease(
+      prisma,
+      "erp_juridico",
+      new Date(Date.now() + 3 * DAY),
+    );
+    expect(depois?.offerVersionId).toBe(linha.offerVersionId);
+  });
+});
+
+describe("Nest saas — fonte pública única da oferta (022.3)", () => {
+  it("o preço público vem da liberação vigente: agendada só aparece na data e bate com o histórico", async () => {
+    const { getPublicOffer } = await import(
+      "@backend/lib/saas-catalog/public-offer"
+    );
+    const agora = await getPublicOffer(prisma, "erp_juridico");
+    // a liberação comercial está agendada para o futuro: hoje não há valor público
+    expect(
+      agora?.packages.find((p) => p.code === "plus")?.monthlyCents,
+    ).not.toBe(7900);
+
+    const depois = await getPublicOffer(
+      prisma,
+      "erp_juridico",
+      new Date(Date.now() + 3 * DAY),
+    );
+    expect(depois).not.toBeNull();
+    const plus = depois!.packages.find((p) => p.code === "plus")!;
+    expect(plus.monthlyCents).toBe(7900);
+    expect(
+      depois!.packages.find((p) => p.code === "premium")!.monthlyCents,
+    ).toBe(14900);
+    // mesma versão que o histórico marca como a do cadastro (na data)
+    const linha = await prisma.saasOfferRelease.findFirstOrThrow({
+      where: { productId },
+      orderBy: { seq: "desc" },
+      include: { offerVersion: true },
+    });
+    expect(depois!.versionNumber).toBe(linha.offerVersion.versionNumber);
+    // nada interno vaza
+    expect(JSON.stringify(depois)).not.toMatch(
+      /snapshot|secretQuota|versionId/,
+    );
   });
 });

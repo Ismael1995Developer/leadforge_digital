@@ -16,7 +16,7 @@ import { parseOfferSnapshot } from "../saas-catalog/publication";
 import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
 import type { SaasProductKey } from "../saas-catalog/types";
 import { lockSubscription } from "./locks";
-import { effectiveSaasBillingMode } from "./mode";
+import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
 import { DEFAULT_BILLING_POLICY, type BillingPolicy } from "./policy";
 import {
@@ -949,7 +949,7 @@ export async function processSubscriptionCycle(
 }
 
 export interface SubscriptionJobResult {
-  mode: "off" | "simulated";
+  mode: SaasBillingMode;
   ran: boolean;
   processed: number;
   events: number;
@@ -967,7 +967,7 @@ export async function runSubscriptionJob(
   db: PrismaClient,
   options: {
     now?: Date;
-    mode?: "off" | "simulated";
+    mode?: SaasBillingMode;
     policy?: BillingPolicy;
     limit?: number;
     /** Reprocessa só estas assinaturas (operação manual e testes). */
@@ -983,7 +983,7 @@ export async function runSubscriptionJob(
     renewalCharges: 0,
     failures: [],
   };
-  if (mode !== "simulated") return result;
+  if (mode === "off") return result;
 
   const now = options.now ?? new Date();
   const candidates = await db.saasSubscription.findMany({

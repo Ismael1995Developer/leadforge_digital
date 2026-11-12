@@ -50,8 +50,19 @@ function stubApi(get: { status: number; body?: unknown }, post = 200) {
           releasedVersionNumber: null,
           releasedAt: null,
           latestVersionNumber: 1,
+          latestStage: "internal_test",
         }),
       };
+    }
+    if (init?.method !== "POST" && String(url).endsWith("/rascunho")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ draft: null, comparison: null }),
+      };
+    }
+    if (init?.method !== "POST" && String(url).endsWith("/versoes")) {
+      return { ok: true, status: 200, json: async () => ({ versions: [] }) };
     }
     if (init?.method === "POST") {
       return {
@@ -116,8 +127,69 @@ describe("SaasPlanosView", () => {
     expect(JSON.parse(String(post[1]?.body))).toEqual({
       baseVersionId: "ver_00000001",
       reason: "Ajuste de cota do Plus",
+      stage: "internal_test",
       limits: { plus: { "flow.crm": { openDeals: 250 } } },
     });
+  });
+
+  it("preço comercial só publica com a confirmação marcada e envia a etapa", async () => {
+    const fetchMock = stubApi({ status: 200 });
+    render(<SaasPlanosView />);
+    await screen.findByRole("heading", { name: "Plus" });
+    fireEvent.click(screen.getByLabelText("Preço comercial"));
+    fireEvent.click(screen.getByRole("button", { name: "Revisar alterações" }));
+    expect(
+      screen.getByText(/passa de de teste para comercial/),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Motivo/), {
+      target: { value: "Lançamento dos preços comerciais" },
+    });
+    const publish = screen.getByRole("button", { name: "Publicar versão 2" });
+    expect(publish).toBeDisabled();
+    fireEvent.click(
+      screen.getByLabelText(/Confirmo que estes são preços comerciais/),
+    );
+    expect(publish).toBeEnabled();
+    fireEvent.click(publish);
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Versão 2 publicada",
+      ),
+    );
+    const post = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        init?.method === "POST" && String(url).endsWith("/versoes"),
+    )!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({
+      stage: "approved",
+      confirmCommercial: true,
+    });
+  });
+
+  it("salvar como rascunho envia PUT e não publica", async () => {
+    const fetchMock = stubApi({ status: 200 });
+    render(<SaasPlanosView />);
+    await screen.findByRole("heading", { name: "Plus" });
+    fireEvent.click(screen.getByLabelText("Preço comercial"));
+    fireEvent.click(screen.getByRole("button", { name: "Revisar alterações" }));
+    fireEvent.change(screen.getByLabelText(/Motivo/), {
+      target: { value: "Rascunho do preço comercial" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Salvar como rascunho" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Rascunho salvo"),
+    );
+    const put = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "PUT",
+    )!;
+    expect(JSON.parse(String(put[1]?.body))).toMatchObject({
+      stage: "approved",
+    });
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+    ).toBe(false);
   });
 
   it("conflito de versão (409) explica e não fecha como sucesso", async () => {

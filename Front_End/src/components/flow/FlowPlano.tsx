@@ -7,6 +7,7 @@ import type {
   FlowModuleState,
 } from "@backend/lib/saas-quota/account";
 import { useFlowResource } from "./api";
+import { FlowContratar } from "./FlowContratar";
 import { ErrorBlock, LimitMeter, LoadingBlock } from "./FlowStates";
 
 const ESTADO: Record<
@@ -49,10 +50,9 @@ export function FlowPlano() {
             .
           </p>
         )}
-        <p className="mt-1 text-sm text-muted-foreground">
-          Assinatura ainda não disponível.
-        </p>
       </div>
+
+      <FlowContratar />
 
       <ul className="space-y-4">
         {account.modules.map((m) => (

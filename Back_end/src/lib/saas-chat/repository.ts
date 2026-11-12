@@ -31,6 +31,13 @@ export const chatAfterSchema = z.object({
 /** Mensagens do cliente por hora, por pessoa. */
 export const CLIENT_HOURLY_LIMIT = 30;
 const PAGE = 100;
+/**
+ * Sobreposição do cursor do polling (Bug-025). `createdAt` é o início da
+ * transação: uma gravação lenta comita depois de outra mais nova e fica com
+ * data anterior ao cursor. A janela repete o que já foi visto (o cliente
+ * deduplica por id) em vez de perder a mensagem tardia.
+ */
+export const CURSOR_OVERLAP_MS = 30_000;
 
 const toDTO = (m: {
   id: string;
@@ -72,7 +79,13 @@ async function page(
   const rows = await db.saasChatMessage.findMany({
     where: {
       threadId,
-      ...(after ? { createdAt: { gt: new Date(after) } } : {}),
+      ...(after
+        ? {
+            createdAt: {
+              gte: new Date(new Date(after).getTime() - CURSOR_OVERLAP_MS),
+            },
+          }
+        : {}),
     },
     orderBy: { createdAt: "asc" },
     take: PAGE,

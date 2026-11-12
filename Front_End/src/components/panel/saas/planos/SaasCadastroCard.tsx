@@ -30,6 +30,8 @@ export function SaasCadastroCard({
   const [reload, setReload] = useState(0);
   const [asking, setAsking] = useState<"enable" | "disable" | null>(null);
   const [reason, setReason] = useState("");
+  const [confirmCommercial, setConfirmCommercial] = useState(false);
+  const [effectiveFrom, setEffectiveFrom] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -58,8 +60,12 @@ export function SaasCadastroCard({
   const close = useCallback(() => {
     setAsking(null);
     setReason("");
+    setConfirmCommercial(false);
+    setEffectiveFrom("");
     setSaveError(null);
   }, []);
+
+  const commercial = view?.latestStage === "approved";
 
   async function confirm() {
     if (!asking) return;
@@ -71,7 +77,18 @@ export function SaasCadastroCard({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: asking, reason: reason.trim() }),
+          body: JSON.stringify({
+            action: asking,
+            reason: reason.trim(),
+            ...(asking === "enable" && commercial
+              ? {
+                  confirmCommercial,
+                  ...(effectiveFrom
+                    ? { effectiveFrom: new Date(effectiveFrom).toISOString() }
+                    : {}),
+                }
+              : {}),
+          }),
         },
       );
       if (res.ok) {
@@ -199,7 +216,11 @@ export function SaasCadastroCard({
               <Button
                 type="button"
                 variant={asking === "disable" ? "destructive" : "primary"}
-                disabled={saving || reason.trim().length < 10}
+                disabled={
+                  saving ||
+                  reason.trim().length < 10 ||
+                  (asking === "enable" && commercial && !confirmCommercial)
+                }
                 onClick={confirm}
               >
                 {saving
@@ -218,6 +239,37 @@ export function SaasCadastroCard({
                 : `Novos clientes deixam de conseguir se cadastrar no plano ${basic} de ${productLabel}.`}{" "}
               Quem já tem conta não é afetado.
             </p>
+            {asking === "enable" && commercial ? (
+              <>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 accent-orange-400"
+                    checked={confirmCommercial}
+                    onChange={(e) => setConfirmCommercial(e.target.checked)}
+                  />
+                  <span>
+                    Confirmo que a versão {view.latestVersionNumber} tem preço
+                    comercial e que novos cadastros passam a recebê-la.
+                  </span>
+                </label>
+                <div>
+                  <label
+                    htmlFor="cadastro-vigencia"
+                    className="mb-1 block text-xs font-medium text-navy-100/60"
+                  >
+                    Vigência (opcional): até lá vale a versão atual
+                  </label>
+                  <input
+                    id="cadastro-vigencia"
+                    type="datetime-local"
+                    className={fieldCls}
+                    value={effectiveFrom}
+                    onChange={(e) => setEffectiveFrom(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
             <div>
               <label
                 htmlFor="cadastro-motivo"

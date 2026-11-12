@@ -1,6 +1,8 @@
 import { LockKeyhole, ShieldCheck, Users, FileLock2 } from "lucide-react";
 import { Container } from "@website/components/ui/Container";
 import { Section } from "@website/components/ui/Section";
+import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
+import { FlowPlanosPreco } from "./FlowPlanosPreco";
 import {
   FLOW_PASSOS,
   FLOW_PLANOS,
@@ -85,7 +87,9 @@ export function FlowPublico() {
 }
 
 /** Planos Free, Plus e Premium, sem valor, cota ou condição comercial (D6). */
-export function FlowPlanos() {
+export function FlowPlanos({ oferta }: { oferta?: PublicOffer | null }) {
+  // Com oferta comercial publicada, mostra os valores; sem ela, a estrutura.
+  if (oferta) return <FlowPlanosPreco oferta={oferta} />;
   return (
     <Section background="default" id="planos">
       <Container>

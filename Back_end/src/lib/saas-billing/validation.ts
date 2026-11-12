@@ -51,6 +51,48 @@ export const simulateRequestSchema = z
 
 export type SimulateRequest = z.infer<typeof simulateRequestSchema>;
 
+const cuid = z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/);
+const refundText = z.string().trim().min(10).max(500);
+
+/** Pedido de estorno do titular (022.7): a organização vem da sessão. */
+export const holderRefundRequestSchema = z
+  .object({
+    chargeId: cuid,
+    reason: refundText,
+    idempotencyKey: z.string().trim().min(8).max(80),
+  })
+  .strict();
+
+/** Pedido de estorno aberto pelo Master em nome do cliente. */
+export const masterRefundRequestSchema = z
+  .object({
+    chargeId: cuid,
+    reason: refundText,
+    amountCents: z.number().int().min(1).max(100_000_000).optional(),
+    idempotencyKey: z.string().trim().min(8).max(80),
+  })
+  .strict();
+
+export const refundDecisionSchema = z
+  .object({
+    decision: z.enum(["approve", "deny"]),
+    note: refundText,
+  })
+  .strict();
+
+export const refundListQuerySchema = z.object({
+  status: z
+    .enum([
+      "requested",
+      "approved",
+      "executing",
+      "confirmed",
+      "failed",
+      "denied",
+    ])
+    .optional(),
+});
+
 const subscriptionIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/);
 const addonKeySchema = z.string().regex(/^[a-z][a-z0-9_]{1,59}$/);
 const quoteProofSchema = z

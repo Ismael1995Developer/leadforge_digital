@@ -1,0 +1,500 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
+
+const PRODUCT = "leadforge_flow";
+const POLL_MS = 4000;
+const POLL_MAX = 8;
+
+interface ChargeView {
+  id: string;
+  status: string;
+  amountCents: number;
+  periodEnd: string;
+}
+interface SubscriptionView {
+  id: string;
+  packageCode: string;
+  billingCycle: "monthly" | "yearly";
+  status: string;
+  currentPeriodEnd: string | null;
+  openCharge: ChargeView | null;
+  lastPaidCharge: (ChargeView & { paidAt: string | null }) | null;
+}
+interface StatusBody {
+  subscriptions: SubscriptionView[];
+}
+interface QuoteBody {
+  quote: {
+    packageCode: "plus" | "premium";
+    billingCycle: "monthly" | "yearly";
+    amountCents: number;
+    termsVersion: string;
+    issuedAt: string;
+  };
+  quoteHash: string;
+}
+
+const brl = (cents: number) =>
+  (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const day = (iso: string | null) =>
+  iso
+    ? new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "long",
+        timeZone: "America/Sao_Paulo",
+      }).format(new Date(iso))
+    : "—";
+
+const STATUS_TEXT: Record<string, string> = {
+  pending_payment: "Aguardando a confirmação do pagamento",
+  active: "Assinatura ativa",
+  past_due: "Pagamento em atraso",
+  read_only: "Somente consulta por falta de pagamento",
+  suspended: "Suspensa",
+  cancel_at_period_end: "Cancelamento agendado para o fim do período",
+  ended: "Encerrada",
+  refunded: "Estornada",
+  abandoned: "Pagamento não concluído",
+};
+
+function newKey(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().replace(/-/g, "")
+    : `${Date.now()}${Math.random().toString(36).slice(2)}0000000000`;
+}
+
+async function post<T>(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ ok: boolean; status: number; data: T | null }> {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: (await res.json().catch(() => null)) as T | null,
+    };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+/**
+ * Contratar o plano pago no Flow (Feature-022.8). O valor é sempre o do
+ * servidor (oferta da versão da organização + cotação com hash); o cartão é
+ * autorizado no Mercado Pago. Voltar do Mercado Pago NÃO ativa nada: a página
+ * pede ao servidor que releia o pagamento e mostra o que ele responder.
+ */
+export function FlowContratar() {
+  const [state, setState] = useState<
+    "loading" | "unavailable" | "forbidden" | "error" | "ready"
+  >("loading");
+  const [offer, setOffer] = useState<PublicOffer | null>(null);
+  const [subs, setSubs] = useState<SubscriptionView[]>([]);
+  const [cycle, setCycle] = useState<"monthly" | "yearly">("monthly");
+  const [quote, setQuote] = useState<QuoteBody | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [refunding, setRefunding] = useState(false);
+  const [refundReason, setRefundReason] = useState("");
+  const [refundSent, setRefundSent] = useState(false);
+  const idem = useRef(newKey());
+  const polls = useRef(0);
+
+  const load = useCallback(async () => {
+    try {
+      const [status, offerRes] = await Promise.all([
+        fetch("/api/saas/assinaturas"),
+        fetch(`/api/saas/assinaturas/oferta?productKey=${PRODUCT}`),
+      ]);
+      if (status.status === 404 || offerRes.status === 404) {
+        setState("unavailable");
+        return;
+      }
+      if (status.status === 403 || offerRes.status === 403) {
+        setState("forbidden");
+        return;
+      }
+      if (!status.ok || !offerRes.ok) throw new Error("api");
+      const sBody = (await status.json()) as StatusBody;
+      const oBody = (await offerRes.json()) as { offer: PublicOffer | null };
+      setSubs(sBody.subscriptions.filter((s) => !isFinished(s.status)));
+      setOffer(oBody.offer);
+      setState("ready");
+    } catch {
+      setState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const current = subs[0] ?? null;
+  const awaiting = current?.status === "pending_payment";
+
+  // Depois de voltar do Mercado Pago (ou com pagamento pendente): o servidor
+  // relê o pagamento; a página só mostra a resposta.
+  const refresh = useCallback(async () => {
+    if (!current) return;
+    const res = await post<{ subscription: SubscriptionView }>(
+      "/api/saas/assinaturas/pagamento/atualizar",
+      { subscriptionId: current.id },
+    );
+    if (res.ok && res.data) {
+      setSubs((prev) =>
+        prev.map((s) => (s.id === current.id ? res.data!.subscription : s)),
+      );
+    }
+  }, [current]);
+
+  useEffect(() => {
+    if (!awaiting) return;
+    polls.current = 0;
+    void refresh();
+    const timer = setInterval(() => {
+      polls.current += 1;
+      if (polls.current > POLL_MAX) {
+        clearInterval(timer);
+        return;
+      }
+      void refresh();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [awaiting, refresh]);
+
+  async function askQuote(packageCode: "plus" | "premium") {
+    setBusy(true);
+    setMessage(null);
+    setAccepted(false);
+    try {
+      const res = await fetch(
+        `/api/saas/assinaturas/cotacao?productKey=${PRODUCT}&packageCode=${packageCode}&billingCycle=${cycle}`,
+      );
+      if (!res.ok) throw new Error("quote");
+      setQuote((await res.json()) as QuoteBody);
+    } catch {
+      setMessage("Não foi possível calcular o valor agora. Tente de novo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm() {
+    if (!quote || !accepted) return;
+    setBusy(true);
+    setMessage(null);
+    const created = await post<{ subscription?: { id: string } }>(
+      "/api/saas/assinaturas",
+      {
+        productKey: PRODUCT,
+        packageCode: quote.quote.packageCode,
+        billingCycle: quote.quote.billingCycle,
+        quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
+        consent: { accepted: true, termsVersion: quote.quote.termsVersion },
+      },
+      { "Idempotency-Key": idem.current },
+    );
+    const subscriptionId = created.data?.subscription?.id;
+    if (!created.ok || !subscriptionId) {
+      setBusy(false);
+      setMessage(
+        created.status === 403
+          ? "Ative a verificação em duas etapas na sua conta para contratar."
+          : created.status === 409
+            ? "O valor mudou ou você já tem uma assinatura. Atualize a página."
+            : "Não foi possível contratar agora. Tente de novo.",
+      );
+      return;
+    }
+    const pay = await post<{ checkoutUrl: string | null }>(
+      "/api/saas/assinaturas/pagamento",
+      { subscriptionId },
+    );
+    if (pay.ok && pay.data?.checkoutUrl) {
+      window.location.assign(pay.data.checkoutUrl);
+      return;
+    }
+    setBusy(false);
+    setMessage("Não foi possível abrir o pagamento agora. Tente de novo.");
+    await load();
+  }
+
+  async function requestRefund() {
+    const charge = current?.lastPaidCharge;
+    if (!charge || refundReason.trim().length < 10) return;
+    setBusy(true);
+    const res = await post<{ id: string }>("/api/saas/assinaturas/estorno", {
+      chargeId: charge.id,
+      reason: refundReason.trim(),
+      idempotencyKey: `${charge.id}-${newKey()}`.slice(0, 80),
+    });
+    setBusy(false);
+    if (res.ok) {
+      setRefundSent(true);
+      setRefunding(false);
+      return;
+    }
+    setMessage(
+      res.status === 409
+        ? "Já existe um pedido de estorno em andamento."
+        : "Não foi possível enviar o pedido agora.",
+    );
+  }
+
+  if (state === "loading") {
+    return <p aria-busy="true">Carregando planos…</p>;
+  }
+  if (state === "unavailable") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Assinatura ainda não disponível.
+      </p>
+    );
+  }
+  if (state === "forbidden") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        A assinatura é gerenciada pelo titular da organização.
+      </p>
+    );
+  }
+  if (state === "error") {
+    return (
+      <div role="alert" className="space-y-2">
+        <p className="text-sm">Não foi possível carregar os planos pagos.</p>
+        <Button type="button" variant="outline" onClick={() => void load()}>
+          Tentar de novo
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <section aria-labelledby="contratar-titulo" className="space-y-4">
+      <h2 id="contratar-titulo" className="text-lg font-semibold">
+        Assinatura
+      </h2>
+
+      {message ? (
+        <p role="alert" className="text-sm text-destructive">
+          {message}
+        </p>
+      ) : null}
+
+      {current ? (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">
+              Plano {current.packageCode === "premium" ? "Premium" : "Plus"}
+            </h3>
+            <Badge
+              variant={current.status === "active" ? "success" : "warning"}
+            >
+              {STATUS_TEXT[current.status] ?? current.status}
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            {current.currentPeriodEnd ? (
+              <p>Período atual até {day(current.currentPeriodEnd)}.</p>
+            ) : null}
+            {awaiting ? (
+              <>
+                <p role="status">
+                  Estamos confirmando o pagamento com o Mercado Pago. Isso pode
+                  levar alguns instantes; você pode fechar esta página.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void refresh()}
+                >
+                  Verificar de novo
+                </Button>
+              </>
+            ) : null}
+            {current.status === "active" && current.lastPaidCharge ? (
+              refundSent ? (
+                <p role="status">
+                  Pedido de estorno enviado. A LeadForge responde por e-mail.
+                </p>
+              ) : refunding ? (
+                <div className="space-y-2">
+                  <label htmlFor="estorno-motivo" className="block text-xs">
+                    Conte o motivo (mínimo 10 caracteres)
+                  </label>
+                  <textarea
+                    id="estorno-motivo"
+                    rows={3}
+                    maxLength={500}
+                    className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                    value={refundReason}
+                    onChange={(e) => setRefundReason(e.target.value)}
+                  />
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      disabled={busy || refundReason.trim().length < 10}
+                      onClick={() => void requestRefund()}
+                    >
+                      Enviar pedido
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setRefunding(false)}
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setRefunding(true)}
+                >
+                  Pedir estorno
+                </Button>
+              )
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {!current && !offer ? (
+        <p className="text-sm text-muted-foreground">
+          Os planos pagos ainda não estão disponíveis para a sua conta.
+        </p>
+      ) : null}
+
+      {!current && offer ? (
+        <>
+          <fieldset className="flex items-center gap-4">
+            <legend className="sr-only">Ciclo de cobrança</legend>
+            {(["monthly", "yearly"] as const).map((value) => (
+              <label key={value} className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="ciclo"
+                  checked={cycle === value}
+                  onChange={() => {
+                    setCycle(value);
+                    setQuote(null);
+                  }}
+                />
+                {value === "monthly" ? "Mensal" : "Anual"}
+              </label>
+            ))}
+          </fieldset>
+          <ul className="grid gap-4 md:grid-cols-2">
+            {offer.packages
+              .filter((p) => p.monthlyCents !== null)
+              .map((p) => {
+                const cents =
+                  cycle === "yearly" ? p.yearlyCents : p.monthlyCents;
+                const code = p.code as "plus" | "premium";
+                return (
+                  <li key={p.code}>
+                    <Card>
+                      <CardHeader>
+                        <h3 className="text-base font-semibold">{p.label}</h3>
+                      </CardHeader>
+                      <CardContent className="space-y-3 text-sm">
+                        {cents === null ? (
+                          <p>
+                            Este plano não tem cobrança{" "}
+                            {cycle === "yearly" ? "anual" : "mensal"}.
+                          </p>
+                        ) : (
+                          <p className="text-2xl font-semibold">
+                            {brl(cents)}
+                            <span className="text-sm font-normal">
+                              {cycle === "yearly" ? "/ano" : "/mês"}
+                            </span>
+                          </p>
+                        )}
+                        <ul className="list-disc space-y-1 pl-5">
+                          {p.modules.map((m) => (
+                            <li key={m.label}>
+                              {m.label}
+                              {m.planned ? " (em breve)" : ""}
+                            </li>
+                          ))}
+                        </ul>
+                        <Button
+                          type="button"
+                          disabled={busy || cents === null}
+                          onClick={() => void askQuote(code)}
+                        >
+                          Contratar {p.label}
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  </li>
+                );
+              })}
+          </ul>
+        </>
+      ) : null}
+
+      {quote ? (
+        <Card>
+          <CardContent className="space-y-3 p-4 text-sm">
+            <p>
+              Você vai assinar o plano{" "}
+              <strong>
+                {quote.quote.packageCode === "premium" ? "Premium" : "Plus"}
+              </strong>{" "}
+              por <strong>{brl(quote.quote.amountCents)}</strong>{" "}
+              {quote.quote.billingCycle === "yearly" ? "por ano" : "por mês"},
+              com cobrança recorrente no cartão. O cartão é informado no Mercado
+              Pago; a LeadForge não o recebe. Você pode cancelar quando quiser
+              e, no primeiro pagamento, pedir estorno em até 7 dias.
+            </p>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={accepted}
+                onChange={(e) => setAccepted(e.target.checked)}
+              />
+              <span>Li e aceito os termos da assinatura.</span>
+            </label>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                disabled={busy || !accepted}
+                onClick={() => void confirm()}
+              >
+                {busy ? "Abrindo o Mercado Pago…" : "Ir para o pagamento"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setQuote(null)}
+              >
+                Voltar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+    </section>
+  );
+}
+
+function isFinished(status: string): boolean {
+  return ["ended", "refunded", "abandoned"].includes(status);
+}

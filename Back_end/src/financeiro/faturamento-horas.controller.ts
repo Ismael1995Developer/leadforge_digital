@@ -19,7 +19,6 @@ import {
   Put,
   Query,
   Res,
-  StreamableFile,
 } from "@nestjs/common";
 import type { Response } from "express";
 import { requireFinance } from "@backend/lib/financeiro/authz";
@@ -203,10 +202,7 @@ export class FaturamentoHorasController {
   }
 
   @Get("relatorios/exportar")
-  async exportarRelatorio(
-    @Query() query: Query_,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async exportarRelatorio(@Query() query: Query_, @Res() res: Response) {
     const access = await requireFinance("read");
     const { secao, formato, ...rest } = query as Record<string, string>;
     const section = reportSectionSchema.parse(secao);
@@ -237,16 +233,19 @@ export class FaturamentoHorasController {
         },
       ],
     });
-    res.set({
-      "Content-Type": file.contentType,
-      "Content-Disposition": `attachment; filename="${file.fileName}"`,
-      "Cache-Control": "no-store, private",
-    });
-    return new StreamableFile(
-      file.body instanceof Buffer
-        ? file.body
-        : Buffer.from(file.body as ArrayBuffer),
-    );
+    // Envio direto dos bytes: `StreamableFile` falha no `instanceof` quando o
+    // Nest 12 (ESM) roda sob `tsx` (CJS) e sai serializado em JSON (Bug-026).
+    res
+      .set({
+        "Content-Type": file.contentType,
+        "Content-Disposition": `attachment; filename="${file.fileName}"`,
+        "Cache-Control": "no-store, private",
+      })
+      .send(
+        file.body instanceof Buffer
+          ? file.body
+          : Buffer.from(file.body as ArrayBuffer),
+      );
   }
 
   @Get("resumo")
@@ -309,7 +308,7 @@ export class FaturamentoHorasController {
   async exportar(
     @Param("id") id: string,
     @Query("formato") formatoParam: string | undefined,
-    @Res({ passthrough: true }) res: Response,
+    @Res() res: Response,
   ) {
     const access = await requireFinance("read");
     const format = exportFormatSchema.parse(formatoParam ?? undefined);
@@ -331,16 +330,18 @@ export class FaturamentoHorasController {
       entityId: run.id,
       changes: [{ field: "formato", from: null, to: format }],
     });
-    res.set({
-      "Content-Type": file.contentType,
-      "Content-Disposition": `attachment; filename="${file.fileName}"`,
-      "Cache-Control": "no-store, private",
-    });
-    return new StreamableFile(
-      file.body instanceof Buffer
-        ? file.body
-        : Buffer.from(file.body as ArrayBuffer),
-    );
+    // Envio direto dos bytes (Bug-026: `StreamableFile` sai em JSON no tsx).
+    res
+      .set({
+        "Content-Type": file.contentType,
+        "Content-Disposition": `attachment; filename="${file.fileName}"`,
+        "Cache-Control": "no-store, private",
+      })
+      .send(
+        file.body instanceof Buffer
+          ? file.body
+          : Buffer.from(file.body as ArrayBuffer),
+      );
   }
 
   @Post(":id/finalizar")

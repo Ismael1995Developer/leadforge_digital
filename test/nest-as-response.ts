@@ -23,17 +23,26 @@ export async function nestAsJson(
 
 export type MockRes = {
   headers: Record<string, string>;
-  set: (h: Record<string, string>) => void;
+  /** Corpo enviado por `res.send(...)` (controllers que usam `@Res()`). */
+  sent: Buffer | null;
+  set: (h: Record<string, string>) => MockRes;
+  send: (body: Buffer | string) => void;
 };
 
 export function mockRes(): MockRes {
   const headers: Record<string, string> = {};
-  return {
+  const res: MockRes = {
     headers,
+    sent: null,
     set(h) {
       Object.assign(headers, h);
+      return res;
+    },
+    send(body) {
+      res.sent = Buffer.isBuffer(body) ? body : Buffer.from(body);
     },
   };
+  return res;
 }
 
 async function bufferFromStreamable(file: StreamableFile): Promise<Buffer> {
@@ -60,6 +69,12 @@ export async function nestAsFile(
     if (data instanceof StreamableFile) {
       const body = await bufferFromStreamable(data);
       return new Response(new Uint8Array(body), {
+        status: 200,
+        headers: res.headers,
+      });
+    }
+    if (res.sent) {
+      return new Response(new Uint8Array(res.sent), {
         status: 200,
         headers: res.headers,
       });

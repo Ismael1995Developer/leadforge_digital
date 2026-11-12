@@ -2,6 +2,11 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { LeadforgeFlowView } from "@website/views/LeadforgeFlowView";
 import { FLOW, FLOW_SEO } from "@website/content/leadforge-flow";
+import { prisma } from "@backend/lib/prisma";
+import { getPublicOffer } from "@backend/lib/saas-catalog/public-offer";
+
+// Mesma fonte do Flow e do checkout; nunca lança (sem oferta, sem valores).
+const oferta = await getPublicOffer(prisma, "leadforge_flow");
 ---
 <BaseLayout
   absoluteTitle={true}
@@ -9,5 +14,5 @@ import { FLOW, FLOW_SEO } from "@website/content/leadforge-flow";
   description={FLOW_SEO.description}
   canonical={FLOW.path}
 >
-  <LeadforgeFlowView client:load />
+  <LeadforgeFlowView client:load oferta={oferta} />
 </BaseLayout>

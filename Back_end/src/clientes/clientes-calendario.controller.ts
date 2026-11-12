@@ -15,17 +15,17 @@ import {
   Controller,
   Delete,
   Get,
-  Header,
   HttpCode,
   Param,
   Patch,
   Post,
   Query,
-  StreamableFile,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import {
   addPostMedia,
@@ -117,16 +117,20 @@ export class ClientesCalendarioController {
   }
 
   @Get(":id/calendario/:postId/midia/:mediaId")
-  @Header("Cache-Control", "private, max-age=3600")
-  async baixarMidia(@Param("mediaId") mediaId: string) {
+  async baixarMidia(@Param("mediaId") mediaId: string, @Res() res: Response) {
     await usuarioAutenticado();
     const media = await getPostMediaForDownload(mediaId);
     if (!media) throw new NotFoundError("Mídia não encontrada");
     const buf = await readUpload(media.filePath);
-    return new StreamableFile(buf, {
-      type: media.mimeType,
-      length: buf.length,
-    });
+    // Envio direto dos bytes: `StreamableFile` falha no `instanceof` quando o
+    // Nest 12 (ESM) roda sob `tsx` (CJS) e sai serializado em JSON (Bug-026).
+    res
+      .set({
+        "Content-Type": media.mimeType,
+        "Content-Length": String(buf.length),
+        "Cache-Control": "private, max-age=3600",
+      })
+      .send(buf);
   }
 
   @Delete(":id/calendario/:postId/midia/:mediaId")

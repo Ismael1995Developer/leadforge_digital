@@ -1,0 +1,818 @@
+/**
+ * Ciclo de assinatura recorrente com o adaptador do Mercado Pago
+ * (Feature-022.4 e 022.5) em Postgres descartável.
+ *
+ *   node scripts/run-with-test-env.mjs npx vitest run Back_end/src/lib/saas-billing/mercadopago-flow.integration.test.ts --maxWorkers=1
+ *
+ * O Mercado Pago é SIMULADO por um `fetch` em memória: nenhuma rede, nenhuma
+ * credencial, nenhum débito. O tempo é injetado.
+ */
+
+import { createHmac } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { prisma } from "@backend/lib/prisma";
+import {
+  createTestMasterAdmin,
+  enableLedgerCleanup,
+} from "./ledger-test-support";
+import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+import {
+  bindOrganizationProduct,
+  insertModule,
+  insertOrganization,
+  insertProduct,
+  publishOfferVersion,
+} from "../saas-catalog/repository";
+import { AuthorizedOrganizationScope } from "../saas-catalog/scope";
+import type { CatalogModule } from "../saas-catalog/types";
+import { reconcileAttempts, startPayment } from "./payments";
+import { decideRefund, executeRefund, requestRefund } from "./refunds";
+import { loadSaasLedger } from "../saas-metrics/ledger";
+import { MercadoPagoSaasProvider } from "./provider/mercadopago";
+import { createSubscriptionIntent } from "./repository";
+import { processReceivedEvents, receiveWebhook } from "./webhook";
+
+const KEY = "erp_juridico" as const;
+const RUN = `mp22-${Date.now()}`;
+const SECRET = "segredo-webhook-mp-teste-local";
+const NOW = new Date("2032-03-10T15:00:00.000Z");
+
+const mod = (key: string, limits: Record<string, number>): CatalogModule => ({
+  key,
+  features: ["f"],
+  write: true,
+  limits,
+});
+
+const snapshot = {
+  packages: {
+    free: [mod("erp.processos", { openCases: 10 })],
+    plus: [mod("erp.processos", { openCases: 100 })],
+    premium: [mod("erp.processos", { openCases: 1000 })],
+  },
+  promotion: null,
+  pricing: {
+    stage: "internal_test",
+    currency: "BRL",
+    packages: {
+      plus: { monthlyCents: 1000 },
+      premium: { monthlyCents: 3000 },
+    },
+  },
+};
+
+// ── Mercado Pago em memória ───────────────────────────────────────────────
+
+interface MpDebit {
+  id: number;
+  status: string;
+  amount: number;
+  paymentId: number;
+  paymentStatus: string;
+  createdAt: string;
+  refunded: number;
+}
+const mp = {
+  preapprovals: new Map<
+    string,
+    { status: string; amount: number; debits: MpDebit[] }
+  >(),
+  seq: 0,
+  refundCalls: 0,
+  failRefunds: false,
+  reset() {
+    this.preapprovals.clear();
+    this.seq = 0;
+    this.refundCalls = 0;
+    this.failRefunds = false;
+  },
+};
+
+async function fakeFetch(url: string, init: { method: string; body?: string }) {
+  const path = url.replace("https://api.mercadopago.com", "");
+  const body = init.body ? JSON.parse(init.body) : undefined;
+  const json = (value: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => value,
+  });
+  if (path === "/preapproval" && init.method === "POST") {
+    const id = `PRE${(mp.seq += 1)}ABCD`;
+    mp.preapprovals.set(id, {
+      status: "pending",
+      amount: body.auto_recurring.transaction_amount,
+      debits: [],
+    });
+    return json({ id, init_point: `https://mp.test/auth/${id}` });
+  }
+  const one = path.match(/^\/preapproval\/([A-Za-z0-9]+)$/);
+  if (one) {
+    const pre = mp.preapprovals.get(one[1]);
+    if (!pre) return { ok: false, status: 404, json: async () => ({}) };
+    if (init.method === "PUT") {
+      if (body.status) pre.status = body.status;
+      if (body.auto_recurring)
+        pre.amount = body.auto_recurring.transaction_amount;
+      return json({});
+    }
+    return json({
+      status: pre.status,
+      auto_recurring: { transaction_amount: pre.amount },
+    });
+  }
+  const search = path.match(
+    /^\/authorized_payments\/search\?preapproval_id=(.+)$/,
+  );
+  if (search) {
+    const pre = mp.preapprovals.get(decodeURIComponent(search[1]));
+    return json({
+      results: (pre?.debits ?? []).map((d) => ({
+        id: d.id,
+        status: d.status,
+        transaction_amount: d.amount,
+        date_created: d.createdAt,
+        payment: { id: d.paymentId, status: d.paymentStatus },
+      })),
+    });
+  }
+  const debit = path.match(/^\/authorized_payments\/(\d+)$/);
+  if (debit) {
+    for (const [id, pre] of mp.preapprovals) {
+      if (pre.debits.some((d) => String(d.id) === debit[1])) {
+        return json({ id: Number(debit[1]), preapproval_id: id });
+      }
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  }
+  const refund = path.match(/^\/v1\/payments\/(\d+)\/refunds$/);
+  if (refund && init.method === "POST") {
+    mp.refundCalls += 1;
+    if (mp.failRefunds) {
+      return { ok: false, status: 500, json: async () => ({}) };
+    }
+    for (const pre of mp.preapprovals.values()) {
+      const d = pre.debits.find((x) => String(x.paymentId) === refund[1]);
+      if (d) {
+        d.refunded += body?.amount ?? d.amount;
+        if (d.refunded >= d.amount) d.paymentStatus = "refunded";
+        return json({});
+      }
+    }
+  }
+  const pay = path.match(/^\/v1\/payments\/(\d+)$/);
+  if (pay) {
+    for (const pre of mp.preapprovals.values()) {
+      const d = pre.debits.find((x) => String(x.paymentId) === pay[1]);
+      if (d) {
+        return json({
+          status: d.paymentStatus,
+          transaction_amount: d.amount,
+          transaction_amount_refunded: d.refunded,
+        });
+      }
+    }
+  }
+  return { ok: false, status: 404, json: async () => ({}) };
+}
+
+const provider = new MercadoPagoSaasProvider({
+  accessToken: "token-de-teste",
+  webhookSecret: SECRET,
+  fetchFn: fakeFetch,
+  skipTestAccountCheck: true,
+});
+
+const signed = (dataId: string, type: string, eventId: string, at = NOW) => {
+  const ts = at.getTime();
+  const rawBody = JSON.stringify({ id: eventId, type, data: { id: dataId } });
+  const v1 = createHmac("sha256", SECRET)
+    .update(`id:${dataId.toLowerCase()};request-id:req-${eventId};ts:${ts};`)
+    .digest("hex");
+  return {
+    rawBody,
+    headers: {
+      "x-signature": `ts=${ts},v1=${v1}`,
+      "x-request-id": `req-${eventId}`,
+    },
+  };
+};
+
+// ── Fixture ───────────────────────────────────────────────────────────────
+
+let productId = "";
+let versionId = "";
+let tenantsBefore = 0;
+let invoicesBefore = 0;
+let paymentsBefore = 0;
+const organizationIds: string[] = [];
+const userIds: string[] = [];
+let seq = 0;
+
+async function purge(id: string) {
+  await prisma.$transaction(async (tx) => {
+    await enableLedgerCleanup(tx);
+    const subs = await tx.saasSubscription.findMany({
+      where: { productId: id },
+      select: { id: true },
+    });
+    const subIds = subs.map((row) => row.id);
+    await tx.$executeRaw`ALTER TABLE "SaasRefundRequest" DISABLE TRIGGER saas_refund_request_guard`;
+    await tx.saasRefundRequest.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.$executeRaw`ALTER TABLE "SaasRefundRequest" ENABLE TRIGGER saas_refund_request_guard`;
+    await tx.saasReconciliationItem.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.saasReconciliationItem.deleteMany({
+      where: { webhookEvent: { provider: "mercadopago" } },
+    });
+    await tx.saasWebhookEvent.deleteMany({
+      where: { provider: "mercadopago" },
+    });
+    await tx.saasPaymentAttempt.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.saasBillingEvent.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.saasCharge.deleteMany({
+      where: { subscriptionId: { in: subIds } },
+    });
+    await tx.saasSubscription.deleteMany({ where: { productId: id } });
+    await tx.saasGrantEvent.deleteMany({ where: { productId: id } });
+    await tx.saasPackageAssignment.deleteMany({ where: { productId: id } });
+    await tx.saasPromotionGrant.deleteMany({ where: { productId: id } });
+    await tx.saasOrganizationProduct.deleteMany({ where: { productId: id } });
+    if (organizationIds.length > 0) {
+      await tx.saasOrganization.deleteMany({
+        where: { id: { in: organizationIds } },
+      });
+    }
+    await tx.saasOfferVersion.deleteMany({ where: { productId: id } });
+    await tx.saasModule.deleteMany({ where: { productId: id } });
+    await tx.saasProduct.delete({ where: { id } });
+  });
+}
+
+beforeAll(async () => {
+  requireTestDatabaseUrl();
+  tenantsBefore = await prisma.tenant.count();
+  invoicesBefore = await prisma.invoice.count();
+  paymentsBefore = await prisma.payment.count();
+  const existing = await prisma.saasProduct.findUnique({ where: { key: KEY } });
+  if (
+    existing &&
+    !existing.name.startsWith("mp22") &&
+    !existing.name.startsWith("f15")
+  ) {
+    throw new Error("erp_juridico já existe fora deste teste.");
+  }
+  if (existing) await purge(existing.id);
+  const created = await prisma.$transaction(async (tx) => {
+    const product = await insertProduct(tx, { key: KEY, name: `${RUN}-erp` });
+    await insertModule(tx, {
+      productId: product.id,
+      key: "erp.processos",
+      name: "erp.processos",
+    });
+    const version = await publishOfferVersion(tx, {
+      productId: product.id,
+      versionNumber: 1,
+      limitsApproved: true,
+      snapshot,
+      now: NOW,
+    });
+    return { productId: product.id, versionId: version.id };
+  });
+  productId = created.productId;
+  versionId = created.versionId;
+  mp.reset();
+});
+
+afterAll(async () => {
+  if (productId) await purge(productId);
+  await prisma.user.deleteMany({
+    where: { id: { in: [...userIds, ...masterIds] } },
+  });
+  expect(await prisma.tenant.count()).toBe(tenantsBefore);
+  expect(await prisma.invoice.count()).toBe(invoicesBefore);
+  expect(await prisma.payment.count()).toBe(paymentsBefore);
+  await prisma.$disconnect();
+});
+
+async function subscribe() {
+  seq += 1;
+  const holder = await prisma.user.create({
+    data: {
+      email: "titular" + seq + "-" + RUN + "@testuser.com",
+      password: "x",
+      name: "Titular",
+      role: "admin",
+      kind: "HUMAN",
+      spaces: ["marketing"],
+    },
+  });
+  userIds.push(holder.id);
+  const row = await prisma.$transaction((tx) =>
+    insertOrganization(tx, `${RUN}-${seq}`),
+  );
+  organizationIds.push(row.id);
+  const scope = AuthorizedOrganizationScope.fromLoadedRow(row);
+  await prisma.$transaction((tx) =>
+    bindOrganizationProduct(tx, {
+      scope,
+      productKey: KEY,
+      offerVersionId: versionId,
+    }),
+  );
+  const result = await prisma.$transaction((tx) =>
+    createSubscriptionIntent(tx, {
+      scope,
+      holderUserId: holder.id,
+      request: {
+        productKey: KEY,
+        packageCode: "premium",
+        billingCycle: "monthly",
+      },
+      requestKey: `${RUN}-req-${seq}`,
+      now: NOW,
+    }),
+  );
+  return { sub: result.subscription, charge: result.charge! };
+}
+
+const start = (subscriptionId: string, chargeId: string) =>
+  startPayment(prisma, {
+    subscriptionId,
+    chargeId,
+    provider,
+    now: NOW,
+    mode: "sandbox",
+    backUrl: "https://app.test/flow/planos",
+  });
+
+const statusOf = async (id: string) =>
+  (await prisma.saasSubscription.findUniqueOrThrow({ where: { id } })).status;
+
+/** Simula o titular autorizando o cartão e o Mercado Pago debitando. */
+function authorizeAndDebit(
+  ref: string,
+  amountReais: number,
+  debitId: number,
+  paymentStatus = "approved",
+) {
+  const pre = mp.preapprovals.get(ref)!;
+  pre.status = "authorized";
+  pre.debits.push({
+    id: debitId,
+    status: "processed",
+    amount: amountReais,
+    paymentId: debitId + 1000,
+    paymentStatus,
+    refunded: 0,
+    createdAt: `2032-03-10T15:0${pre.debits.length}:00Z`,
+  });
+}
+
+describe("assinatura recorrente no Mercado Pago (simulado)", () => {
+  it("inicia: cria a assinatura pendente, grava o vínculo uma vez e devolve o link", async () => {
+    const { sub, charge } = await subscribe();
+    const started = await start(sub.id, charge.id);
+    expect(started).toMatchObject({ outcome: "started", status: "pending" });
+    expect(started.outcome === "started" && started.checkoutUrl).toMatch(
+      /^https:\/\/mp\.test\/auth\/PRE/,
+    );
+
+    const row = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: sub.id },
+    });
+    expect(row.externalProvider).toBe("mercadopago");
+    expect(row.externalSubscriptionId).toMatch(/^PRE/);
+    expect(row.status).toBe("pending_payment");
+    const attempt = await prisma.saasPaymentAttempt.findFirstOrThrow({
+      where: { subscriptionId: sub.id },
+    });
+    expect(attempt.externalId).toBe(`pa:${row.externalSubscriptionId}:1`);
+
+    // o vínculo não muda depois de gravado (banco)
+    await expect(
+      prisma.saasSubscription.update({
+        where: { id: sub.id },
+        data: { externalSubscriptionId: "OUTRA" },
+      }),
+    ).rejects.toThrow(/saas_subscription_external_immutable/);
+    // repetir o início reaproveita a tentativa e não cria outra assinatura lá
+    const antes = mp.preapprovals.size;
+    await start(sub.id, charge.id);
+    expect(mp.preapprovals.size).toBe(antes);
+  });
+
+  it("webhook assinado ativa a assinatura pela releitura; repetição é ignorada", async () => {
+    const { sub, charge } = await subscribe();
+    await start(sub.id, charge.id);
+    const ref = (
+      await prisma.saasSubscription.findUniqueOrThrow({ where: { id: sub.id } })
+    ).externalSubscriptionId!;
+    const debitId = 5000 + seq;
+    authorizeAndDebit(ref, charge.amountCents / 100, debitId);
+
+    const event = signed(
+      String(debitId),
+      "subscription_authorized_payment",
+      `e${seq}a`,
+    );
+    const received = await receiveWebhook(prisma, {
+      provider,
+      ...event,
+      now: NOW,
+      mode: "sandbox",
+    });
+    expect(received).toMatchObject({ accepted: true, duplicate: false });
+    if (!received.accepted) throw new Error("recusado");
+    const summary = await processReceivedEvents(prisma, {
+      provider,
+      now: NOW,
+      mode: "sandbox",
+      onlyEventIds: [received.eventRowId!],
+    });
+    expect(summary.processed).toBe(1);
+    expect(await statusOf(sub.id)).toBe("active");
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("paid");
+
+    const again = await receiveWebhook(prisma, {
+      provider,
+      ...event,
+      now: NOW,
+      mode: "sandbox",
+    });
+    expect(again).toMatchObject({ accepted: true, duplicate: true });
+    // só uma cobrança paga e uma tentativa aprovada
+    expect(
+      await prisma.saasPaymentAttempt.count({
+        where: { subscriptionId: sub.id, status: "approved" },
+      }),
+    ).toBe(1);
+  });
+
+  it("assinatura inválida, id forjado e evento velho são recusados e nada é gravado", async () => {
+    const before = await prisma.saasWebhookEvent.count({
+      where: { provider: "mercadopago" },
+    });
+    const ok = signed("777", "subscription_authorized_payment", "ex1");
+    const forjado = {
+      ...ok,
+      rawBody: JSON.stringify({ id: "ex1", type: "x", data: { id: "888" } }),
+    };
+    const velho = signed(
+      "777",
+      "subscription_authorized_payment",
+      "ex2",
+      new Date(NOW.getTime() - 3_600_000),
+    );
+    for (const bad of [
+      {
+        rawBody: ok.rawBody,
+        headers: { ...ok.headers, "x-signature": "ts=1,v1=00" },
+      },
+      forjado,
+      velho,
+    ]) {
+      const result = await receiveWebhook(prisma, {
+        provider,
+        ...bad,
+        now: NOW,
+        mode: "sandbox",
+      });
+      expect(result.accepted).toBe(false);
+    }
+    expect(
+      await prisma.saasWebhookEvent.count({
+        where: { provider: "mercadopago" },
+      }),
+    ).toBe(before);
+  });
+
+  it("modo desligado não olha assinatura nem grava", async () => {
+    const result = await receiveWebhook(prisma, {
+      provider,
+      ...signed("1", "subscription_preapproval", "eoff"),
+      now: NOW,
+      mode: "off",
+    });
+    expect(result).toEqual({ accepted: false, reason: "disabled" });
+  });
+
+  it("valor divergente do provedor não aprova e abre pendência de conciliação", async () => {
+    const { sub, charge } = await subscribe();
+    await start(sub.id, charge.id);
+    const ref = (
+      await prisma.saasSubscription.findUniqueOrThrow({ where: { id: sub.id } })
+    ).externalSubscriptionId!;
+    authorizeAndDebit(ref, 1, 6000 + seq); // R$ 1,00 contra R$ 30,00 cobrados
+
+    const summary = await reconcileAttempts(prisma, {
+      provider,
+      now: NOW,
+      mode: "sandbox",
+    });
+    expect(summary.failures).toEqual([]);
+    expect(await statusOf(sub.id)).toBe("pending_payment");
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: sub.id },
+      }),
+    ).toBeGreaterThan(0);
+  });
+
+  it("a conciliação periódica confirma o pagamento sem webhook", async () => {
+    const { sub, charge } = await subscribe();
+    await start(sub.id, charge.id);
+    const ref = (
+      await prisma.saasSubscription.findUniqueOrThrow({ where: { id: sub.id } })
+    ).externalSubscriptionId!;
+    authorizeAndDebit(ref, charge.amountCents / 100, 7000 + seq);
+    await reconcileAttempts(prisma, { provider, now: NOW, mode: "sandbox" });
+    expect(await statusOf(sub.id)).toBe("active");
+  });
+
+  it("nada da agência é tocado", async () => {
+    expect(await prisma.invoice.count()).toBe(invoicesBefore);
+    expect(await prisma.payment.count()).toBe(paymentsBefore);
+  });
+});
+
+// ── Estorno (022.7) ───────────────────────────────────────────────────────
+
+/** Assinatura paga pelo caminho completo (início, débito, conciliação). */
+async function paid() {
+  const { sub, charge } = await subscribe();
+  await start(sub.id, charge.id);
+  const row = await prisma.saasSubscription.findUniqueOrThrow({
+    where: { id: sub.id },
+  });
+  authorizeAndDebit(
+    row.externalSubscriptionId!,
+    charge.amountCents / 100,
+    9000 + seq,
+  );
+  await reconcileAttempts(prisma, { provider, now: NOW, mode: "sandbox" });
+  expect(await statusOf(sub.id)).toBe("active");
+  return {
+    sub,
+    charge,
+    ref: row.externalSubscriptionId!,
+    org: row.organizationId,
+  };
+}
+
+const masterIds: string[] = [];
+async function master(suffix: string) {
+  const id = await createTestMasterAdmin(prisma, `${RUN}-${suffix}`);
+  masterIds.push(id);
+  return id;
+}
+let reqSeq = 0;
+const holderOf = (org: string, userId = "u-holder") => ({
+  kind: "holder" as const,
+  userId,
+  organizationId: org,
+});
+const ask = (
+  p: Awaited<ReturnType<typeof paid>>,
+  over: Partial<Parameters<typeof requestRefund>[1]> = {},
+) =>
+  requestRefund(prisma, {
+    actor: holderOf(p.org),
+    chargeId: p.charge.id,
+    reason: "Quero desistir da assinatura",
+    idempotencyKey: `idem-${(reqSeq += 1)}`,
+    now: NOW,
+    ...over,
+  });
+
+describe("estorno solicitado pelo titular e executado pelo Master (D4)", () => {
+  it("dentro dos 7 dias: não pode ser negado; aprovado, executado e confirmado; assinatura cancelada no provedor", async () => {
+    const p = await paid();
+    const m = await master("a");
+    const asked = await ask(p, { idempotencyKey: "fixa-1" });
+    expect(asked).toMatchObject({ created: true, withinWithdrawal: true });
+    // repetir o mesmo pedido devolve o mesmo, sem criar outro
+    expect(await ask(p, { idempotencyKey: "fixa-1" })).toMatchObject({
+      id: asked.id,
+      created: false,
+    });
+    // outro pedido enquanto há um vivo é conflito
+    await expect(ask(p)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_CONFLICT",
+    });
+
+    await expect(
+      decideRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        decision: "deny",
+        note: "Tentativa de negar dentro da janela",
+        now: NOW,
+      }),
+    ).rejects.toThrow(/não pode ser negado/);
+
+    expect(
+      await decideRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        decision: "approve",
+        note: "Direito de arrependimento (7 dias)",
+        now: NOW,
+      }),
+    ).toEqual({ status: "approved" });
+
+    const done = await executeRefund(prisma, {
+      requestId: asked.id,
+      masterUserId: m,
+      provider,
+      now: NOW,
+    });
+    expect(done).toEqual({
+      outcome: "confirmed",
+      confirmedCents: p.charge.amountCents,
+    });
+    expect(await statusOf(p.sub.id)).toBe("refunded");
+    // a assinatura recorrente deixa de debitar no provedor
+    expect(mp.preapprovals.get(p.ref)!.status).toBe("cancelled");
+
+    // executar de novo não estorna duas vezes
+    const calls = mp.refundCalls;
+    expect(
+      await executeRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        provider,
+        now: NOW,
+      }),
+    ).toMatchObject({ outcome: "confirmed" });
+    expect(mp.refundCalls).toBe(calls);
+    const row = await prisma.saasRefundRequest.findUniqueOrThrow({
+      where: { id: asked.id },
+    });
+    expect(row).toMatchObject({
+      status: "confirmed",
+      decidedByUserId: m,
+      requestedByKind: "holder",
+    });
+  });
+
+  it("fora da janela é exceção manual: o Master pode negar, com justificativa gravada", async () => {
+    const p = await paid();
+    const m = await master("b");
+    const later = new Date(NOW.getTime() + 10 * 24 * 3600 * 1000);
+    const asked = await ask(p, { now: later });
+    expect(asked.withinWithdrawal).toBe(false);
+    expect(
+      await decideRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        decision: "deny",
+        note: "Fora do prazo e sem falha do serviço",
+        now: later,
+      }),
+    ).toEqual({ status: "denied" });
+    expect(await statusOf(p.sub.id)).toBe("active");
+    // negado libera um novo pedido
+    expect((await ask(p, { now: later })).created).toBe(true);
+  });
+
+  it("só o Master humano com 2FA decide e executa; titular de outra organização não enxerga a cobrança", async () => {
+    const p = await paid();
+    const other = await paid();
+    const asked = await ask(p);
+    await expect(
+      decideRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: "nao-e-master",
+        decision: "approve",
+        note: "Tentativa sem permissão",
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: expect.any(String) });
+    await expect(
+      requestRefund(prisma, {
+        actor: holderOf(other.org),
+        chargeId: p.charge.id,
+        reason: "Cobrança de outra organização",
+        idempotencyKey: "x-org",
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "CHARGE_NOT_FOUND" });
+    expect(
+      (
+        await prisma.saasRefundRequest.findUniqueOrThrow({
+          where: { id: asked.id },
+        })
+      ).status,
+    ).toBe("requested");
+  });
+
+  it("falha do provedor deixa o pedido em failed e a repetição conclui sem estornar duas vezes", async () => {
+    const p = await paid();
+    const m = await master("c");
+    const asked = await ask(p);
+    await decideRefund(prisma, {
+      requestId: asked.id,
+      masterUserId: m,
+      decision: "approve",
+      note: "Aprovado para o teste de falha",
+      now: NOW,
+    });
+    mp.failRefunds = true;
+    expect(
+      await executeRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        provider,
+        now: NOW,
+      }),
+    ).toMatchObject({ outcome: "failed" });
+    expect(await statusOf(p.sub.id)).toBe("active");
+    mp.failRefunds = false;
+    expect(
+      await executeRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        provider,
+        now: NOW,
+      }),
+    ).toMatchObject({ outcome: "confirmed" });
+    expect(await statusOf(p.sub.id)).toBe("refunded");
+  });
+
+  it("execução sem aprovação é recusada", async () => {
+    const p = await paid();
+    const m = await master("d");
+    const asked = await ask(p);
+    await expect(
+      executeRefund(prisma, {
+        requestId: asked.id,
+        masterUserId: m,
+        provider,
+        now: NOW,
+      }),
+    ).rejects.toThrow(/aprovado/);
+  });
+
+  it("o pedido não é apagado nem muda de dono (banco)", async () => {
+    const p = await paid();
+    const asked = await ask(p);
+    await expect(
+      prisma.saasRefundRequest.delete({ where: { id: asked.id } }),
+    ).rejects.toThrow(/saas_refund_request_immutable/);
+    await expect(
+      prisma.saasRefundRequest.update({
+        where: { id: asked.id },
+        data: { amountCents: 1 },
+      }),
+    ).rejects.toThrow(/saas_refund_request_identity/);
+  });
+});
+
+describe("livro financeiro real do SaaS (022.9)", () => {
+  it("separa recebido, estornado e pendências, sem dado pessoal e sem tocar na agência", async () => {
+    const before = await loadSaasLedger(prisma, NOW, "sandbox");
+    const p = await paid();
+    const m = await master("ledger");
+    const asked = await ask(p);
+    await decideRefund(prisma, {
+      requestId: asked.id,
+      masterUserId: m,
+      decision: "approve",
+      note: "Aprovado para o teste do livro",
+      now: NOW,
+    });
+    await executeRefund(prisma, {
+      requestId: asked.id,
+      masterUserId: m,
+      provider,
+      now: NOW,
+    });
+    const after = await loadSaasLedger(
+      prisma,
+      new Date(NOW.getTime() + 60_000),
+      "sandbox",
+    );
+    expect(after.mode).toBe("sandbox");
+    expect(after.collectedCents - before.collectedCents).toBe(
+      p.charge.amountCents,
+    );
+    expect(after.refundedCents - before.refundedCents).toBe(
+      p.charge.amountCents,
+    );
+    expect(after.netCents).toBe(after.collectedCents - after.refundedCents);
+    expect(after.paidCharges).toBe(before.paidCharges + 1);
+    expect(JSON.stringify(after)).not.toMatch(/@testuser|token|segredo/i);
+    expect(await prisma.invoice.count()).toBe(invoicesBefore);
+    expect(await prisma.payment.count()).toBe(paymentsBefore);
+  });
+});

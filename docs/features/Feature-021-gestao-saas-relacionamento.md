@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                      |
 | ------------ | -------------------------------------------------------------------------- |
-| Status       | Implementada (021.1 a 021.7); fechamento 021.8 em andamento               |
+| Status       | Implementada e mergeada (#549/#550); fechamento (navegador, migrations no dev) na Feature-022.10               |
 | Área         | Back_end + Front_End / database: migrations aditivas por etapa             |
 | Branch       | `feat/feature-021-gestao-saas-relacionamento`                              |
 | Criado em    | 2026-11-11                                                                 |

@@ -9,13 +9,16 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
+import { ConflictError } from "@backend/lib/api-errors";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
@@ -28,9 +31,31 @@ import {
   publishNextOfferVersion,
 } from "@backend/lib/saas-catalog/offer-editing";
 import {
+  compareOfferDraft,
+  discardOfferDraft,
+  getOfferDraftRecord,
+  listOfferVersions,
+  publishOfferDraft,
+  saveOfferDraft,
+} from "@backend/lib/saas-catalog/offer-drafts";
+import {
   listOrganizationHistory,
   listOrganizationMembers,
 } from "@backend/lib/saas-catalog/admin-org";
+import { describeBillingError } from "@backend/lib/saas-billing/self-service";
+import {
+  decideRefund,
+  executeRefund,
+  listRefunds,
+  requestRefund,
+} from "@backend/lib/saas-billing/refunds";
+import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
+import {
+  masterRefundRequestSchema,
+  refundDecisionSchema,
+  refundListQuerySchema,
+} from "@backend/lib/saas-billing/validation";
+import { loadSaasLedger } from "@backend/lib/saas-metrics/ledger";
 import { loadSaasMetrics } from "@backend/lib/saas-metrics/load";
 import { listOrganizationRisks } from "@backend/lib/saas-risk/repository";
 import { listSupportRequestsAdmin } from "@backend/lib/saas-support/admin";
@@ -48,6 +73,8 @@ import {
 import {
   adminAddonBodySchema,
   adminPackageBodySchema,
+  offerDraftBodySchema,
+  offerDraftPublishSchema,
   offerPatchBodySchema,
   offerProductKeySchema,
   organizationIdSchema,
@@ -58,6 +85,13 @@ import {
 @Controller("api/painel/saas")
 export class SaasCatalogController {
   /** Métricas financeiras do SaaS (020.2): MRR, ARR, churn, inadimplência. Só Master. */
+  /** Livro REAL (provedor): recebido, estornado, chargebacks e pendências (022.9). */
+  @Get("financeiro/cobrancas")
+  async financeiroCobrancas() {
+    await requireMasterAdmin();
+    return loadSaasLedger(prisma);
+  }
+
   @Get("financeiro")
   async financeiro() {
     await requireMasterAdmin();
@@ -224,7 +258,12 @@ export class SaasCatalogController {
     const result = await setSignupAccess({
       productKey: key.data,
       actorId: actor.id,
-      ...parsed.data,
+      action: parsed.data.action,
+      reason: parsed.data.reason,
+      confirmCommercial: parsed.data.confirmCommercial,
+      effectiveFrom: parsed.data.effectiveFrom
+        ? new Date(parsed.data.effectiveFrom)
+        : null,
     }).catch(mapCatalogError);
     return { ok: true, ...result };
   }
@@ -245,14 +284,157 @@ export class SaasCatalogController {
     if (!key.success) throw new NotFoundError("produto inexistente");
     const parsed = offerPatchBodySchema.safeParse(body);
     if (!parsed.success) throw new BadRequestError("dados inválidos");
-    const { baseVersionId, reason, ...patch } = parsed.data;
+    const { baseVersionId, reason, stage, confirmCommercial, ...patch } =
+      parsed.data;
     const published = await publishNextOfferVersion({
       productKey: key.data,
       actorId: actor.id,
       baseVersionId,
       reason,
+      stage,
+      confirmCommercial,
       patch,
     }).catch(mapCatalogError);
+    return { ok: true, ...published };
+  }
+
+  /** Pedidos de estorno (022.7). Só Master; leitura. */
+  @Get("reembolsos")
+  async reembolsos(@Query() query: unknown) {
+    await requireMasterAdmin();
+    const parsed = refundListQuerySchema.safeParse(query);
+    if (!parsed.success) throw new BadRequestError("filtro inválido");
+    return { refunds: await listRefunds(prisma, parsed.data) };
+  }
+
+  /** O Master abre o pedido em nome do cliente (exceção manual, D4). */
+  @Post("reembolsos")
+  @HttpCode(200)
+  async pedirReembolso(@Body() body: unknown) {
+    const actor = await requireMasterAdmin();
+    const parsed = masterRefundRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const created = await requestRefund(prisma, {
+      actor: { kind: "master", userId: actor.id },
+      ...parsed.data,
+      now: new Date(),
+    }).catch(mapBillingError);
+    return { ok: true, ...created };
+  }
+
+  /** Aprova ou nega. Dentro dos 7 dias do 1º pagamento não se nega (P-1). */
+  @Post("reembolsos/:id/decidir")
+  @HttpCode(200)
+  async decidirReembolso(@Param("id") id: string, @Body() body: unknown) {
+    const actor = await requireMasterAdmin();
+    const parsed = refundDecisionSchema.safeParse(body);
+    if (!parsed.success || !/^[a-zA-Z0-9_-]{8,40}$/.test(id)) {
+      throw new BadRequestError("dados inválidos");
+    }
+    const result = await decideRefund(prisma, {
+      requestId: id,
+      masterUserId: actor.id,
+      ...parsed.data,
+      now: new Date(),
+    }).catch(mapBillingError);
+    return { ok: true, ...result };
+  }
+
+  /** Executa no provedor e confirma por releitura. Repetir é seguro. */
+  @Post("reembolsos/:id/executar")
+  @HttpCode(200)
+  async executarReembolso(@Param("id") id: string) {
+    const actor = await requireMasterAdmin();
+    if (!/^[a-zA-Z0-9_-]{8,40}$/.test(id)) {
+      throw new BadRequestError("dados inválidos");
+    }
+    const provider = getSaasBillingProvider();
+    if (!provider) throw new NotFoundError("cobrança desligada");
+    const result = await executeRefund(prisma, {
+      requestId: id,
+      masterUserId: actor.id,
+      provider,
+      now: new Date(),
+    }).catch(mapBillingError);
+    return { ok: result.outcome === "confirmed", ...result };
+  }
+
+  /** Histórico de versões da oferta, com quem está em cada uma (022.2). */
+  @Get("ofertas/:productKey/versoes")
+  async historicoVersoes(@Param("productKey") productKey: string) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    return {
+      versions: await listOfferVersions(key.data).catch(mapCatalogError),
+    };
+  }
+
+  /** Rascunho da próxima versão e a comparação antes → depois (022.2). */
+  @Get("ofertas/:productKey/rascunho")
+  async rascunho(@Param("productKey") productKey: string) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const draft = await getOfferDraftRecord(key.data).catch(mapCatalogError);
+    const comparison = draft
+      ? await compareOfferDraft(key.data).catch(mapCatalogError)
+      : null;
+    return { draft, comparison };
+  }
+
+  /** Salva o rascunho (substitui o anterior). Sem efeito em ninguém. */
+  @Put("ofertas/:productKey/rascunho")
+  @HttpCode(200)
+  async salvarRascunho(
+    @Param("productKey") productKey: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const parsed = offerDraftBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const { baseVersionId, reason, stage, effectiveFrom, ...patch } =
+      parsed.data;
+    await saveOfferDraft(key.data, actor.id, {
+      baseVersionId,
+      patch,
+      stage: stage ?? "internal_test",
+      effectiveFrom: effectiveFrom ? new Date(effectiveFrom) : null,
+      reason,
+    }).catch(mapCatalogError);
+    return { ok: true };
+  }
+
+  @Delete("ofertas/:productKey/rascunho")
+  async descartarRascunho(@Param("productKey") productKey: string) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const removed = await discardOfferDraft(key.data, actor.id).catch(
+      mapCatalogError,
+    );
+    return { ok: true, removed };
+  }
+
+  /** Publica o rascunho como nova versão (inerte). Preço comercial exige confirmação. */
+  @Post("ofertas/:productKey/rascunho/publicar")
+  @HttpCode(200)
+  async publicarRascunho(
+    @Param("productKey") productKey: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const parsed = offerDraftPublishSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const published = await publishOfferDraft(
+      key.data,
+      actor.id,
+      parsed.data.confirmCommercial === true,
+    ).catch(mapCatalogError);
     return { ok: true, ...published };
   }
 }
@@ -265,6 +447,14 @@ function organizationIdOr404(id: string): string {
 }
 
 /** Erro de regra do catálogo → resposta HTTP; o resto sobe como está. */
+function mapBillingError(error: unknown): never {
+  const described = describeBillingError(error);
+  if (!described) throw error;
+  if (described.status === 404) throw new NotFoundError(described.body.error);
+  if (described.status === 409) throw new ConflictError(described.body.error);
+  throw new BadRequestError(described.body.error);
+}
+
 function mapCatalogError(error: unknown): never {
   if (error instanceof SaasCatalogError) {
     if (error.code === "NOT_FOUND") {

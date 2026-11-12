@@ -49,6 +49,8 @@ const CRON_JOBS = [
   "provedores-operacoes",
   "prospect-scrape-reaper",
   "retencao",
+  "saas-assinaturas",
+  "saas-conciliacao",
   "saas-crm-sincronizar",
   "saas-indicacao-processar",
   "saas-risco-alertar",

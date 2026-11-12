@@ -7,8 +7,10 @@
  *
  * - Só Master admin humano, ativo e com 2FA libera (conferido aqui e de novo
  *   pelo gatilho do banco, que é quem manda).
- * - Só versão publicada e sem preço comercial aprovado (`pricing.stage` ausente
- *   ou `internal_test`) pode ser liberada nesta etapa (D6 segue pendente).
+ * - Só versão publicada pode ser liberada. Preço comercial (`pricing.stage =
+ *   approved`, Feature-022.2) exige `confirmCommercial: true` de quem libera.
+ * - `effectiveFrom` (opcional) agenda a vigência: até lá vale a liberação
+ *   anterior. Retirar vale na hora e prevalece sobre uma liberação agendada.
  * - Registro só de inserção. Vale a linha de maior `seq` por produto e canal;
  *   sem linha, ou com a última "withdrawn", o cadastro fica indisponível.
  * - Sem lock novo: duas liberações simultâneas gravam duas linhas e a de maior
@@ -87,6 +89,9 @@ export async function releaseSignupVersion(
     actorUserId: string;
     reason: string;
     channel?: ReleaseChannel;
+    /** Confirmação explícita de que a versão tem preço comercial. */
+    confirmCommercial?: boolean;
+    effectiveFrom?: Date | null;
   },
 ): Promise<{ id: string; seq: number }> {
   await assertAuthorizedActor(tx, input.actorUserId);
@@ -107,11 +112,14 @@ export async function releaseSignupVersion(
   }
   const pricing = (version.snapshot as { pricing?: { stage?: unknown } } | null)
     ?.pricing;
-  if (pricing && pricing.stage !== "internal_test") {
+  if (pricing && pricing.stage === "approved" && !input.confirmCommercial) {
     throw new SaasCatalogError(
       "RELEASE_INVALID",
-      "versão com preço comercial não é liberada neste ciclo",
+      "versão com preço comercial exige confirmação explícita",
     );
+  }
+  if (input.effectiveFrom && Number.isNaN(input.effectiveFrom.getTime())) {
+    throw new SaasCatalogError("RELEASE_INVALID", "vigência inválida");
   }
   return tx.saasOfferRelease.create({
     data: {
@@ -121,6 +129,7 @@ export async function releaseSignupVersion(
       status: "released",
       actorUserId: input.actorUserId,
       reason,
+      effectiveFrom: input.effectiveFrom ?? null,
     },
     select: { id: true, seq: true },
   });
@@ -164,8 +173,9 @@ export async function withdrawSignupRelease(
 export function currentSignupRelease(
   db: Db,
   productKey: SaasProductKey,
+  now: Date = new Date(),
 ): Promise<SignupRelease | null> {
-  return currentRelease(db, productKey, SIGNUP_RELEASE_CHANNEL);
+  return currentRelease(db, productKey, SIGNUP_RELEASE_CHANNEL, now);
 }
 
 /** Alvo de migração liberado hoje (destino das transições), ou null. */
@@ -180,6 +190,7 @@ export async function currentRelease(
   db: Db,
   productKey: SaasProductKey,
   channel: ReleaseChannel,
+  now: Date = new Date(),
 ): Promise<SignupRelease | null> {
   const product = await db.saasProduct.findUnique({
     where: { key: productKey },
@@ -187,7 +198,12 @@ export async function currentRelease(
   });
   if (!product) return null;
   const last = await db.saasOfferRelease.findFirst({
-    where: { productId: product.id, channel },
+    where: {
+      productId: product.id,
+      channel,
+      // Liberação agendada só conta a partir da vigência (Feature-022.2).
+      OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }],
+    },
     orderBy: { seq: "desc" },
     select: {
       status: true,

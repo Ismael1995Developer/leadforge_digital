@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { getSession, signIn } from "next-auth/react";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
@@ -20,7 +21,7 @@ type FormData = z.infer<typeof schema>;
 
 const REMEMBER_KEY = "leadforge_remembered_email";
 
-export function LoginForm() {
+export function LoginForm({ produto }: { produto?: "flow" }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -108,27 +109,47 @@ export function LoginForm() {
     <main className="min-h-screen bg-navy-950 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         {/* Logo */}
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-400 flex items-center justify-center shadow-lg shadow-orange-500/30">
-              <span className="text-white font-black text-lg leading-none">
-                L
+        {produto === "flow" ? (
+          <div className="text-center mb-10">
+            <Image
+              src="/brand/leadforge-flow/logo.png"
+              alt="LeadForge Flow"
+              width={128}
+              height={128}
+              priority
+              className="mx-auto mb-3 h-32 w-32 rounded-2xl bg-white p-1 shadow-lg shadow-black/30"
+            />
+            <p className="text-navy-100/60 text-sm">
+              Gestão comercial: contatos, funil e tarefas
+            </p>
+          </div>
+        ) : (
+          <div className="text-center mb-10">
+            <div className="inline-flex items-center gap-3 mb-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-orange-400 flex items-center justify-center shadow-lg shadow-orange-500/30">
+                <span className="text-white font-black text-lg leading-none">
+                  L
+                </span>
+              </div>
+              <span className="text-2xl font-bold text-white">
+                LeadForge{" "}
+                <span className="bg-gradient-to-r from-orange-400 to-orange-300 bg-clip-text text-transparent">
+                  OS
+                </span>
               </span>
             </div>
-            <span className="text-2xl font-bold text-white">
-              LeadForge{" "}
-              <span className="bg-gradient-to-r from-orange-400 to-orange-300 bg-clip-text text-transparent">
-                OS
-              </span>
-            </span>
+            <p className="text-navy-100/60 text-sm">
+              Sistema interno de gestão
+            </p>
           </div>
-          <p className="text-navy-100/60 text-sm">Sistema interno de gestão</p>
-        </div>
+        )}
 
         {/* Card */}
         <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-8 shadow-2xl shadow-black/40">
           <h1 className="text-lg font-bold text-white mb-6">
-            Entrar na plataforma
+            {produto === "flow"
+              ? "Entrar no LeadForge Flow"
+              : "Entrar na plataforma"}
           </h1>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">

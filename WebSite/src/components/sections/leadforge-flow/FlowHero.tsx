@@ -74,7 +74,7 @@ export function FlowHero({ comOferta = false }: { comOferta?: boolean }) {
                 <ChevronDown aria-hidden="true" className="h-5 w-5" />
               </SectionLink>
               <ProductAccessLinks
-                entrarHref="/login"
+                entrarHref="/login?produto=flow"
                 criarContaHref={comOferta ? "/cadastro" : null}
               />
             </div>

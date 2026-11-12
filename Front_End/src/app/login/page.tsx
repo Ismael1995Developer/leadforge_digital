@@ -11,11 +11,17 @@ import { LoginForm } from "./LoginForm";
  * Com réguas diferentes, um token revogado ficaria pingando entre /login e
  * /dashboard.
  */
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ produto?: string | string[] }>;
+} = {}) {
   const session = await auth();
   if (session?.user && (session.user as { saasSignup?: boolean }).saasSignup) {
     redirect("/cadastro/painel");
   }
   if (session) redirect("/dashboard");
-  return <LoginForm />;
+  // `?produto=flow` só troca a marca da tela; a autenticação é a mesma.
+  const produto = (await searchParams)?.produto;
+  return <LoginForm produto={produto === "flow" ? "flow" : undefined} />;
 }

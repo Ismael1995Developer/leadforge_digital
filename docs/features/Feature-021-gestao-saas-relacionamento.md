@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                      |
 | ------------ | -------------------------------------------------------------------------- |
-| Status       | Planejada (depende da Feature-020 mergeada)                                |
+| Status       | Em execução (021.1 feita; 021.2 a 021.8 pendentes)                         |
 | Área         | Back_end + Front_End / database: migrations aditivas por etapa             |
 | Branch       | `feat/feature-021-gestao-saas-relacionamento`                              |
 | Criado em    | 2026-11-11                                                                 |
@@ -71,3 +71,4 @@ e PR.
 | Data       | Etapa | Entregue      | PR | Observação            |
 | ---------- | ----- | ------------- | -- | --------------------- |
 | 2026-11-11 | Plano | Plano escrito | —  | Aguarda a Feature-020 |
+| 2026-11-11 | 021.1 | Convite de membro por e-mail e papéis. `TenantMembership.role` ganha `manager` (administrador) sem mudar coluna; regra pura em `lib/saas-team/roles.ts` (administrador convida e desliga só membro; titular tudo; ninguém desliga o titular). **Migration aditiva** `20261118120000_saas_member_invites` (+ `down.sql`; tabela `SaasMemberInvite`, só hash do token), aplicada só no `leadforge_test`, diff vazio; **não aplicada no `leadforge_dev`**. Reusa `hashInviteToken`/TTL 72 h do Hub, `withQuota` e `countTenantSeats`: assento só ao ACEITAR, aceite cria conta + vínculo na mesma transação, uso único sob lock, reenvio revoga o convite aberto. Rotas Nest `GET/POST /api/painel/equipe/convites`, `DELETE .../convites/:id` (titular ou administrador; criar conta com senha segue só do titular); públicas Next `GET/POST /api/auth/convite` (limite por IP, mensagem única para convite inválido) e página `/convite`; tela `/flow/equipe` com convidar, pendentes e revogar. 6 testes de integração (hash, reenvio, papéis, A × B, uso único, assento, corrida, desligar) + 4 unitários; testes do Flow ajustados | — | Sem Turnstile no aceite (token de 256 bits + limite por IP). Não visto no navegador. Ollama não usado |

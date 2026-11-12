@@ -14,6 +14,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -26,7 +27,16 @@ import { requireTenantAuth } from "@backend/lib/auth-guard";
 import { getRequestPrincipal } from "@backend/lib/auth/request-principal";
 import { countTenantSeats } from "@backend/lib/saas-quota/seats";
 import { withQuota } from "@backend/lib/saas-quota/with-quota";
-import { isTenantOwner } from "@backend/lib/tenant/ownership";
+import { prisma } from "@backend/lib/prisma";
+import { getTeamRole } from "@backend/lib/saas-team/actor";
+import {
+  createMemberInvite,
+  listOpenInvites,
+  revokeMemberInvite,
+} from "@backend/lib/saas-team/invite";
+import { sendMemberInviteEmail } from "@backend/lib/saas-team/mail";
+import { canInviteRole, canManageTeam } from "@backend/lib/saas-team/roles";
+import { inviteBodySchema } from "@backend/lib/saas-team/validation";
 import {
   createTenantMember,
   isMemberReactivation,
@@ -46,16 +56,19 @@ const novoMembroSchema = z
 
 const situacaoSchema = z.object({ active: z.boolean() }).strict();
 
-/** Titular da organização SaaS. A agência não usa estas rotas. */
-async function titular() {
+/** Titular ou administrador da organização SaaS. A agência não usa estas rotas. */
+async function gestor() {
   const auth = await requireTenantAuth();
   if (auth.kind === "agency") {
     throw new ForbiddenError("Gerencie a equipe da agência em Usuários.");
   }
-  if (!(await isTenantOwner(auth.user.id, auth.scope.tenantId))) {
-    throw new ForbiddenError("Só o titular da conta gerencia a equipe.");
+  const role = await getTeamRole(auth.user.id, auth.scope.tenantId);
+  if (!role || !canManageTeam(role)) {
+    throw new ForbiddenError(
+      "Só o titular ou um administrador gerencia a equipe.",
+    );
   }
-  return { userId: auth.user.id, tenantId: auth.scope.tenantId };
+  return { userId: auth.user.id, tenantId: auth.scope.tenantId, role };
 }
 
 @Controller("api/painel/equipe")
@@ -72,7 +85,7 @@ export class EquipeController {
   @TenantScoped()
   @Get("membros")
   async membros() {
-    const { tenantId } = await titular();
+    const { tenantId } = await gestor();
     return { members: await listTenantMembers(tenantId) };
   }
 
@@ -80,7 +93,11 @@ export class EquipeController {
   @Post("membros")
   @HttpCode(201)
   async criarMembro(@Body() body: unknown) {
-    const { tenantId } = await titular();
+    const { tenantId, role } = await gestor();
+    // Conta criada com senha pelo titular (D39); o administrador convida.
+    if (role !== "owner") {
+      throw new ForbiddenError("Só o titular da conta cria contas com senha.");
+    }
     const input = novoMembroSchema.parse(body);
     const user = await withQuota({
       operation: "users.add",
@@ -93,7 +110,7 @@ export class EquipeController {
   @TenantScoped()
   @Patch("membros/:id")
   async situacao(@Param("id") id: string, @Body() body: unknown) {
-    const { tenantId, userId } = await titular();
+    const { tenantId, userId, role } = await gestor();
     const { active } = situacaoSchema.parse(body);
     // Religar um membro desligado ocupa assento de novo (D35).
     const religa = await isMemberReactivation(tenantId, id, active);
@@ -101,11 +118,56 @@ export class EquipeController {
       await withQuota({
         operation: "users.add",
         measure: (tx) => countTenantSeats(tx, tenantId),
-        write: (tx) => setTenantMemberActive(tenantId, userId, id, active, tx),
+        write: (tx) =>
+          setTenantMemberActive(tenantId, userId, id, active, tx, role),
       });
     } else {
-      await setTenantMemberActive(tenantId, userId, id, active);
+      await setTenantMemberActive(tenantId, userId, id, active, prisma, role);
     }
+    return { ok: true };
+  }
+
+  @TenantScoped()
+  @Get("convites")
+  async convites() {
+    const { tenantId } = await gestor();
+    return { invites: await listOpenInvites(tenantId) };
+  }
+
+  @TenantScoped()
+  @Post("convites")
+  @HttpCode(201)
+  async convidar(@Body() body: unknown) {
+    const { tenantId, userId, role } = await gestor();
+    const input = inviteBodySchema.parse(body);
+    if (!canInviteRole(role, input.role)) {
+      throw new ForbiddenError("Você não pode convidar alguém com este papel.");
+    }
+    const { invite, token } = await createMemberInvite({
+      tenantId,
+      actorId: userId,
+      actorRole: role,
+      email: input.email,
+      role: input.role,
+    });
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { name: true },
+    });
+    const emailSent = await sendMemberInviteEmail({
+      to: invite.email,
+      organizationName: tenant?.name ?? "sua organização",
+      role: input.role,
+      token,
+    });
+    return { invite, emailSent };
+  }
+
+  @TenantScoped()
+  @Delete("convites/:id")
+  async revogarConvite(@Param("id") id: string) {
+    const { tenantId, role } = await gestor();
+    await revokeMemberInvite({ tenantId, actorRole: role, inviteId: id });
     return { ok: true };
   }
 }

@@ -9,6 +9,7 @@ const PRIVADOS = [
   "/recuperar-senha",
   "/redefinir-senha",
   "/verificar-email",
+  "/convite",
   "/pagamento/",
 ];
 

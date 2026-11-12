@@ -14,8 +14,8 @@ import { LoginForm } from "./LoginForm";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ produto?: string | string[] }>;
-} = {}) {
+  searchParams: Promise<{ produto?: string | string[] }>;
+}) {
   const session = await auth();
   if (session?.user && (session.user as { saasSignup?: boolean }).saasSignup) {
     redirect("/cadastro/painel");

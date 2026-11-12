@@ -10,7 +10,7 @@ import type { SaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview
 
 const PRODUCT_LABEL: Record<string, string> = {
   leadforge_flow: "LeadForge Flow",
-  erp_juridico: "ERP Jurídico",
+  erp_juridico: "Legispro",
 };
 
 /** O cadastro Free só abre com a chave do servidor E uma versão liberada. */

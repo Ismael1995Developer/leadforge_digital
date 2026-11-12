@@ -37,6 +37,7 @@ export type CommercialEventType =
   // Oferta SaaS (Feature-018.4): nova versão publicada pelo Master. Só a trilha;
   // publicar é inerte (não libera nem migra ninguém).
   | "saas.offer_published"
+  | "saas.offer_initial_created"
   | "saas.signup_access_changed"
   | "saas.announcement_changed"
   | "saas.churn_risk_alert_failed"

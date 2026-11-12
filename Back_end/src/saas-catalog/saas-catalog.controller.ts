@@ -26,6 +26,7 @@ import {
   adminAssignPackage,
   adminGrantAddon,
 } from "@backend/lib/saas-catalog/admin-grants";
+import { ensureInitialOffer } from "@backend/lib/saas-catalog/bootstrap";
 import {
   getOfferDraft,
   publishNextOfferVersion,
@@ -228,6 +229,23 @@ export class SaasCatalogController {
     const key = offerProductKeySchema.safeParse(productKey);
     if (!key.success) throw new NotFoundError("produto inexistente");
     return getOfferDraft(key.data).catch(mapCatalogError);
+  }
+
+  /**
+   * Cria produto, módulos e a versão 1 (sem preço) quando o catálogo ainda não
+   * tem nada. Idempotente: com versão publicada, não muda nada. Só Master + 2FA.
+   */
+  @Post("ofertas/:productKey/inicial")
+  @HttpCode(200)
+  async criarOfertaInicial(@Param("productKey") productKey: string) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const result = await ensureInitialOffer({
+      productKey: key.data,
+      actorId: actor.id,
+    }).catch(mapCatalogError);
+    return { ok: true, ...result };
   }
 
   /** Estado do cadastro Free do produto (019.4). Só leitura, só Master. */

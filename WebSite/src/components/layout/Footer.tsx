@@ -16,6 +16,7 @@ const footerLinks = {
     },
     { name: "Sites em WordPress", href: "/servicos/wordpress" },
     { name: "LeadForge Flow: CRM e gestão comercial", href: "/leadforge-flow" },
+    { name: "Legispro: gestão para advocacia", href: "/legispro" },
     { name: "CRM com WhatsApp e IA", href: "/crm-whatsapp-ia" },
     { name: "Todos os serviços", href: "/servicos" },
   ],

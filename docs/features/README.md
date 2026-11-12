@@ -76,6 +76,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [020](Feature-020-gestao-saas-financeiro-novidades.md) | Gestão SaaS, onda 2: financeiro, cupons e novidades | Back_end + Front_End + database | Mergeada | `feat/feature-020-gestao-saas-financeiro` |
 | [021](Feature-021-gestao-saas-relacionamento.md) | Gestão SaaS, onda 3: convites, ajuda, satisfação, risco, votação, indicações e chat | Back_end + Front_End + database | Mergeada | `feat/feature-021-gestao-saas-relacionamento` |
 | [022](Feature-022-lancamento-saas-mercadopago.md) | Lançamento da Gestão SaaS: Mercado Pago recorrente, oferta comercial publicada e fechamento | Back_end + Front_End + WebSite + database | Em execução | `feat/feature-022-lancamento-saas-mercadopago` |
+| [023](Feature-023-saas-flow-legispro.md) | Dois SaaS: LeadForge Flow e Legispro (planos, acesso, páginas, unificação do ERP jurídico) | Back_end + Front_End + WebSite | Em execução | `feat/feature-022-lancamento-saas-mercadopago` |
 
 ## Antes deste padrão
 

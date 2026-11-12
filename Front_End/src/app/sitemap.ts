@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { absoluteUrl } from "@backend/lib/site";
 import { PRODUTOS, produtoPath } from "@website/content/produtos";
 import { FLOW } from "@website/content/leadforge-flow";
+import { LEGISPRO } from "@website/content/legispro";
 import {
   ATENDIMENTO_PATH,
   ESTADOS_ATENDIDOS,
@@ -38,6 +39,7 @@ const ATUALIZADO_EM: Record<string, string> = {
   "/servicos": "2026-10-12",
   "/crm-whatsapp-ia": "2026-11-07",
   [FLOW.path]: FLOW.updatedAt,
+  [LEGISPRO.path]: LEGISPRO.updatedAt,
   "/servicos/gestor-trafego": "2026-10-20",
   "/servicos/desenvolvimento-moderno": "2026-10-20",
   "/servicos/wordpress": "2026-10-05",
@@ -89,6 +91,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/servicos", changeFrequency: "monthly", priority: 0.9 },
     { path: "/crm-whatsapp-ia", changeFrequency: "weekly", priority: 0.95 },
     { path: FLOW.path, changeFrequency: "monthly", priority: 0.9 },
+    { path: LEGISPRO.path, changeFrequency: "monthly", priority: 0.8 },
     {
       path: "/servicos/gestor-trafego",
       changeFrequency: "monthly",

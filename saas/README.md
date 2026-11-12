@@ -8,3 +8,6 @@
 Catálogo, planos e preços dos dois ficam em **Gestão SaaS › Planos**
 (`/dashboard/saas/planos`; chaves `leadforge_flow` e `erp_juridico`, esta última
 exibida como Legispro). Logos: `Front_End/public/brand/<produto>/`.
+
+O Legispro é dividido em módulos por plano (`essencial`, `processos`,
+`documentos`, `honorarios`): `saas/legispro/docs/legispro/MODULOS_POR_PLANO.md`.

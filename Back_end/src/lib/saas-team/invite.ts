@@ -26,7 +26,6 @@ import { SAAS_SPACE } from "@backend/lib/spaces/config";
 import { INVITE_TTL_MS, hashInviteToken } from "@backend/lib/client-hub/invite";
 import { countTenantSeats } from "@backend/lib/saas-quota/seats";
 import { withQuota } from "@backend/lib/saas-quota/with-quota";
-import { runInTenantScope } from "@backend/lib/tenant/scope-store";
 import { canInviteRole, type InvitableRole, type TeamRole } from "./roles";
 
 type Tx = Prisma.TransactionClient;
@@ -190,70 +189,67 @@ export async function acceptMemberInvite(input: {
   if (!invite) throw new BadRequestError(INVITE_INVALID_MESSAGE);
   const passwordHash = await bcrypt.hash(input.password, 10);
 
-  // O `withQuota` lê o escopo do tenant: aqui não há sessão, então o escopo é
-  // o do tenant do convite (já provado pelo token). `userId` não decide nada.
-  await runInTenantScope(
-    {
+  // Aqui não há sessão: o escopo é o do tenant do convite (já provado pelo
+  // token). `userId` não decide nada no `withQuota`.
+  await withQuota({
+    scope: {
       userId: invite.createdById ?? "invite",
       tenantId: invite.tenantId,
       space: SAAS_SPACE,
     },
-    () =>
-      withQuota({
-        operation: "users.add",
-        measure: (tx) => countTenantSeats(tx, invite.tenantId),
-        write: async (tx) => {
-          await lockInvite(tx, invite.tenantId, invite.email);
-          // Uso único: só um aceite concorrente passa deste ponto.
-          const claimed = await tx.saasMemberInvite.updateMany({
-            where: {
-              id: invite.id,
-              acceptedAt: null,
-              revokedAt: null,
-              expiresAt: { gt: now },
-            },
-            data: { acceptedAt: now },
-          });
-          if (claimed.count !== 1) {
-            throw new BadRequestError(INVITE_INVALID_MESSAGE);
-          }
-          if (
-            await tx.user.findUnique({
-              where: { email: invite.email },
-              select: { id: true },
-            })
-          ) {
-            throw new ConflictError("Já existe uma conta com este e-mail.");
-          }
-          const user = await tx.user.create({
-            data: {
-              name: input.name,
-              email: invite.email,
-              password: passwordHash,
-              kind: "HUMAN",
-              role: "colaborador",
-              spaces: [SAAS_SPACE],
-              whatsappSpaces: [],
-              emailNotifications: [],
-              active: true,
-              // O convite chegou ao e-mail: posse comprovada.
-              emailVerifiedAt: now,
-            },
-          });
-          await tx.tenantMembership.create({
-            data: {
-              tenantId: invite.tenantId,
-              userId: user.id,
-              role: toRole(invite.role),
-              active: true,
-            },
-          });
-          await tx.saasMemberInvite.update({
-            where: { id: invite.id },
-            data: { acceptedById: user.id },
-          });
+    operation: "users.add",
+    measure: (tx) => countTenantSeats(tx, invite.tenantId),
+    write: async (tx) => {
+      await lockInvite(tx, invite.tenantId, invite.email);
+      // Uso único: só um aceite concorrente passa deste ponto.
+      const claimed = await tx.saasMemberInvite.updateMany({
+        where: {
+          id: invite.id,
+          acceptedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: now },
         },
-      }),
-  );
+        data: { acceptedAt: now },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestError(INVITE_INVALID_MESSAGE);
+      }
+      if (
+        await tx.user.findUnique({
+          where: { email: invite.email },
+          select: { id: true },
+        })
+      ) {
+        throw new ConflictError("Já existe uma conta com este e-mail.");
+      }
+      const user = await tx.user.create({
+        data: {
+          name: input.name,
+          email: invite.email,
+          password: passwordHash,
+          kind: "HUMAN",
+          role: "colaborador",
+          spaces: [SAAS_SPACE],
+          whatsappSpaces: [],
+          emailNotifications: [],
+          active: true,
+          // O convite chegou ao e-mail: posse comprovada.
+          emailVerifiedAt: now,
+        },
+      });
+      await tx.tenantMembership.create({
+        data: {
+          tenantId: invite.tenantId,
+          userId: user.id,
+          role: toRole(invite.role),
+          active: true,
+        },
+      });
+      await tx.saasMemberInvite.update({
+        where: { id: invite.id },
+        data: { acceptedById: user.id },
+      });
+    },
+  });
   return { email: invite.email };
 }

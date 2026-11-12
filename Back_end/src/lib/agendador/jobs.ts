@@ -46,6 +46,10 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Chamados do cliente SaaS (Feature-019.8): vira o pedido em Ticket na fila
   // da LeadForge. Só grava ticket e avisa a equipe; nada sai para o cliente.
   { key: "saas-suporte-materializar", schedule: { every: 5 } },
+  // Clientes SaaS em risco de cancelar (Feature-021.4): só avisa a equipe.
+  { key: "saas-risco-alertar", schedule: { daily: "09:30" } },
+  // Indicações e afiliados (Feature-021.6): converte quem já pagou a 1ª cobrança.
+  { key: "saas-indicacao-processar", schedule: { every: 60 } },
   // Diárias.
   { key: "retencao", schedule: { daily: "02:00" } },
   { key: "financeiro-recorrentes", schedule: { daily: "03:00" } },

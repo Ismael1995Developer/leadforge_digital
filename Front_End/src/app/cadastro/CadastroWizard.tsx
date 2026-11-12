@@ -22,11 +22,14 @@ export function CadastroWizard() {
   const [loading, setLoading] = useState(false);
   const [siteKey, setSiteKey] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
+  // Código de indicação da URL (`/cadastro?ref=CODIGO`); o servidor valida.
+  const [ref, setRef] = useState("");
   const [turnstileReset, setTurnstileReset] = useState(0);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
+    setRef(new URLSearchParams(window.location.search).get("ref") ?? "");
     fetch("/api/turnstile")
       .then((response) => (response.ok ? response.json() : { siteKey: null }))
       .then((json: { siteKey?: string | null }) =>
@@ -47,6 +50,7 @@ export function CadastroWizard() {
           email,
           password,
           ...(turnstileToken ? { turnstileToken } : {}),
+          ...(ref ? { ref } : {}),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };

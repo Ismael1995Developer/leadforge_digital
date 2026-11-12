@@ -39,6 +39,8 @@ export type CommercialEventType =
   | "saas.offer_published"
   | "saas.signup_access_changed"
   | "saas.announcement_changed"
+  | "saas.churn_risk_alert_failed"
+  | "saas.referral_conversion_failed"
   | "saas.coupon_changed"
   // Motor de direitos em modo sombra (Feature-017.3): operação de tenant SaaS
   // que SERIA negada. Só campos permitidos (`toShadowRecord`).

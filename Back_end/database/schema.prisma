@@ -6976,6 +6976,10 @@ model SaasOrganization {
   versionTransitions SaasVersionTransition[]
   deals              Deal[]
   supportRequests    SaasSupportRequest[]
+  npsResponses       SaasNpsResponse[]
+  featureIdeas       SaasFeatureIdea[]
+  referralCode       SaasReferralCode?
+  chatThread         SaasChatThread?
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -7890,4 +7894,171 @@ model SaasMemberInvite {
 
   @@index([tenantId, email])
   @@index([tenantId, createdAt])
+}
+
+/// Artigo da base de conhecimento do cliente SaaS (Feature-021.2). Texto puro
+/// (nunca HTML), escrito pela agência (Master) e lido no `/flow/ajuda`.
+model SaasHelpArticle {
+  id          String    @id @default(cuid())
+  title       String
+  category    String
+  body        String
+  published   Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([published, deletedAt, category, sortOrder])
+}
+
+/// Resposta da pesquisa de satisfação do cliente SaaS (Feature-021.3). Uma por
+/// pessoa por trimestre (`quarter` = "2026-Q4"). Nota de 0 a 10 e comentário
+/// opcional em texto puro.
+model SaasNpsResponse {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  quarter        String
+  score          Int
+  comment        String?
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, quarter])
+  @@index([organizationId, createdAt])
+}
+
+enum SaasIdeaStatus {
+  PENDING
+  OPEN
+  PLANNED
+  IN_PROGRESS
+  LAUNCHED
+  DECLINED
+}
+
+/// Ideia de funcionalidade sugerida pelo cliente SaaS (Feature-021.5). Nasce
+/// `PENDING` (só o autor vê); o Master modera. `LAUNCHED` vira novidade uma vez
+/// (`announcementId`). Texto puro.
+model SaasFeatureIdea {
+  id             String         @id @default(cuid())
+  organizationId String
+  authorUserId   String?
+  title          String
+  description    String
+  status         SaasIdeaStatus @default(PENDING)
+  announcementId String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization SaasOrganization  @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  votes        SaasFeatureVote[]
+
+  @@index([status, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Voto de uma pessoa em uma ideia: no máximo um por pessoa.
+model SaasFeatureVote {
+  id        String   @id @default(cuid())
+  ideaId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  idea SaasFeatureIdea @relation(fields: [ideaId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([ideaId, userId])
+  @@index([userId])
+}
+
+enum SaasReferralKind {
+  REFERRAL
+  AFFILIATE
+}
+
+enum SaasReferralStatus {
+  PENDING
+  CONVERTED
+}
+
+/// Código de indicação (Feature-021.6). `REFERRAL`: de uma organização cliente
+/// (um por organização). `AFFILIATE`: de um afiliado externo, com comissão em
+/// pontos-base (`commissionBps`, 100 = 1%).
+model SaasReferralCode {
+  id             String           @id @default(cuid())
+  code           String           @unique
+  kind           SaasReferralKind
+  organizationId String?          @unique
+  affiliateName  String?
+  affiliateEmail String?
+  commissionBps  Int?
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+
+  organization SaasOrganization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  attributions SaasReferralAttribution[]
+}
+
+/// Quem chegou por qual código. Uma por pessoa que se cadastrou. Vira
+/// `CONVERTED` quando a organização dela paga a primeira cobrança; aí nasce a
+/// recompensa (indicação) ou a comissão a pagar (afiliado), uma única vez.
+model SaasReferralAttribution {
+  id               String             @id @default(cuid())
+  codeId           String
+  referredUserId   String             @unique
+  status           SaasReferralStatus @default(PENDING)
+  convertedAt      DateTime?
+  /// Só afiliado: comissão a pagar, em centavos. O pagamento acontece fora.
+  commissionCents  Int?
+  rewardGrantId    String?
+  createdAt        DateTime           @default(now())
+
+  code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([codeId, status])
+  @@index([status, createdAt])
+}
+
+enum SaasChatDirection {
+  CLIENT
+  STAFF
+}
+
+/// Conversa do cliente SaaS com a LeadForge (Feature-021.7): uma por
+/// organização, por polling. Não usa o inbox de canais (WhatsApp/Telegram).
+model SaasChatThread {
+  id            String    @id @default(cuid())
+  organizationId String   @unique
+  lastMessageAt DateTime?
+  /// Mensagens do cliente ainda não vistas pela equipe.
+  staffUnread   Int       @default(0)
+  /// Respostas da equipe ainda não vistas pelo cliente.
+  clientUnread  Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  messages     SaasChatMessage[]
+
+  @@index([lastMessageAt])
+}
+
+model SaasChatMessage {
+  id             String            @id @default(cuid())
+  threadId       String
+  direction      SaasChatDirection
+  authorUserId   String?
+  authorName     String?
+  text           String
+  /// Duplo clique e reenvio: único por conversa; nula em mensagens sem chave.
+  idempotencyKey String?
+  createdAt      DateTime          @default(now())
+
+  thread SaasChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([threadId, idempotencyKey])
+  @@index([threadId, createdAt])
 }

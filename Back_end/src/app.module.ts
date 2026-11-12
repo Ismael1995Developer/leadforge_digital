@@ -32,6 +32,10 @@ import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
 import { SaasCouponsModule } from "./saas-coupons/saas-coupons.module";
 import { SaasAnnouncementsModule } from "./saas-announcements/saas-announcements.module";
+import { SaasHelpModule } from "./saas-help/saas-help.module";
+import { SaasIdeasModule } from "./saas-ideas/saas-ideas.module";
+import { SaasReferralModule } from "./saas-referral/saas-referral.module";
+import { SaasChatModule } from "./saas-chat/saas-chat.module";
 import { SaasCatalogModule } from "./saas-catalog/saas-catalog.module";
 import { OnboardingModule } from "./onboarding/onboarding.module";
 import { PagamentosModule } from "./pagamentos/pagamentos.module";
@@ -71,6 +75,10 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     ObservabilidadeModule,
     SaasCatalogModule,
     SaasAnnouncementsModule,
+    SaasHelpModule,
+    SaasIdeasModule,
+    SaasReferralModule,
+    SaasChatModule,
     SaasCouponsModule,
     OnboardingModule,
     ModelosContratoModule,

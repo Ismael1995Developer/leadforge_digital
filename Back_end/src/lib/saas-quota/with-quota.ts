@@ -73,6 +73,12 @@ export interface WithQuotaInput<T> {
   /** A gravação, sempre com o `tx` recebido. */
   write: (tx: Tx) => Promise<T>;
   now?: Date;
+  /**
+   * Escopo explícito, para quem NÃO tem sessão (o aceite público de convite):
+   * o tenant já foi provado por outro meio (token). Sem isto vale o escopo da
+   * requisição, como sempre.
+   */
+  scope?: TenantScope;
 }
 
 function blockFor(decision: EntitlementDecision | null): Error | null {
@@ -131,7 +137,7 @@ async function rightsFor(
 }
 
 export async function withQuota<T>(input: WithQuotaInput<T>): Promise<T> {
-  const scope = activeTenantScope();
+  const scope = input.scope ?? activeTenantScope();
   if (!scope) {
     // Agência: sem motor, sem direito SaaS.
     return prisma.$transaction((tx) => input.write(tx));

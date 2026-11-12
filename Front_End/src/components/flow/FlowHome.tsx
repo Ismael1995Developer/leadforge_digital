@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { FlowAccountDTO } from "@backend/lib/saas-quota/account";
 import { useFlowResource } from "./api";
+import { FlowOnboarding } from "./FlowOnboarding";
 import { ErrorBlock, LimitMeter, LoadingBlock } from "./FlowStates";
 
 const LINKS: Record<string, { href: string; label: string }[]> = {
@@ -42,6 +43,8 @@ export function FlowHome() {
           Seu uso do plano atual, medido agora.
         </p>
       </div>
+
+      <FlowOnboarding />
 
       <div className="grid gap-4 md:grid-cols-2">
         {modulos.map((m) => (

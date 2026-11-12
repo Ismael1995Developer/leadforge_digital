@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 
 import { SIGNUP_PRODUCT_KEY } from "./key";
+import { normalizeReferralCode } from "../saas-referral/code";
+import { attributeSignup } from "../saas-referral/repository";
 import { saasTransaction } from "../saas-billing/transaction";
 
 const PASSWORD_COST = 12;
@@ -20,6 +22,7 @@ export async function registerPublicSignup(input: {
   organizationName: string;
   email: string;
   password: string;
+  ref?: string;
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
@@ -53,6 +56,11 @@ export async function registerPublicSignup(input: {
           organizationName: input.organizationName,
           productKey: SIGNUP_PRODUCT_KEY,
         },
+      });
+      // Indicação (021.6): código inválido ou desconhecido é ignorado.
+      await attributeSignup(tx, {
+        code: normalizeReferralCode(input.ref),
+        userId: user.id,
       });
       return user;
     });

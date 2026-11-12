@@ -6978,6 +6978,7 @@ model SaasOrganization {
   supportRequests    SaasSupportRequest[]
   npsResponses       SaasNpsResponse[]
   featureIdeas       SaasFeatureIdea[]
+  referralCode       SaasReferralCode?
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -7970,4 +7971,52 @@ model SaasFeatureVote {
 
   @@unique([ideaId, userId])
   @@index([userId])
+}
+
+enum SaasReferralKind {
+  REFERRAL
+  AFFILIATE
+}
+
+enum SaasReferralStatus {
+  PENDING
+  CONVERTED
+}
+
+/// Código de indicação (Feature-021.6). `REFERRAL`: de uma organização cliente
+/// (um por organização). `AFFILIATE`: de um afiliado externo, com comissão em
+/// pontos-base (`commissionBps`, 100 = 1%).
+model SaasReferralCode {
+  id             String           @id @default(cuid())
+  code           String           @unique
+  kind           SaasReferralKind
+  organizationId String?          @unique
+  affiliateName  String?
+  affiliateEmail String?
+  commissionBps  Int?
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+
+  organization SaasOrganization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  attributions SaasReferralAttribution[]
+}
+
+/// Quem chegou por qual código. Uma por pessoa que se cadastrou. Vira
+/// `CONVERTED` quando a organização dela paga a primeira cobrança; aí nasce a
+/// recompensa (indicação) ou a comissão a pagar (afiliado), uma única vez.
+model SaasReferralAttribution {
+  id               String             @id @default(cuid())
+  codeId           String
+  referredUserId   String             @unique
+  status           SaasReferralStatus @default(PENDING)
+  convertedAt      DateTime?
+  /// Só afiliado: comissão a pagar, em centavos. O pagamento acontece fora.
+  commissionCents  Int?
+  rewardGrantId    String?
+  createdAt        DateTime           @default(now())
+
+  code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([codeId, status])
+  @@index([status, createdAt])
 }

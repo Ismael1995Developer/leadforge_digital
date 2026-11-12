@@ -35,6 +35,7 @@ import {
 import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { prisma } from "@backend/lib/prisma";
+import { processConversions } from "@backend/lib/saas-referral/repository";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
 import { reconcilePendingPayments } from "@backend/lib/pagamentos/reconciliacao";
@@ -332,6 +333,21 @@ export class CronController {
   async saasRiscoAlertar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await alertHighRisk(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-indicacao-processar (Feature-021.6) ─────────────────────────────
+
+  /**
+   * Converte as indicações cuja organização já pagou a primeira cobrança:
+   * recompensa em assentos (indicação) ou comissão a pagar (afiliado).
+   * Idempotente e seguro de repetir.
+   */
+  @Post("saas-indicacao-processar")
+  @HttpCode(200)
+  async saasIndicacaoProcessar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await processConversions(prisma);
     return { ok: true, ...result };
   }
 

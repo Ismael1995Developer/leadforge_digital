@@ -17,6 +17,9 @@ import { POST } from "./route";
 const ids: string[] = [];
 
 afterEach(async () => {
+  await prisma.emailVerificationCode.deleteMany({
+    where: { userId: { in: ids } },
+  });
   await prisma.emailVerificationToken.deleteMany({
     where: { userId: { in: ids } },
   });
@@ -89,6 +92,35 @@ describe("POST /api/auth/verificar-email/reenviar", () => {
     });
     expect(gravado.tokenHash).not.toBe(token);
     expect(html).not.toContain(gravado.tokenHash);
+  });
+
+  it("sem AUTH_SECRET (CI) o link sai mesmo assim, sem código", async () => {
+    const previous = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "";
+    try {
+      const user = await prisma.user.create({
+        data: {
+          email: `${randomUUID()}@reenvio.test`,
+          password: "x",
+          name: "Sem segredo",
+          role: "colaborador",
+          emailVerifiedAt: null,
+        },
+      });
+      ids.push(user.id);
+      const res = await post(
+        user.email,
+        `203.0.113.${randomUUID().slice(0, 2)}`,
+      );
+      expect(res.status).toBe(200);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
+      expect(html).toContain("/verificar-email?token=");
+      expect(html).not.toContain("Seu código de confirmação");
+    } finally {
+      if (previous === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = previous;
+    }
   });
 
   it("a sexta chamada do mesmo IP responde 429", async () => {

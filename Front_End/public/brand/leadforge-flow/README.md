@@ -1,9 +1,10 @@
 # Logos — LeadForge Flow
 
-Coloque aqui (servidos em `/brand/leadforge-flow/<arquivo>` pelo Next e pelo site):
+Servidos em `/brand/leadforge-flow/<arquivo>` pelo Next e pelo site.
 
-- `logo.svg` — logo para fundo claro
-- `logo-branco.svg` — logo para fundo escuro (usada no topo de `/leadforge-flow`)
-- `icone.png` — ícone quadrado (512×512)
+- `logo.png` — logo completa (512×512, versão leve; usada no topo de `/leadforge-flow`)
+- Fundo da logo é branco: no site ela aparece num cartão branco arredondado.
+- Original em alta (1254×1254): `saas/leadforge-flow/marca/logo-original.png`.
+- Para versão sem fundo ou em SVG, acrescente `logo.svg` / `logo-branco.svg` e aponte o `BrandLogo` para ela.
 
-Enquanto o arquivo não existir, a página mostra o nome em texto.
+Se o arquivo faltar, a página mostra o nome em texto.

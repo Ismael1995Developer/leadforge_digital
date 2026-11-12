@@ -15,6 +15,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { FLOW_METRICS, FLOW_MODULES, SAAS_PACKAGE_LABEL } from "./labels";
+import { loadPackageLabels } from "./package-labels";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
 import type { SaasPackageCode, SaasProductKey } from "./types";
@@ -58,6 +59,7 @@ export function toPublicOffer(
   productKey: SaasProductKey,
   versionNumber: number,
   snapshot: OfferSnapshot,
+  labels: Record<SaasPackageCode, string> = SAAS_PACKAGE_LABEL,
 ): PublicOffer | null {
   const pricing = snapshot.pricing;
   if (pricing?.stage !== "approved") return null;
@@ -69,7 +71,7 @@ export function toPublicOffer(
     const price = code === "free" ? undefined : pricing.packages[code];
     return {
       code,
-      label: SAAS_PACKAGE_LABEL[code],
+      label: labels[code],
       monthlyCents: price?.monthlyCents ?? null,
       yearlyCents: price?.yearlyCents ?? null,
       modules: snapshot.packages[code].map((module) => {
@@ -112,6 +114,7 @@ export async function getPublicOffer(
       productKey,
       version.versionNumber,
       parseOfferSnapshot(version.snapshot),
+      await loadPackageLabels(db),
     );
   } catch {
     return null;

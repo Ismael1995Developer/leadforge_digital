@@ -43,6 +43,8 @@ export type CommercialEventType =
   | "saas.churn_risk_alert_failed"
   | "saas.referral_conversion_failed"
   | "saas.coupon_changed"
+  // Ponte com o Legispro (Feature-024.9): escritório criado/sincronizado ou falha.
+  | "saas.legispro_sync"
   // Motor de direitos em modo sombra (Feature-017.3): operação de tenant SaaS
   // que SERIA negada. Só campos permitidos (`toShadowRecord`).
   | "saas.entitlement_shadow"

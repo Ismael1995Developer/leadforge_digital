@@ -38,6 +38,7 @@ import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
+import { syncAllLegisproOrganizations } from "@backend/lib/saas-legispro-bridge/sync";
 import { reconcilePendingPayments } from "@backend/lib/pagamentos/reconciliacao";
 import { generatePartnerPayouts } from "@backend/lib/vinculos/repository";
 import { SPACE_IDS, getSpace } from "@backend/lib/spaces/config";
@@ -310,6 +311,21 @@ export class CronController {
   async saasCrmSincronizar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await syncAllOrganizationDeals();
+    return { ok: true, ...result };
+  }
+
+  // ── saas-legispro-sincronizar (Feature-024.9) ────────────────────────────
+
+  /**
+   * Cria/atualiza no Legispro o escritório de quem assinou o `erp_juridico`,
+   * com os módulos do pacote operável agora. Inerte sem LEGISPRO_BRIDGE_URL e
+   * LEGISPRO_PLATFORM_SECRET. Idempotente; falha de rede só vira contagem.
+   */
+  @Post("saas-legispro-sincronizar")
+  @HttpCode(200)
+  async saasLegisproSincronizar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await syncAllLegisproOrganizations();
     return { ok: true, ...result };
   }
 

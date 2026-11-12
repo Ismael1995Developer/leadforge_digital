@@ -32,8 +32,11 @@ export function FlowHero({ comOferta = false }: { comOferta?: boolean }) {
           <div>
             <div className="mb-5">
               <BrandLogo
-                src="/brand/leadforge-flow/logo-branco.svg"
+                src="/brand/leadforge-flow/logo.png"
                 nome="LeadForge Flow"
+                largura={128}
+                altura={128}
+                className="h-28 w-28 rounded-2xl bg-white p-1 shadow-lg shadow-black/20 sm:h-32 sm:w-32"
               />
             </div>
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-1.5 text-sm font-semibold text-cyan-200">
@@ -71,7 +74,7 @@ export function FlowHero({ comOferta = false }: { comOferta?: boolean }) {
                 <ChevronDown aria-hidden="true" className="h-5 w-5" />
               </SectionLink>
               <ProductAccessLinks
-                entrarHref="/login"
+                entrarHref="/login?produto=flow"
                 criarContaHref={comOferta ? "/cadastro" : null}
               />
             </div>

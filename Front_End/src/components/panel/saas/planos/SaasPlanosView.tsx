@@ -1,20 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
+import { SaasPlanoNome } from "./SaasPlanoNome";
 import { SaasCadastroCard } from "./SaasCadastroCard";
 import { SaasOfertaRascunho } from "./SaasOfertaRascunho";
 import { Modal } from "@frontend/components/panel/Modal";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
 import { currencyToNumber, formatCurrencyValue } from "@backend/lib/currency";
-import {
-  SAAS_PACKAGE_LABEL,
-  metricLabel,
-  moduleLabel,
-} from "@backend/lib/saas-catalog/labels";
+import { metricLabel, moduleLabel } from "@backend/lib/saas-catalog/labels";
 import type { OfferDraftView } from "@backend/lib/saas-catalog/offer-editing";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 import {
@@ -55,6 +53,7 @@ function initialWorking(draft: OfferDraftView): WorkingState {
  * cliente, decisão D6) e vale só para quem contratar a nova versão.
  */
 export function SaasPlanosView() {
+  const packageLabels = usePackageLabels();
   const [productKey, setProductKey] = useState<ProductKey>("leadforge_flow");
   const [draft, setDraft] = useState<OfferDraftView | null>(null);
   const [working, setWorking] = useState<WorkingState | null>(null);
@@ -133,10 +132,10 @@ export function SaasPlanosView() {
                     (stage === "approved" ? "comercial" : "de teste"),
                 ]
               : []),
-            ...describePatch(draft, patch),
+            ...describePatch(draft, patch, packageLabels),
           ]
         : [],
-    [draft, patch, stageChanged, originalStage, stage],
+    [draft, patch, stageChanged, originalStage, stage, packageLabels],
   );
   const commercial = stage === "approved";
   const baseApproved = originalStage === "approved";
@@ -492,13 +491,12 @@ export function SaasPlanosView() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             {PACKAGE_CODES.map((pkg) => {
-              const label = SAAS_PACKAGE_LABEL[pkg];
               const priced = pkg === "plus" || pkg === "premium";
               return (
                 <Card key={pkg} className="border-white/10 bg-white/5">
                   <CardContent className="space-y-4 p-4">
                     <div className="flex items-center justify-between">
-                      <h2 className="text-base font-semibold">{label}</h2>
+                      <SaasPlanoNome code={pkg} />
                       {pkg === "free" ? (
                         <Badge variant="success" size="sm">
                           Grátis

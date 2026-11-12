@@ -12,6 +12,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import {
@@ -560,7 +561,11 @@ export async function reconcileAttempts(
         }),
       );
       summary.checked += 1;
-      if (result.attemptStatus !== attempt.status) summary.changed += 1;
+      if (result.attemptStatus !== attempt.status) {
+        summary.changed += 1;
+        // Pós-commit, sem esperar: libera os módulos no Legispro na hora.
+        notifyLegisproAfterSettlement(attempt.subscriptionId);
+      }
     } catch (error) {
       summary.failures.push(
         `${attempt.id}: ${error instanceof SaasBillingError ? error.code : "erro"}`,

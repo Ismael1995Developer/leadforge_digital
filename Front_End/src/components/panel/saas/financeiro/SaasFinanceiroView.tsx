@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import Link from "next/link";
 import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
-import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type { SaasMetrics } from "@backend/lib/saas-metrics/types";
 
 const brl = (cents: number) =>
@@ -62,6 +62,7 @@ function Stat({
  * (preço de teste × pacotes concedidos pela equipe) e a tela diz isso.
  */
 export function SaasFinanceiroView() {
+  const packageLabels = usePackageLabels();
   const [data, setData] = useState<SaasMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -238,7 +239,7 @@ export function SaasFinanceiroView() {
                       {row.organizationName}
                     </Link>{" "}
                     <span className="text-navy-100/60">
-                      · {SAAS_PACKAGE_LABEL[row.packageCode]} ·{" "}
+                      · {packageLabels[row.packageCode]} ·{" "}
                       {STATUS_LABEL[row.status] ?? row.status}
                     </span>
                   </span>

@@ -1,0 +1,182 @@
+/**
+ * Ponte LeadForge → Legispro (Feature-024.9): quem assinou o `erp_juridico`
+ * ganha o escritório no Legispro com os módulos do pacote que PODE OPERAR agora.
+ *
+ * Idempotente (o Legispro também é): o job roda de tempos em tempos e converge
+ * módulos depois de pagamento, upgrade, vencimento ou fim de promoção. Efeito
+ * colateral externo — nunca derruba a ação principal: falha vira contagem no
+ * resultado e linha na trilha (`logCommercialEvent`), e a próxima rodada repete.
+ */
+
+import { prisma } from "@backend/lib/prisma";
+import { logCommercialEvent } from "@backend/lib/comercial/eventos";
+import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
+import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
+import { organizationTenantSlug } from "@backend/lib/saas-signup/organization-tenant";
+import {
+  AGENCY_CRM_SPACE,
+  AGENCY_CRM_TENANT_ID,
+} from "@backend/lib/saas-crm/agency";
+import {
+  provisionLegisproTenant,
+  readBridgeConfig,
+  type BridgeConfig,
+  type BridgeResult,
+} from "./client";
+import { legisproModulesFromRights } from "./modules";
+
+export type OrganizationSyncOutcome =
+  | { kind: "synced"; ownerCreated: boolean }
+  | { kind: "skipped"; reason: "bridge_off" | "no_product" | "no_owner" }
+  | { kind: "failed"; reason: string };
+
+export interface SyncDeps {
+  config: BridgeConfig | null;
+  now: Date;
+  push: typeof provisionLegisproTenant;
+}
+
+function defaultDeps(): SyncDeps {
+  return {
+    config: readBridgeConfig(),
+    now: new Date(),
+    push: provisionLegisproTenant,
+  };
+}
+
+async function trail(message: string): Promise<void> {
+  await logCommercialEvent({
+    tenantId: AGENCY_CRM_TENANT_ID,
+    space: AGENCY_CRM_SPACE,
+    type: "saas.legispro_sync",
+    message,
+  });
+}
+
+function describe(result: BridgeResult): string {
+  if (result.kind === "rejected") return `${result.status}:${result.error}`;
+  if (result.kind === "unreachable") return "unreachable";
+  return "ok";
+}
+
+export async function syncOrganizationToLegispro(
+  organizationId: string,
+  overrides: Partial<SyncDeps> = {},
+): Promise<OrganizationSyncOutcome> {
+  const deps = { ...defaultDeps(), ...overrides };
+  if (!deps.config) return { kind: "skipped", reason: "bridge_off" };
+
+  const org = await prisma.saasOrganization.findUnique({
+    where: { id: organizationId },
+    select: {
+      id: true,
+      name: true,
+      tenantId: true,
+      products: {
+        where: { product: { key: "erp_juridico" } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  if (!org || org.products.length === 0) {
+    return { kind: "skipped", reason: "no_product" };
+  }
+
+  // O titular é o dono ATIVO do tenant da organização no LeadForge.
+  const owner = org.tenantId
+    ? await prisma.tenantMembership.findFirst({
+        where: {
+          tenantId: org.tenantId,
+          role: "owner",
+          active: true,
+          user: { active: true },
+        },
+        select: { user: { select: { name: true, email: true } } },
+      })
+    : null;
+  if (!owner) return { kind: "skipped", reason: "no_owner" };
+
+  let modules: string[];
+  try {
+    const rights = await loadEffectiveRights(
+      prisma,
+      AuthorizedOrganizationScope.fromLoadedRow(org),
+      "erp_juridico",
+      { now: deps.now },
+    );
+    modules = legisproModulesFromRights(rights);
+  } catch (error) {
+    // Oferta sem versão publicada etc.: não dá para saber os módulos; não
+    // mexe no Legispro (nem concede, nem retira) e tenta de novo depois.
+    const reason = error instanceof Error ? error.message : "rights_error";
+    await trail(`Ponte Legispro: direitos indisponíveis (${reason}).`);
+    return { kind: "failed", reason: "rights_unavailable" };
+  }
+
+  const result = await deps.push(deps.config, organizationTenantSlug(org.id), {
+    name: org.name,
+    modules,
+    owner: { name: owner.user.name, email: owner.user.email },
+  });
+  if (result.kind !== "ok") {
+    await trail(`Ponte Legispro: falha ao sincronizar (${describe(result)}).`);
+    return { kind: "failed", reason: describe(result) };
+  }
+  if (result.ownerCreated) {
+    await trail(
+      result.ownerEmailSent === false
+        ? "Ponte Legispro: escritório criado, mas o e-mail de acesso do titular NÃO foi enviado."
+        : "Ponte Legispro: escritório criado e acesso enviado ao titular.",
+    );
+  }
+  return { kind: "synced", ownerCreated: result.ownerCreated };
+}
+
+export interface SyncAllResult {
+  total: number;
+  synced: number;
+  skipped: number;
+  failed: number;
+  bridgeOff: boolean;
+}
+
+/** Todas as organizações com `erp_juridico`. Inerte sem URL/segredo da ponte. */
+export async function syncAllLegisproOrganizations(
+  overrides: Partial<SyncDeps> = {},
+): Promise<SyncAllResult> {
+  const out: SyncAllResult = {
+    total: 0,
+    synced: 0,
+    skipped: 0,
+    failed: 0,
+    bridgeOff: false,
+  };
+  const deps = { ...defaultDeps(), ...overrides };
+  if (!deps.config) return { ...out, bridgeOff: true };
+
+  let cursor: string | undefined;
+  for (;;) {
+    const orgs = await prisma.saasOrganization.findMany({
+      where: { products: { some: { product: { key: "erp_juridico" } } } },
+      orderBy: { id: "asc" },
+      take: 50,
+      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+      select: { id: true },
+    });
+    if (orgs.length === 0) break;
+    for (const { id } of orgs) {
+      out.total += 1;
+      try {
+        const r = await syncOrganizationToLegispro(id, deps);
+        if (r.kind === "synced") out.synced += 1;
+        else if (r.kind === "skipped") out.skipped += 1;
+        else out.failed += 1;
+      } catch {
+        out.failed += 1;
+      }
+    }
+    cursor = orgs[orgs.length - 1]!.id;
+  }
+  return out;
+}

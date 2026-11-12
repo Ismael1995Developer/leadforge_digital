@@ -32,7 +32,7 @@ const eslintConfig = [
       // Dumps/snapshots locais — nunca no gate.
       ".backups/**",
       // Repositórios jurídicos locais, com Git próprio (Bug-017).
-      "legispro/**",
+      "saas/legispro/**",
       // Relatórios do gate e sondas temporárias, fora do Git (.gitignore).
       ".make-reports/**",
       // Site Astro: shims Next, islands e páginas — lint pelo build:site; regras

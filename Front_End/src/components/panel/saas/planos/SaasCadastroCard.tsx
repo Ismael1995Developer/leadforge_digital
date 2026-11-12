@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
 import type { SignupAccessView } from "@backend/lib/saas-catalog/signup-access";
-import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 
 const fieldCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40";
@@ -24,6 +24,7 @@ export function SaasCadastroCard({
   productKey: string;
   productLabel: string;
 }) {
+  const packageLabels = usePackageLabels();
   const [view, setView] = useState<SignupAccessView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -116,7 +117,7 @@ export function SaasCadastroCard({
     }
   }
 
-  const basic = SAAS_PACKAGE_LABEL.free;
+  const basic = packageLabels.free;
 
   return (
     <Card className="border-white/10 bg-white/5">

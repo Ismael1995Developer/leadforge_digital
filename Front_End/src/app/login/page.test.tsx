@@ -28,20 +28,36 @@ beforeEach(() => {
 describe("página /login", () => {
   it("com sessão válida, manda para o painel em vez de pedir login de novo", async () => {
     auth.mockResolvedValue({ user: { id: "u1" } });
-    await expect(LoginPage()).rejects.toThrow("NEXT_REDIRECT:/dashboard");
+    await expect(
+      LoginPage({ searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("NEXT_REDIRECT:/dashboard");
     expect(redirect).toHaveBeenCalledWith("/dashboard");
   });
 
   it("conta do cadastro Free vai para a área dela, não para o painel da agência", async () => {
     auth.mockResolvedValue({ user: { id: "u1", saasSignup: true } });
-    await expect(LoginPage()).rejects.toThrow("NEXT_REDIRECT:/cadastro/painel");
+    await expect(
+      LoginPage({ searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow("NEXT_REDIRECT:/cadastro/painel");
     expect(redirect).toHaveBeenCalledWith("/cadastro/painel");
   });
 
   it("sem sessão (ou revogada/vencida — auth() devolve null), mostra o formulário", async () => {
     auth.mockResolvedValue(null);
-    const page = await LoginPage();
+    const page = await LoginPage({ searchParams: Promise.resolve({}) });
     expect(redirect).not.toHaveBeenCalled();
     expect(page.type).toBe(LoginForm);
+  });
+
+  it("?produto=flow troca só a marca do formulário; outro valor é ignorado", async () => {
+    auth.mockResolvedValue(null);
+    const flow = await LoginPage({
+      searchParams: Promise.resolve({ produto: "flow" }),
+    });
+    expect(flow.props.produto).toBe("flow");
+    const outro = await LoginPage({
+      searchParams: Promise.resolve({ produto: "qualquer" }),
+    });
+    expect(outro.props.produto).toBeUndefined();
   });
 });

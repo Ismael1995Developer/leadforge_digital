@@ -20,6 +20,7 @@ import {
   SaasCatalogError,
   parseOfferSnapshot,
 } from "../saas-catalog/publication";
+import { loadPackageLabels } from "../saas-catalog/package-labels";
 import { toPublicOffer } from "../saas-catalog/public-offer";
 import { loadEffectiveRights } from "../saas-catalog/repository";
 import { HolderError, resolveHolder, type Holder } from "./holder";
@@ -424,6 +425,7 @@ export async function getOrganizationOffer(
       productKey,
       binding.offerVersion.versionNumber,
       parseOfferSnapshot(binding.offerVersion.snapshot),
+      await loadPackageLabels(prisma),
     ),
   };
 }

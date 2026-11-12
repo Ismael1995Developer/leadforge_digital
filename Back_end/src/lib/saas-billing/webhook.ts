@@ -27,6 +27,7 @@ import type {
   WebhookRejection,
 } from "./provider/types";
 import { saasTransaction } from "./transaction";
+import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 
 /** Depois disto o evento sem solução deixa de ser reprocessado. */
 export const MAX_WEBHOOK_PROCESSING_ATTEMPTS = 5;
@@ -311,8 +312,11 @@ export async function processReceivedEvents(
         });
         return true;
       });
-      if (done) summary.processed += 1;
-      else summary.skipped += 1;
+      if (done) {
+        summary.processed += 1;
+        // Pós-commit, sem esperar: libera os módulos no Legispro na hora.
+        notifyLegisproAfterSettlement(attempt.subscriptionId);
+      } else summary.skipped += 1;
     } catch (error) {
       await recordProcessingFailure(
         db,

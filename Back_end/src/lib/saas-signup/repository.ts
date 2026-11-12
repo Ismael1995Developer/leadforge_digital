@@ -18,11 +18,28 @@ export type RegisterResult =
  * Cria a conta pendente ou não mexe na conta que já existe.
  * Não confirma e-mail, não abre organização e não cria membership.
  */
+export interface SignupContact {
+  fullName: string;
+  personType: "PF" | "PJ";
+  cpfCnpj: string;
+  phone: string;
+  zipCode: string;
+  streetName: string;
+  streetNumber: string;
+  complement?: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}
+
 export async function registerPublicSignup(input: {
   organizationName: string;
   email: string;
   password: string;
   ref?: string;
+  /** Obrigatório no cadastro público (validado em `signupBodySchema`); opcional
+   * aqui para os chamadores internos/testes que só criam a conta. */
+  contact?: SignupContact;
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
@@ -55,6 +72,17 @@ export async function registerPublicSignup(input: {
           userId: user.id,
           organizationName: input.organizationName,
           productKey: SIGNUP_PRODUCT_KEY,
+          contactName: input.contact?.fullName,
+          personType: input.contact?.personType,
+          cpfCnpj: input.contact?.cpfCnpj?.replace(/\D/g, ""),
+          phone: input.contact?.phone?.replace(/\D/g, ""),
+          zipCode: input.contact?.zipCode?.replace(/\D/g, ""),
+          streetName: input.contact?.streetName,
+          streetNumber: input.contact?.streetNumber,
+          complement: input.contact?.complement || null,
+          neighborhood: input.contact?.neighborhood,
+          city: input.contact?.city,
+          state: input.contact?.state,
         },
       });
       // Indicação (021.6): código inválido ou desconhecido é ignorado.

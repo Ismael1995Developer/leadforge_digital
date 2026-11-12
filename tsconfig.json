@@ -48,6 +48,6 @@
     "WebSite/.astro",
     ".worktrees",
     ".backups",
-    "legispro"
+    "saas/legispro"
   ]
 }

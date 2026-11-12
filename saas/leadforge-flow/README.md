@@ -11,7 +11,8 @@ cá (evita quebrar imports e testes); esta pasta é o ponto de entrada e de docs
 - Regras: `Back_end/src/lib/saas-catalog`, `saas-signup`, `saas-billing`, `saas-quota`
 - Landing pública: `WebSite/src/pages/leadforge-flow.astro`
 - Painel do dono: `/dashboard/saas/*`
-- Logos: `Front_End/public/brand/leadforge-flow/`
+- Logos: `Front_End/public/brand/leadforge-flow/` (versão leve em uso) e original em `saas/leadforge-flow/marca/`
+- Planejamento do ecossistema: `docs/planning/saas-ecosystem/`; features: 011–022 em `docs/features/`
 
 ## Como configurar planos e valores
 

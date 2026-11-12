@@ -1,12 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { createEmailVerificationToken } from "@backend/lib/auth/email-verification";
-import { sendEmail } from "@backend/lib/email/sender";
-import { prisma } from "@backend/lib/prisma";
-import {
-  authorizedEmailOrigin,
-  trustedClientIp,
-} from "@backend/lib/public-origin";
+import { trustedClientIp } from "@backend/lib/public-origin";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 import { verifyTurnstile } from "@backend/lib/turnstile";
 import {
@@ -17,31 +11,11 @@ import {
   signupTurnstileConfigured,
 } from "@backend/lib/saas-signup/access";
 import { registerPublicSignup } from "@backend/lib/saas-signup/repository";
+import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
 import { signupBodySchema } from "@backend/lib/saas-signup/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function verificationEmailHtml(link: string): string {
-  return `<p>Confirme seu e-mail no LeadForge OS. O link vale por 24 horas.</p><p><a href="${link}">Confirmar e-mail</a></p>`;
-}
-
-async function sendVerification(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { email: true },
-  });
-  if (!user) return;
-  const base = authorizedEmailOrigin();
-  if (!base) return;
-  const token = await createEmailVerificationToken(userId);
-  await sendEmail({
-    to: user.email,
-    subject: "Confirme seu e-mail — LeadForge OS",
-    html: verificationEmailHtml(`${base}/verificar-email?token=${token}`),
-    senderProfile: "NO_REPLY",
-  });
-}
 
 /** POST /api/auth/cadastro — conta pendente. Desligado, responde 404. */
 export async function POST(req: NextRequest) {
@@ -83,7 +57,7 @@ export async function POST(req: NextRequest) {
     const userId =
       result.outcome === "created" ? result.userId : result.resendUserId;
     if (userId) {
-      await sendVerification(userId).catch(() => undefined);
+      await sendVerificationEmail(userId);
     }
     return NextResponse.json(SIGNUP_ACK);
   } catch {

@@ -28,6 +28,12 @@ import {
 } from "@backend/lib/saas-catalog/admin-grants";
 import { ensureInitialOffer } from "@backend/lib/saas-catalog/bootstrap";
 import {
+  PackageLabelsError,
+  loadPackageLabels,
+  packageLabelsBodySchema,
+  savePackageLabels,
+} from "@backend/lib/saas-catalog/package-labels";
+import {
   getOfferDraft,
   publishNextOfferVersion,
 } from "@backend/lib/saas-catalog/offer-editing";
@@ -246,6 +252,37 @@ export class SaasCatalogController {
       actorId: actor.id,
     }).catch(mapCatalogError);
     return { ok: true, ...result };
+  }
+
+  /** Nome exibido dos planos (028.1). Só Master. */
+  @Get("rotulos-planos")
+  async rotulosPlanos() {
+    await requireMasterAdmin();
+    return { labels: await loadPackageLabels(prisma) };
+  }
+
+  /**
+   * Renomeia planos (ex.: Basic → Essencial) para TODO o sistema. Só o nome
+   * muda: chave interna, snapshot das ofertas e dados gravados ficam como estão.
+   * Idempotente; dois planos não podem ter o mesmo nome.
+   */
+  @Put("rotulos-planos")
+  async renomearPlanos(@Body() body: unknown) {
+    const actor = await requireMasterAdmin();
+    const parsed = packageLabelsBodySchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestError(
+        parsed.error.issues[0]?.message ?? "dados inválidos",
+      );
+    }
+    try {
+      return await savePackageLabels(prisma, parsed.data, actor.id);
+    } catch (error) {
+      if (error instanceof PackageLabelsError) {
+        throw new ConflictError(error.message);
+      }
+      throw error;
+    }
   }
 
   /** Estado do cadastro Free do produto (019.4). Só leitura, só Master. */

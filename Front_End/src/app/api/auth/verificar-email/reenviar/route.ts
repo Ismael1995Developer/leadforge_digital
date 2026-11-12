@@ -1,19 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@backend/lib/prisma";
-import { createEmailVerificationToken } from "@backend/lib/auth/email-verification";
-import { sendEmail } from "@backend/lib/email/sender";
-import {
-  authorizedEmailOrigin,
-  trustedClientIp,
-} from "@backend/lib/public-origin";
+import { trustedClientIp } from "@backend/lib/public-origin";
+import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function verificationEmailHtml(link: string): string {
-  return `<p>Confirme seu e-mail no LeadForge OS. O link vale por 24 horas.</p><p><a href="${link}">Confirmar e-mail</a></p>`;
-}
 
 /** POST /api/auth/verificar-email/reenviar — resposta genérica. */
 export async function POST(req: NextRequest) {
@@ -53,16 +45,7 @@ export async function POST(req: NextRequest) {
     });
     if (!user || user.emailVerifiedAt) return generic;
 
-    const base = authorizedEmailOrigin();
-    if (!base) return generic;
-    const token = await createEmailVerificationToken(user.id);
-    const link = `${base}/verificar-email?token=${token}`;
-    await sendEmail({
-      to: user.email,
-      subject: "Confirme seu e-mail — LeadForge OS",
-      html: verificationEmailHtml(link),
-      senderProfile: "NO_REPLY",
-    });
+    await sendVerificationEmail(user.id);
     return generic;
   } catch {
     return generic;

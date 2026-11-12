@@ -7,6 +7,7 @@
 import crypto from "crypto";
 import { prisma } from "@backend/lib/prisma";
 import { recordActivity } from "@backend/lib/auditoria/repository";
+import { ensureAgencyClientFromSignup } from "@backend/lib/saas-signup/agency-client";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -72,6 +73,8 @@ export async function consumeEmailVerificationToken(
     where: { id: record.userId },
     data: { emailVerifiedAt: new Date() },
   });
+  // Cliente no CRM da agência a partir dos dados do cadastro (efeito secundário).
+  await ensureAgencyClientFromSignup(record.userId).catch(() => undefined);
   const membership = await prisma.tenantMembership.findFirst({
     where: { userId: record.userId, active: true },
     select: { tenantId: true },

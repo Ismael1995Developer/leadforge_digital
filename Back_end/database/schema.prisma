@@ -6976,6 +6976,7 @@ model SaasOrganization {
   versionTransitions SaasVersionTransition[]
   deals              Deal[]
   supportRequests    SaasSupportRequest[]
+  npsResponses       SaasNpsResponse[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -7890,4 +7891,39 @@ model SaasMemberInvite {
 
   @@index([tenantId, email])
   @@index([tenantId, createdAt])
+}
+
+/// Artigo da base de conhecimento do cliente SaaS (Feature-021.2). Texto puro
+/// (nunca HTML), escrito pela agência (Master) e lido no `/flow/ajuda`.
+model SaasHelpArticle {
+  id          String    @id @default(cuid())
+  title       String
+  category    String
+  body        String
+  published   Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([published, deletedAt, category, sortOrder])
+}
+
+/// Resposta da pesquisa de satisfação do cliente SaaS (Feature-021.3). Uma por
+/// pessoa por trimestre (`quarter` = "2026-Q4"). Nota de 0 a 10 e comentário
+/// opcional em texto puro.
+model SaasNpsResponse {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  quarter        String
+  score          Int
+  comment        String?
+  createdAt      DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, quarter])
+  @@index([organizationId, createdAt])
 }

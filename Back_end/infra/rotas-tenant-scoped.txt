@@ -57,3 +57,12 @@ Front_End/src/app/api/flow/chamados/[id]/route.ts
 # 020.5 — Central de novidades: lê o que o servidor seleciona e marca a leitura do PRÓPRIO usuário.
 Front_End/src/app/api/flow/novidades/route.ts
 Front_End/src/app/api/flow/novidades/lidas/route.ts
+# 021.1 — Convites da equipe (titular ou administrador do PRÓPRIO tenant).
+Back_end/src/equipe/equipe.controller.ts#convites
+Back_end/src/equipe/equipe.controller.ts#convidar
+Back_end/src/equipe/equipe.controller.ts#revogarConvite
+# 021.2 — Base de conhecimento: só artigos publicados, conteúdo igual para todos.
+Front_End/src/app/api/flow/ajuda/route.ts
+# 021.3 — Onboarding (fatos do PRÓPRIO tenant) e pesquisa de satisfação (uma por pessoa e trimestre).
+Front_End/src/app/api/flow/onboarding/route.ts
+Front_End/src/app/api/flow/nps/route.ts

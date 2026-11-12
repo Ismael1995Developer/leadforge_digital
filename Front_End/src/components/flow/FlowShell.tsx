@@ -11,6 +11,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { FlowAnnouncements } from "./FlowAnnouncements";
+import { FlowNps } from "./FlowNps";
 import { flowFetch } from "./api";
 
 export interface FlowNavItem {
@@ -95,6 +96,7 @@ export function FlowShell({
         </nav>
       </header>
       <FlowAnnouncements />
+      <FlowNps />
       <main className="mx-auto w-full max-w-6xl px-4 py-6">{children}</main>
     </div>
   );

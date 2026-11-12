@@ -50,6 +50,7 @@ const CRON_JOBS = [
   "prospect-scrape-reaper",
   "retencao",
   "saas-crm-sincronizar",
+  "saas-risco-alertar",
   "saas-suporte-materializar",
   "tarefas-atividade",
   "tickets-aprovacao-escalonamento",

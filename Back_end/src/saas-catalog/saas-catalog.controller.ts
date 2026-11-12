@@ -32,6 +32,7 @@ import {
   listOrganizationMembers,
 } from "@backend/lib/saas-catalog/admin-org";
 import { loadSaasMetrics } from "@backend/lib/saas-metrics/load";
+import { listOrganizationRisks } from "@backend/lib/saas-risk/repository";
 import { listSupportRequestsAdmin } from "@backend/lib/saas-support/admin";
 import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
 import {
@@ -68,6 +69,13 @@ export class SaasCatalogController {
   async chamados() {
     await requireMasterAdmin();
     return { items: await listSupportRequestsAdmin(prisma) };
+  }
+
+  /** Risco de cancelamento por organização (021.4). Só leitura, só Master. */
+  @Get("risco")
+  async risco() {
+    await requireMasterAdmin();
+    return { items: await listOrganizationRisks(prisma) };
   }
 
   /** Visão geral da Gestão SaaS (019.2): só contagens e estado do cadastro. */

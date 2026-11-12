@@ -34,6 +34,8 @@ import {
 } from "@backend/lib/contratos/repository";
 import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
+import { prisma } from "@backend/lib/prisma";
+import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
 import { reconcilePendingPayments } from "@backend/lib/pagamentos/reconciliacao";
 import { generatePartnerPayouts } from "@backend/lib/vinculos/repository";
@@ -316,6 +318,20 @@ export class CronController {
   async saasSuporteMaterializar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await materializeSupportRequests();
+    return { ok: true, ...result };
+  }
+
+  // ── saas-risco-alertar (Feature-021.4) ───────────────────────────────────
+
+  /**
+   * Avisa os Masters dos clientes SaaS em risco alto de cancelar, uma vez por
+   * organização e por semana. Idempotente; só lê dados do cliente.
+   */
+  @Post("saas-risco-alertar")
+  @HttpCode(200)
+  async saasRiscoAlertar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await alertHighRisk(prisma);
     return { ok: true, ...result };
   }
 

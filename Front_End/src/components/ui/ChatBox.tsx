@@ -76,7 +76,6 @@ export function ChatBox({
       if (document.visibilityState === "visible") void poll();
     }, CHAT_POLL_MS);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey, poll]);
 
   useEffect(() => {

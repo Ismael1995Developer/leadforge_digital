@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isEligible,
   selectAnnouncements,
+  selectNews,
   type AnnouncementRow,
   type SelectionContext,
 } from "./select";
@@ -136,5 +137,73 @@ describe("selectAnnouncements", () => {
 
   it("sem candidato devolve lista vazia", () => {
     expect(selectAnnouncements([], ctx())).toEqual([]);
+  });
+});
+
+describe("selectNews", () => {
+  const news = (over: Partial<AnnouncementRow> = {}) =>
+    row({ kind: "NEWS", format: "STRIP", ...over });
+  const base = {
+    now: NOW,
+    packageCode: "free",
+    productKey: "leadforge_flow",
+    readIds: new Set<string>(),
+  };
+
+  it("lista só novidades, da mais nova para a mais antiga, com a marca de lida", () => {
+    const out = selectNews(
+      [
+        news({ id: "velha", createdAt: new Date("2026-10-01") }),
+        news({ id: "nova", createdAt: new Date("2026-11-05") }),
+        news({ id: "promo", kind: "PROMO" }),
+        news({
+          id: "meio",
+          createdAt: new Date("2026-10-20"),
+          startsAt: new Date("2026-11-01"),
+        }),
+      ],
+      { ...base, readIds: new Set(["velha"]) },
+    );
+    expect(out.map((i) => i.id)).toEqual(["nova", "meio", "velha"]);
+    expect(out.find((i) => i.id === "velha")?.read).toBe(true);
+    expect(out.find((i) => i.id === "nova")?.read).toBe(false);
+  });
+
+  it("não há um por formato: duas novidades do mesmo formato aparecem", () => {
+    const out = selectNews([news({ id: "a" }), news({ id: "b" })], base);
+    expect(out).toHaveLength(2);
+  });
+
+  it("respeita janela, segmentação, rascunho e apagado", () => {
+    const out = selectNews(
+      [
+        news({ id: "ok" }),
+        news({ id: "plus", packages: ["plus"] }),
+        news({ id: "erp", products: ["erp_juridico"] }),
+        news({ id: "rascunho", status: "DRAFT" }),
+        news({ id: "apagada", deletedAt: NOW }),
+        news({ id: "futura", startsAt: new Date(NOW.getTime() + HOUR) }),
+        news({ id: "vencida", endsAt: NOW }),
+      ],
+      base,
+    );
+    expect(out.map((i) => i.id)).toEqual(["ok"]);
+  });
+
+  it("limita a 30 e não vaza segmentação", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      news({ id: `n${i}`, createdAt: new Date(2026, 0, 1 + i) }),
+    );
+    const out = selectNews(many, base);
+    expect(out).toHaveLength(30);
+    expect(Object.keys(out[0]).sort()).toEqual([
+      "body",
+      "id",
+      "linkLabel",
+      "linkUrl",
+      "publishedAt",
+      "read",
+      "title",
+    ]);
   });
 });

@@ -38,6 +38,8 @@ import { resolveEffectiveRights } from "@backend/lib/saas-catalog/resolve";
 import type { CatalogModule } from "@backend/lib/saas-catalog/types";
 import { GET } from "../../../../Front_End/src/app/api/flow/anuncios/route";
 import { POST } from "../../../../Front_End/src/app/api/flow/anuncios/[id]/dispensar/route";
+import { GET as NEWS } from "../../../../Front_End/src/app/api/flow/novidades/route";
+import { POST as MARK_READ } from "../../../../Front_End/src/app/api/flow/novidades/lidas/route";
 
 const RUN = `an${Date.now()}`;
 const DAY = 24 * 60 * 60 * 1000;
@@ -372,5 +374,112 @@ describe("anúncios no /flow (019.6)", () => {
 
     vi.mocked(auth).mockResolvedValue(null as never);
     expect((await GET()).status).toBe(401);
+  });
+});
+
+describe("central de novidades no /flow (020.5)", () => {
+  async function novidades(userId: string) {
+    como(userId);
+    const res = await NEWS();
+    const body = await res.json();
+    return {
+      status: res.status,
+      items: (body.items ?? []) as { id: string; read: boolean }[],
+      unread: body.unread as number,
+    };
+  }
+  async function marcarLidas(userId: string) {
+    como(userId);
+    const res = await MARK_READ();
+    return { status: res.status, json: await res.json() };
+  }
+
+  it("lista só novidades do plano da organização, e promoção nunca vira novidade", async () => {
+    const basic = await organizacao("news-basic");
+    const plus = await organizacao("news-plus", "plus");
+    const uBasic = await pessoa(basic);
+    const uPlus = await pessoa(plus);
+    const todas = await anuncio("news-todas", { kind: "NEWS" });
+    const soPlus = await anuncio("news-plus", {
+      kind: "NEWS",
+      packages: ["plus"],
+    });
+    const promo = await anuncio("news-promo", {
+      kind: "PROMO",
+      format: "MODAL",
+    });
+
+    const b = await novidades(uBasic);
+    expect(b.items.map((i) => i.id)).toContain(todas);
+    expect(b.items.map((i) => i.id)).not.toContain(soPlus);
+    expect(b.items.map((i) => i.id)).not.toContain(promo);
+    const p = await novidades(uPlus);
+    expect(p.items.map((i) => i.id)).toEqual(
+      expect.arrayContaining([todas, soPlus]),
+    );
+  });
+
+  it("leitura é por usuário, idempotente e não afeta outro usuário nem outra organização", async () => {
+    const a = await organizacao("news-a");
+    const b = await organizacao("news-b");
+    const ana = await pessoa(a);
+    const beto = await pessoa(a);
+    const carla = await pessoa(b);
+    const id = await anuncio("news-lida", { kind: "NEWS" });
+
+    expect((await novidades(ana)).items.find((i) => i.id === id)?.read).toBe(
+      false,
+    );
+    const antes = (await novidades(ana)).unread;
+    expect(antes).toBeGreaterThanOrEqual(1);
+
+    const primeira = await marcarLidas(ana);
+    expect(primeira.status).toBe(200);
+    expect(primeira.json.marked).toBeGreaterThanOrEqual(1);
+    const segunda = await marcarLidas(ana);
+    expect(segunda.json.marked).toBe(0); // idempotente
+    expect(
+      await prisma.saasAnnouncementDismissal.count({
+        where: { announcementId: id, userId: ana },
+      }),
+    ).toBe(1);
+
+    const depois = await novidades(ana);
+    expect(depois.items.find((i) => i.id === id)?.read).toBe(true);
+    expect(depois.unread).toBe(0);
+    expect((await novidades(beto)).items.find((i) => i.id === id)?.read).toBe(
+      false,
+    );
+    expect((await novidades(carla)).items.find((i) => i.id === id)?.read).toBe(
+      false,
+    );
+  });
+
+  it("a resposta não vaza segmentação nem autor; agência 403 e anônimo 401", async () => {
+    const t = await organizacao("news-dto");
+    const u = await pessoa(t);
+    await anuncio("news-dto", {
+      kind: "NEWS",
+      packages: ["free"],
+      createdById: "autor-interno",
+      priority: 77,
+    });
+    como(u);
+    const body = JSON.stringify(await (await NEWS()).json());
+    expect(body).not.toMatch(
+      /packages|products|createdById|autor-interno|priority|tenantId|deletedAt|status/,
+    );
+
+    const master = await pessoa(null, true);
+    como(master);
+    expect((await NEWS()).status).toBe(403);
+    expect((await MARK_READ()).status).toBe(403);
+    expect(
+      await prisma.saasAnnouncementDismissal.count({
+        where: { userId: master },
+      }),
+    ).toBe(0);
+    vi.mocked(auth).mockResolvedValue(null as never);
+    expect((await NEWS()).status).toBe(401);
   });
 });

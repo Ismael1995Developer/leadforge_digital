@@ -7824,3 +7824,47 @@ model SaasSupportRequest {
   @@index([materializedAt, createdAt])
   @@index([ticketId])
 }
+
+// ---------- CUPONS DO SAAS (Feature-020.4) ----------
+// Desconto de plano do LeadForge Flow / ERP Jurídico. NÃO é o `Coupon` da
+// agência (percentual por espaço, usado no orçamento solar): aqui há valor
+// fixo, pacote, produto e duração em ciclos. Nesta etapa o cupom só é
+// cadastrado e simulado; aplicar na cobrança espera o billing ser ligado.
+
+enum SaasCouponType {
+  PERCENT
+  FIXED
+}
+
+enum SaasCouponStatus {
+  ACTIVE
+  PAUSED
+}
+
+model SaasCoupon {
+  id            String           @id @default(cuid())
+  /// Sempre em maiúsculas; único entre os não apagados.
+  code          String
+  description   String?
+  discountType  SaasCouponType
+  /// PERCENT: 1 a 90. FIXED: centavos.
+  discountValue Int
+  /// plus | premium. Vazio = todos os pacotes pagos.
+  packages      String[]
+  /// leadforge_flow | erp_juridico. Vazio = todos.
+  products      String[]
+  /// Quantos ciclos de cobrança o desconto vale (1 = só o primeiro).
+  durationCycles Int             @default(1)
+  validFrom     DateTime?
+  validUntil    DateTime?
+  usageLimit    Int?
+  usageCount    Int              @default(0)
+  status        SaasCouponStatus @default(ACTIVE)
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  deletedAt     DateTime?
+
+  @@index([status, deletedAt])
+}

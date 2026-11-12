@@ -165,4 +165,37 @@ describe("SaasComunicacaoView", () => {
     await waitFor(() => expect(writes(m)).toHaveLength(1));
     expect(writes(m)[0][1]?.method).toBe("DELETE");
   });
+  it("novidade esconde o formato e a pré-visualização e envia kind NEWS", async () => {
+    const m = stub([]);
+    render(<SaasComunicacaoView />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Novo anúncio" }),
+    );
+    expect(screen.getByLabelText("Formato")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Tipo"), {
+      target: { value: "NEWS" },
+    });
+    expect(screen.queryByLabelText("Formato")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Pré-visualização")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Título/), {
+      target: { value: "Funil novo" },
+    });
+    fireEvent.change(screen.getByLabelText(/Texto \(até 280/), {
+      target: { value: "Agora dá para configurar o funil." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(writes(m)).toHaveLength(1));
+    expect(JSON.parse(String(writes(m)[0][1]?.body))).toMatchObject({
+      kind: "NEWS",
+      format: "STRIP",
+      title: "Funil novo",
+    });
+  });
+
+  it("a lista rotula a novidade como Novidade, não como formato", async () => {
+    stub([{ ...row, kind: "NEWS" }]);
+    render(<SaasComunicacaoView />);
+    expect(await screen.findByText("Novidade")).toBeInTheDocument();
+    expect(screen.queryByText("Cartão de canto")).not.toBeInTheDocument();
+  });
 });

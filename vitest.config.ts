@@ -55,7 +55,7 @@ export default defineConfig({
       ".worktrees/**",
       ".backups/**",
       // Repositórios jurídicos locais, com Git próprio (Bug-017).
-      "legispro/**",
+      "saas/legispro/**",
       "**/*.smtp-real.test.ts",
     ],
     // Proteção fail-closed contra teste de integração rodando num banco

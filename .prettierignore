@@ -11,7 +11,7 @@ coverage/
 .backups/
 
 # Repositórios jurídicos locais, com Git e formatação próprios (Bug-017)
-/legispro/
+/saas/legispro/
 
 # Relatórios do gate e sondas temporárias, fora do Git (.gitignore)
 /.make-reports/

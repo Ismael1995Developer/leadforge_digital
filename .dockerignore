@@ -15,7 +15,7 @@ test-results
 uploads
 
 # Repositórios jurídicos locais, com Git e .env próprios (Bug-017).
-legispro
+saas/legispro
 
 # Segredos e overrides locais nunca entram no contexto/imagem Docker.
 .env*

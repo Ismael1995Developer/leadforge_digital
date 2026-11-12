@@ -53,6 +53,7 @@ import { AppModule } from "../app.module";
 const SEGREDO = "segredo-convites-equipe-somente-local";
 const segredoOriginal = process.env.AUTH_SECRET;
 const modoOriginal = process.env.SAAS_ENTITLEMENTS_MODE;
+const origemOriginal = process.env.NEXT_PUBLIC_BASE_URL;
 const BASE = "/api/painel/equipe";
 const RUN = `cv${Date.now()}`;
 const SENHA = "senha-forte-123";
@@ -154,6 +155,8 @@ function ultimoToken(): string {
 
 beforeAll(async () => {
   process.env.AUTH_SECRET = SEGREDO;
+  // O link do e-mail só nasce com uma origem configurada (o CI não tem .env).
+  process.env.NEXT_PUBLIC_BASE_URL = "https://flow.convites.test";
   const modulo = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
@@ -164,6 +167,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   process.env.AUTH_SECRET = segredoOriginal;
+  if (origemOriginal === undefined) delete process.env.NEXT_PUBLIC_BASE_URL;
+  else process.env.NEXT_PUBLIC_BASE_URL = origemOriginal;
   const criados = await prisma.user.findMany({
     where: { email: { endsWith: `@novo-${RUN}.test` } },
     select: { id: true },

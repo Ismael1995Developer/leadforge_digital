@@ -250,11 +250,17 @@ describe("anúncios no /flow (019.6)", () => {
       priority: 9,
       packages: ["free"],
     });
+    // Datas explícitas: duas linhas no mesmo milissegundo empatam no CI.
     const velha = await anuncio("velha", {
       format: "MODAL",
       packages: ["free"],
+      createdAt: new Date(Date.now() - 60_000),
     });
-    const nova = await anuncio("nova", { format: "MODAL", packages: ["free"] });
+    const nova = await anuncio("nova", {
+      format: "MODAL",
+      packages: ["free"],
+      createdAt: new Date(),
+    });
     const visiveis = ids((await ver(u)).items);
     expect(visiveis).toContain(alta);
     expect(visiveis).not.toContain(baixa);

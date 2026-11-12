@@ -35,6 +35,7 @@ import { SaasAnnouncementsModule } from "./saas-announcements/saas-announcements
 import { SaasHelpModule } from "./saas-help/saas-help.module";
 import { SaasIdeasModule } from "./saas-ideas/saas-ideas.module";
 import { SaasReferralModule } from "./saas-referral/saas-referral.module";
+import { SaasChatModule } from "./saas-chat/saas-chat.module";
 import { SaasCatalogModule } from "./saas-catalog/saas-catalog.module";
 import { OnboardingModule } from "./onboarding/onboarding.module";
 import { PagamentosModule } from "./pagamentos/pagamentos.module";
@@ -77,6 +78,7 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
     SaasHelpModule,
     SaasIdeasModule,
     SaasReferralModule,
+    SaasChatModule,
     SaasCouponsModule,
     OnboardingModule,
     ModelosContratoModule,

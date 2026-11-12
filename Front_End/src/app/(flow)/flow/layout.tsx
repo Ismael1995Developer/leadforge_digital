@@ -30,6 +30,7 @@ const NAV: (FlowNavItem & { module?: string })[] = [
   { href: "/flow/ideias", label: "Ideias" },
   { href: "/flow/indicacoes", label: "Indicações" },
   { href: "/flow/suporte", label: "Suporte" },
+  { href: "/flow/chat", label: "Conversar" },
   { href: "/flow/configuracoes", label: "Configurações" },
 ];
 

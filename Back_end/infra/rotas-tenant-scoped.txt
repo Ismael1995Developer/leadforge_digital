@@ -54,3 +54,6 @@ Front_End/src/app/api/flow/anuncios/[id]/dispensar/route.ts
 # 019.8 — Chamados do cliente SaaS: registra e lê os pedidos da PRÓPRIA organização (a agência cria o ticket por rotina própria).
 Front_End/src/app/api/flow/chamados/route.ts
 Front_End/src/app/api/flow/chamados/[id]/route.ts
+# 020.5 — Central de novidades: lê o que o servidor seleciona e marca a leitura do PRÓPRIO usuário.
+Front_End/src/app/api/flow/novidades/route.ts
+Front_End/src/app/api/flow/novidades/lidas/route.ts

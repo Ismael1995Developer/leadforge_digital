@@ -31,6 +31,7 @@ import {
   listOrganizationHistory,
   listOrganizationMembers,
 } from "@backend/lib/saas-catalog/admin-org";
+import { loadSaasMetrics } from "@backend/lib/saas-metrics/load";
 import { listSupportRequestsAdmin } from "@backend/lib/saas-support/admin";
 import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
 import {
@@ -55,6 +56,13 @@ import {
 
 @Controller("api/painel/saas")
 export class SaasCatalogController {
+  /** Métricas financeiras do SaaS (020.2): MRR, ARR, churn, inadimplência. Só Master. */
+  @Get("financeiro")
+  async financeiro() {
+    await requireMasterAdmin();
+    return loadSaasMetrics(prisma);
+  }
+
   /** Chamados abertos pelos clientes do SaaS (019.8). Só leitura, só Master. */
   @Get("chamados")
   async chamados() {

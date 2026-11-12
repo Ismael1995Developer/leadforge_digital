@@ -195,6 +195,7 @@ model Tenant {
   memberships     TenantMembership[]
   channelAccounts ChannelAccount[]
   saasOrganization SaasOrganization?
+  memberInvites    SaasMemberInvite[]
 }
 
 model TenantMembership {
@@ -7867,4 +7868,26 @@ model SaasCoupon {
   deletedAt     DateTime?
 
   @@index([status, deletedAt])
+}
+
+/// Convite de membro da equipe do cliente SaaS (Feature-021.1). Token de uso
+/// único guardado só como hash; o assento é consumido ao ACEITAR, não ao convidar.
+/// `role` é o papel do vínculo que nascerá: `member` ou `manager`.
+model SaasMemberInvite {
+  id           String    @id @default(cuid())
+  tenantId     String
+  email        String
+  role         String    @default("member")
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  createdById  String?
+  acceptedAt   DateTime?
+  acceptedById String?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([tenantId, email])
+  @@index([tenantId, createdAt])
 }

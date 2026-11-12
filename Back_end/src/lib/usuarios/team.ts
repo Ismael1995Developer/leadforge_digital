@@ -14,6 +14,11 @@
 import type { Prisma } from "@prisma/client";
 import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { prisma } from "@backend/lib/prisma";
+import {
+  canToggleMember,
+  parseTeamRole,
+  type TeamRole,
+} from "@backend/lib/saas-team/roles";
 import { SAAS_SPACE, type SpaceId } from "@backend/lib/spaces/config";
 import { getActiveSpaceId } from "@backend/lib/spaces/server";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
@@ -45,6 +50,8 @@ export interface TenantMemberDTO {
   email: string;
   active: boolean;
   owner: boolean;
+  /** Papel do vínculo: `owner`, `manager` (administrador) ou `member`. */
+  role: "owner" | "manager" | "member";
   twoFactorEnabled: boolean;
   lastLoginAt: string | null;
 }
@@ -80,6 +87,7 @@ export async function listTenantMembers(
     email: r.user.email,
     active: r.user.active,
     owner: r.role === "owner",
+    role: r.role === "owner" || r.role === "manager" ? r.role : "member",
     twoFactorEnabled: r.user.twoFactorEnabled,
     lastLoginAt: r.user.lastLoginAt ? r.user.lastLoginAt.toISOString() : null,
   }));
@@ -134,8 +142,12 @@ export async function setTenantMemberActive(
   userId: string,
   active: boolean,
   db: Db = prisma,
+  actorRole: TeamRole = "owner",
 ): Promise<void> {
   const m = await memberOf(db, tenantId, userId);
+  if (!canToggleMember(actorRole, parseTeamRole(m.role))) {
+    throw new BadRequestError("Você não pode alterar esta conta.");
+  }
   if (userId === actorId) {
     throw new BadRequestError("Você não pode desligar a própria conta.");
   }

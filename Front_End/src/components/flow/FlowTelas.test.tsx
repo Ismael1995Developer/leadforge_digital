@@ -108,6 +108,7 @@ function conta(
     account: {
       organizationName: "Oficina Silva",
       isOwner: over.isOwner ?? true,
+      canManageTeam: over.isOwner ?? true,
       promotion: { applies: true, endsAt: "2026-12-31T12:00:00.000Z" },
       modules: [
         modulo(
@@ -481,6 +482,7 @@ describe("Equipe", () => {
               email: "dono@x.com",
               active: true,
               owner: true,
+              role: "owner",
             },
             {
               id: "u2",
@@ -488,10 +490,14 @@ describe("Equipe", () => {
               email: "beto@x.com",
               active: false,
               owner: false,
+              role: "member",
             },
           ],
         },
       }),
+    );
+    handlers.push(
+      rota("GET", "/api/painel/equipe/convites", { body: { invites: [] } }),
     );
     handlers.push(
       rota("POST", "/api/painel/equipe/membros", {
@@ -543,7 +549,9 @@ describe("Equipe", () => {
     );
     render(<FlowEquipe />);
     expect(
-      await screen.findByText("Só o titular da conta gerencia a equipe."),
+      await screen.findByText(
+        "Só o titular ou um administrador gerencia a equipe.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("Beto")).toBeInTheDocument();
     expect(

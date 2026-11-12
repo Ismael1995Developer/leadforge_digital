@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { PlanNotice } from "@/components/panel/shared/PlanNotice";
 import type { FlowAccountDTO } from "@backend/lib/saas-quota/account";
+import type { MemberInviteDTO } from "@backend/lib/saas-team/invite";
 import type { TenantMemberDTO } from "@backend/lib/usuarios/team";
 import { flowFetch, jsonInit, useFlowResource, type ApiError } from "./api";
 import { ErrorBlock, LimitMeter, LoadingBlock } from "./FlowStates";
@@ -41,7 +42,11 @@ export function FlowEquipe() {
           </div>
         )}
       </div>
-      {account.isOwner ? <Titular onChange={conta.reload} /> : <Membro />}
+      {account.canManageTeam ? (
+        <Titular onChange={conta.reload} isOwner={account.isOwner} />
+      ) : (
+        <Membro />
+      )}
     </div>
   );
 }
@@ -57,7 +62,7 @@ function Membro() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Só o titular da conta gerencia a equipe.
+        Só o titular ou um administrador gerencia a equipe.
       </p>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {lista.value.data.team.map((m) => (
@@ -70,13 +75,56 @@ function Membro() {
   );
 }
 
-function Titular({ onChange }: { onChange: () => void }) {
+function Titular({
+  onChange,
+  isOwner,
+}: {
+  onChange: () => void;
+  isOwner: boolean;
+}) {
   const lista = useFlowResource<{ members: TenantMemberDTO[] }>(
     "/api/painel/equipe/membros",
   );
   const [form, setForm] = useState(VAZIO);
   const [erro, setErro] = useState<ApiError | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const convites = useFlowResource<{ invites: MemberInviteDTO[] }>(
+    "/api/painel/equipe/convites",
+  );
+  const [convite, setConvite] = useState({ email: "", role: "member" });
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  const convidar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOcupado(true);
+    setErro(null);
+    setAviso(null);
+    const r = await flowFetch(
+      "/api/painel/equipe/convites",
+      jsonInit("POST", convite),
+    );
+    setOcupado(false);
+    if (!r.ok) {
+      setErro(r.error);
+      return;
+    }
+    setConvite({ email: "", role: "member" });
+    setAviso(
+      (r.data as { emailSent?: boolean }).emailSent
+        ? "Convite enviado por e-mail."
+        : "Convite criado, mas o e-mail não saiu. Revogue e convide de novo.",
+    );
+    await convites.reload();
+  };
+
+  const revogar = async (id: string) => {
+    setErro(null);
+    const r = await flowFetch(`/api/painel/equipe/convites/${id}`, {
+      method: "DELETE",
+    });
+    if (!r.ok) setErro(r.error);
+    else await convites.reload();
+  };
 
   const depois = async () => {
     await lista.reload();
@@ -118,32 +166,36 @@ function Titular({ onChange }: { onChange: () => void }) {
   return (
     <div className="space-y-6">
       <form
-        onSubmit={criar}
+        onSubmit={convidar}
         className="grid gap-3 rounded-lg border border-border p-4 sm:grid-cols-4"
       >
-        {(
-          [
-            ["nome", "Nome", "name", "text"],
-            ["email", "E-mail", "email", "email"],
-            ["senha", "Senha inicial", "password", "password"],
-          ] as const
-        ).map(([id, rotulo, chave, tipo]) => (
-          <div key={id}>
-            <label htmlFor={`membro-${id}`} className="mb-1 block text-sm">
-              {rotulo}
-            </label>
-            <input
-              id={`membro-${id}`}
-              type={tipo}
-              value={form[chave]}
-              onChange={(e) => setForm({ ...form, [chave]: e.target.value })}
-              minLength={chave === "password" ? 8 : undefined}
-              autoComplete={chave === "password" ? "new-password" : "off"}
-              required
-              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
-            />
-          </div>
-        ))}
+        <div className="sm:col-span-2">
+          <label htmlFor="convite-email" className="mb-1 block text-sm">
+            Convidar por e-mail
+          </label>
+          <input
+            id="convite-email"
+            type="email"
+            value={convite.email}
+            onChange={(e) => setConvite({ ...convite, email: e.target.value })}
+            required
+            className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
+          />
+        </div>
+        <div>
+          <label htmlFor="convite-papel" className="mb-1 block text-sm">
+            Papel
+          </label>
+          <select
+            id="convite-papel"
+            value={convite.role}
+            onChange={(e) => setConvite({ ...convite, role: e.target.value })}
+            className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
+          >
+            <option value="member">Membro</option>
+            {isOwner && <option value="manager">Administrador</option>}
+          </select>
+        </div>
         <div className="flex items-end">
           <Button
             variant="primaryContrast"
@@ -151,10 +203,85 @@ function Titular({ onChange }: { onChange: () => void }) {
             size="sm"
             disabled={ocupado}
           >
-            Criar conta do membro
+            Enviar convite
           </Button>
         </div>
       </form>
+      {aviso && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {aviso}
+        </p>
+      )}
+      {convites.value.state === "ready" &&
+        convites.value.data.invites.length > 0 && (
+          <div>
+            <h2 className="mb-2 text-sm font-medium">Convites pendentes</h2>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {convites.value.data.invites.map((c) => (
+                <li
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+                >
+                  <span className="truncate">
+                    {c.email} ·{" "}
+                    {c.role === "manager" ? "Administrador" : "Membro"}
+                  </span>
+                  {(isOwner || c.role === "member") && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => revogar(c.id)}
+                    >
+                      Revogar
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+      {isOwner && (
+        <form
+          onSubmit={criar}
+          className="grid gap-3 rounded-lg border border-border p-4 sm:grid-cols-4"
+        >
+          {(
+            [
+              ["nome", "Nome", "name", "text"],
+              ["email", "E-mail", "email", "email"],
+              ["senha", "Senha inicial", "password", "password"],
+            ] as const
+          ).map(([id, rotulo, chave, tipo]) => (
+            <div key={id}>
+              <label htmlFor={`membro-${id}`} className="mb-1 block text-sm">
+                {rotulo}
+              </label>
+              <input
+                id={`membro-${id}`}
+                type={tipo}
+                value={form[chave]}
+                onChange={(e) => setForm({ ...form, [chave]: e.target.value })}
+                minLength={chave === "password" ? 8 : undefined}
+                autoComplete={chave === "password" ? "new-password" : "off"}
+                required
+                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
+              />
+            </div>
+          ))}
+          <div className="flex items-end">
+            <Button
+              variant="primaryContrast"
+              type="submit"
+              size="sm"
+              disabled={ocupado}
+            >
+              Criar conta do membro
+            </Button>
+          </div>
+        </form>
+      )}
 
       <PlanNotice error={erro} />
 
@@ -167,9 +294,9 @@ function Titular({ onChange }: { onChange: () => void }) {
             <div className="min-w-0">
               <p className="truncate font-medium">
                 {m.name}{" "}
-                {m.owner && (
+                {m.role !== "member" && (
                   <Badge variant="secondary" size="sm">
-                    Titular
+                    {m.role === "owner" ? "Titular" : "Administrador"}
                   </Badge>
                 )}{" "}
                 {!m.active && (
@@ -182,7 +309,7 @@ function Titular({ onChange }: { onChange: () => void }) {
                 {m.email}
               </p>
             </div>
-            {!m.owner && (
+            {(isOwner ? !m.owner : m.role === "member") && (
               <Button
                 type="button"
                 size="sm"

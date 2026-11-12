@@ -23,6 +23,8 @@ import type {
 import { isTenantOwner } from "@backend/lib/tenant/ownership";
 import { FLOW_METRICS, FLOW_MODULES } from "@backend/lib/saas-catalog/labels";
 
+import { getTeamRole } from "@backend/lib/saas-team/actor";
+import { canManageTeam } from "@backend/lib/saas-team/roles";
 import { countTenantSeats } from "./seats";
 import { FLOW_PRODUCT_KEY } from "./with-quota";
 
@@ -52,6 +54,8 @@ export interface FlowAccountDTO {
   /** Plano atual: `free` (exibido como Basic), `plus` ou `premium`. */
   packageCode: SaasPackageCode;
   isOwner: boolean;
+  /** Titular ou administrador: vê e gere a equipe (Feature-021.1). */
+  canManageTeam: boolean;
   promotion: { applies: boolean; endsAt: string | null };
   modules: FlowModuleDTO[];
 }
@@ -101,6 +105,7 @@ export async function loadFlowAccount(
     organizationName: org.name,
     packageCode: rights.packageCode,
     isOwner: await isTenantOwner(userId, tenantId),
+    canManageTeam: await canManageTeamOf(userId, tenantId),
     promotion: {
       applies: rights.promotionApplies,
       endsAt: grant ? grant.endsAt.toISOString() : null,
@@ -182,4 +187,9 @@ export async function loadFlowSecurity(
     twoFactorEnabled: user.twoFactorEnabled,
     backupCodesRemaining: user.twoFactorBackupCodes.length,
   };
+}
+
+async function canManageTeamOf(userId: string, tenantId: string) {
+  const role = await getTeamRole(userId, tenantId);
+  return role !== null && canManageTeam(role);
 }

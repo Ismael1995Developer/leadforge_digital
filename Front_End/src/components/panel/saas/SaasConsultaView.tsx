@@ -200,7 +200,7 @@ export function SaasConsultaView({
         },
       },
     ],
-    [],
+    [basePath],
   );
 
   const totalPages = list

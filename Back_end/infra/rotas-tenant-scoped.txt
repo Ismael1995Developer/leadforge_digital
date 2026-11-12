@@ -66,3 +66,6 @@ Front_End/src/app/api/flow/ajuda/route.ts
 # 021.3 — Onboarding (fatos do PRÓPRIO tenant) e pesquisa de satisfação (uma por pessoa e trimestre).
 Front_End/src/app/api/flow/onboarding/route.ts
 Front_End/src/app/api/flow/nps/route.ts
+# 021.5 — Ideias e votos: organização e usuário da sessão; só ideias aprovadas (e as próprias pendentes).
+Front_End/src/app/api/flow/ideias/route.ts
+Front_End/src/app/api/flow/ideias/[id]/voto/route.ts

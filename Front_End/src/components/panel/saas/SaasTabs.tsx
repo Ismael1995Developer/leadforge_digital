@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   LifeBuoy,
   Megaphone,
+  TrendingUp,
   Tags,
 } from "lucide-react";
 import { TabBar } from "@frontend/components/ui/TabBar";
@@ -39,6 +40,11 @@ const ABAS = [
     href: "/dashboard/saas/comunicacao",
     label: "Comunicação",
     icon: Megaphone,
+  },
+  {
+    href: "/dashboard/saas/crescimento",
+    label: "Crescimento",
+    icon: TrendingUp,
   },
   {
     href: "/dashboard/saas/suporte",

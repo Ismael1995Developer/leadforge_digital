@@ -9,6 +9,8 @@ import {
 } from "@frontend/components/flow/FlowShell";
 import { loadFlowAccount } from "@backend/lib/saas-quota/account";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
+import { currentFlowSupport } from "@backend/lib/saas-master-access/session";
+import { FlowSupportBanner } from "@frontend/components/flow/FlowSupportBanner";
 
 export const dynamic = "force-dynamic";
 
@@ -52,8 +54,14 @@ export default async function FlowLayout({
     id: session.user.id,
     via: "session",
   });
-  if (tenancy.kind === "agency") redirect("/dashboard");
-  if (tenancy.kind !== "tenant") {
+  // Feature-030: Master com sessão de suporte válida lê a organização escolhida
+  // (somente leitura; a escrita é recusada no middleware).
+  const support =
+    tenancy.kind === "agency"
+      ? await currentFlowSupport(session.user.id)
+      : null;
+  if (tenancy.kind === "agency" && !support) redirect("/dashboard");
+  if (tenancy.kind === "denied") {
     if (tenancy.reason === "signup_not_provisioned")
       redirect("/cadastro/painel");
     return (
@@ -73,7 +81,13 @@ export default async function FlowLayout({
     );
   }
 
-  const account = await loadFlowAccount(tenancy.tenantId, session.user.id);
+  const tenantId = support
+    ? support.tenantId
+    : tenancy.kind === "tenant"
+      ? tenancy.tenantId
+      : null;
+  if (!tenantId) redirect("/login");
+  const account = await loadFlowAccount(tenantId, session.user.id);
   if (!account) redirect("/login");
 
   // Só módulo que o plano tem (ativo ou só leitura) entra na navegação.
@@ -87,8 +101,13 @@ export default async function FlowLayout({
   );
 
   return (
-    <FlowShell organizationName={account.organizationName} nav={nav}>
-      {children}
-    </FlowShell>
+    <>
+      {support ? (
+        <FlowSupportBanner organizationName={account.organizationName} />
+      ) : null}
+      <FlowShell organizationName={account.organizationName} nav={nav}>
+        {children}
+      </FlowShell>
+    </>
   );
 }

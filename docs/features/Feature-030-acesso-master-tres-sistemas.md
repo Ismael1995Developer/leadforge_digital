@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                              |
 | ------------ | ------------------------------------------------------------------ |
-| Status       | Planejada; decisões do dono registradas (030.1 pode começar)       |
+| Status       | Implementada (2026-11-13)                                          |
 | Área         | Front_End / Back_end / saas/legispro                               |
 | Branch       | `feat/feature-030-acesso-master`                                   |
 | Criado em    | 2026-11-12                                                         |
@@ -134,3 +134,4 @@ layout do Flow e no `auth-guard`. O Master é "agência" e volta ao painel.
 | ---------- | ----- | ------------- | --- | ---------------------------- |
 | 2026-11-12 | —     | Plano escrito | —   | Aguardando respostas do dono |
 | 2026-11-12 | —     | Decisões do dono e causa do 404 registradas | — | Legispro local testado em http://localhost:3200/painel/login (200) |
+| 2026-11-13 | 030.1–030.3 | LeadForge: `SaasSupportSession` (migration `20261125120000`), `lib/saas-master-access` (cookie `lf_support` assinado, sessão 60 min conferida no banco e no Master com 2FA; emissor do token do Legispro), `requireTenantAuth` aceita a sessão só para Master, layout do Flow com faixa "Modo suporte", middleware recusa escrita com o cookie, rotas `/api/saas/suporte` e `/sair`, botão "Entrar como suporte" na ficha da organização; links do site com `PUBLIC_PAINEL_URL`. Legispro (PR #14): `/api/platform/support/enter`, `SupportEntry` de uso único, sessão de 1 h somente leitura (middleware + `requirePermission`), faixa no painel, dev na 3200, fix do BOM na migration `20261112181000` | — | Testes: unidade (guard, trava, token), integração (5 LeadForge, 2 Legispro). Variáveis: `LEGISPRO_PUBLIC_URL` (LeadForge) e `PLATFORM_ADMIN_USER_IDS` (Legispro, com o mesmo e-mail do Master) |

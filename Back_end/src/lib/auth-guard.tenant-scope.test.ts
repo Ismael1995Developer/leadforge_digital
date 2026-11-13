@@ -21,10 +21,15 @@ vi.mock("@backend/lib/auth/request-principal", () => ({
 vi.mock("@backend/lib/tenant/actor-tenancy", () => ({
   resolveActorTenancy: vi.fn(),
 }));
+// Feature-030: sessão de suporte do Master (por padrão, nenhuma).
+vi.mock("@backend/lib/saas-master-access/session", () => ({
+  currentFlowSupport: vi.fn(async () => null),
+}));
 
 import { ForbiddenError, UnauthorizedError } from "@backend/lib/api-errors";
 import { getRequestPrincipal } from "@backend/lib/auth/request-principal";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
+import { currentFlowSupport } from "@backend/lib/saas-master-access/session";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import {
   activeTenantScope,
@@ -234,5 +239,54 @@ describe("escopo × principal", () => {
       const s = activeTenantScope()!;
       expect(Object.isFrozen(s)).toBe(true);
     });
+  });
+});
+
+describe("requireTenantAuth — modo suporte do Master (Feature-030)", () => {
+  const support = currentFlowSupport as unknown as ReturnType<typeof vi.fn>;
+
+  it("Master com sessão de suporte válida lê o tenant escolhido, marcado support", async () => {
+    principal.mockResolvedValue(sessao("master"));
+    tenancy.mockResolvedValue(AGENCIA);
+    support.mockResolvedValueOnce({
+      sessionId: "s1",
+      organizationId: "org-x",
+      organizationName: "X",
+      tenantId: "tenant-x",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await expect(requireTenantAuth()).resolves.toMatchObject({
+      kind: "tenant",
+      support: true,
+      scope: { tenantId: "tenant-x", userId: "master" },
+    });
+    expect(support).toHaveBeenCalledWith("master");
+  });
+
+  it("sem sessão de suporte a agência segue agência", async () => {
+    principal.mockResolvedValue(sessao("master"));
+    tenancy.mockResolvedValue(AGENCIA);
+    support.mockResolvedValueOnce(null);
+    await expect(requireTenantAuth()).resolves.toMatchObject({
+      kind: "agency",
+    });
+  });
+
+  it("chave de API nunca entra em modo suporte", async () => {
+    principal.mockResolvedValue({ ...sessao("master"), via: "api-key" });
+    tenancy.mockResolvedValue(AGENCIA);
+    support.mockClear();
+    await expect(requireTenantAuth()).resolves.toMatchObject({
+      kind: "agency",
+    });
+    expect(support).not.toHaveBeenCalled();
+  });
+
+  it("tenant comum não consulta suporte", async () => {
+    principal.mockResolvedValue(sessao("user-a"));
+    tenancy.mockResolvedValue(TENANT_A);
+    support.mockClear();
+    await requireTenantAuth();
+    expect(support).not.toHaveBeenCalled();
   });
 });

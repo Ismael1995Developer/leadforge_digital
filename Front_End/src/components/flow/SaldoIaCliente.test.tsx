@@ -24,6 +24,7 @@ const view = (available: boolean, balanceCents: number) => ({
   minCents: 1000,
   maxCents: 500000,
   wallet: { balanceCents, entries: [] },
+  terms: { version: "v1", accepted: true },
 });
 
 describe("SaldoIaCliente", () => {
@@ -65,5 +66,29 @@ describe("SaldoIaCliente", () => {
       amountCents: 2550,
     });
     expect(init.headers["Idempotency-Key"]).toMatch(/^[0-9a-z]{20,}$/);
+  });
+
+  it("sem aceite mostra os termos; aceitar registra e recarrega o cartão", async () => {
+    const pending = {
+      ...view(true, 0),
+      terms: { version: "v1", accepted: false },
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(pending))
+      .mockResolvedValueOnce(json({ version: "v1", accepted: true }))
+      .mockResolvedValueOnce(json(view(true, 0)));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SaldoIaCliente productKey="leadforge_flow" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Aceitar os termos de IA" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Aceitar os termos de IA" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(fetchMock.mock.calls[1]![0]).toBe("/api/saas/ia/termos");
+    expect(fetchMock.mock.calls[1]![1].method).toBe("POST");
   });
 });

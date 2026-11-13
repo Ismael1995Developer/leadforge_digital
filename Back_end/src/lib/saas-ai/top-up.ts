@@ -22,6 +22,8 @@ import { HolderError, resolveHolder } from "@backend/lib/saas-billing/holder";
 import { SaasBillingError } from "@backend/lib/saas-billing/types";
 import { idempotencyKeySchema } from "@backend/lib/saas-billing/validation";
 import { saasTransaction } from "@backend/lib/saas-billing/transaction";
+import { aiTermsAccepted } from "./terms";
+import { AI_TERMS_VERSION } from "./terms-text";
 import { getAiWallet, type AiWalletView } from "./wallet";
 
 export const AI_TOP_UP_MIN_CENTS = 1_000;
@@ -199,6 +201,8 @@ export interface AiTopUpView {
   minCents: number;
   maxCents: number;
   wallet: AiWalletView;
+  /** Aceite dos termos de IA na versão vigente (sem ele, a IA não roda). */
+  terms: { version: string; accepted: boolean };
 }
 
 /** Saldo e se a recarga está disponível no plano (área do titular). */
@@ -216,5 +220,9 @@ export async function getAiTopUpView(
     minCents: AI_TOP_UP_MIN_CENTS,
     maxCents: AI_TOP_UP_MAX_CENTS,
     wallet: await getAiWallet(holder.organizationId),
+    terms: {
+      version: AI_TERMS_VERSION,
+      accepted: await aiTermsAccepted(holder.organizationId),
+    },
   };
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { AI_TERMS_POINTS } from "@backend/lib/saas-ai/terms-text";
 
 interface TopUpView {
   available: boolean;
@@ -18,6 +19,7 @@ interface TopUpView {
       createdAt: string;
     }[];
   };
+  terms: { version: string; accepted: boolean };
 }
 
 const KIND = {
@@ -87,6 +89,31 @@ export function SaldoIaCliente({
     cents >= view.minCents &&
     cents <= view.maxCents;
 
+  async function acceptTerms() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/saas/ia/termos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!res.ok) {
+        setMessage(
+          res.status === 403
+            ? "Só o titular da conta, com verificação em duas etapas, aceita os termos."
+            : "Não foi possível registrar o aceite agora.",
+        );
+        return;
+      }
+      await load();
+    } catch {
+      setMessage("Não foi possível registrar o aceite agora.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function recharge() {
     setBusy(true);
     setMessage(null);
@@ -137,6 +164,24 @@ export function SaldoIaCliente({
               </li>
             ))}
           </ul>
+        ) : null}
+        {view.available && !view.terms.accepted ? (
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="font-medium">Termos de uso da IA</p>
+            <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+              {AI_TERMS_POINTS.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void acceptTerms()}
+            >
+              Aceitar os termos de IA
+            </Button>
+          </div>
         ) : null}
         {view.available ? (
           <div className="flex flex-wrap items-end gap-2">

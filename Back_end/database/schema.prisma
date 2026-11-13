@@ -6999,6 +6999,7 @@ model SaasOrganization {
   serviceOrders      SaasServiceOrder[]
   supportSessions    SaasSupportSession[]
   aiWallet           SaasAiWallet?
+  aiTermsAcceptances SaasAiTermsAcceptance[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -8227,20 +8228,49 @@ model SaasSupportSession {
 /// A chave do provedor NÃO fica aqui: mora no ambiente do servidor. Preço é o
 /// que a LeadForge cobra, em centavos por milhão de tokens (entrada e saída).
 model SaasAiModel {
-  id                 String   @id @default(cuid())
-  provider           String
-  modelId            String
-  label              String
-  inputCentsPerMTok  Int
-  outputCentsPerMTok Int
+  id                          String    @id @default(cuid())
+  provider                    String
+  modelId                     String
+  label                       String
+  inputCentsPerMTok           Int
+  outputCentsPerMTok          Int
   /// Planos que podem usar (`free`, `plus`, `premium`).
-  packages           String[]
-  active             Boolean  @default(false)
-  updatedById        String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  packages                    String[]
+  active                      Boolean   @default(false)
+  /// Preço de origem no roteador (027.4), em micro-dólar por milhão de tokens.
+  /// O preço em centavos é recalculado com câmbio e margem ao atualizar.
+  sourceInputMicroUsdPerMTok  Int?
+  sourceOutputMicroUsdPerMTok Int?
+  sourcePricedAt              DateTime?
+  updatedById                 String?
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
 
   @@unique([provider, modelId])
+}
+
+/// Configuração de preço da IA (027.4): linha única `default`. Câmbio em
+/// centavos de real por dólar e margem em pontos percentuais.
+model SaasAiSettings {
+  id            String   @id @default("default")
+  fxCentsPerUsd Int
+  marginPct     Int
+  updatedById   String?
+  updatedAt     DateTime @updatedAt
+}
+
+/// Aceite dos termos de IA pelo titular (027.4/027.5), por versão. Sem aceite
+/// da versão vigente, a organização não usa IA.
+model SaasAiTermsAcceptance {
+  id               String   @id @default(cuid())
+  organizationId   String
+  termsVersion     String
+  acceptedByUserId String
+  acceptedAt       DateTime @default(now())
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([organizationId, termsVersion])
 }
 
 /// Carteira de IA da organização (Feature-027.2): saldo pré-pago em centavos,

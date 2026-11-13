@@ -43,6 +43,7 @@ function working(over: Partial<WorkingState> = {}): WorkingState {
   return structuredClone({
     packages: original.packages,
     pricing: pricingOf(original),
+    basicPaid: false,
     ...over,
   });
 }
@@ -114,5 +115,40 @@ describe("describePatch", () => {
       "Basic: passa a incluir WhatsApp",
       "Basic · CRM, equipe e arquivos: Negócios abertos 10 → 20",
     ]);
+  });
+});
+
+describe("Basic pago (028.2)", () => {
+  it("ligar o interruptor com valor publica o preço do Basic", () => {
+    const w = working({ basicPaid: true });
+    w.pricing.free = { monthlyCents: 2900, yearlyCents: null };
+    expect(buildOfferPatch(original, w)).toEqual({
+      pricing: { free: { monthlyCents: 2900, yearlyCents: null } },
+    });
+  });
+
+  it("interruptor ligado sem valor mensal não publica nada", () => {
+    expect(
+      hasChanges(buildOfferPatch(original, working({ basicPaid: true }))),
+    ).toBe(false);
+  });
+
+  it("desligar um Basic que já era pago manda free: null", () => {
+    const paid: OfferDraftView = {
+      ...original,
+      pricing: {
+        stage: "internal_test",
+        packages: {
+          ...original.pricing!.packages,
+          free: { monthlyCents: 2900, yearlyCents: null },
+        },
+      },
+    };
+    const w: WorkingState = {
+      packages: paid.packages,
+      pricing: pricingOf(paid),
+      basicPaid: false,
+    };
+    expect(buildOfferPatch(paid, w).pricing).toEqual({ free: null });
   });
 });

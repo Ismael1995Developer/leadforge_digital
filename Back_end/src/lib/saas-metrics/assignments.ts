@@ -5,6 +5,7 @@
  * linha `ended`/`refunded`, na troca de pacote ou quando o prazo vence.
  */
 
+import type { SaasPackageCode } from "../saas-catalog/types";
 import type { MetricsContractStatus, SaasMetricsContract } from "./types";
 
 export interface AssignmentRow {
@@ -12,7 +13,7 @@ export interface AssignmentRow {
   organizationId: string;
   organizationName: string;
   productId: string;
-  packageCode: "plus" | "premium";
+  packageCode: SaasPackageCode;
   standing: string;
   periodEndsAt: Date | null;
   createdAt: Date;

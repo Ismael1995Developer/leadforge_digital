@@ -1,3 +1,5 @@
+import type { SaasPackageCode } from "../saas-catalog/types";
+
 /**
  * Tipos das métricas financeiras do SaaS (Feature-020.2). Puro, sem banco.
  */
@@ -15,7 +17,7 @@ export interface SaasMetricsContract {
   id: string;
   organizationId: string;
   organizationName: string;
-  packageCode: "plus" | "premium";
+  packageCode: SaasPackageCode;
   /** Valor mensal equivalente em centavos (anual ÷ 12); null = sem preço na versão. */
   monthlyCents: number | null;
   status: MetricsContractStatus;
@@ -38,7 +40,7 @@ export interface SaasMetrics {
   payingOrganizations: number;
   /** Receita média por organização que paga. */
   arpaCents: number | null;
-  byPackage: Record<"plus" | "premium", { count: number; mrrCents: number }>;
+  byPackage: Record<SaasPackageCode, { count: number; mrrCents: number }>;
   churn: {
     startCount: number;
     churnedCount: number;
@@ -55,7 +57,7 @@ export interface SaasMetrics {
   revenuePerOrganization: {
     organizationId: string;
     organizationName: string;
-    packageCode: "plus" | "premium";
+    packageCode: SaasPackageCode;
     monthlyCents: number;
     status: MetricsContractStatus;
     simulated: boolean;

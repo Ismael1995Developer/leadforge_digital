@@ -6,6 +6,7 @@
  * oferta de cada contrato.
  */
 
+import type { SaasPackageCode } from "../saas-catalog/types";
 import type { PrismaClient } from "@prisma/client";
 import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
 
@@ -13,13 +14,13 @@ import { contractsFromAssignments, type AssignmentRow } from "./assignments";
 import { computeSaasMetrics } from "./compute";
 import type { SaasMetrics, SaasMetricsContract } from "./types";
 
-const PAID = new Set(["plus", "premium"]);
+const PAID = new Set(["free", "plus", "premium"]);
 const READ_LIMIT = 5000;
 
 /** Valor mensal do pacote na versão congelada; anual vira ÷ 12. */
 function monthlyOf(
   snapshot: unknown,
-  packageCode: "plus" | "premium",
+  packageCode: SaasPackageCode,
   cycle: "monthly" | "yearly" = "monthly",
 ): number | null {
   try {
@@ -62,7 +63,7 @@ export async function loadSaasMetrics(
   const real: SaasMetricsContract[] = [];
   for (const sub of subscriptions) {
     if (!PAID.has(sub.packageCode)) continue;
-    const packageCode = sub.packageCode as "plus" | "premium";
+    const packageCode = sub.packageCode as SaasPackageCode;
     realOrgProducts.add(sub.organizationId);
     const activated = sub.events.find((e) => e.toStatus === "active");
     const ending = [...sub.events]
@@ -107,7 +108,7 @@ export async function loadSaasMetrics(
     // O resolvedor não admite assinatura real e concessão ao mesmo tempo:
     // com assinatura real na organização, a concessão não vira contrato.
     if (realOrgProducts.has(a.organizationId)) return [];
-    const packageCode = a.packageCode as "plus" | "premium";
+    const packageCode = a.packageCode as SaasPackageCode;
     return [
       {
         id: a.id,

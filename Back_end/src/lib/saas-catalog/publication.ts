@@ -45,7 +45,9 @@ export interface OfferSnapshot {
 
 /** R$ 100.000,00 em centavos: teto contra erro de unidade (reais × 100). */
 export const MAX_PRICE_CENTS = 10_000_000;
-const PRICED_PACKAGES = ["plus", "premium"] as const;
+const PRICED_PACKAGES = ["free", "plus", "premium"] as const;
+/** Complemento só se contrata sobre pacote pago clássico. */
+const ADDON_PACKAGES = ["plus", "premium"] as const;
 const PRICING_STAGES = ["internal_test", "approved"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -219,7 +221,8 @@ function parseAddons(value: unknown): Record<string, AddonOffer> {
       raw.packages.length === 0 ||
       new Set(raw.packages).size !== raw.packages.length ||
       raw.packages.some(
-        (code) => !PRICED_PACKAGES.includes(code as SaasPricedPackageCode),
+        (code) =>
+          !(ADDON_PACKAGES as readonly string[]).includes(code as string),
       )
     ) {
       throw new SaasCatalogError(

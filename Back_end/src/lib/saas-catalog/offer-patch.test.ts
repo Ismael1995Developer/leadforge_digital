@@ -316,3 +316,51 @@ describe("applyOfferPatch — etapa comercial (022.2)", () => {
     ]);
   });
 });
+
+describe("applyOfferPatch — Basic pago (028.2)", () => {
+  it("define o preço do Basic", () => {
+    const out = applyOfferPatch(base(), {
+      pricing: { free: { monthlyCents: 2900 } },
+    });
+    expect(out.pricing?.packages.free).toEqual({ monthlyCents: 2900 });
+    expect(out.pricing?.packages.plus).toEqual({
+      monthlyCents: 4900,
+      yearlyCents: 49000,
+    });
+  });
+
+  it("free: null devolve o Basic a gratuito e preserva Plus e Premium", () => {
+    const paid = applyOfferPatch(base(), {
+      pricing: { free: { monthlyCents: 2900 } },
+    });
+    const out = applyOfferPatch(paid, { pricing: { free: null } });
+    expect(out.pricing?.packages.free).toBeUndefined();
+    expect(out.pricing?.packages.plus).toBeDefined();
+    expect(out.pricing?.packages.premium).toBeDefined();
+  });
+
+  it("Plus e Premium nunca ficam sem preço", () => {
+    expect(() => applyOfferPatch(base(), { pricing: { plus: null } })).toThrow(
+      SaasCatalogError,
+    );
+  });
+
+  it("versão comercial continua exigindo Plus e Premium, com o Basic opcional", () => {
+    const out = applyOfferPatch(
+      base(),
+      { pricing: { free: { monthlyCents: 2900 } } },
+      { stage: "approved" },
+    );
+    expect(out.pricing?.stage).toBe("approved");
+  });
+
+  it("descreve a mudança de preço do Basic", () => {
+    const before = base();
+    const after = applyOfferPatch(before, {
+      pricing: { free: { monthlyCents: 2900 } },
+    });
+    expect(describeOfferChanges(before, after).join(" | ")).toContain(
+      "free.mensal: — → 2900",
+    );
+  });
+});

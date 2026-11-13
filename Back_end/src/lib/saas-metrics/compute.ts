@@ -81,6 +81,7 @@ export function computeSaasMetrics(facts: MetricsFacts): SaasMetrics {
   const mrrCents = mrrOf(paying);
 
   const byPackage = {
+    free: { count: 0, mrrCents: 0 },
     plus: { count: 0, mrrCents: 0 },
     premium: { count: 0, mrrCents: 0 },
   };

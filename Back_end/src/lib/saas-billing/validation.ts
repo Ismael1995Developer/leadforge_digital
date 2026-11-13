@@ -4,7 +4,8 @@ import { BILLING_CYCLES, PRICED_PACKAGE_CODES } from "./types";
 /**
  * Corpo aceito para assinar. `.strict()` recusa qualquer campo extra, em
  * especial valor, moeda, desconto ou período: o preço nunca vem do cliente.
- * "free" não é pacote assinável.
+ * "free" (Basic) só é assinável quando a versão da oferta lhe dá preço
+ * (Feature-028.2); sem preço, `priceCharge` recusa.
  */
 export const subscribeInputSchema = z
   .object({

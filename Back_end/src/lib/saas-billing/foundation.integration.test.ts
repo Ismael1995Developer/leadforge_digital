@@ -438,7 +438,7 @@ describe("unicidade e idempotência", () => {
 });
 
 describe("cobrança nunca para o Free e nunca com valor inválido", () => {
-  it("o Free não é pacote assinável (enum e banco)", async () => {
+  it("o Basic sem preço na versão não é assinável (app e banco)", async () => {
     const org = await organization("free", pricedVersion);
     await expect(
       newSubscription(org.id, { packageCode: "free" }),
@@ -447,7 +447,7 @@ describe("cobrança nunca para o Free e nunca com valor inválido", () => {
       prisma.$executeRaw`INSERT INTO "SaasSubscription"
         ("id","organizationId","productId","offerVersionId","holderUserId","packageCode","billingCycle","consentQuoteHash","consentAt","idempotencyKey","updatedAt")
         VALUES (${`${RUN}-raw`}, ${org.id}, ${productId}, ${pricedVersion}, 'u', 'free', 'monthly', ${quoteHash("a")}, now(), ${`${RUN}-raw-key`}, now())`,
-    ).rejects.toThrow(/invalid input value for enum|SaasPackageCode/i);
+    ).rejects.toThrow(/saas_subscription_version_unpriced/);
     expect(
       await prisma.saasSubscription.count({
         where: { organizationId: org.id },

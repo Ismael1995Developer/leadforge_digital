@@ -872,7 +872,7 @@ describe("Nest saas — oferta: preço e cotas por nova versão (018.4)", () => 
     const invalidos: object[] = [
       { ...ok },
       { ...ok, pricing: { plus: { monthlyCents: 100, stage: "approved" } } },
-      { ...ok, pricing: { free: { monthlyCents: 100 } } },
+      { ...ok, pricing: { gold: { monthlyCents: 100 } } },
       { ...ok, pricing: { plus: { monthlyCents: 0 } } },
       { ...ok, pricing: { plus: { monthlyCents: 49.9 } } },
       { ...ok, pricing: { plus: { monthlyCents: 10_000_001 } } },

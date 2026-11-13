@@ -50,7 +50,6 @@ describe("preço na versão da oferta", () => {
   });
 
   it.each([
-    ["Free com preço", { ...pricing, packages: { free: { monthlyCents: 1 } } }],
     [
       "pacote desconhecido",
       { ...pricing, packages: { gold: { monthlyCents: 1 } } },
@@ -154,9 +153,64 @@ describe("corpo aceito para assinar", () => {
     ["moeda enviada pelo cliente", { ...ok, currency: "BRL" }],
     ["desconto enviado pelo cliente", { ...ok, discount: 100 }],
     ["organização enviada pelo cliente", { ...ok, organizationId: "x" }],
-    ["Free não é assinável", { ...ok, packageCode: "free" }],
     ["ciclo desconhecido", { ...ok, billingCycle: "weekly" }],
   ])("recusa %s", (_label, body) => {
     expect(subscribeInputSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe("Basic pago (028.2)", () => {
+  const paidBasic = {
+    ...pricing,
+    packages: { ...pricing.packages, free: { monthlyCents: 2900 } },
+  };
+
+  it("a versão aceita preço para o Basic e o servidor cobra esse valor", () => {
+    const snapshot = parseOfferSnapshot({
+      ...baseSnapshot,
+      pricing: paidBasic,
+    });
+    const charge = priceCharge(snapshot, "free", "monthly");
+    expect(charge.amountCents).toBe(2900);
+    expect(charge.lines[0]).toMatchObject({ code: "free.monthly" });
+    assertChargeConsistent(charge);
+  });
+
+  it("sem preço do Basic na versão, assinar o Basic é recusado (continua gratuito)", () => {
+    const snapshot = parseOfferSnapshot({ ...baseSnapshot, pricing });
+    expect(() => priceCharge(snapshot, "free", "monthly")).toThrowError(
+      expect.objectContaining({ code: "PRICE_NOT_AVAILABLE" }),
+    );
+  });
+
+  it("Basic com ciclo anual não publicado é recusado", () => {
+    const snapshot = parseOfferSnapshot({
+      ...baseSnapshot,
+      pricing: paidBasic,
+    });
+    expect(() => priceCharge(snapshot, "free", "yearly")).toThrowError(
+      expect.objectContaining({ code: "PRICE_NOT_AVAILABLE" }),
+    );
+  });
+
+  it("preço zero ou negativo do Basic é recusado na publicação", () => {
+    for (const monthlyCents of [0, -1]) {
+      expect(() =>
+        parseOfferPricing({
+          ...pricing,
+          packages: { free: { monthlyCents } },
+        }),
+      ).toThrow(SaasCatalogError);
+    }
+  });
+
+  it("o corpo de assinatura aceita free; quem valida o preço é o servidor", () => {
+    expect(
+      subscribeInputSchema.safeParse({
+        productKey: "erp_juridico",
+        packageCode: "free",
+        billingCycle: "monthly",
+      }).success,
+    ).toBe(true);
   });
 });

@@ -117,7 +117,7 @@ describe("corpos aceitos", () => {
     for (const bad of [
       { ...body, amountCents: 1 },
       { ...body, organizationId: "x" },
-      { ...body, packageCode: "free" },
+      { ...body, packageCode: "gold" },
       { ...body, consent: { accepted: false, termsVersion: "t1" } },
       { ...body, consent: { termsVersion: "t1" } },
       { ...body, quote: { ...body.quote, hash: "xyz" } },

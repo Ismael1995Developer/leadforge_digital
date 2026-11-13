@@ -24,8 +24,12 @@ export type PaidStanding =
 /** Ciclo de cobrança da assinatura paga. O Free não tem ciclo nem preço. */
 export type SaasBillingCycle = "monthly" | "yearly";
 
-/** Só Plus e Premium têm preço. */
-export type SaasPricedPackageCode = Exclude<SaasPackageCode, "free">;
+/**
+ * Pacotes que podem ter preço na versão. Plus e Premium sempre; o Basic (`free`)
+ * só quando a versão publica `pricing.packages.free` (Feature-028.2) — sem essa
+ * chave ele segue gratuito e não se assina.
+ */
+export type SaasPricedPackageCode = SaasPackageCode;
 
 /**
  * `internal_test`: valores de teste interno (D6), nunca tabela de venda.
@@ -79,6 +83,8 @@ export interface CommercialOfferVersion {
   /** D6: enquanto false, os números são rascunho e não autorizam cobrança. */
   limitsApproved: boolean;
   packages: Record<SaasPackageCode, readonly CatalogModule[]>;
+  /** Ausente em versão sem preço; com `packages.free`, o Basic é pago (028.2). */
+  pricing?: OfferPricing;
   /** Benefícios extras da promoção. Duração congelada na concessão, não aqui. */
   promotion: {
     durationDays: number;
@@ -98,7 +104,7 @@ export interface PackageSubscription {
   organizationId: string;
   productKey: SaasProductKey;
   offerVersionId: string;
-  packageCode: Exclude<SaasPackageCode, "free">;
+  packageCode: SaasPackageCode;
   standing: PaidStanding;
   /** Fim do período pago ou da carência. `past_due` e cancelamento usam esta data. */
   periodEndsAt: Date | null;
@@ -152,7 +158,7 @@ export interface EffectiveRightsInput {
    * módulos dele que não operam por outra fonte ficam em leitura e
    * exportação, sem criar. Ausente = como antes.
    */
-  endedPaidPackage?: Exclude<SaasPackageCode, "free"> | null;
+  endedPaidPackage?: SaasPackageCode | null;
   /**
    * D2 entre versões da oferta: módulos que existiam numa versão anterior e não
    * existem na vigente ficam em leitura e exportação, sem criar. Ausente =

@@ -21,6 +21,7 @@ const metrics: SaasMetrics = {
   payingOrganizations: 2,
   arpaCents: 7400,
   byPackage: {
+    free: { count: 0, mrrCents: 0 },
     plus: { count: 1, mrrCents: 4900 },
     premium: { count: 1, mrrCents: 9900 },
   },

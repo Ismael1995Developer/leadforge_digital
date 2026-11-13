@@ -132,6 +132,15 @@ const offerPatchObjectSchema = z
     confirmCommercial: z.boolean().optional(),
     pricing: z
       .object({
+        // Basic pago (028.2): preço do Basic, ou `null` para voltar a gratuito.
+        free: z
+          .object({
+            monthlyCents: CENTS,
+            yearlyCents: CENTS.nullable().optional(),
+          })
+          .strict()
+          .nullable()
+          .optional(),
         plus: z
           .object({
             monthlyCents: CENTS,

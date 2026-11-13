@@ -8,6 +8,7 @@ import {
 } from "./types";
 
 const PACKAGE_LABEL: Record<SaasPricedPackageCode, string> = {
+  free: "Basic",
   plus: "Plus",
   premium: "Premium",
 };

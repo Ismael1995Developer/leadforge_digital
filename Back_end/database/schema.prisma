@@ -6998,6 +6998,7 @@ model SaasOrganization {
   chatThread         SaasChatThread?
   serviceOrders      SaasServiceOrder[]
   supportSessions    SaasSupportSession[]
+  aiWallet           SaasAiWallet?
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -8219,5 +8220,57 @@ model SaasSupportSession {
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([masterUserId, createdAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Catálogo de modelos de IA que a plataforma oferece aos SaaS (Feature-027.1).
+/// A chave do provedor NÃO fica aqui: mora no ambiente do servidor. Preço é o
+/// que a LeadForge cobra, em centavos por milhão de tokens (entrada e saída).
+model SaasAiModel {
+  id                 String   @id @default(cuid())
+  provider           String
+  modelId            String
+  label              String
+  inputCentsPerMTok  Int
+  outputCentsPerMTok Int
+  /// Planos que podem usar (`free`, `plus`, `premium`).
+  packages           String[]
+  active             Boolean  @default(false)
+  updatedById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([provider, modelId])
+}
+
+/// Carteira de IA da organização (Feature-027.2): saldo pré-pago em centavos,
+/// nunca negativo. Só muda por lançamento no razão (`SaasAiLedgerEntry`).
+model SaasAiWallet {
+  organizationId String   @id
+  balanceCents   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization SaasOrganization    @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  entries      SaasAiLedgerEntry[]
+}
+
+/// Razão da carteira de IA: só entra linha nova. Crédito positivo (recarga,
+/// ajuste do Master), débito negativo (uso). `idempotencyKey` única: repetir o
+/// mesmo lançamento devolve o mesmo, nunca lança duas vezes.
+model SaasAiLedgerEntry {
+  id                String   @id @default(cuid())
+  organizationId    String
+  kind              String
+  amountCents       Int
+  balanceAfterCents Int
+  idempotencyKey    String   @unique
+  reason            String?
+  actorUserId       String?
+  meta              Json     @default("{}")
+  createdAt         DateTime @default(now())
+
+  wallet SaasAiWallet @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict, onUpdate: Cascade)
+
   @@index([organizationId, createdAt])
 }

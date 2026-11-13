@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
-| Status       | Planejada (2026-11-13); 027.1–027.2 sem pendência de decisão           |
+| Status       | 027.1–027.2 implementadas (2026-11-13); 027.3–027.5 aguardam decisões  |
 | Área         | Back_end / Front_End (master) / saas/legispro                          |
 | Branch       | a definir                                                              |
 | Criado em    | 2026-11-12                                                             |
@@ -109,3 +109,4 @@ plano; telas do cliente (escolher modelo, ver saldo e consumo).
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-12 | 027.0 | Direção e pauta de segurança registradas | — | Falta plano técnico e aprovação |
 | 2026-11-13 | 027.0 | Plano técnico (auditoria, arquitetura, decisões, etapas) | — | 027.1 e 027.2 não dependem de decisão; 027.3–027.5 aguardam as decisões da seção 6 |
+| 2026-11-13 | 027.1 + 027.2 | Catálogo de modelos (`SaasAiModel`, aba "IA" na Gestão SaaS; chave do provedor só por ambiente — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` — a tela mostra só se existe; custo arredondado para cima) e carteira (`SaasAiWallet` + `SaasAiLedgerEntry`, migration `20261126120000`; lançamento idempotente, trava de linha, saldo nunca negativo no código e no banco; cartão "Saldo de IA" na ficha da organização com ajuste do Master com motivo) | — | Nenhum modelo é chamado ainda e a trava 017.4c segue: o cliente SaaS continua sem IA até a 027.4. Testes: catálogo (3), carteira com banco (5, incluindo corrida), tela (2) |

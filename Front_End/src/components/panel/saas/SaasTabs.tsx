@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bot,
   Building2,
   Coins,
   LayoutGrid,
@@ -45,6 +46,11 @@ const ABAS = [
     href: "/dashboard/saas/crescimento",
     label: "Crescimento",
     icon: TrendingUp,
+  },
+  {
+    href: "/dashboard/saas/ia",
+    label: "IA",
+    icon: Bot,
   },
   {
     href: "/dashboard/saas/suporte",

@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@frontend/components/ui/Tooltip";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { SaldoIaCard } from "./organizacoes/SaldoIaCard";
 import { OrganizacaoGestao } from "./organizacoes/OrganizacaoGestao";
 import type {
   SaasAdminCatalog,
@@ -530,14 +531,17 @@ export function SaasConsultaView({
         !forbidden &&
         !error &&
         detail ? (
-          <OrganizacaoGestao
-            organizationId={organizationId}
-            detail={detail}
-            onChanged={() => {
-              softReload.current = true;
-              setReload((n) => n + 1);
-            }}
-          />
+          <>
+            <OrganizacaoGestao
+              organizationId={organizationId}
+              detail={detail}
+              onChanged={() => {
+                softReload.current = true;
+                setReload((n) => n + 1);
+              }}
+            />
+            <SaldoIaCard organizationId={organizationId} />
+          </>
         ) : null}
       </PanelPage>
     </TooltipProvider>

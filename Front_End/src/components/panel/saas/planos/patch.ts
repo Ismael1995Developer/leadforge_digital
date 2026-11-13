@@ -23,6 +23,7 @@ export type DraftPricing = Record<
 export interface AddonDraft {
   stack: "grant" | "add";
   moduleKey: string;
+  label?: string;
   metric?: string;
   amount?: number;
   packages: ("plus" | "premium")[];
@@ -135,6 +136,7 @@ export function buildOfferPatch(
       [key]: {
         stack: now.stack,
         moduleKey: now.moduleKey,
+        ...(now.label ? { label: now.label } : {}),
         ...(now.stack === "add"
           ? { metric: now.metric, amount: now.amount }
           : {}),

@@ -44,6 +44,7 @@ const PACKAGE_SEARCH: SaasPackageCode[] = ["premium", "plus", "free"];
 export interface AddonEdit {
   stack: "grant" | "add";
   moduleKey: string;
+  label?: string;
   /** Só `add`: métrica e quantidade somadas à cota. */
   metric?: string;
   amount?: number;
@@ -170,6 +171,7 @@ export function applyOfferPatch(
         packages: [...edit.packages],
         monthlyCents: edit.monthlyCents,
       };
+      if (edit.label) addon.label = edit.label;
       if (edit.yearlyCents != null) addon.yearlyCents = edit.yearlyCents;
       if (edit.stack === "add") {
         addon.metric = edit.metric;

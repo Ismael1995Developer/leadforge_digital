@@ -49,6 +49,8 @@ export interface PackagePrice {
  * nem se renova. `grant` liga um módulo avulso; `add` soma cota numa métrica.
  */
 export interface AddonOffer extends PackagePrice {
+  /** Nome mostrado ao cliente (Feature-029). Sem ele vale a chave. */
+  label?: string;
   stack: "grant" | "add";
   moduleKey: string;
   metric?: string;

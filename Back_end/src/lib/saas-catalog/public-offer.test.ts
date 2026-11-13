@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseOfferSnapshot } from "./publication";
+import { metricLabel } from "./labels";
 import { toPublicOffer } from "./public-offer";
 
 const crm = (limits: Record<string, number>) => ({
@@ -84,5 +85,60 @@ describe("toPublicOffer (022.3)", () => {
     expect(labels).toEqual(["Negócios abertos", "Membros"]);
     expect(JSON.stringify(offer)).not.toContain("aiCents");
     expect(JSON.stringify(offer)).not.toContain("flow.crm");
+  });
+});
+
+describe("toPublicOffer — recursos extras (029)", () => {
+  const extra = {
+    stack: "add",
+    moduleKey: "flow.crm",
+    label: "Usuário extra",
+    metric: "users",
+    amount: 1,
+    packages: ["plus", "premium"],
+    monthlyCents: 1900,
+  };
+
+  it("lista o extra com nome, resumo e preço; sem snapshot nem módulo interno", () => {
+    const offer = toPublicOffer(
+      "leadforge_flow",
+      1,
+      snapshot({ ...comercial, addons: { usuario_extra: extra } }),
+    );
+    expect(offer?.addons).toEqual([
+      {
+        key: "usuario_extra",
+        label: "Usuário extra",
+        summary: `+1 ${metricLabel("users")}`,
+        packages: ["plus", "premium"],
+        monthlyCents: 1900,
+        yearlyCents: null,
+      },
+    ]);
+    expect(JSON.stringify(offer)).not.toContain('flow.crm"');
+  });
+
+  it("sem extras a lista vem vazia e sem nome vale a chave", () => {
+    expect(
+      toPublicOffer("leadforge_flow", 1, snapshot(comercial))?.addons,
+    ).toEqual([]);
+    const { label, ...semNome } = extra;
+    void label;
+    expect(
+      toPublicOffer(
+        "leadforge_flow",
+        1,
+        snapshot({ ...comercial, addons: { usuario_extra: semNome } }),
+      )?.addons[0]?.label,
+    ).toBe("usuario_extra");
+  });
+
+  it("recusa nome de extra inválido na publicação", () => {
+    expect(() =>
+      snapshot({
+        ...comercial,
+        addons: { x_extra: { ...extra, label: "<b>" } },
+      }),
+    ).toThrow();
   });
 });

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
+import { FlowExtras, type ContractedAddon } from "./FlowExtras";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 
@@ -26,6 +27,7 @@ interface SubscriptionView {
   currentPeriodEnd: string | null;
   openCharge: ChargeView | null;
   lastPaidCharge: (ChargeView & { paidAt: string | null }) | null;
+  addons?: ContractedAddon[];
 }
 interface StatusBody {
   subscriptions: SubscriptionView[];
@@ -376,6 +378,17 @@ export function FlowContratar() {
             ) : null}
           </CardContent>
         </Card>
+      ) : null}
+
+      {current && current.status === "active" && offer ? (
+        <FlowExtras
+          subscriptionId={current.id}
+          packageCode={current.packageCode}
+          billingCycle={current.billingCycle}
+          offerAddons={offer.addons ?? []}
+          contracted={current.addons ?? []}
+          onChanged={load}
+        />
       ) : null}
 
       {!current && !offer ? (

@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                         |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| Status       | Aprovada (2026-11-12); executando 029.1                                                       |
+| Status       | Aprovada; 029.1–029.3 feitas, 029.4 pendente                                                  |
 | Área         | Back_end / Front_End / database                                                               |
 | Branch       | `feat/feature-029-recursos-extras`                                                            |
 | Criado em    | 2026-11-12                                                                                    |
@@ -128,3 +128,4 @@ estorno proporcional por padrão; a confirmar).
 | 2026-11-12 | —     | Plano escrito | —  | Aguardando aprovação do dono |
 | 2026-11-12 | —     | Decisões do dono incorporadas; plano aprovado | — | Início da 029.1 |
 | 2026-11-12 | 029.1 e 029.2 | Patch da oferta cria/edita/remove extras (`addons`, extra de módulo só copia módulo existente; versão aprovada exige nova versão aprovada); rascunho expõe `addons`; seção "Recursos extras" na aba Planos (nome, o que soma, quantidade, planos, valor mensal/anual, remover) no mesmo "Revisar alterações" | — | Testes: patch, Zod, montagem do patch e componente. Navegador ainda não conferido |
+| 2026-11-12 | 029.3 | Extra ganha `label` (nome ao cliente); oferta pública lista `addons`; checkout do Flow ganha "Recursos extras" (`FlowExtras`): contratar com cotação do servidor, hash e aceite; cancelar com pop-up de aviso (o que passa da cota fica só leitura/exportação, usuários além do limite perdem o acesso; nada é apagado). Usa as rotas que já existiam (`alteracoes/cotacao`, `alteracoes`) | — | Texto do aviso fala em perda de acesso, não em apagar dado, porque o sistema não apaga em silêncio. Legispro (app próprio) ainda sem tela de extras; 029.4 (cobrança única) pendente |

@@ -166,6 +166,7 @@ const offerPatchObjectSchema = z
           .object({
             stack: z.enum(["grant", "add"]),
             moduleKey: PLAIN_KEY,
+            label: z.string().trim().min(2).max(60).optional(),
             metric: PLAIN_KEY.optional(),
             amount: z.number().int().min(1).max(1_000_000_000).optional(),
             packages: z

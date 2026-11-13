@@ -93,6 +93,7 @@ export interface OfferDraftView {
     {
       stack: "grant" | "add";
       moduleKey: string;
+      label?: string;
       metric?: string;
       amount?: number;
       packages: SaasPackageCode[];
@@ -144,6 +145,7 @@ export async function getOfferDraft(
         {
           stack: addon.stack,
           moduleKey: addon.moduleKey,
+          ...(addon.label ? { label: addon.label } : {}),
           ...(addon.metric ? { metric: addon.metric } : {}),
           ...(addon.amount ? { amount: addon.amount } : {}),
           packages: [...addon.packages],

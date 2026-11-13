@@ -14,7 +14,12 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 
-import { FLOW_METRICS, FLOW_MODULES, SAAS_PACKAGE_LABEL } from "./labels";
+import {
+  FLOW_METRICS,
+  FLOW_MODULES,
+  SAAS_PACKAGE_LABEL,
+  metricLabel,
+} from "./labels";
 import { loadPackageLabels } from "./package-labels";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
@@ -45,11 +50,24 @@ export interface PublicOfferPackage {
   modules: PublicOfferModule[];
 }
 
+/** Recurso extra contratável (Feature-029). Sem módulo interno nem snapshot. */
+export interface PublicOfferAddon {
+  key: string;
+  label: string;
+  /** Ex.: "+5 Negócios abertos"; vazio para módulo avulso. */
+  summary: string | null;
+  /** Pacotes sobre os quais o extra se contrata. */
+  packages: SaasPackageCode[];
+  monthlyCents: number;
+  yearlyCents: number | null;
+}
+
 export interface PublicOffer {
   productKey: SaasProductKey;
   versionNumber: number;
   currency: "BRL";
   packages: PublicOfferPackage[];
+  addons: PublicOfferAddon[];
 }
 
 const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
@@ -90,7 +108,20 @@ export function toPublicOffer(
       }),
     };
   });
-  return { productKey, versionNumber, currency: "BRL", packages };
+  const addons = Object.entries(pricing.addons ?? {}).map(
+    ([key, addon]): PublicOfferAddon => ({
+      key,
+      label: addon.label ?? key,
+      summary:
+        addon.stack === "add" && addon.metric && addon.amount
+          ? `+${addon.amount} ${metricLabel(addon.metric)}`
+          : null,
+      packages: [...addon.packages],
+      monthlyCents: addon.monthlyCents,
+      yearlyCents: addon.yearlyCents ?? null,
+    }),
+  );
+  return { productKey, versionNumber, currency: "BRL", packages, addons };
 }
 
 /**

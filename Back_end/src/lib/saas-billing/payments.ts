@@ -72,15 +72,18 @@ function assertSimulated(requested: SaasBillingMode | undefined): void {
 /** Para onde o titular volta depois de autorizar a cobrança no provedor. */
 export function defaultCheckoutBackUrl(
   env: Readonly<Record<string, string | undefined>> = process.env,
+  productKey: string = "leadforge_flow",
 ): string {
   const base = (env.SAAS_CHECKOUT_BACK_URL || env.NEXT_PUBLIC_BASE_URL || "")
     .trim()
     .replace(/\/+$/, "");
-  return env.SAAS_CHECKOUT_BACK_URL
-    ? base
-    : base
-      ? `${base}/flow/plano?retorno=mercadopago`
-      : "";
+  if (env.SAAS_CHECKOUT_BACK_URL) return base;
+  if (!base) return "";
+  // Feature-029.5: o titular do Legispro volta para a área do titular dele,
+  // não para o Flow.
+  return productKey === "erp_juridico"
+    ? `${base}/conta/plano?produto=erp_juridico&retorno=mercadopago`
+    : `${base}/flow/plano?retorno=mercadopago`;
 }
 
 /**

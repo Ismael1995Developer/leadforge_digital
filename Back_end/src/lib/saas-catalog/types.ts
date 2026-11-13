@@ -59,12 +59,25 @@ export interface AddonOffer extends PackagePrice {
   packages: SaasPricedPackageCode[];
 }
 
+/**
+ * Serviço de cobrança única (Feature-029.4): implantação assistida,
+ * treinamento… Valor em centavos, pago à vista; `packages` diz quais planos
+ * podem contratar.
+ */
+export interface ServiceOffer {
+  label: string;
+  amountCents: number;
+  packages: SaasPackageCode[];
+}
+
 /** Preço congelado na versão da oferta. Opcional: versões antigas não têm. */
 export interface OfferPricing {
   stage: OfferPricingStage;
   currency: "BRL";
   packages: Partial<Record<SaasPricedPackageCode, PackagePrice>>;
   addons?: Record<string, AddonOffer>;
+  /** Serviços de cobrança única (029.4), fora do fluxo recorrente. */
+  services?: Record<string, ServiceOffer>;
 }
 
 /** Métrica nomeada. Função interna do módulo não entra aqui. */

@@ -41,6 +41,12 @@ import type {
 
 const PACKAGE_SEARCH: SaasPackageCode[] = ["premium", "plus", "free"];
 
+export interface ServiceEdit {
+  label: string;
+  amountCents: number;
+  packages: SaasPackageCode[];
+}
+
 export interface AddonEdit {
   stack: "grant" | "add";
   moduleKey: string;
@@ -66,6 +72,8 @@ export interface OfferPatch {
   >;
   /** Recursos extras: definição completa por chave, ou `null` para remover. */
   addons?: Record<string, AddonEdit | null>;
+  /** Serviços de cobrança única (029.4): definição por chave, ou `null`. */
+  services?: Record<string, ServiceEdit | null>;
   /** Itens do pacote: módulos incluídos e excluídos (aplicados antes das cotas). */
   modules?: Partial<
     Record<SaasPackageCode, { add?: string[]; remove?: string[] }>
@@ -94,7 +102,8 @@ export function applyOfferPatch(
     // "teste" em silêncio nem de mexer em preço sem a confirmação comercial.
     if (
       (patch.pricing && Object.keys(patch.pricing).length > 0) ||
-      (patch.addons && Object.keys(patch.addons).length > 0)
+      (patch.addons && Object.keys(patch.addons).length > 0) ||
+      (patch.services && Object.keys(patch.services).length > 0)
     ) {
       throw new SaasCatalogError(
         "PRICING_INVALID",
@@ -194,6 +203,37 @@ export function applyOfferPatch(
     else delete next.pricing.addons;
   }
 
+  if (patch.services && Object.keys(patch.services).length > 0) {
+    if (!next.pricing) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        "defina o preço dos planos antes de criar serviços",
+      );
+    }
+    const services: NonNullable<OfferPricing["services"]> = {
+      ...(next.pricing.services ?? {}),
+    };
+    for (const [key, edit] of Object.entries(patch.services)) {
+      if (edit === null) {
+        if (!services[key]) {
+          throw new SaasCatalogError(
+            "PRICING_INVALID",
+            `o serviço ${key} não existe nesta versão`,
+          );
+        }
+        delete services[key];
+        continue;
+      }
+      services[key] = {
+        label: edit.label,
+        amountCents: edit.amountCents,
+        packages: [...edit.packages],
+      };
+    }
+    if (Object.keys(services).length > 0) next.pricing.services = services;
+    else delete next.pricing.services;
+  }
+
   if (wanted && next.pricing) next.pricing.stage = wanted;
   if (wanted === "approved") {
     const priced = next.pricing?.packages;
@@ -291,6 +331,20 @@ export function describeOfferChanges(
       changes.push(
         `${code}.anual: ${a?.yearlyCents ?? "—"} → ${b?.yearlyCents ?? "—"}`,
       );
+    }
+  }
+  const beforeServices = before.pricing?.services ?? {};
+  const afterServices = after.pricing?.services ?? {};
+  for (const key of new Set([
+    ...Object.keys(beforeServices),
+    ...Object.keys(afterServices),
+  ])) {
+    const a = beforeServices[key];
+    const b = afterServices[key];
+    if (!a) changes.push(`serviço ${key}: novo (${b?.amountCents})`);
+    else if (!b) changes.push(`serviço ${key}: removido`);
+    else if (JSON.stringify(a) !== JSON.stringify(b)) {
+      changes.push(`serviço ${key}: alterado`);
     }
   }
   const beforeAddons = before.pricing?.addons ?? {};

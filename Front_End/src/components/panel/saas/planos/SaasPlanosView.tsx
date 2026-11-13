@@ -7,6 +7,7 @@ import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { SaasPlanoNome } from "./SaasPlanoNome";
 import { SaasExtrasSection } from "./SaasExtrasSection";
+import { SaasServicosSection } from "./SaasServicosSection";
 import { SaasCadastroCard } from "./SaasCadastroCard";
 import { SaasOfertaRascunho } from "./SaasOfertaRascunho";
 import { Modal } from "@frontend/components/panel/Modal";
@@ -20,6 +21,7 @@ import {
   buildOfferPatch,
   describePatch,
   addonsOf,
+  servicesOf,
   hasChanges,
   isBasicPaid,
   pricingOf,
@@ -47,6 +49,7 @@ function initialWorking(draft: OfferDraftView): WorkingState {
     pricing: pricingOf(draft),
     basicPaid: isBasicPaid(draft),
     addons: addonsOf(draft),
+    services: servicesOf(draft),
   });
 }
 
@@ -645,6 +648,13 @@ export function SaasPlanosView() {
             addons={working.addons}
             metrics={metricOptions}
             onChange={(addons) => setWorking((w) => (w ? { ...w, addons } : w))}
+          />
+
+          <SaasServicosSection
+            services={working.services}
+            onChange={(services) =>
+              setWorking((w) => (w ? { ...w, services } : w))
+            }
           />
 
           <div className="flex flex-wrap items-center gap-3">

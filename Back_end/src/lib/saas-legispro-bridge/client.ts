@@ -75,3 +75,53 @@ export async function provisionLegisproTenant(
     return { kind: "unreachable" };
   }
 }
+
+/** Status do SIJ no Legispro (token da plataforma): só status, nunca o token. */
+export interface LegisproSijStatus {
+  configured: boolean;
+  check:
+    | "ok"
+    | "auth"
+    | "rate_limit"
+    | "upstream"
+    | "bad_request"
+    | "not_configured";
+  checkedAt?: string;
+  sampleTotal?: number | null;
+}
+
+export type SijStatusResult =
+  | { kind: "ok"; sij: LegisproSijStatus }
+  | { kind: "bridge_off" }
+  | { kind: "rejected"; status: number }
+  | { kind: "unreachable" };
+
+/**
+ * Consulta `GET {LEGISPRO_BRIDGE_URL}/api/platform/sij/status` (Feature-025,
+ * tela do master). Nunca lança.
+ */
+export async function fetchLegisproSijStatus(
+  config: BridgeConfig | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SijStatusResult> {
+  if (!config) return { kind: "bridge_off" };
+  try {
+    const response = await fetchImpl(
+      `${config.baseUrl}/api/platform/sij/status`,
+      {
+        method: "GET",
+        headers: { "x-platform-secret": config.secret },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      sij?: LegisproSijStatus;
+    };
+    if (response.ok && body.ok && body.sij)
+      return { kind: "ok", sij: body.sij };
+    return { kind: "rejected", status: response.status };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}

@@ -38,6 +38,11 @@ import {
 import { paymentTypeToMethod } from "@backend/lib/propostas/payment-methods";
 import { checkSitePackageCheckoutGate } from "@backend/lib/sitePackages/checkout";
 import {
+  SERVICE_PAYMENT_SPACE,
+  SERVICE_PAYMENT_TENANT,
+  checkSaasServiceCheckoutGate,
+} from "@backend/lib/saas-billing/service-orders";
+import {
   gateway,
   getPaymentById,
   paymentsConfigured,
@@ -172,6 +177,26 @@ export class PagamentosController {
         .update(
           `sitepkg:${packageGate.clientId}:${packageGate.sitePackageId}:${attemptId}`,
         )
+        .digest("hex");
+    }
+
+    // Serviço SaaS de cobrança única (Feature-029.4): valor, descrição e
+    // escopo vêm do pedido, nunca do navegador.
+    const serviceGate = await checkSaasServiceCheckoutGate(input.reference);
+    if (!serviceGate.allowed) {
+      throw new ConflictError(serviceGate.reason ?? "Pedido indisponível.");
+    }
+    if (serviceGate.recognized) {
+      if (!attemptId || serviceGate.amount === null) {
+        throw new BadRequestError("Tentativa de pagamento inválida.");
+      }
+      input.amount = serviceGate.amount;
+      input.description = serviceGate.description ?? input.description;
+      input.tenantId = SERVICE_PAYMENT_TENANT;
+      input.space = SERVICE_PAYMENT_SPACE;
+      input.currency = "BRL";
+      input.idempotencyKey = createHash("sha256")
+        .update(`saassvc:${serviceGate.orderId}:${attemptId}`)
         .digest("hex");
     }
 
@@ -396,7 +421,8 @@ export class PagamentosController {
     const settlementMayNeedRetry =
       payment.status === "approved" &&
       (payment.reference?.startsWith("invoice:") ||
-        payment.reference?.startsWith("sitepkgcheckout:"));
+        payment.reference?.startsWith("sitepkgcheckout:") ||
+        payment.reference?.startsWith("saassvc:"));
     if (
       (payment.status === "pending" || settlementMayNeedRetry) &&
       payment.externalId

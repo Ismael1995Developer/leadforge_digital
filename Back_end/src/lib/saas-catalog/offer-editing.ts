@@ -87,6 +87,11 @@ export interface OfferDraftView {
       >
     >;
   } | null;
+  /** Serviços de cobrança única (029.4), por chave. */
+  services: Record<
+    string,
+    { label: string; amountCents: number; packages: SaasPackageCode[] }
+  >;
   /** Recursos extras da versão (Feature-029), por chave. */
   addons: Record<
     string,
@@ -139,6 +144,16 @@ export async function getOfferDraft(
           ),
         }
       : null,
+    services: Object.fromEntries(
+      Object.entries(snapshot.pricing?.services ?? {}).map(([key, s]) => [
+        key,
+        {
+          label: s.label,
+          amountCents: s.amountCents,
+          packages: [...s.packages],
+        },
+      ]),
+    ),
     addons: Object.fromEntries(
       Object.entries(snapshot.pricing?.addons ?? {}).map(([key, addon]) => [
         key,

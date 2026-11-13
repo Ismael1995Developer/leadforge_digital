@@ -142,3 +142,49 @@ describe("toPublicOffer — recursos extras (029)", () => {
     ).toThrow();
   });
 });
+
+describe("toPublicOffer — serviços (029.4)", () => {
+  it("lista serviço com nome, valor e planos", () => {
+    const offer = toPublicOffer(
+      "leadforge_flow",
+      1,
+      snapshot({
+        ...comercial,
+        services: {
+          treinamento: {
+            label: "Treinamento individual (1 h)",
+            amountCents: 19000,
+            packages: ["plus", "premium"],
+          },
+        },
+      }),
+    );
+    expect(offer?.services).toEqual([
+      {
+        key: "treinamento",
+        label: "Treinamento individual (1 h)",
+        amountCents: 19000,
+        packages: ["plus", "premium"],
+      },
+    ]);
+    expect(
+      toPublicOffer("leadforge_flow", 1, snapshot(comercial))?.services,
+    ).toEqual([]);
+  });
+
+  it("recusa serviço com campo desconhecido ou plano inválido", () => {
+    const service = { label: "Treino", amountCents: 100, packages: ["plus"] };
+    expect(() =>
+      snapshot({
+        ...comercial,
+        services: { treino: { ...service, desconto: 1 } },
+      }),
+    ).toThrow();
+    expect(() =>
+      snapshot({
+        ...comercial,
+        services: { treino: { ...service, packages: ["gold"] } },
+      }),
+    ).toThrow();
+  });
+});

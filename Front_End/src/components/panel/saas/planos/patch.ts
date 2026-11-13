@@ -48,6 +48,18 @@ export function addonsOf(draft: OfferDraftView): DraftAddons {
   );
 }
 
+/** Serviço de cobrança única em edição (029.4). `null` = ainda sem valor. */
+export interface ServiceDraft {
+  label: string;
+  amountCents: number | null;
+  packages: SaasPackageCode[];
+}
+export type DraftServices = Record<string, ServiceDraft>;
+
+export function servicesOf(draft: OfferDraftView): DraftServices {
+  return structuredClone(draft.services ?? {});
+}
+
 export const PACKAGE_CODES: SaasPackageCode[] = ["free", "plus", "premium"];
 /** Mesma ordem do servidor ao copiar a definição de um módulo existente. */
 const SOURCE_ORDER: SaasPackageCode[] = ["premium", "plus", "free"];
@@ -88,6 +100,8 @@ export interface WorkingState {
   basicPaid: boolean;
   /** Recursos extras da versão (029). */
   addons: DraftAddons;
+  /** Serviços de cobrança única (029.4). */
+  services: DraftServices;
 }
 
 /** O Basic já tem preço na versão de origem? */
@@ -152,6 +166,26 @@ export function buildOfferPatch(
     }
   }
 
+  // Serviços (029.4): mesmo critério dos extras.
+  const originalServices = servicesOf(original);
+  for (const [key, now] of Object.entries(working.services)) {
+    if (now.amountCents === null || now.packages.length === 0) continue;
+    if (JSON.stringify(now) === JSON.stringify(originalServices[key])) continue;
+    patch.services = {
+      ...patch.services,
+      [key]: {
+        label: now.label,
+        amountCents: now.amountCents,
+        packages: now.packages,
+      },
+    };
+  }
+  for (const key of Object.keys(originalServices)) {
+    if (!(key in working.services)) {
+      patch.services = { ...patch.services, [key]: null };
+    }
+  }
+
   for (const pkg of PACKAGE_CODES) {
     const before = original.packages[pkg];
     const after = working.packages[pkg];
@@ -195,7 +229,11 @@ export function buildOfferPatch(
 
 export function hasChanges(patch: OfferPatch): boolean {
   return Boolean(
-    patch.pricing || patch.addons || patch.modules || patch.limits,
+    patch.pricing ||
+      patch.addons ||
+      patch.services ||
+      patch.modules ||
+      patch.limits,
   );
 }
 
@@ -233,6 +271,20 @@ export function describePatch(
     if ((edit.yearlyCents ?? null) !== was.yearlyCents) {
       lines.push(
         `${label}: valor anual ${brl(was.yearlyCents)} → ${brl(edit.yearlyCents ?? null)}`,
+      );
+    }
+  }
+  for (const [key, edit] of Object.entries(patch.services ?? {})) {
+    const was = original.services?.[key];
+    if (edit === null) {
+      lines.push(`Serviço ${was?.label ?? key}: removido da oferta`);
+    } else if (!was) {
+      lines.push(
+        `Serviço ${edit.label}: novo, ${brl(edit.amountCents)} à vista`,
+      );
+    } else {
+      lines.push(
+        `Serviço ${edit.label}: ${brl(was.amountCents)} → ${brl(edit.amountCents)} à vista`,
       );
     }
   }

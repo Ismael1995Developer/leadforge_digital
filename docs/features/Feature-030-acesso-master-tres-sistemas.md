@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                              |
 | ------------ | ------------------------------------------------------------------ |
-| Status       | Planejada; decisões do dono registradas (030.1 pode começar)       |
+| Status       | Implementada (2026-11-13)                                          |
 | Área         | Front_End / Back_end / saas/legispro                               |
 | Branch       | `feat/feature-030-acesso-master`                                   |
 | Criado em    | 2026-11-12                                                         |
@@ -96,9 +96,42 @@ Em aberto: nenhum bloqueante. A 030.1 inclui definir a URL do app (env
 pública), uma porta própria para o dev do Legispro e o botão "Entrar" levando
 ao `/painel/login`.
 
+## 11.1 Desenho técnico (auditoria de 2026-11-13)
+
+**Flow (LeadForge):** quem entra em `/flow` é decidido por
+`resolveActorTenancy` (`Back_end/src/lib/tenant/actor-tenancy.ts`), usado no
+layout do Flow e no `auth-guard`. O Master é "agência" e volta ao painel.
+
+- Tabela `SupportSession` (masterUserId, organizationId, tenantId, motivo,
+  `expiresAt` = 60 min, `endedAt`, criado por quem/quando). Cookie
+  `lf_support` HttpOnly com o id assinado (HMAC com `AUTH_SECRET`).
+- Ação "Entrar como suporte" na ficha da organização (Gestão SaaS): só Master
+  com 2FA; grava a sessão e a trilha; abre `/flow`.
+- `resolveActorTenancy`: Master **com sessão de suporte válida** (cookie
+  confere, não expirada, não encerrada) resolve para o tenant da organização,
+  marcado `support: true`. Sem cookie válido, nada muda.
+- **Somente leitura em duas camadas:** o middleware do Next recusa (403)
+  qualquer `POST/PUT/PATCH/DELETE` em `/api/**` enquanto o cookie existir
+  (exceto sair do modo suporte e o próprio login/logout); o guard global do
+  Nest repete a recusa, para o caso de a API ser chamada sem passar pelo Next.
+- Faixa "Modo suporte — somente leitura · Sair" no topo do Flow.
+
+**Legispro:** sessão por JWT em cookie; Master da plataforma é a allowlist
+`PLATFORM_ADMIN_USER_IDS` (`src/lib/tenant/context.ts`).
+
+- A LeadForge emite um token de uso único (HMAC com o segredo da plataforma,
+  60 s, `jti`, slug do escritório, e-mail do Master) e redireciona para
+  `/api/platform/support/enter` do Legispro.
+- O Legispro confere assinatura, validade e `jti` não usado (tabela
+  `SupportEntry`), abre sessão do usuário Master da plataforma com
+  `supportTenantId` e `readOnly: true` no JWT; `resolveTenantContext` aceita o
+  tenant do suporte só para usuário da allowlist; toda escrita é recusada
+  enquanto `readOnly`.
+
 ## 12. Andamento
 
 | Data       | Etapa | Entregue      | PR  | Observação                   |
 | ---------- | ----- | ------------- | --- | ---------------------------- |
 | 2026-11-12 | —     | Plano escrito | —   | Aguardando respostas do dono |
 | 2026-11-12 | —     | Decisões do dono e causa do 404 registradas | — | Legispro local testado em http://localhost:3200/painel/login (200) |
+| 2026-11-13 | 030.1–030.3 | LeadForge: `SaasSupportSession` (migration `20261125120000`), `lib/saas-master-access` (cookie `lf_support` assinado, sessão 60 min conferida no banco e no Master com 2FA; emissor do token do Legispro), `requireTenantAuth` aceita a sessão só para Master, layout do Flow com faixa "Modo suporte", middleware recusa escrita com o cookie, rotas `/api/saas/suporte` e `/sair`, botão "Entrar como suporte" na ficha da organização; links do site com `PUBLIC_PAINEL_URL`. Legispro (PR #14): `/api/platform/support/enter`, `SupportEntry` de uso único, sessão de 1 h somente leitura (middleware + `requirePermission`), faixa no painel, dev na 3200, fix do BOM na migration `20261112181000` | — | Testes: unidade (guard, trava, token), integração (5 LeadForge, 2 Legispro). Variáveis: `LEGISPRO_PUBLIC_URL` (LeadForge) e `PLATFORM_ADMIN_USER_IDS` (Legispro, com o mesmo e-mail do Master) |

@@ -452,7 +452,7 @@ export async function startCheckout(
 
   const subscription = await prisma.saasSubscription.findFirst({
     where: { id: body.subscriptionId, organizationId: holder.organizationId },
-    select: { id: true },
+    select: { id: true, product: { select: { key: true } } },
   });
   if (!subscription) {
     throw new SaasBillingError(
@@ -481,7 +481,7 @@ export async function startCheckout(
     provider,
     now: context.now,
     mode: context.mode,
-    backUrl: defaultCheckoutBackUrl(),
+    backUrl: defaultCheckoutBackUrl(process.env, subscription.product.key),
   });
   if (started.outcome === "provider_error") {
     throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");
@@ -732,6 +732,8 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   CHARGE_NOT_FOUND: 404,
   REFUND_INVALID: 400,
   NOT_TEST_ACCOUNT: 404,
+  SERVICE_UNKNOWN: 409,
+  SERVICE_NOT_AVAILABLE: 409,
 };
 
 const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([
@@ -740,6 +742,7 @@ const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([
   "PRICING_ABSENT",
   "PRICE_NOT_AVAILABLE",
   "ADDON_UNKNOWN",
+  "SERVICE_UNKNOWN",
 ]);
 
 /** Resposta segura: mensagem curta e código, sem detalhe interno. */

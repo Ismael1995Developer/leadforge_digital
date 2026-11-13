@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
 import { FlowExtras, type ContractedAddon } from "./FlowExtras";
+import { FlowServicos } from "./FlowServicos";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 
-const PRODUCT = "leadforge_flow";
 const POLL_MS = 4000;
 const POLL_MAX = 8;
 
@@ -21,6 +21,7 @@ interface ChargeView {
 }
 interface SubscriptionView {
   id: string;
+  productKey?: string;
   packageCode: string;
   billingCycle: "monthly" | "yearly";
   status: string;
@@ -98,7 +99,13 @@ async function post<T>(
  * autorizado no Mercado Pago. Voltar do Mercado Pago NÃO ativa nada: a página
  * pede ao servidor que releia o pagamento e mostra o que ele responder.
  */
-export function FlowContratar() {
+export function FlowContratar({
+  product = "leadforge_flow",
+}: {
+  /** Produto contratado nesta tela (Flow ou Legispro, Feature-029.5). */
+  product?: "leadforge_flow" | "erp_juridico";
+} = {}) {
+  const PRODUCT = product;
   const [state, setState] = useState<
     "loading" | "unavailable" | "forbidden" | "error" | "ready"
   >("loading");
@@ -142,13 +149,14 @@ export function FlowContratar() {
     } catch {
       setState("error");
     }
-  }, []);
+  }, [PRODUCT]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const current = subs[0] ?? null;
+  const current =
+    subs.find((s) => (s.productKey ?? "leadforge_flow") === PRODUCT) ?? null;
   const awaiting = current?.status === "pending_payment";
 
   // Depois de voltar do Mercado Pago (ou com pagamento pendente): o servidor
@@ -388,6 +396,18 @@ export function FlowContratar() {
           offerAddons={offer.addons ?? []}
           contracted={current.addons ?? []}
           onChanged={load}
+        />
+      ) : null}
+
+      {offer ? (
+        <FlowServicos
+          productKey={PRODUCT}
+          packageCode={
+            current && current.status === "active"
+              ? current.packageCode
+              : "free"
+          }
+          services={offer.services ?? []}
         />
       ) : null}
 

@@ -5,6 +5,7 @@
  * `lib/auth/request-principal.ts`).
  */
 
+import { currentFlowSupport } from "@backend/lib/saas-master-access/session";
 import { prisma } from "@backend/lib/prisma";
 import { UnauthorizedError, ForbiddenError } from "@backend/lib/api";
 import {
@@ -62,7 +63,13 @@ export async function requireAuth(): Promise<AuthUser> {
 /** Resultado de `requireTenantAuth`: agência como sempre, ou tenant SaaS. */
 export type TenantAuth =
   | { kind: "agency"; user: AuthUser }
-  | { kind: "tenant"; user: AuthUser; scope: TenantScope };
+  | {
+      kind: "tenant";
+      user: AuthUser;
+      scope: TenantScope;
+      /** Master em modo suporte (Feature-030): somente leitura. */
+      support?: true;
+    };
 
 export const SAAS_API_KEY_BLOCKED_MESSAGE =
   "Chave de API não opera conta SaaS.";
@@ -84,7 +91,27 @@ export const SAAS_API_KEY_BLOCKED_MESSAGE =
 export async function requireTenantAuth(): Promise<TenantAuth> {
   const user = await requireAccountAuth();
   const tenancy = await resolveActorTenancy(user);
-  if (tenancy.kind === "agency") return { kind: "agency", user };
+  if (tenancy.kind === "agency") {
+    // Feature-030: Master com sessão de suporte VÁLIDA (cookie assinado,
+    // linha no banco, Master com 2FA) lê o tenant que escolheu. A escrita é
+    // recusada antes, no middleware, enquanto o cookie existir.
+    if (user.via === "session") {
+      const support = await currentFlowSupport(user.id);
+      if (support) {
+        return {
+          kind: "tenant",
+          user,
+          scope: {
+            userId: user.id,
+            tenantId: support.tenantId,
+            space: SAAS_SPACE,
+          },
+          support: true,
+        };
+      }
+    }
+    return { kind: "agency", user };
+  }
   if (tenancy.kind === "tenant") {
     if (user.via !== "session") {
       throw new ForbiddenError(SAAS_API_KEY_BLOCKED_MESSAGE);

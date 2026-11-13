@@ -26,6 +26,7 @@ const original: OfferDraftView = {
   baseVersionNumber: 1,
   nextVersionNumber: 2,
   addons: {},
+  services: {},
   pricing: {
     stage: "internal_test",
     packages: {
@@ -46,6 +47,7 @@ function working(over: Partial<WorkingState> = {}): WorkingState {
     pricing: pricingOf(original),
     basicPaid: false,
     addons: {},
+    services: {},
     ...over,
   });
 }
@@ -151,6 +153,7 @@ describe("Basic pago (028.2)", () => {
       pricing: pricingOf(paid),
       basicPaid: false,
       addons: {},
+      services: {},
     };
     expect(buildOfferPatch(paid, w).pricing).toEqual({ free: null });
   });
@@ -195,10 +198,54 @@ describe("recursos extras (029)", () => {
       pricing: pricingOf(withExtra),
       basicPaid: false,
       addons: structuredClone({ usuario_extra: extra }),
+      services: {},
     };
     expect(hasChanges(buildOfferPatch(withExtra, same))).toBe(false);
     expect(buildOfferPatch(withExtra, { ...same, addons: {} }).addons).toEqual({
       usuario_extra: null,
+    });
+  });
+});
+
+describe("serviços de cobrança única (029.4)", () => {
+  it("serviço novo com valor vai inteiro; sem valor não publica; removido vai null", () => {
+    const w = working();
+    w.services = {
+      implantacao: {
+        label: "Implantação",
+        amountCents: 14900,
+        packages: ["plus"],
+      },
+    };
+    expect(buildOfferPatch(original, w).services).toEqual({
+      implantacao: {
+        label: "Implantação",
+        amountCents: 14900,
+        packages: ["plus"],
+      },
+    });
+    w.services.implantacao!.amountCents = null;
+    expect(hasChanges(buildOfferPatch(original, w))).toBe(false);
+
+    const withService: OfferDraftView = {
+      ...original,
+      services: {
+        implantacao: {
+          label: "Implantação",
+          amountCents: 14900,
+          packages: ["plus"],
+        },
+      },
+    };
+    const gone: WorkingState = {
+      packages: withService.packages,
+      pricing: pricingOf(withService),
+      basicPaid: false,
+      addons: {},
+      services: {},
+    };
+    expect(buildOfferPatch(withService, gone).services).toEqual({
+      implantacao: null,
     });
   });
 });

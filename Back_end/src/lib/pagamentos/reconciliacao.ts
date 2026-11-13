@@ -19,6 +19,11 @@ import { settleInvoiceFromApprovedPayment } from "@backend/lib/cobranca";
 import { logCritical } from "@backend/lib/observability/logger";
 import { prisma } from "@backend/lib/prisma";
 import { settleSitePackagePurchaseFromApprovedPayment } from "@backend/lib/sitePackages/checkout";
+import {
+  SERVICE_REFERENCE_PREFIX,
+  settleSaasServiceOrderFromApprovedPayment,
+  unsettledServicePaymentIds,
+} from "@backend/lib/saas-billing/service-orders";
 import { gateway as defaultGateway } from "./index";
 import { updatePaymentByExternalId } from "./repository";
 import type { PaymentGateway, PaymentResult } from "./types";
@@ -45,6 +50,10 @@ export async function applyGatewayResult(
   if (payment && result.status === "approved") {
     await settleInvoiceFromApprovedPayment(payment, result);
     await settleSitePackagePurchaseFromApprovedPayment(
+      payment.reference,
+      payment.id,
+    );
+    await settleSaasServiceOrderFromApprovedPayment(
       payment.reference,
       payment.id,
     );
@@ -81,6 +90,7 @@ async function approvedStillUnsettled(
   const packagePaymentIds = approved
     .filter((p) => p.reference?.startsWith(SITE_PACKAGE_PREFIX))
     .map((p) => p.id);
+  const unsettledServices = await unsettledServicePaymentIds(approved);
 
   const [pendingInvoices, settledPackages] = await Promise.all([
     invoiceIds.length
@@ -110,6 +120,8 @@ async function approvedStillUnsettled(
       if (pendingInvoiceIds.has(p.reference.slice(INVOICE_PREFIX.length))) {
         unsettled.add(p.id);
       }
+    } else if (p.reference?.startsWith(SERVICE_REFERENCE_PREFIX)) {
+      if (unsettledServices.has(p.id)) unsettled.add(p.id);
     } else if (!settledPackageIds.has(p.id)) {
       unsettled.add(p.id);
     }
@@ -147,6 +159,7 @@ export async function reconcilePendingPayments(
         OR: [
           { reference: { startsWith: INVOICE_PREFIX } },
           { reference: { startsWith: SITE_PACKAGE_PREFIX } },
+          { reference: { startsWith: SERVICE_REFERENCE_PREFIX } },
         ],
       },
     ],

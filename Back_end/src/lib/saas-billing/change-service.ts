@@ -27,7 +27,15 @@ import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { priceAddonLine, priceCharge, priceChargeWithAddons } from "./pricing";
 import { QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
-import { SaasBillingError, type SaasPricedPackageCode } from "./types";
+import {
+  PRICED_PACKAGE_CODES,
+  SaasBillingError,
+  type SaasPricedPackageCode,
+} from "./types";
+
+function isPackageCode(value: string): value is SaasPricedPackageCode {
+  return (PRICED_PACKAGE_CODES as readonly string[]).includes(value);
+}
 import {
   changeQuoteQuerySchema,
   changeRequestSchema,
@@ -175,8 +183,7 @@ async function buildChangeQuote(
     productId: sub.productId,
     billingCycle: sub.billingCycle,
     packageCode:
-      query.action === "plan_change" &&
-      (query.target === "plus" || query.target === "premium")
+      query.action === "plan_change" && isPackageCode(query.target)
         ? query.target
         : (sub.pendingPackageCode ?? sub.packageCode),
     addonKey: query.action === "addon_add" ? query.target : undefined,
@@ -195,7 +202,7 @@ async function buildChangeQuote(
   let line: number;
   let next: number;
   if (query.action === "plan_change") {
-    if (query.target !== "plus" && query.target !== "premium") {
+    if (!isPackageCode(query.target)) {
       throw new SaasBillingError("PRICE_NOT_AVAILABLE", "plano inexistente");
     }
     if (query.target === sub.packageCode) {

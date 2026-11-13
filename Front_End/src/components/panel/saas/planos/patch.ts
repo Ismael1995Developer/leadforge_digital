@@ -15,7 +15,7 @@ import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 
 export type DraftPackages = OfferDraftView["packages"];
 export type DraftPricing = Record<
-  "plus" | "premium",
+  SaasPackageCode,
   { monthlyCents: number | null; yearlyCents: number | null }
 >;
 
@@ -24,11 +24,15 @@ export const PACKAGE_CODES: SaasPackageCode[] = ["free", "plus", "premium"];
 const SOURCE_ORDER: SaasPackageCode[] = ["premium", "plus", "free"];
 
 export function pricingOf(draft: OfferDraftView): DraftPricing {
-  const price = (code: "plus" | "premium") => ({
+  const price = (code: SaasPackageCode) => ({
     monthlyCents: draft.pricing?.packages[code]?.monthlyCents ?? null,
     yearlyCents: draft.pricing?.packages[code]?.yearlyCents ?? null,
   });
-  return { plus: price("plus"), premium: price("premium") };
+  return {
+    free: price("free"),
+    plus: price("plus"),
+    premium: price("premium"),
+  };
 }
 
 /** Definição de um módulo em outro pacote da MESMA versão (cópia para incluir). */
@@ -48,6 +52,16 @@ export function sourceModule(
 export interface WorkingState {
   packages: DraftPackages;
   pricing: DraftPricing;
+  /**
+   * Basic pago (028.2): ligado = a versão publica preço para o Basic; desligado
+   * = Basic gratuito (sem preço). Os valores só valem com o interruptor ligado.
+   */
+  basicPaid: boolean;
+}
+
+/** O Basic já tem preço na versão de origem? */
+export function isBasicPaid(draft: OfferDraftView): boolean {
+  return draft.pricing?.packages.free !== undefined;
 }
 
 export function buildOfferPatch(
@@ -57,7 +71,13 @@ export function buildOfferPatch(
   const patch: OfferPatch = {};
   const originalPricing = pricingOf(original);
 
-  for (const code of ["plus", "premium"] as const) {
+  // Basic: desligar o interruptor tira o preço (volta a gratuito).
+  if (!working.basicPaid && isBasicPaid(original)) {
+    patch.pricing = { ...patch.pricing, free: null };
+  }
+
+  for (const code of ["free", "plus", "premium"] as const) {
+    if (code === "free" && !working.basicPaid) continue;
     const was = originalPricing[code];
     const now = working.pricing[code];
     if (now.monthlyCents === null) continue; // sem mensal não há o que publicar
@@ -136,7 +156,12 @@ export function describePatch(
 ): string[] {
   const lines: string[] = [];
   const originalPricing = pricingOf(original);
-  for (const code of ["plus", "premium"] as const) {
+  if (patch.pricing?.free === null) {
+    lines.push(
+      `${labels.free}: deixa de ser pago (${brl(originalPricing.free.monthlyCents)} → gratuito)`,
+    );
+  }
+  for (const code of ["free", "plus", "premium"] as const) {
     const edit = patch.pricing?.[code];
     if (!edit) continue;
     const was = originalPricing[code];

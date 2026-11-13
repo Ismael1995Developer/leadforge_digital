@@ -6961,6 +6961,7 @@ enum SaasPaidStanding {
 }
 
 enum SaasPackageCode {
+  free
   plus
   premium
 }

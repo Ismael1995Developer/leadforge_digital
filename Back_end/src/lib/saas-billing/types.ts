@@ -15,7 +15,7 @@ import type {
 export type { SaasBillingCycle, SaasPricedPackageCode };
 
 export const BILLING_CYCLES = ["monthly", "yearly"] as const;
-export const PRICED_PACKAGE_CODES = ["plus", "premium"] as const;
+export const PRICED_PACKAGE_CODES = ["free", "plus", "premium"] as const;
 
 export type SaasBillingErrorCode =
   | "PRICE_NOT_AVAILABLE"

@@ -82,7 +82,7 @@ export interface OfferDraftView {
     stage: OfferPricingStage;
     packages: Partial<
       Record<
-        "plus" | "premium",
+        SaasPackageCode,
         { monthlyCents: number; yearlyCents: number | null }
       >
     >;

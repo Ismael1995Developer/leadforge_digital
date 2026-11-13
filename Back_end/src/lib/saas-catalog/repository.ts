@@ -239,7 +239,7 @@ export async function assignSimulatedPackage(
   input: {
     scope: AuthorizedOrganizationScope;
     productKey: SaasProductKey;
-    packageCode: Exclude<SaasPackageCode, "free">;
+    packageCode: SaasPackageCode;
     standing: PaidStanding;
     periodEndsAt: Date | null;
     /** Quem concedeu (painel). Ausente nos testes e em fluxos sem autor. */
@@ -666,6 +666,7 @@ export async function loadEffectiveRights(
       limitsApproved: true,
       packages: snapshot.packages,
       promotion: snapshot.promotion,
+      pricing: snapshot.pricing,
     },
     promotion,
     paidPackage,
@@ -692,7 +693,7 @@ interface Coverage {
   cover: {
     id: string;
     offerVersionId: string;
-    packageCode: "plus" | "premium";
+    packageCode: SaasPackageCode;
     periodStart: Date;
     periodEnd: Date;
   } | null;

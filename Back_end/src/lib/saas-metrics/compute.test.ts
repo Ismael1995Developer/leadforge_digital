@@ -69,6 +69,7 @@ describe("MRR e ARR", () => {
     expect(m.arrCents).toBe(m.mrrCents * 12);
     expect(m.payingOrganizations).toBe(3);
     expect(m.byPackage).toEqual({
+      free: { count: 0, mrrCents: 0 },
       plus: { count: 2, mrrCents: 9800 },
       premium: { count: 1, mrrCents: 9900 },
     });

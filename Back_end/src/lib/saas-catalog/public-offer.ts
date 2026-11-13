@@ -39,7 +39,7 @@ export interface PublicOfferModule {
 export interface PublicOfferPackage {
   code: SaasPackageCode;
   label: string;
-  /** Centavos de BRL. Basic (free) não tem preço. */
+  /** Centavos de BRL. Basic (free) só tem preço se a versão o publicar (028.2). */
   monthlyCents: number | null;
   yearlyCents: number | null;
   modules: PublicOfferModule[];
@@ -68,7 +68,7 @@ export function toPublicOffer(
   if (!plus || !premium) return null;
 
   const packages = ORDER.map((code): PublicOfferPackage => {
-    const price = code === "free" ? undefined : pricing.packages[code];
+    const price = pricing.packages[code];
     return {
       code,
       label: labels[code],

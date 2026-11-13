@@ -1,3 +1,5 @@
+import type { SaasPackageCode } from "../saas-catalog/types";
+
 /**
  * Etapa do CRM "SaaS Gestão" de uma organização — Feature-018.2.
  *
@@ -27,7 +29,7 @@ type PaidStatus =
   | "refunded"
   | "abandoned";
 
-type PackageCode = "plus" | "premium";
+type PackageCode = SaasPackageCode;
 
 export interface OrganizationCrmFacts {
   /** A provisão do Free foi concluída (a organização existe e opera). */

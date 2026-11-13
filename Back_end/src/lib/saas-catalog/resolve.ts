@@ -210,8 +210,12 @@ export function resolveEffectiveRights(
   }
 
   const free = new Map<string, Acc>();
-  for (const catalogModule of input.offer.packages.free) {
-    put(free, catalogModule, "free", "max");
+  // Basic pago (Feature-028.2): a versão que precifica o Basic não tem piso
+  // gratuito — quem não assinou fica só com a promoção (e, depois, leitura).
+  if (!input.offer.pricing?.packages.free) {
+    for (const catalogModule of input.offer.packages.free) {
+      put(free, catalogModule, "free", "max");
+    }
   }
 
   const paid = packageInForce(input);

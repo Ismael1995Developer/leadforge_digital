@@ -305,3 +305,55 @@ describe("resolveEffectiveRights", () => {
     ).toBeUndefined();
   });
 });
+
+describe("Basic pago (028.2)", () => {
+  const paidBasicOffer: CommercialOfferVersion = {
+    ...FLOW_OFFER_DRAFT_V1,
+    pricing: {
+      stage: "internal_test",
+      currency: "BRL",
+      packages: { free: { monthlyCents: 2900 } },
+    },
+  };
+
+  it("sem assinar, versão com Basic pago não tem piso gratuito", () => {
+    const rights = resolveEffectiveRights(input({ offer: paidBasicOffer }));
+    expect(rights.modules).toEqual([]);
+    expect(rights.packageCode).toBe("free");
+    expect(rights.paidPackageApplies).toBe(false);
+  });
+
+  it("sem assinar, só a promoção vigente libera módulos", () => {
+    const rights = resolveEffectiveRights(
+      input({
+        offer: paidBasicOffer,
+        promotion: promo(new Date(NOW.getTime() + DAY)),
+      }),
+    );
+    expect(rights.promotionApplies).toBe(true);
+    expect(moduleByKey(rights, "flow.crm")?.canCreate).toBe(true);
+  });
+
+  it("assinante do Basic pago recebe os módulos do pacote", () => {
+    const rights = resolveEffectiveRights(
+      input({
+        offer: paidBasicOffer,
+        paidPackage: {
+          organizationId: ORG,
+          productKey: "leadforge_flow",
+          offerVersionId: paidBasicOffer.id,
+          packageCode: "free",
+          standing: "active",
+          periodEndsAt: new Date(NOW.getTime() + 30 * DAY),
+        },
+      }),
+    );
+    expect(rights.paidPackageApplies).toBe(true);
+    expect(moduleByKey(rights, "flow.crm")?.canCreate).toBe(true);
+  });
+
+  it("versão sem preço no Basic mantém o piso gratuito de sempre", () => {
+    const rights = resolveEffectiveRights(input());
+    expect(moduleByKey(rights, "flow.crm")?.limits.openDeals).toBe(50);
+  });
+});

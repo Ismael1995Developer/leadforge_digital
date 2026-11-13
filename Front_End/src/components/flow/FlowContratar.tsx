@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
+import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
+import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 
 const PRODUCT = "leadforge_flow";
 const POLL_MS = 4000;
@@ -30,7 +32,7 @@ interface StatusBody {
 }
 interface QuoteBody {
   quote: {
-    packageCode: "plus" | "premium";
+    packageCode: SaasPackageCode;
     billingCycle: "monthly" | "yearly";
     amountCents: number;
     termsVersion: string;
@@ -99,6 +101,10 @@ export function FlowContratar() {
     "loading" | "unavailable" | "forbidden" | "error" | "ready"
   >("loading");
   const [offer, setOffer] = useState<PublicOffer | null>(null);
+  const planLabel = (code: string) =>
+    offer?.packages.find((p) => p.code === code)?.label ??
+    SAAS_PACKAGE_LABEL[code as SaasPackageCode] ??
+    code;
   const [subs, setSubs] = useState<SubscriptionView[]>([]);
   const [cycle, setCycle] = useState<"monthly" | "yearly">("monthly");
   const [quote, setQuote] = useState<QuoteBody | null>(null);
@@ -173,7 +179,7 @@ export function FlowContratar() {
     return () => clearInterval(timer);
   }, [awaiting, refresh]);
 
-  async function askQuote(packageCode: "plus" | "premium") {
+  async function askQuote(packageCode: SaasPackageCode) {
     setBusy(true);
     setMessage(null);
     setAccepted(false);
@@ -296,7 +302,7 @@ export function FlowContratar() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <h3 className="text-base font-semibold">
-              Plano {current.packageCode === "premium" ? "Premium" : "Plus"}
+              Plano {planLabel(current.packageCode)}
             </h3>
             <Badge
               variant={current.status === "active" ? "success" : "warning"}
@@ -403,7 +409,7 @@ export function FlowContratar() {
               .map((p) => {
                 const cents =
                   cycle === "yearly" ? p.yearlyCents : p.monthlyCents;
-                const code = p.code as "plus" | "premium";
+                const code = p.code;
                 return (
                   <li key={p.code}>
                     <Card>
@@ -453,10 +459,8 @@ export function FlowContratar() {
           <CardContent className="space-y-3 p-4 text-sm">
             <p>
               Você vai assinar o plano{" "}
-              <strong>
-                {quote.quote.packageCode === "premium" ? "Premium" : "Plus"}
-              </strong>{" "}
-              por <strong>{brl(quote.quote.amountCents)}</strong>{" "}
+              <strong>{planLabel(quote.quote.packageCode)}</strong> por{" "}
+              <strong>{brl(quote.quote.amountCents)}</strong>{" "}
               {quote.quote.billingCycle === "yearly" ? "por ano" : "por mês"},
               com cobrança recorrente no cartão. O cartão é informado no Mercado
               Pago; a LeadForge não o recebe. Você pode cancelar quando quiser

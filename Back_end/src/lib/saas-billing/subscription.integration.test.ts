@@ -196,7 +196,7 @@ const nextKey = (label: string) => `${RUN}-${label}-${(seq += 1)}`;
 async function subscribe(
   org: Awaited<ReturnType<typeof organization>>,
   options: {
-    packageCode?: "plus" | "premium";
+    packageCode?: "free" | "plus" | "premium";
     billingCycle?: "monthly" | "yearly";
     requestKey?: string;
     now?: Date;
@@ -1078,5 +1078,96 @@ describe("o banco confere o que o código não deveria errar", () => {
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
     expect(await prisma.tenant.count()).toBe(tenantsBefore);
+  });
+});
+
+describe("Basic pago (028.2)", () => {
+  async function organizationOn(suffix: string, onVersionId: string) {
+    const row = await prisma.$transaction((tx) =>
+      insertOrganization(tx, `${RUN}-${suffix}`),
+    );
+    organizationIds.push(row.id);
+    const scope = AuthorizedOrganizationScope.fromLoadedRow(row);
+    await prisma.$transaction((tx) =>
+      bindOrganizationProduct(tx, {
+        scope,
+        productKey: KEY,
+        offerVersionId: onVersionId,
+      }),
+    );
+    return { id: row.id, scope };
+  }
+
+  let paidVersionId = "";
+  beforeAll(async () => {
+    const version = await prisma.$transaction((tx) =>
+      publishOfferVersion(tx, {
+        productId,
+        versionNumber: 2,
+        limitsApproved: true,
+        snapshot: {
+          ...snapshot,
+          pricing: {
+            ...snapshot.pricing,
+            packages: {
+              ...snapshot.pricing.packages,
+              free: { monthlyCents: 2900 },
+            },
+          },
+        },
+        now: NOW0,
+      }),
+    );
+    paidVersionId = version.id;
+  });
+
+  it("versão sem preço no Basic recusa a assinatura e não grava nada", async () => {
+    const org = await organization("basic-gratis");
+    await expect(subscribe(org, { packageCode: "free" })).rejects.toMatchObject(
+      { code: "PRICE_NOT_AVAILABLE" },
+    );
+    expect(
+      await prisma.saasSubscription.count({
+        where: { organizationId: org.id },
+      }),
+    ).toBe(0);
+  });
+
+  it("versão com preço cobra o valor do servidor, é idempotente e só libera depois de pago", async () => {
+    const org = await organizationOn("basic-pago", paidVersionId);
+    const key = nextKey("basic");
+
+    // Sem assinar e sem promoção: nenhum módulo (só a promoção, que aqui não existe).
+    expect((await rights(org, NOW0)).modules).toEqual([]);
+
+    const first = await subscribe(org, {
+      packageCode: "free",
+      requestKey: key,
+    });
+    expect(first.created).toBe(true);
+    expect(first.charge).toMatchObject({
+      amountCents: 2900,
+      packageCode: "free",
+      status: "open",
+    });
+    const again = await subscribe(org, {
+      packageCode: "free",
+      requestKey: key,
+    });
+    expect(again.created).toBe(false);
+    expect(again.subscription.id).toBe(first.subscription.id);
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: first.subscription.id },
+      }),
+    ).toBe(1);
+
+    // Pagamento pendente não libera.
+    expect((await rights(org, NOW0)).modules).toEqual([]);
+
+    await pay(first.subscription.id, first.charge!.id, NOW0);
+    const view = await rights(org, NOW0);
+    expect(view.paidPackageApplies).toBe(true);
+    expect(moduleByKey(view, "erp.processos")?.limits.openCases).toBe(10);
   });
 });

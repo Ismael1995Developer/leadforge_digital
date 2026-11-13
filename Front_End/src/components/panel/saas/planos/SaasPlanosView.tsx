@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
-import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
@@ -20,6 +19,7 @@ import {
   buildOfferPatch,
   describePatch,
   hasChanges,
+  isBasicPaid,
   pricingOf,
   sourceModule,
   type WorkingState,
@@ -43,6 +43,7 @@ function initialWorking(draft: OfferDraftView): WorkingState {
   return structuredClone({
     packages: draft.packages,
     pricing: pricingOf(draft),
+    basicPaid: isBasicPaid(draft),
   });
 }
 
@@ -194,7 +195,7 @@ export function SaasPlanosView() {
   };
 
   const setPrice = (
-    pkg: "plus" | "premium",
+    pkg: SaasPackageCode,
     field: "monthlyCents" | "yearlyCents",
     masked: string,
   ) => {
@@ -491,18 +492,33 @@ export function SaasPlanosView() {
 
           <div className="grid gap-4 lg:grid-cols-3">
             {PACKAGE_CODES.map((pkg) => {
-              const priced = pkg === "plus" || pkg === "premium";
+              const priced = pkg === "free" ? working.basicPaid : true;
               return (
                 <Card key={pkg} className="border-white/10 bg-white/5">
                   <CardContent className="space-y-4 p-4">
                     <div className="flex items-center justify-between">
                       <SaasPlanoNome code={pkg} />
-                      {pkg === "free" ? (
-                        <Badge variant="success" size="sm">
-                          Grátis
-                        </Badge>
-                      ) : null}
                     </div>
+
+                    {pkg === "free" ? (
+                      <label
+                        htmlFor="basic-pago"
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <input
+                          id="basic-pago"
+                          type="checkbox"
+                          checked={working.basicPaid}
+                          onChange={(e) =>
+                            setWorking((w) =>
+                              w ? { ...w, basicPaid: e.target.checked } : w,
+                            )
+                          }
+                          className="h-4 w-4 accent-orange-400"
+                        />
+                        Cobrar por este plano
+                      </label>
+                    ) : null}
 
                     {priced ? (
                       <div className="grid grid-cols-2 gap-2">

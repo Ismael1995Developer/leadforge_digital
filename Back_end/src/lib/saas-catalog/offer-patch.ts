@@ -35,11 +35,14 @@ import type {
 } from "./types";
 
 export interface OfferPatch {
-  /** `yearlyCents: null` remove o preço anual; ausente mantém o que há. */
+  /**
+   * `yearlyCents: null` remove o preço anual; ausente mantém o que há. O pacote
+   * `null` tira o preço dele — só o Basic (`free`) pode: volta a ser gratuito.
+   */
   pricing?: Partial<
     Record<
       SaasPricedPackageCode,
-      { monthlyCents: number; yearlyCents?: number | null }
+      { monthlyCents: number; yearlyCents?: number | null } | null
     >
   >;
   /** Itens do pacote: módulos incluídos e excluídos (aplicados antes das cotas). */
@@ -88,8 +91,18 @@ export function applyOfferPatch(
     };
     for (const [code, edit] of Object.entries(patch.pricing) as [
       SaasPricedPackageCode,
-      { monthlyCents: number; yearlyCents?: number | null },
+      { monthlyCents: number; yearlyCents?: number | null } | null,
     ][]) {
+      if (edit === null) {
+        if (code !== "free") {
+          throw new SaasCatalogError(
+            "PRICING_INVALID",
+            "só o Basic pode voltar a ser gratuito; Plus e Premium sempre têm preço",
+          );
+        }
+        delete packages.free;
+        continue;
+      }
       const price: PackagePrice = { monthlyCents: edit.monthlyCents };
       const yearly =
         edit.yearlyCents === undefined
@@ -192,7 +205,7 @@ export function describeOfferChanges(
       `etapa do preço: ${before.pricing?.stage ?? "—"} → ${after.pricing?.stage ?? "—"}`,
     );
   }
-  for (const code of ["plus", "premium"] as const) {
+  for (const code of ["free", "plus", "premium"] as const) {
     const a = before.pricing?.packages[code];
     const b = after.pricing?.packages[code];
     if (a?.monthlyCents !== b?.monthlyCents) {

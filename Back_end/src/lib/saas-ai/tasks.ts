@@ -98,7 +98,7 @@ export class AiTaskInputError extends Error {
 /** Remove caracteres de controle (exceto quebra de linha e tab) e confere o tamanho. */
 export function normalizeTaskInput(task: AiTask, raw: unknown): string {
   if (typeof raw !== "string") throw new AiTaskInputError("texto ausente");
-   
+
   const text = raw
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
     .trim();
@@ -150,7 +150,7 @@ export function parseCadastroProposal(output: string): CadastroProposal {
   for (const field of CADASTRO_FIELDS) {
     const value = (parsed as Record<string, unknown>)[field];
     if (typeof value !== "string" && typeof value !== "number") continue;
-     
+
     const text = String(value)
       .replace(/[\u0000-\u001f\u007f<>]/g, "")
       .trim();

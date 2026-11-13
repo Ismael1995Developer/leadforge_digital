@@ -156,7 +156,7 @@ plano; telas do cliente (escolher modelo, ver saldo e consumo).
 | 2026-11-13 | 027.3–027.5 | Decisões do dono registradas (roteador, R$ 10, sem expiração, três funções, termos sugeridos) | — | Execução na branch `feat/feature-027-3-recarga-roteador` |
 | 2026-11-13 | 027.3 | Recarga: pedido `ai_credit` no checkout avulso, R$ 10 a R$ 5.000, troca de valor cancela o aberto, baixa credita a carteira na mesma transação (`topup:<pedido>`), Pix de pedido cancelado credita mesmo assim; cartão "Saldo de IA" do cliente em `/flow/plano` e `/conta/plano` | — | Testes: integração da cobrança (+3), catálogo recusa `ai_credit`, tela (3) |
 | 2026-11-13 | 027.4 | Roteador OpenRouter (busca, câmbio/margem em `SaasAiSettings`, "Atualizar preços" desativa modelo que saiu), gateway `runSaasAiTask` (kill switch, termos, plano, reserva, devolução, `requestId` repetido recusado, `data_collection: deny` + `zdr`), termos por versão (`SaasAiTermsAcceptance`), ponte `/api/platform/legispro/ia`; migration `20261127120000` | — | Trava 017.4c intacta. Testes: gateway com banco (4), roteador/tarefas (5), ponte (2), telas (2) |
-| 2026-11-13 | 027.5 | Legispro: "Resumir com IA" na caixa de publicações (segredo de justiça barrado; "Usar como nota"), "Preencher com IA" e "Corrigir com IA" no cadastro de cliente; tudo como proposta | Legispro | `LEADFORGE_BRIDGE_URL` nova no Legispro. Testes (8) |
+| 2026-11-13 | 027.5 | Legispro: "Resumir com IA" na caixa de publicações (segredo de justiça barrado; "Usar como nota"), "Preencher com IA" e "Corrigir com IA" no cadastro de cliente; tudo como proposta | legispro#16 | `LEADFORGE_BRIDGE_URL` nova no Legispro. Testes (8) |
 
 ## 9. Sugestões para os termos de IA e o DPA (para o dono decidir)
 

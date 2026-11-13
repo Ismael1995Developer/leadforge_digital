@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                         |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| Status       | Aprovada; 029.1–029.3 feitas, 029.4 pendente                                                  |
+| Status       | Aprovada; 029.1–029.4 feitas, 029.5 pendente                                                  |
 | Área         | Back_end / Front_End / database                                                               |
 | Branch       | `feat/feature-029-recursos-extras`                                                            |
 | Criado em    | 2026-11-12                                                                                    |
@@ -184,3 +184,4 @@ O cliente contrata e cancela extras e serviços no app do Legispro. O Legispro
 não tem cobrança própria: a tela chama a plataforma (`x-platform-secret`, como
 a ponte de módulos) para cotar e pedir; a liberação volta pela ponte de
 entitlements que já existe.
+| 2026-11-13 | 029.4 | Serviços de cobrança única: `pricing.services` (catálogo, patch, editor "Serviços (pagamento único)", oferta pública); tabela `SaasServiceOrder` (migration `20261124120000`, índice parcial de um pedido aberto); `createServiceOrder` idempotente; portão `saassvc:` no `/api/pagamentos/criar` com valor do pedido; baixa única em `applyGatewayResult` e na conciliação, valor divergente não baixa; `CheckoutAvulso` extraído (pacote do site e serviço); seção "Serviços" no Flow e página `/flow/servico/[id]` | — | Testes: integração do pedido/portão/baixa (8), suítes de pagamento (48), componentes. Aviso por e-mail à equipe não incluído: a baixa grava `SaasBillingEvent` (`service_order_paid`) |

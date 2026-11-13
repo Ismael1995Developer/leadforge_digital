@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
 import { FlowExtras, type ContractedAddon } from "./FlowExtras";
+import { FlowServicos } from "./FlowServicos";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 
@@ -388,6 +389,18 @@ export function FlowContratar() {
           offerAddons={offer.addons ?? []}
           contracted={current.addons ?? []}
           onChanged={load}
+        />
+      ) : null}
+
+      {offer ? (
+        <FlowServicos
+          productKey={PRODUCT}
+          packageCode={
+            current && current.status === "active"
+              ? current.packageCode
+              : "free"
+          }
+          services={offer.services ?? []}
         />
       ) : null}
 

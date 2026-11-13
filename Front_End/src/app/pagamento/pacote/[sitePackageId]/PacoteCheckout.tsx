@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckoutAvulso } from "@frontend/components/pagamentos/CheckoutAvulso";
+import { CheckoutAvulso } from "@frontend/app/pagamento/CheckoutAvulso";
 import type { SitePackagePurchaseView } from "@backend/lib/sitePackages/checkout";
 
 /** Reconstrói a mesma reference que o backend usa

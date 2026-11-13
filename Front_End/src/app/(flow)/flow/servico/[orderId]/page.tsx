@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/auth";
-import { CheckoutAvulso } from "@frontend/components/pagamentos/CheckoutAvulso";
+import { CheckoutAvulso } from "@frontend/app/pagamento/CheckoutAvulso";
 import { getServiceCheckoutView } from "@backend/lib/saas-billing/service-orders";
 
 export const dynamic = "force-dynamic";

@@ -27,6 +27,7 @@ import { loadEffectiveRights } from "../saas-catalog/repository";
 import { HolderError, resolveHolder } from "./holder";
 import { SaasBillingError } from "./types";
 import { idempotencyKeySchema } from "./validation";
+import { saasTransaction } from "./transaction";
 
 export const SERVICE_REFERENCE_PREFIX = "saassvc:";
 /** O checkout avulso grava o Payment neste tenant/espaço (receita da LeadForge). */
@@ -160,7 +161,7 @@ export async function createServiceOrder(
   if (open) return { created: false, order: view(open) };
 
   try {
-    const row = await prisma.$transaction(async (tx) => {
+    const row = await saasTransaction(prisma, async (tx) => {
       const created = await tx.saasServiceOrder.create({
         data: {
           organizationId: holder.organizationId,
@@ -370,7 +371,7 @@ export async function settleSaasServiceOrderFromApprovedPayment(
     }).catch(() => undefined);
     return false;
   }
-  const settled = await prisma.$transaction(async (tx) => {
+  const settled = await saasTransaction(prisma, async (tx) => {
     const updated = await tx.saasServiceOrder.updateMany({
       where: { id: orderId, status: "open" },
       data: { status: "paid", paymentId, paidAt: now },

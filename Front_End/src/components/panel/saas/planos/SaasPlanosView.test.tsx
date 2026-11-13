@@ -28,6 +28,7 @@ const draft: OfferDraftView = {
   baseVersionNumber: 1,
   nextVersionNumber: 2,
   addons: {},
+  services: {},
   pricing: {
     stage: "internal_test",
     packages: {

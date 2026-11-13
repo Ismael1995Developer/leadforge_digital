@@ -62,12 +62,21 @@ export interface PublicOfferAddon {
   yearlyCents: number | null;
 }
 
+/** Serviço de cobrança única (029.4), pago à vista. */
+export interface PublicOfferService {
+  key: string;
+  label: string;
+  amountCents: number;
+  packages: SaasPackageCode[];
+}
+
 export interface PublicOffer {
   productKey: SaasProductKey;
   versionNumber: number;
   currency: "BRL";
   packages: PublicOfferPackage[];
   addons: PublicOfferAddon[];
+  services: PublicOfferService[];
 }
 
 const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
@@ -121,7 +130,22 @@ export function toPublicOffer(
       yearlyCents: addon.yearlyCents ?? null,
     }),
   );
-  return { productKey, versionNumber, currency: "BRL", packages, addons };
+  const services = Object.entries(pricing.services ?? {}).map(
+    ([key, service]): PublicOfferService => ({
+      key,
+      label: service.label,
+      amountCents: service.amountCents,
+      packages: [...service.packages],
+    }),
+  );
+  return {
+    productKey,
+    versionNumber,
+    currency: "BRL",
+    packages,
+    addons,
+    services,
+  };
 }
 
 /**

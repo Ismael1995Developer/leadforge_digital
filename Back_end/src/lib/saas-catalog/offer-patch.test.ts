@@ -458,3 +458,51 @@ describe("applyOfferPatch — recursos extras (029)", () => {
     ).toThrow(SaasCatalogError);
   });
 });
+
+describe("applyOfferPatch — serviços de cobrança única (029.4)", () => {
+  const impl = {
+    label: "Implantação assistida",
+    amountCents: 14900,
+    packages: ["free", "plus", "premium"] as ("free" | "plus" | "premium")[],
+  };
+
+  it("cria, edita e remove um serviço sem tocar nos extras", () => {
+    const created = applyOfferPatch(base(), {
+      services: { implantacao: impl },
+    });
+    expect(created.pricing?.services?.implantacao).toEqual(impl);
+    expect(created.pricing?.addons).toBeUndefined();
+    const edited = applyOfferPatch(created, {
+      services: { implantacao: { ...impl, amountCents: 19900 } },
+    });
+    expect(edited.pricing?.services?.implantacao?.amountCents).toBe(19900);
+    const removed = applyOfferPatch(edited, {
+      services: { implantacao: null },
+    });
+    expect(removed.pricing?.services).toBeUndefined();
+  });
+
+  it("recusa remover serviço inexistente, valor zero e plano vazio", () => {
+    expect(() =>
+      applyOfferPatch(base(), { services: { fantasma: null } }),
+    ).toThrow(SaasCatalogError);
+    expect(() =>
+      applyOfferPatch(base(), {
+        services: { implantacao: { ...impl, amountCents: 0 } },
+      }),
+    ).toThrow(SaasCatalogError);
+    expect(() =>
+      applyOfferPatch(base(), {
+        services: { implantacao: { ...impl, packages: [] } },
+      }),
+    ).toThrow(SaasCatalogError);
+  });
+
+  it("descreve a mudança", () => {
+    const before = base();
+    const after = applyOfferPatch(before, { services: { implantacao: impl } });
+    expect(describeOfferChanges(before, after)).toContain(
+      "serviço implantacao: novo (14900)",
+    );
+  });
+});

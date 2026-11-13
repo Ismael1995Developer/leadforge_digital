@@ -6,6 +6,7 @@ import type {
   PackagePrice,
   SaasPackageCode,
   SaasPricedPackageCode,
+  ServiceOffer,
 } from "./types";
 
 export const PROMOTION_DAY_MS = 24 * 60 * 60 * 1000;
@@ -168,13 +169,72 @@ export function parseOfferPricing(value: unknown): OfferPricing {
   if (Object.keys(packages).length === 0) {
     throw new SaasCatalogError("PRICING_INVALID", "preço sem pacote");
   }
-  if (value.addons == null) return { stage, currency: "BRL", packages };
   return {
     stage,
     currency: "BRL",
     packages,
-    addons: parseAddons(value.addons),
+    ...(value.addons == null ? {} : { addons: parseAddons(value.addons) }),
+    ...(value.services == null
+      ? {}
+      : { services: parseServices(value.services) }),
   };
+}
+
+const SERVICE_FIELDS = new Set(["label", "amountCents", "packages"]);
+
+/**
+ * Serviços de cobrança única (Feature-029.4): implantação, treinamento… Ficam
+ * fora de `addons` de propósito: nada do fluxo recorrente (cotação, renovação,
+ * resolvedor de direitos) os enxerga. Campo desconhecido é recusado.
+ */
+function parseServices(value: unknown): Record<string, ServiceOffer> {
+  if (!isRecord(value)) {
+    throw new SaasCatalogError("PRICING_INVALID", "serviços inválidos");
+  }
+  const services: Record<string, ServiceOffer> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!ADDON_KEY.test(key) || !isRecord(raw)) {
+      throw new SaasCatalogError("PRICING_INVALID", `serviço inválido: ${key}`);
+    }
+    for (const field of Object.keys(raw)) {
+      if (!SERVICE_FIELDS.has(field)) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `campo de serviço desconhecido: ${field}`,
+        );
+      }
+    }
+    if (
+      typeof raw.label !== "string" ||
+      raw.label.trim().length < 2 ||
+      raw.label.length > 60 ||
+      /[\u0000-\u001f\u007f<>]/.test(raw.label)
+    ) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `${key}.label inválido (2 a 60 caracteres, sem controle)`,
+      );
+    }
+    if (
+      !Array.isArray(raw.packages) ||
+      raw.packages.length === 0 ||
+      new Set(raw.packages).size !== raw.packages.length ||
+      raw.packages.some(
+        (code) => !(PACKAGE_CODES as readonly string[]).includes(code),
+      )
+    ) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `${key}.packages precisa listar ao menos um plano`,
+      );
+    }
+    services[key] = {
+      label: raw.label.trim(),
+      amountCents: parsePriceCents(raw.amountCents, `${key}.amountCents`),
+      packages: [...(raw.packages as SaasPackageCode[])],
+    };
+  }
+  return services;
 }
 
 const ADDON_KEY = /^[a-z][a-z0-9_]{1,59}$/;

@@ -158,6 +158,23 @@ const offerPatchObjectSchema = z
       })
       .strict()
       .optional(),
+    // Serviços de cobrança única (029.4): definição por chave, ou null.
+    services: z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9_]{1,59}$/),
+        z
+          .object({
+            label: z.string().trim().min(2).max(60),
+            amountCents: CENTS,
+            packages: z.array(PACKAGE_KEY).min(1).max(3),
+          })
+          .strict()
+          .nullable(),
+      )
+      .refine((value) => Object.keys(value).length <= 30, {
+        message: "no máximo 30 serviços por edição",
+      })
+      .optional(),
     // Recursos extras (029): definição por chave, ou null para remover.
     addons: z
       .record(
@@ -210,12 +227,14 @@ const offerPatchObjectSchema = z
 const hasEdit = (v: {
   pricing?: unknown;
   addons?: unknown;
+  services?: unknown;
   limits?: unknown;
   modules?: unknown;
   stage?: unknown;
 }) =>
   v.pricing !== undefined ||
   v.addons !== undefined ||
+  v.services !== undefined ||
   v.limits !== undefined ||
   v.modules !== undefined ||
   v.stage !== undefined;

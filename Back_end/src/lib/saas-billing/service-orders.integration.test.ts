@@ -35,6 +35,7 @@ import {
   unsettledServicePaymentIds,
 } from "./service-orders";
 import { enableLedgerCleanup } from "./ledger-test-support";
+import { createAiTopUpOrder, getAiTopUpView } from "../saas-ai/top-up";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f15-svc-${Date.now()}`;
@@ -81,6 +82,7 @@ const snapshot = {
   },
 };
 
+const AI_MODEL_ID = `${RUN}/modelo-teste`;
 let productId = "";
 let versionId = "";
 const organizationIds: string[] = [];
@@ -114,6 +116,12 @@ async function purge(id: string) {
     await tx.saasPromotionGrant.deleteMany({ where: { productId: id } });
     await tx.saasOrganizationProduct.deleteMany({ where: { productId: id } });
     if (organizationIds.length > 0) {
+      await tx.saasAiLedgerEntry.deleteMany({
+        where: { organizationId: { in: organizationIds } },
+      });
+      await tx.saasAiWallet.deleteMany({
+        where: { organizationId: { in: organizationIds } },
+      });
       await tx.saasOrganization.deleteMany({
         where: { id: { in: organizationIds } },
       });
@@ -154,6 +162,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await prisma.saasAiModel.deleteMany({ where: { modelId: AI_MODEL_ID } });
   await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
   if (productId) await purge(productId);
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -391,5 +400,119 @@ describe("portão do checkout e baixa (dinheiro)", () => {
       (await prisma.saasServiceOrder.findUniqueOrThrow({ where: { id: a.id } }))
         .status,
     ).toBe("open");
+  });
+});
+
+describe("recarga de IA (027.3): pedido ai_credit credita a carteira na baixa", () => {
+  const topUp = (userId: string, amountCents: number, key = nextKey("ia")) =>
+    createAiTopUpOrder(
+      userId,
+      { body: { productKey: KEY, amountCents }, idempotencyKey: key },
+      ctx,
+    );
+  const balance = async (organizationId: string) =>
+    (await prisma.saasAiWallet.findUnique({ where: { organizationId } }))
+      ?.balanceCents ?? 0;
+
+  it("sem modelo ativo no plano recusa; mínimo de R$ 10; outro valor troca o pedido aberto", async () => {
+    const h = await holder("ia-pedido");
+    await prisma.saasAiModel.create({
+      data: {
+        provider: "openrouter",
+        modelId: AI_MODEL_ID,
+        label: "Modelo de teste",
+        inputCentsPerMTok: 100,
+        outputCentsPerMTok: 200,
+        packages: ["free", "plus", "premium"],
+        active: false,
+      },
+    });
+    await expect(topUp(h.userId, 1000)).rejects.toMatchObject({
+      code: "SERVICE_NOT_AVAILABLE",
+    });
+    expect((await getAiTopUpView(h.userId, KEY, ctx)).available).toBe(false);
+    await prisma.saasAiModel.update({
+      where: {
+        provider_modelId: { provider: "openrouter", modelId: AI_MODEL_ID },
+      },
+      data: { active: true },
+    });
+    expect((await getAiTopUpView(h.userId, KEY, ctx)).available).toBe(true);
+
+    await expect(topUp(h.userId, 999)).rejects.toThrow();
+    const first = await topUp(h.userId, 1000);
+    expect(first).toMatchObject({
+      created: true,
+      order: { amountCents: 1000, status: "open" },
+    });
+    const same = await topUp(h.userId, 1000);
+    expect(same).toEqual({ created: false, order: first.order });
+    const other = await topUp(h.userId, 2500);
+    expect(other.created).toBe(true);
+    const old = await prisma.saasServiceOrder.findUniqueOrThrow({
+      where: { id: first.order.id },
+    });
+    expect(old.status).toBe("cancelled");
+    expect(
+      (
+        await checkSaasServiceCheckoutGate(
+          buildServiceReference(other.order.id),
+        )
+      ).amount,
+    ).toBe(25);
+    // O pedido cancelado não abre checkout novo.
+    expect(
+      (
+        await checkSaasServiceCheckoutGate(
+          buildServiceReference(first.order.id),
+        )
+      ).allowed,
+    ).toBe(false);
+  });
+
+  it("a baixa credita uma única vez; Pix pago de pedido cancelado credita mesmo assim", async () => {
+    const h = await holder("ia-baixa");
+    const first = await topUp(h.userId, 1000);
+    const second = await topUp(h.userId, 3000);
+
+    const pay2 = await approvedPayment(second.order.id, "30.00");
+    expect(
+      await settleSaasServiceOrderFromApprovedPayment(
+        buildServiceReference(second.order.id),
+        pay2,
+      ),
+    ).toBe(true);
+    expect(
+      await settleSaasServiceOrderFromApprovedPayment(
+        buildServiceReference(second.order.id),
+        pay2,
+      ),
+    ).toBe(true);
+    expect(await balance(h.organizationId)).toBe(3000);
+
+    const pay1 = await approvedPayment(first.order.id, "10.00");
+    expect(
+      await settleSaasServiceOrderFromApprovedPayment(
+        buildServiceReference(first.order.id),
+        pay1,
+      ),
+    ).toBe(true);
+    expect(await balance(h.organizationId)).toBe(4000);
+    expect(
+      await prisma.saasAiLedgerEntry.count({
+        where: { organizationId: h.organizationId, kind: "credit_purchase" },
+      }),
+    ).toBe(2);
+    expect(
+      await unsettledServicePaymentIds([
+        { id: pay1, reference: buildServiceReference(first.order.id) },
+      ]),
+    ).toEqual(new Set());
+  });
+
+  it("o catálogo recusa serviço com a chave reservada ai_credit", async () => {
+    await expect(
+      order((await holder("ia-reservada")).userId, "ai_credit"),
+    ).rejects.toMatchObject({ code: "SERVICE_UNKNOWN" });
   });
 });

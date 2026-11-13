@@ -64,6 +64,13 @@ export interface AddonOffer extends PackagePrice {
  * treinamento… Valor em centavos, pago à vista; `packages` diz quais planos
  * podem contratar.
  */
+/**
+ * Chave reservada da recarga de saldo de IA (Feature-027.3): usa o mesmo pedido
+ * de cobrança única, com valor escolhido pelo titular. O catálogo recusa
+ * serviço com esta chave.
+ */
+export const AI_CREDIT_SERVICE_KEY = "ai_credit";
+
 export interface ServiceOffer {
   label: string;
   amountCents: number;

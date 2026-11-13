@@ -498,6 +498,12 @@ describe("applyOfferPatch — serviços de cobrança única (029.4)", () => {
     ).toThrow(SaasCatalogError);
   });
 
+  it("recusa a chave ai_credit, reservada para a recarga de IA (027.3)", () => {
+    expect(() =>
+      applyOfferPatch(base(), { services: { ai_credit: impl } }),
+    ).toThrow(/reservado/);
+  });
+
   it("descreve a mudança", () => {
     const before = base();
     const after = applyOfferPatch(before, { services: { implantacao: impl } });

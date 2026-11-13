@@ -28,6 +28,8 @@ import { HolderError, resolveHolder } from "./holder";
 import { SaasBillingError } from "./types";
 import { idempotencyKeySchema } from "./validation";
 import { saasTransaction } from "./transaction";
+import { AI_CREDIT_SERVICE_KEY } from "../saas-catalog/types";
+import { applyAiLedgerEntryInTx } from "../saas-ai/wallet";
 
 export const SERVICE_REFERENCE_PREFIX = "saassvc:";
 /** O checkout avulso grava o Payment neste tenant/espaço (receita da LeadForge). */
@@ -371,12 +373,28 @@ export async function settleSaasServiceOrderFromApprovedPayment(
     }).catch(() => undefined);
     return false;
   }
+  // Recarga de IA (027.3): pedido cancelado por troca de valor ainda dá baixa
+  // se o Pix dele foi pago — o dinheiro entrou, o crédito é devido.
+  const isAiCredit = order.serviceKey === AI_CREDIT_SERVICE_KEY;
   const settled = await saasTransaction(prisma, async (tx) => {
     const updated = await tx.saasServiceOrder.updateMany({
-      where: { id: orderId, status: "open" },
+      where: {
+        id: orderId,
+        status: isAiCredit ? { in: ["open", "cancelled"] } : "open",
+      },
       data: { status: "paid", paymentId, paidAt: now },
     });
     if (updated.count === 0) return false;
+    if (isAiCredit) {
+      await applyAiLedgerEntryInTx(tx, {
+        organizationId: order.organizationId,
+        kind: "credit_purchase",
+        amountCents: order.amountCents,
+        idempotencyKey: `topup:${orderId}`,
+        reason: order.label,
+        meta: { orderId, paymentId },
+      });
+    }
     await tx.saasBillingEvent.create({
       data: {
         source: "provider_webhook",

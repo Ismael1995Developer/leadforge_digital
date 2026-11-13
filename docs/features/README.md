@@ -82,7 +82,8 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [026](Feature-026-legispro-acesso-e-cadastro.md) | Legispro: recuperação de acesso por código e cadastro do cliente | saas/legispro + Back_end + Front_End | Em execução (026.1) | — |
 | [027](Feature-027-ia-modelos-saldo-tokens.md) | IA nos SaaS: modelos da plataforma e saldo por tokens | Back_end + Front_End + saas/legispro | Anotada (sem plano) | — |
 | [028](Feature-028-planos-nome-e-basic-pago.md) | Planos: nome editável e Basic com preço | Back_end + Front_End + database | 028.1 feita; 028.2 feita (PR #556) | — |
-| [029](Feature-029-recursos-extras-contrataveis.md) | Recursos extras contratáveis, com valores editáveis | Back_end + Front_End | Planejada | — |
+| [029](Feature-029-recursos-extras-contrataveis.md) | Recursos extras contratáveis, com valores editáveis | Back_end + Front_End | 029.1–029.3 feitas; 029.4/029.5 planejadas | — |
+| [030](Feature-030-acesso-master-tres-sistemas.md) | Acesso do Master aos três sistemas e telas de entrada | Front_End + Back_end + saas/legispro | Planejada | — |
 
 ## Antes deste padrão
 

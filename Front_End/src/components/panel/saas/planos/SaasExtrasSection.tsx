@@ -116,7 +116,9 @@ export function SaasExtrasSection({
             <Card key={key} className="border-white/10 bg-white/5">
               <CardContent className="space-y-3 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="truncate text-sm font-semibold">{addon.label ?? key}</h3>
+                  <h3 className="truncate text-sm font-semibold">
+                    {addon.label ?? key}
+                  </h3>
                   <Button
                     type="button"
                     size="sm"

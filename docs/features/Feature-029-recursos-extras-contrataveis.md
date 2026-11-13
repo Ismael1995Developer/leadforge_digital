@@ -129,3 +129,50 @@ estorno proporcional por padrão; a confirmar).
 | 2026-11-12 | —     | Decisões do dono incorporadas; plano aprovado | — | Início da 029.1 |
 | 2026-11-12 | 029.1 e 029.2 | Patch da oferta cria/edita/remove extras (`addons`, extra de módulo só copia módulo existente; versão aprovada exige nova versão aprovada); rascunho expõe `addons`; seção "Recursos extras" na aba Planos (nome, o que soma, quantidade, planos, valor mensal/anual, remover) no mesmo "Revisar alterações" | — | Testes: patch, Zod, montagem do patch e componente. Navegador ainda não conferido |
 | 2026-11-12 | 029.3 | Extra ganha `label` (nome ao cliente); oferta pública lista `addons`; checkout do Flow ganha "Recursos extras" (`FlowExtras`): contratar com cotação do servidor, hash e aceite; cancelar com pop-up de aviso (o que passa da cota fica só leitura/exportação, usuários além do limite perdem o acesso; nada é apagado). Usa as rotas que já existiam (`alteracoes/cotacao`, `alteracoes`) | — | Texto do aviso fala em perda de acesso, não em apagar dado, porque o sistema não apaga em silêncio. Legispro (app próprio) ainda sem tela de extras; 029.4 (cobrança única) pendente |
+
+## 13. Plano detalhado da 029.4 — cobrança única (a aprovar)
+
+**Por que não cabe no que existe:** `SaasCharge` pertence a uma assinatura e a
+um período (`@@unique([subscriptionId, periodStart])`, `packageCode` e
+`billingCycle` obrigatórios) e `SaasPaymentAttempt` aponta para a cobrança.
+Serviço avulso (implantação assistida, treinamento de 1 h) não tem período nem
+ciclo.
+
+**Proposta (sem mexer nas tabelas recorrentes):**
+
+- Catálogo: o extra ganha o tipo `service` (cobrança única, sem métrica nem
+  módulo), com `label` e valor único; o editor e a oferta pública já listam.
+- Pedido: tabela nova `SaasServiceOrder` (organização, produto, versão da
+  oferta, `serviceKey`, valor congelado, status `open|paid|cancelled|expired`,
+  `idempotencyKey` único, `paidAt`) e `SaasServicePayment` (provedor,
+  `externalId`, status, valor) — espelham cobrança/tentativa, sem tocar em
+  `SaasCharge`.
+- Pagamento: Mercado Pago, à vista, **Pix e cartão**, reaproveitando o cliente
+  de `saas-billing/provider` e o webhook (`webhook.ts`), que passa a rotear
+  pelo `external_reference` do pedido avulso.
+- Regras: valor sempre do snapshot da versão da organização; pedido
+  idempotente (duplo clique devolve o mesmo); webhook repetido não duplica
+  (índice único + P2002 tratado, como na FIX.12); valor divergente do
+  confirmado é recusado e registrado; a confirmação grava na trilha e avisa a
+  equipe (e-mail best-effort, nunca derruba a confirmação).
+- Tela: no checkout do Flow e (029.5) no Legispro, "Serviços": Contratar →
+  resumo → Mercado Pago (Pix/cartão) → volta e o servidor relê o pagamento,
+  como na assinatura.
+
+| Etapa   | Entrega                                                                   | Risco            |
+| ------- | ------------------------------------------------------------------------- | ---------------- |
+| 029.4.1 | Migration (`SaasServiceOrder`, `SaasServicePayment`) + tipo `service`     | Médio            |
+| 029.4.2 | Criar pedido + preferência Mercado Pago (Pix/cartão), idempotente         | Alto (dinheiro)  |
+| 029.4.3 | Webhook/conciliação do avulso, trilha e aviso à equipe                    | Alto             |
+| 029.4.4 | Tela "Serviços" no checkout do Flow                                       | Médio            |
+
+**Em aberto:** a credencial local do Mercado Pago é de teste; o Pix só é
+validado ponta a ponta com a conta configurada pelo dono. A 029.5 depende da
+030 (acesso).
+
+## 14. 029.5 — extras dentro do Legispro (depois da 029.4 e da 030)
+
+O cliente contrata e cancela extras e serviços no app do Legispro. O Legispro
+não tem cobrança própria: a tela chama a plataforma (`x-platform-secret`, como
+a ponte de módulos) para cotar e pedir; a liberação volta pela ponte de
+entitlements que já existe.

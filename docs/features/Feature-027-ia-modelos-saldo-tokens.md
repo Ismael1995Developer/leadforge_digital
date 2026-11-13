@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
-| Status       | Em execução — 027.1–027.2 prontas; decisões da seção 6 dadas (2026-11-13) |
+| Status       | 027.1–027.5 implementadas (2026-11-13); texto final dos termos com o dono |
 | Área         | Back_end / Front_End (master) / saas/legispro                          |
 | Branch       | `feat/feature-027-3-recarga-roteador`                                  |
 | Criado em    | 2026-11-12                                                             |
@@ -154,6 +154,9 @@ plano; telas do cliente (escolher modelo, ver saldo e consumo).
 | 2026-11-13 | 027.0 | Plano técnico (auditoria, arquitetura, decisões, etapas) | — | 027.1 e 027.2 não dependem de decisão; 027.3–027.5 aguardam as decisões da seção 6 |
 | 2026-11-13 | 027.1 + 027.2 | Catálogo de modelos (`SaasAiModel`, aba "IA" na Gestão SaaS; chave do provedor só por ambiente — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` — a tela mostra só se existe; custo arredondado para cima) e carteira (`SaasAiWallet` + `SaasAiLedgerEntry`, migration `20261126120000`; lançamento idempotente, trava de linha, saldo nunca negativo no código e no banco; cartão "Saldo de IA" na ficha da organização com ajuste do Master com motivo) | — | Nenhum modelo é chamado ainda e a trava 017.4c segue: o cliente SaaS continua sem IA até a 027.4. Testes: catálogo (3), carteira com banco (5, incluindo corrida), tela (2) |
 | 2026-11-13 | 027.3–027.5 | Decisões do dono registradas (roteador, R$ 10, sem expiração, três funções, termos sugeridos) | — | Execução na branch `feat/feature-027-3-recarga-roteador` |
+| 2026-11-13 | 027.3 | Recarga: pedido `ai_credit` no checkout avulso, R$ 10 a R$ 5.000, troca de valor cancela o aberto, baixa credita a carteira na mesma transação (`topup:<pedido>`), Pix de pedido cancelado credita mesmo assim; cartão "Saldo de IA" do cliente em `/flow/plano` e `/conta/plano` | — | Testes: integração da cobrança (+3), catálogo recusa `ai_credit`, tela (3) |
+| 2026-11-13 | 027.4 | Roteador OpenRouter (busca, câmbio/margem em `SaasAiSettings`, "Atualizar preços" desativa modelo que saiu), gateway `runSaasAiTask` (kill switch, termos, plano, reserva, devolução, `requestId` repetido recusado, `data_collection: deny` + `zdr`), termos por versão (`SaasAiTermsAcceptance`), ponte `/api/platform/legispro/ia`; migration `20261127120000` | — | Trava 017.4c intacta. Testes: gateway com banco (4), roteador/tarefas (5), ponte (2), telas (2) |
+| 2026-11-13 | 027.5 | Legispro: "Resumir com IA" na caixa de publicações (segredo de justiça barrado; "Usar como nota"), "Preencher com IA" e "Corrigir com IA" no cadastro de cliente; tudo como proposta | Legispro | `LEADFORGE_BRIDGE_URL` nova no Legispro. Testes (8) |
 
 ## 9. Sugestões para os termos de IA e o DPA (para o dono decidir)
 

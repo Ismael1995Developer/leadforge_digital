@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  offerPatchBodySchema,
   organizationIdSchema,
   organizationListQuerySchema,
 } from "./validation";
@@ -37,5 +38,35 @@ describe("consulta SaaS — validação", () => {
     expect(organizationIdSchema.safeParse("org_missing_00000001").success).toBe(
       true,
     );
+  });
+});
+
+describe("patch da oferta — recursos extras (029)", () => {
+  const head = {
+    baseVersionId: "ver_00000001",
+    reason: "Criar recurso extra de teste",
+  };
+  const extra = {
+    stack: "add",
+    moduleKey: "flow.crm",
+    metric: "openDeals",
+    amount: 5,
+    packages: ["plus"],
+    monthlyCents: 1900,
+  };
+  const ok = (addons: unknown) =>
+    offerPatchBodySchema.safeParse({ ...head, addons }).success;
+
+  it("aceita criar, editar e remover (null) um extra", () => {
+    expect(ok({ usuario_extra: extra })).toBe(true);
+    expect(ok({ usuario_extra: null })).toBe(true);
+  });
+
+  it("recusa chave inválida, campo desconhecido, preço zero e pacote free", () => {
+    expect(ok({ "Usuario Extra": extra })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, desconto: 1 } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, monthlyCents: 0 } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, packages: ["free"] } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, packages: [] } })).toBe(false);
   });
 });

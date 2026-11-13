@@ -19,6 +19,35 @@ export type DraftPricing = Record<
   { monthlyCents: number | null; yearlyCents: number | null }
 >;
 
+/** Recurso extra em edição (029). Valores em centavos; `null` = ainda sem valor. */
+export interface AddonDraft {
+  stack: "grant" | "add";
+  moduleKey: string;
+  label?: string;
+  metric?: string;
+  amount?: number;
+  packages: ("plus" | "premium")[];
+  monthlyCents: number | null;
+  yearlyCents: number | null;
+}
+export type DraftAddons = Record<string, AddonDraft>;
+
+export function addonsOf(draft: OfferDraftView): DraftAddons {
+  return structuredClone(
+    Object.fromEntries(
+      Object.entries(draft.addons ?? {}).map(([key, addon]) => [
+        key,
+        {
+          ...addon,
+          packages: addon.packages.filter(
+            (code): code is "plus" | "premium" => code !== "free",
+          ),
+        },
+      ]),
+    ),
+  );
+}
+
 export const PACKAGE_CODES: SaasPackageCode[] = ["free", "plus", "premium"];
 /** Mesma ordem do servidor ao copiar a definição de um módulo existente. */
 const SOURCE_ORDER: SaasPackageCode[] = ["premium", "plus", "free"];
@@ -57,6 +86,8 @@ export interface WorkingState {
    * = Basic gratuito (sem preço). Os valores só valem com o interruptor ligado.
    */
   basicPaid: boolean;
+  /** Recursos extras da versão (029). */
+  addons: DraftAddons;
 }
 
 /** O Basic já tem preço na versão de origem? */
@@ -92,6 +123,32 @@ export function buildOfferPatch(
           yearlyCents: now.yearlyCents,
         },
       };
+    }
+  }
+
+  // Recursos extras: novo/alterado vai inteiro; o que sumiu vai como null.
+  const originalAddons = addonsOf(original);
+  for (const [key, now] of Object.entries(working.addons)) {
+    if (now.monthlyCents === null || now.packages.length === 0) continue; // sem valor mensal ou plano, não há o que publicar
+    if (JSON.stringify(now) === JSON.stringify(originalAddons[key])) continue;
+    patch.addons = {
+      ...patch.addons,
+      [key]: {
+        stack: now.stack,
+        moduleKey: now.moduleKey,
+        ...(now.label ? { label: now.label } : {}),
+        ...(now.stack === "add"
+          ? { metric: now.metric, amount: now.amount }
+          : {}),
+        packages: now.packages,
+        monthlyCents: now.monthlyCents,
+        yearlyCents: now.yearlyCents,
+      },
+    };
+  }
+  for (const key of Object.keys(originalAddons)) {
+    if (!(key in working.addons)) {
+      patch.addons = { ...patch.addons, [key]: null };
     }
   }
 
@@ -137,7 +194,9 @@ export function buildOfferPatch(
 }
 
 export function hasChanges(patch: OfferPatch): boolean {
-  return Boolean(patch.pricing || patch.modules || patch.limits);
+  return Boolean(
+    patch.pricing || patch.addons || patch.modules || patch.limits,
+  );
 }
 
 const brl = (cents: number | null) =>
@@ -174,6 +233,18 @@ export function describePatch(
     if ((edit.yearlyCents ?? null) !== was.yearlyCents) {
       lines.push(
         `${label}: valor anual ${brl(was.yearlyCents)} → ${brl(edit.yearlyCents ?? null)}`,
+      );
+    }
+  }
+  for (const [key, edit] of Object.entries(patch.addons ?? {})) {
+    const was = original.addons?.[key];
+    if (edit === null) {
+      lines.push(`Extra ${key}: removido da oferta`);
+    } else if (!was) {
+      lines.push(`Extra ${key}: novo, ${brl(edit.monthlyCents)} por mês`);
+    } else {
+      lines.push(
+        `Extra ${key}: ${brl(was.monthlyCents)} → ${brl(edit.monthlyCents)} por mês`,
       );
     }
   }

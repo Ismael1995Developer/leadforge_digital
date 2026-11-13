@@ -364,3 +364,97 @@ describe("applyOfferPatch — Basic pago (028.2)", () => {
     );
   });
 });
+
+describe("applyOfferPatch — recursos extras (029)", () => {
+  const userExtra = {
+    stack: "add" as const,
+    moduleKey: "flow.crm",
+    metric: "openDeals",
+    amount: 5,
+    packages: ["plus", "premium"] as ("plus" | "premium")[],
+    monthlyCents: 1900,
+  };
+
+  it("cria um extra de cota e o preço fica na versão nova", () => {
+    const out = applyOfferPatch(base(), {
+      addons: { usuario_extra: userExtra },
+    });
+    expect(out.pricing?.addons?.usuario_extra).toMatchObject({
+      stack: "add",
+      metric: "openDeals",
+      amount: 5,
+      monthlyCents: 1900,
+    });
+  });
+
+  it("edita o preço de um extra existente e remove com null", () => {
+    const created = applyOfferPatch(base(), {
+      addons: { usuario_extra: userExtra },
+    });
+    const edited = applyOfferPatch(created, {
+      addons: { usuario_extra: { ...userExtra, monthlyCents: 2500 } },
+    });
+    expect(edited.pricing?.addons?.usuario_extra?.monthlyCents).toBe(2500);
+    const removed = applyOfferPatch(edited, {
+      addons: { usuario_extra: null },
+    });
+    expect(removed.pricing?.addons).toBeUndefined();
+  });
+
+  it("extra de módulo só copia módulo que já existe na versão", () => {
+    const out = applyOfferPatch(base(), {
+      addons: {
+        crm_avulso: {
+          stack: "grant",
+          moduleKey: "flow.crm",
+          packages: ["plus"],
+          monthlyCents: 900,
+        },
+      },
+    });
+    expect(out.pricing?.addons?.crm_avulso?.module?.key).toBe("flow.crm");
+    expect(() =>
+      applyOfferPatch(base(), {
+        addons: {
+          inventado: {
+            stack: "grant",
+            moduleKey: "flow.nao_existe",
+            packages: ["plus"],
+            monthlyCents: 900,
+          },
+        },
+      }),
+    ).toThrow(SaasCatalogError);
+  });
+
+  it("recusa remover extra inexistente, preço inválido e extra sem preço de planos", () => {
+    expect(() =>
+      applyOfferPatch(base(), { addons: { fantasma: null } }),
+    ).toThrow(SaasCatalogError);
+    expect(() =>
+      applyOfferPatch(base(), {
+        addons: { usuario_extra: { ...userExtra, monthlyCents: 0 } },
+      }),
+    ).toThrow(SaasCatalogError);
+    const semPreco = base({ pricing: undefined });
+    expect(() =>
+      applyOfferPatch(semPreco, { addons: { usuario_extra: userExtra } }),
+    ).toThrow(SaasCatalogError);
+  });
+
+  it("versão comercial aprovada não aceita extra sem nova versão aprovada", () => {
+    const approved = base({
+      pricing: {
+        stage: "approved",
+        currency: "BRL",
+        packages: {
+          plus: { monthlyCents: 4900 },
+          premium: { monthlyCents: 9900 },
+        },
+      },
+    });
+    expect(() =>
+      applyOfferPatch(approved, { addons: { usuario_extra: userExtra } }),
+    ).toThrow(SaasCatalogError);
+  });
+});

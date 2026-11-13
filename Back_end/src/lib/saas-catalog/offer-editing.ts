@@ -87,6 +87,20 @@ export interface OfferDraftView {
       >
     >;
   } | null;
+  /** Recursos extras da versão (Feature-029), por chave. */
+  addons: Record<
+    string,
+    {
+      stack: "grant" | "add";
+      moduleKey: string;
+      label?: string;
+      metric?: string;
+      amount?: number;
+      packages: SaasPackageCode[];
+      monthlyCents: number;
+      yearlyCents: number | null;
+    }
+  >;
   /** Módulos e cotas por pacote. Só o que já existe; módulo novo não se cria aqui. */
   packages: Record<
     SaasPackageCode,
@@ -125,6 +139,21 @@ export async function getOfferDraft(
           ),
         }
       : null,
+    addons: Object.fromEntries(
+      Object.entries(snapshot.pricing?.addons ?? {}).map(([key, addon]) => [
+        key,
+        {
+          stack: addon.stack,
+          moduleKey: addon.moduleKey,
+          ...(addon.label ? { label: addon.label } : {}),
+          ...(addon.metric ? { metric: addon.metric } : {}),
+          ...(addon.amount ? { amount: addon.amount } : {}),
+          packages: [...addon.packages],
+          monthlyCents: addon.monthlyCents,
+          yearlyCents: addon.yearlyCents ?? null,
+        },
+      ]),
+    ),
     packages: {
       free: pack("free"),
       plus: pack("plus"),

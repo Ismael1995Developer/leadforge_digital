@@ -19,7 +19,11 @@
  *    que JÁ existe em outro pacote da mesma versão; excluir tira o módulo do
  *    pacote. Ninguém cria módulo novo por aqui. Vale só para quem contratar a
  *    nova versão: organizações existentes mantêm a versão congelada delas;
- *  - complementos precificados (`addons`) passam intactos.
+ *  - recursos extras (`addons`, Feature-029): o patch cria, edita ou remove
+ *    (`null`) um extra da versão nova. Extra de cota (`add`) traz métrica e
+ *    quantidade; extra de módulo (`grant`) só nomeia um módulo que JÁ existe
+ *    em algum pacote (a definição é copiada, nunca inventada). Quem já
+ *    contratou mantém a versão congelada.
  */
 
 import {
@@ -28,11 +32,26 @@ import {
   type OfferSnapshot,
 } from "./publication";
 import type {
+  AddonOffer,
   OfferPricing,
   PackagePrice,
   SaasPackageCode,
   SaasPricedPackageCode,
 } from "./types";
+
+const PACKAGE_SEARCH: SaasPackageCode[] = ["premium", "plus", "free"];
+
+export interface AddonEdit {
+  stack: "grant" | "add";
+  moduleKey: string;
+  label?: string;
+  /** Só `add`: métrica e quantidade somadas à cota. */
+  metric?: string;
+  amount?: number;
+  packages: SaasPricedPackageCode[];
+  monthlyCents: number;
+  yearlyCents?: number | null;
+}
 
 export interface OfferPatch {
   /**
@@ -45,6 +64,8 @@ export interface OfferPatch {
       { monthlyCents: number; yearlyCents?: number | null } | null
     >
   >;
+  /** Recursos extras: definição completa por chave, ou `null` para remover. */
+  addons?: Record<string, AddonEdit | null>;
   /** Itens do pacote: módulos incluídos e excluídos (aplicados antes das cotas). */
   modules?: Partial<
     Record<SaasPackageCode, { add?: string[]; remove?: string[] }>
@@ -71,7 +92,10 @@ export function applyOfferPatch(
   if (base.pricing?.stage === "approved" && wanted !== "approved") {
     // Uma versão aprovada só dá origem a outra aprovada: nada de voltar a
     // "teste" em silêncio nem de mexer em preço sem a confirmação comercial.
-    if (patch.pricing && Object.keys(patch.pricing).length > 0) {
+    if (
+      (patch.pricing && Object.keys(patch.pricing).length > 0) ||
+      (patch.addons && Object.keys(patch.addons).length > 0)
+    ) {
       throw new SaasCatalogError(
         "PRICING_INVALID",
         "preço aprovado só é alterado numa nova versão aprovada, com confirmação",
@@ -118,6 +142,56 @@ export function applyOfferPatch(
       ...(base.pricing?.addons ? { addons: base.pricing.addons } : {}),
     };
     next.pricing = pricing;
+  }
+
+  if (patch.addons && Object.keys(patch.addons).length > 0) {
+    if (!next.pricing) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        "defina o preço dos planos antes de criar recursos extras",
+      );
+    }
+    const addons: NonNullable<OfferPricing["addons"]> = {
+      ...(next.pricing.addons ?? {}),
+    };
+    for (const [key, edit] of Object.entries(patch.addons)) {
+      if (edit === null) {
+        if (!addons[key]) {
+          throw new SaasCatalogError(
+            "PRICING_INVALID",
+            `o recurso extra ${key} não existe nesta versão`,
+          );
+        }
+        delete addons[key];
+        continue;
+      }
+      const addon: AddonOffer = {
+        stack: edit.stack,
+        moduleKey: edit.moduleKey,
+        packages: [...edit.packages],
+        monthlyCents: edit.monthlyCents,
+      };
+      if (edit.label) addon.label = edit.label;
+      if (edit.yearlyCents != null) addon.yearlyCents = edit.yearlyCents;
+      if (edit.stack === "add") {
+        addon.metric = edit.metric;
+        addon.amount = edit.amount;
+      } else {
+        const source = PACKAGE_SEARCH.map((code) =>
+          base.packages[code].find((m) => m.key === edit.moduleKey),
+        ).find((m) => m !== undefined);
+        if (!source) {
+          throw new SaasCatalogError(
+            "PRICING_INVALID",
+            `o módulo ${edit.moduleKey} não existe em nenhum pacote desta versão`,
+          );
+        }
+        addon.module = structuredClone(source);
+      }
+      addons[key] = addon;
+    }
+    if (Object.keys(addons).length > 0) next.pricing.addons = addons;
+    else delete next.pricing.addons;
   }
 
   if (wanted && next.pricing) next.pricing.stage = wanted;
@@ -217,6 +291,20 @@ export function describeOfferChanges(
       changes.push(
         `${code}.anual: ${a?.yearlyCents ?? "—"} → ${b?.yearlyCents ?? "—"}`,
       );
+    }
+  }
+  const beforeAddons = before.pricing?.addons ?? {};
+  const afterAddons = after.pricing?.addons ?? {};
+  for (const key of new Set([
+    ...Object.keys(beforeAddons),
+    ...Object.keys(afterAddons),
+  ])) {
+    const a = beforeAddons[key];
+    const b = afterAddons[key];
+    if (!a) changes.push(`extra ${key}: novo (${b?.monthlyCents})`);
+    else if (!b) changes.push(`extra ${key}: removido`);
+    else if (JSON.stringify(a) !== JSON.stringify(b)) {
+      changes.push(`extra ${key}: alterado`);
     }
   }
   for (const pkg of ["free", "plus", "premium"] as const) {

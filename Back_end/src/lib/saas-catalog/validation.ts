@@ -158,6 +158,31 @@ const offerPatchObjectSchema = z
       })
       .strict()
       .optional(),
+    // Recursos extras (029): definição por chave, ou null para remover.
+    addons: z
+      .record(
+        z.string().regex(/^[a-z][a-z0-9_]{1,59}$/),
+        z
+          .object({
+            stack: z.enum(["grant", "add"]),
+            moduleKey: PLAIN_KEY,
+            label: z.string().trim().min(2).max(60).optional(),
+            metric: PLAIN_KEY.optional(),
+            amount: z.number().int().min(1).max(1_000_000_000).optional(),
+            packages: z
+              .array(z.enum(["plus", "premium"]))
+              .min(1)
+              .max(2),
+            monthlyCents: CENTS,
+            yearlyCents: CENTS.nullable().optional(),
+          })
+          .strict()
+          .nullable(),
+      )
+      .refine((value) => Object.keys(value).length <= 30, {
+        message: "no máximo 30 recursos extras por edição",
+      })
+      .optional(),
     modules: z
       .partialRecord(
         PACKAGE_KEY,
@@ -184,11 +209,13 @@ const offerPatchObjectSchema = z
 
 const hasEdit = (v: {
   pricing?: unknown;
+  addons?: unknown;
   limits?: unknown;
   modules?: unknown;
   stage?: unknown;
 }) =>
   v.pricing !== undefined ||
+  v.addons !== undefined ||
   v.limits !== undefined ||
   v.modules !== undefined ||
   v.stage !== undefined;

@@ -25,6 +25,7 @@ const original: OfferDraftView = {
   baseVersionId: "ver_00000001",
   baseVersionNumber: 1,
   nextVersionNumber: 2,
+  addons: {},
   pricing: {
     stage: "internal_test",
     packages: {
@@ -44,6 +45,7 @@ function working(over: Partial<WorkingState> = {}): WorkingState {
     packages: original.packages,
     pricing: pricingOf(original),
     basicPaid: false,
+    addons: {},
     ...over,
   });
 }
@@ -148,7 +150,55 @@ describe("Basic pago (028.2)", () => {
       packages: paid.packages,
       pricing: pricingOf(paid),
       basicPaid: false,
+      addons: {},
     };
     expect(buildOfferPatch(paid, w).pricing).toEqual({ free: null });
+  });
+});
+
+describe("recursos extras (029)", () => {
+  const extra = {
+    stack: "add" as const,
+    moduleKey: "flow.crm",
+    metric: "messages",
+    amount: 5,
+    packages: ["plus" as const],
+    monthlyCents: 1900,
+    yearlyCents: null,
+  };
+
+  it("extra novo vai inteiro; sem valor mensal não publica", () => {
+    const w = working();
+    w.addons = { usuario_extra: extra };
+    expect(buildOfferPatch(original, w).addons).toEqual({
+      usuario_extra: {
+        stack: "add",
+        moduleKey: "flow.crm",
+        metric: "messages",
+        amount: 5,
+        packages: ["plus"],
+        monthlyCents: 1900,
+        yearlyCents: null,
+      },
+    });
+    w.addons = { usuario_extra: { ...extra, monthlyCents: null } };
+    expect(hasChanges(buildOfferPatch(original, w))).toBe(false);
+  });
+
+  it("extra que existia e sumiu vai como null; igual ao original não gera patch", () => {
+    const withExtra: OfferDraftView = {
+      ...original,
+      addons: { usuario_extra: extra },
+    };
+    const same: WorkingState = {
+      packages: withExtra.packages,
+      pricing: pricingOf(withExtra),
+      basicPaid: false,
+      addons: structuredClone({ usuario_extra: extra }),
+    };
+    expect(hasChanges(buildOfferPatch(withExtra, same))).toBe(false);
+    expect(buildOfferPatch(withExtra, { ...same, addons: {} }).addons).toEqual({
+      usuario_extra: null,
+    });
   });
 });

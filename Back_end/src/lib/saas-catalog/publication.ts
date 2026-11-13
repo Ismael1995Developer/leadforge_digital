@@ -181,6 +181,7 @@ const ADDON_KEY = /^[a-z][a-z0-9_]{1,59}$/;
 const ADDON_FIELDS = new Set([
   "stack",
   "moduleKey",
+  "label",
   "metric",
   "amount",
   "module",
@@ -236,6 +237,20 @@ function parseAddons(value: unknown): Record<string, AddonOffer> {
       packages: [...(raw.packages as SaasPricedPackageCode[])],
       monthlyCents: parsePriceCents(raw.monthlyCents, `${key}.monthlyCents`),
     };
+    if (raw.label !== undefined) {
+      if (
+        typeof raw.label !== "string" ||
+        raw.label.trim().length < 2 ||
+        raw.label.length > 60 ||
+        /[\u0000-\u001f\u007f<>]/.test(raw.label)
+      ) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `${key}.label inválido (2 a 60 caracteres, sem controle)`,
+        );
+      }
+      addon.label = raw.label.trim();
+    }
     if (raw.yearlyCents !== undefined) {
       addon.yearlyCents = parsePriceCents(
         raw.yearlyCents,

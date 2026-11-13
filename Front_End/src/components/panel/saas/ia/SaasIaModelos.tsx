@@ -7,7 +7,7 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 
-type Provider = "anthropic" | "openai" | "google";
+type Provider = "openrouter" | "anthropic" | "openai" | "google";
 type Pkg = "free" | "plus" | "premium";
 
 interface ModelView {
@@ -20,14 +20,17 @@ interface ModelView {
   packages: Pkg[];
   active: boolean;
   providerKeyConfigured: boolean;
+  sourceUsdPerMTok?: { input: number; output: number } | null;
 }
 
 const PROVIDER_LABEL: Record<Provider, string> = {
+  openrouter: "Roteador (OpenRouter)",
   anthropic: "Anthropic",
   openai: "OpenAI",
   google: "Google",
 };
 const PROVIDER_ENV: Record<Provider, string> = {
+  openrouter: "OPENROUTER_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
   google: "GEMINI_API_KEY",
@@ -40,7 +43,7 @@ const brl = (cents: number) =>
   (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const EMPTY = {
-  provider: "anthropic" as Provider,
+  provider: "openrouter" as Provider,
   modelId: "",
   label: "",
   input: "",
@@ -76,6 +79,11 @@ export function SaasIaModelos() {
 
   useEffect(() => {
     void load();
+    // O roteador (SaasIaRoteador) avisa quando adiciona modelo ou atualiza preço.
+    const reload = () => void load();
+    window.addEventListener("saas-ia-modelos-alterados", reload);
+    return () =>
+      window.removeEventListener("saas-ia-modelos-alterados", reload);
   }, [load]);
 
   const toCents = (v: string) => Math.round(Number(v.replace(",", ".")) * 100);
@@ -158,6 +166,12 @@ export function SaasIaModelos() {
                     Entrada {brl(m.inputCentsPerMTok)} · Saída{" "}
                     {brl(m.outputCentsPerMTok)} por milhão de tokens
                   </p>
+                  {m.sourceUsdPerMTok ? (
+                    <p className="text-xs text-navy-100/60">
+                      Roteador: US$ {m.sourceUsdPerMTok.input} / US${" "}
+                      {m.sourceUsdPerMTok.output} por milhão
+                    </p>
+                  ) : null}
                   <p className="text-navy-100/70">
                     Planos: {m.packages.map((p) => labels[p]).join(", ") || "—"}
                   </p>

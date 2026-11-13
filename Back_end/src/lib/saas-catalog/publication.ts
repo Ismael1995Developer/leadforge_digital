@@ -8,6 +8,7 @@ import type {
   SaasPricedPackageCode,
   ServiceOffer,
 } from "./types";
+import { AI_CREDIT_SERVICE_KEY } from "./types";
 
 export const PROMOTION_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -195,6 +196,12 @@ function parseServices(value: unknown): Record<string, ServiceOffer> {
   for (const [key, raw] of Object.entries(value)) {
     if (!ADDON_KEY.test(key) || !isRecord(raw)) {
       throw new SaasCatalogError("PRICING_INVALID", `serviço inválido: ${key}`);
+    }
+    if (key === AI_CREDIT_SERVICE_KEY) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `${key} é reservado para a recarga de IA`,
+      );
     }
     for (const field of Object.keys(raw)) {
       if (!SERVICE_FIELDS.has(field)) {

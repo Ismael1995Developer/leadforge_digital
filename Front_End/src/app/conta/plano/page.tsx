@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { FlowContratar } from "@frontend/components/flow/FlowContratar";
+import { SaldoIaCliente } from "@frontend/components/flow/SaldoIaCliente";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function ContaPlanoPage({
         Plano, extras e serviços — {PRODUCTS[product]}
       </h1>
       <FlowContratar product={product} />
+      <SaldoIaCliente productKey={product} />
     </main>
   );
 }

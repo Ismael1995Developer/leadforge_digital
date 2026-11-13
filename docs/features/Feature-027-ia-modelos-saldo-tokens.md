@@ -2,9 +2,9 @@
 
 | Campo        | Valor                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
-| Status       | 027.1–027.2 implementadas (2026-11-13); 027.3–027.5 aguardam decisões  |
+| Status       | 027.1–027.5 implementadas (2026-11-13); texto final dos termos com o dono |
 | Área         | Back_end / Front_End (master) / saas/legispro                          |
-| Branch       | a definir                                                              |
+| Branch       | `feat/feature-027-3-recarga-roteador`                                  |
 | Criado em    | 2026-11-12                                                             |
 | Responsável  | proprietário                                                           |
 | Relacionados | Feature-025 (decisão de não portar chaves de API por escritório)        |
@@ -85,23 +85,66 @@ plano; telas do cliente (escolher modelo, ver saldo e consumo).
   dentro do escritório e das permissões de quem chamou; processo em segredo de
   justiça fica fora; escrita sempre como **proposta** que o humano confirma.
 
-## 6. Decisões em aberto (do dono)
+## 6. Decisões do dono (2026-11-13)
 
-1. Modelos e provedores do primeiro catálogo e o preço por milhão de tokens.
-2. Valor mínimo de recarga e se o saldo expira.
-3. Primeira funcionalidade de IA para o cliente (sugestão: resumo de
-   publicação do SIJ no Legispro, como proposta).
-4. Texto dos termos/aviso de IA ao cliente e o DPA com os provedores (LGPD).
+1. **Modelos dinâmicos por roteador.** Em vez de cadastrar provedor por
+   provedor, a plataforma usa um **roteador de modelos** (OpenRouter): uma chave
+   só (`OPENROUTER_API_KEY`, no ambiente), centenas de modelos, preço de cada um
+   lido da API do roteador. O Master busca o modelo, ativa e define **câmbio e
+   margem**; o preço em reais por milhão de tokens é calculado
+   (`preço do roteador × câmbio × (1 + margem)`, arredondado para cima) e
+   **atualizado por um botão** ("Atualizar preços") quando o roteador muda.
+   O preço fica congelado no catálogo entre uma atualização e outra: o cliente
+   nunca é cobrado por um valor que ninguém viu.
+2. **Recarga:** mínimo de **R$ 10,00**; o **saldo não expira**.
+3. **Funções de IA:** resumo de publicação do SIJ, correção de texto e
+   preenchimento de cadastro a partir de texto livre — sempre como **proposta**
+   que a pessoa confere e aplica. Outras ficam para depois.
+4. **Termos e DPA:** sugestões na seção 9; o texto final é do dono. Enquanto não
+   houver aceite do titular, a organização não usa IA.
+
+### Proteções do roteador (LGPD)
+
+- Toda chamada vai com `provider.data_collection = "deny"` (só provedores que
+  não guardam nem treinam com o dado) e `provider.zdr = true` (só endpoints de
+  retenção zero) — desligável apenas por `SAAS_AI_REQUIRE_ZDR=false`.
+- O roteador é um **suboperador** a mais: entra na lista de suboperadores dos
+  termos (seção 9).
 
 ## 7. Etapas de entrega
 
-| Etapa | Entrega | Depende de decisão? | Risco |
-| ----- | ------- | ------------------- | ----- |
-| 027.1 | Catálogo de modelos (tabela + tela do Master), chaves só por ambiente | Não (preços editáveis) | Baixo |
-| 027.2 | Carteira e razão de lançamentos (crédito, débito idempotente, ajuste do Master) | Não | Médio (dinheiro) |
-| 027.3 | Recarga pelo checkout avulso (029.4) creditando a carteira | 2 | Médio (dinheiro) |
-| 027.4 | Gateway interno (reserva, medição, débito, metadados sem conteúdo) + troca da trava 017.4c por liberação explícita | 1 | Alto (segurança/LGPD) |
-| 027.5 | Primeira função de IA no SaaS, como proposta com confirmação | 3, 4 | Alto |
+| Etapa | Entrega | Risco |
+| ----- | ------- | ----- |
+| 027.1 | Catálogo de modelos (tabela + tela do Master), chaves só por ambiente | Baixo |
+| 027.2 | Carteira e razão de lançamentos (crédito, débito idempotente, ajuste do Master) | Médio (dinheiro) |
+| 027.3 | Recarga pelo checkout avulso (029.4): pedido de serviço reservado `ai_credit`, valor livre a partir de R$ 10, a baixa credita a carteira na mesma transação | Médio (dinheiro) |
+| 027.4 | Roteador (busca de modelos, câmbio/margem, atualizar preços) + gateway interno (kill switch `SAAS_AI_ENABLED`, aceite dos termos, plano, reserva do custo máximo, débito pelo uso medido, devolução da sobra, metadados sem conteúdo) | Alto (segurança/LGPD) |
+| 027.5 | Funções no Legispro (resumo SIJ, correção de texto, cadastro) chamando a LeadForge pela ponte com `x-platform-secret`, como proposta; aceite dos termos pelo titular | Alto |
+
+### Desenho da 027.3 (recarga)
+
+- Reusa `SaasServiceOrder` com a chave reservada `ai_credit` (o catálogo de
+  serviços recusa essa chave). Valor inteiro em centavos entre 1.000 e 500.000,
+  escolhido pelo titular com 2FA; só se a organização tem ao menos um modelo
+  ativo para o plano.
+- Um pedido de recarga aberto por organização (índice parcial existente): pedir
+  outro valor cancela o aberto. Se um Pix do pedido cancelado ainda for pago, o
+  dinheiro entrou — a baixa **credita mesmo assim** (`cancelled → paid` só para
+  `ai_credit`).
+- A baixa e o crédito acontecem na mesma transação; o crédito usa a chave
+  `topup:<pedido>` — webhook repetido e conciliação nunca creditam duas vezes.
+
+### Desenho da 027.4 (gateway)
+
+- `runSaasAiTask` é o único caminho do SaaS até um modelo. Ordem: kill switch →
+  termos aceitos na versão vigente → modelo ativo no plano → **reserva** do custo
+  máximo (entrada estimada + `max_tokens`) como débito → chamada → débito real e
+  **devolução** da sobra (ajuste com chave `use:<id>:refund`); falha na chamada
+  devolve tudo. Assim duas chamadas simultâneas nunca gastam além do saldo.
+- Tarefas são uma lista fechada no servidor (o chamador não manda prompt);
+  entrada limitada em tamanho; o razão guarda só modelo, tarefa, tokens e custo.
+- A trava 017.4c (`lib/ai/policy.ts`) **continua**: a IA da agência segue
+  proibida ao SaaS. O gateway é um caminho separado, com liberação explícita.
 
 ## 8. Andamento
 
@@ -110,3 +153,31 @@ plano; telas do cliente (escolher modelo, ver saldo e consumo).
 | 2026-11-12 | 027.0 | Direção e pauta de segurança registradas | — | Falta plano técnico e aprovação |
 | 2026-11-13 | 027.0 | Plano técnico (auditoria, arquitetura, decisões, etapas) | — | 027.1 e 027.2 não dependem de decisão; 027.3–027.5 aguardam as decisões da seção 6 |
 | 2026-11-13 | 027.1 + 027.2 | Catálogo de modelos (`SaasAiModel`, aba "IA" na Gestão SaaS; chave do provedor só por ambiente — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` — a tela mostra só se existe; custo arredondado para cima) e carteira (`SaasAiWallet` + `SaasAiLedgerEntry`, migration `20261126120000`; lançamento idempotente, trava de linha, saldo nunca negativo no código e no banco; cartão "Saldo de IA" na ficha da organização com ajuste do Master com motivo) | — | Nenhum modelo é chamado ainda e a trava 017.4c segue: o cliente SaaS continua sem IA até a 027.4. Testes: catálogo (3), carteira com banco (5, incluindo corrida), tela (2) |
+| 2026-11-13 | 027.3–027.5 | Decisões do dono registradas (roteador, R$ 10, sem expiração, três funções, termos sugeridos) | — | Execução na branch `feat/feature-027-3-recarga-roteador` |
+| 2026-11-13 | 027.3 | Recarga: pedido `ai_credit` no checkout avulso, R$ 10 a R$ 5.000, troca de valor cancela o aberto, baixa credita a carteira na mesma transação (`topup:<pedido>`), Pix de pedido cancelado credita mesmo assim; cartão "Saldo de IA" do cliente em `/flow/plano` e `/conta/plano` | — | Testes: integração da cobrança (+3), catálogo recusa `ai_credit`, tela (3) |
+| 2026-11-13 | 027.4 | Roteador OpenRouter (busca, câmbio/margem em `SaasAiSettings`, "Atualizar preços" desativa modelo que saiu), gateway `runSaasAiTask` (kill switch, termos, plano, reserva, devolução, `requestId` repetido recusado, `data_collection: deny` + `zdr`), termos por versão (`SaasAiTermsAcceptance`), ponte `/api/platform/legispro/ia`; migration `20261127120000` | — | Trava 017.4c intacta. Testes: gateway com banco (4), roteador/tarefas (5), ponte (2), telas (2) |
+| 2026-11-13 | 027.5 | Legispro: "Resumir com IA" na caixa de publicações (segredo de justiça barrado; "Usar como nota"), "Preencher com IA" e "Corrigir com IA" no cadastro de cliente; tudo como proposta | legispro#16 | `LEADFORGE_BRIDGE_URL` nova no Legispro. Testes (8) |
+
+## 9. Sugestões para os termos de IA e o DPA (para o dono decidir)
+
+**Aviso ao cliente (aceite do titular, uma vez, por versão):**
+
+- A IA é opcional, paga pelo saldo de IA e sempre **sugere**: nada é gravado sem
+  a confirmação de uma pessoa do escritório, que continua responsável pelo
+  conteúdo (inclusive peças e prazos).
+- O texto enviado vai a um provedor de IA por meio de um roteador, **sem
+  retenção e sem uso para treino**; a LeadForge não guarda o texto nem a
+  resposta — só data, modelo, tarefa, tokens e custo.
+- Processos em **segredo de justiça** ficam fora do alcance da IA.
+- O escritório é o **controlador** dos dados dos seus clientes e declara ter base
+  legal para tratá-los; a LeadForge é **operadora** e os provedores são
+  **suboperadores** (lista: roteador e provedores dos modelos ativos).
+- O saldo não expira e não é reembolsável em dinheiro após o uso; recarga não
+  usada pode ser estornada em até 7 dias (CDC, art. 49) — confirmar com o
+  jurídico.
+
+**DPA com os suboperadores:** aceitar os termos de dados do OpenRouter e exigir,
+na chamada, só provedores sem coleta e com retenção zero; registrar a
+transferência internacional (art. 33 da LGPD — cláusulas-padrão ou
+consentimento); manter a lista de suboperadores pública nos termos e avisar o
+cliente quando mudar.

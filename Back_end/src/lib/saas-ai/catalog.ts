@@ -10,11 +10,22 @@
 import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 
-export const AI_PROVIDERS = ["anthropic", "openai", "google"] as const;
+/**
+ * `openrouter` é o roteador de modelos (027.4): uma chave só e o preço de cada
+ * modelo lido da API dele. É o único provedor que o gateway chama hoje; os
+ * diretos ficam no catálogo para quem já os cadastrou.
+ */
+export const AI_PROVIDERS = [
+  "openrouter",
+  "anthropic",
+  "openai",
+  "google",
+] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 /** Variável de ambiente que guarda a chave de cada provedor. */
 export const PROVIDER_KEY_ENV: Record<AiProvider, string> = {
+  openrouter: "OPENROUTER_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
   google: "GEMINI_API_KEY",
@@ -54,6 +65,9 @@ export type AiModelInput = z.infer<typeof aiModelInputSchema>;
 export interface AiModelView extends AiModelInput {
   id: string;
   providerKeyConfigured: boolean;
+  /** Preço de origem no roteador (US$ por milhão de tokens); null se manual. */
+  sourceUsdPerMTok: { input: number; output: number } | null;
+  sourcePricedAt: string | null;
   updatedAt: string;
 }
 
@@ -66,11 +80,14 @@ function view(row: {
   outputCentsPerMTok: number;
   packages: string[];
   active: boolean;
+  sourceInputMicroUsdPerMTok?: number | null;
+  sourceOutputMicroUsdPerMTok?: number | null;
+  sourcePricedAt?: Date | null;
   updatedAt: Date;
 }): AiModelView {
   const provider = (AI_PROVIDERS as readonly string[]).includes(row.provider)
     ? (row.provider as AiProvider)
-    : "anthropic";
+    : "openrouter";
   return {
     id: row.id,
     provider,
@@ -83,6 +100,15 @@ function view(row: {
     ),
     active: row.active,
     providerKeyConfigured: providerKeyConfigured(provider),
+    sourceUsdPerMTok:
+      row.sourceInputMicroUsdPerMTok != null &&
+      row.sourceOutputMicroUsdPerMTok != null
+        ? {
+            input: row.sourceInputMicroUsdPerMTok / 1_000_000,
+            output: row.sourceOutputMicroUsdPerMTok / 1_000_000,
+          }
+        : null,
+    sourcePricedAt: row.sourcePricedAt?.toISOString() ?? null,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -138,3 +164,6 @@ export function costCents(
     tokens.output * model.outputCentsPerMTok;
   return Math.ceil(micro / 1_000_000);
 }
+
+/** Mesma projeção para quem grava o catálogo por outro caminho (roteador). */
+export const toAiModelView = view;

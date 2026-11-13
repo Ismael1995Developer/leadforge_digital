@@ -70,85 +70,98 @@ function assertAmount(input: AiLedgerInput) {
   }
 }
 
+/**
+ * Lançamento dentro de uma transação já aberta (a baixa da recarga credita na
+ * mesma transação que marca o pedido como pago). Valida, trava a carteira e
+ * grava; repetir a chave devolve o já gravado.
+ */
+export async function applyAiLedgerEntryInTx(
+  tx: Prisma.TransactionClient,
+  input: AiLedgerInput,
+): Promise<AiLedgerResult> {
+  assertAmount(input);
+  const replay = await tx.saasAiLedgerEntry.findUnique({
+    where: { idempotencyKey: input.idempotencyKey },
+  });
+  if (replay) {
+    if (
+      replay.organizationId !== input.organizationId ||
+      replay.amountCents !== input.amountCents ||
+      replay.kind !== input.kind
+    ) {
+      throw new AiWalletError(
+        "IDEMPOTENCY_CONFLICT",
+        "a mesma chave foi usada para outro lançamento",
+        409,
+      );
+    }
+    const wallet = await tx.saasAiWallet.findUniqueOrThrow({
+      where: { organizationId: input.organizationId },
+    });
+    return {
+      created: false,
+      entryId: replay.id,
+      balanceCents: wallet.balanceCents,
+    };
+  }
+
+  const org = await tx.saasOrganization.findUnique({
+    where: { id: input.organizationId },
+    select: { id: true },
+  });
+  if (!org) {
+    throw new AiWalletError(
+      "ORGANIZATION_NOT_FOUND",
+      "organização não encontrada",
+      404,
+    );
+  }
+  await tx.saasAiWallet.upsert({
+    where: { organizationId: input.organizationId },
+    update: {},
+    create: { organizationId: input.organizationId },
+  });
+  const [locked] = await tx.$queryRaw<{ balanceCents: number }[]>`
+      SELECT "balanceCents" FROM "SaasAiWallet"
+      WHERE "organizationId" = ${input.organizationId}
+      FOR UPDATE`;
+  const next = (locked?.balanceCents ?? 0) + input.amountCents;
+  if (next < 0) {
+    throw new AiWalletError(
+      "INSUFFICIENT_BALANCE",
+      "saldo de IA insuficiente",
+      402,
+    );
+  }
+  await tx.saasAiWallet.update({
+    where: { organizationId: input.organizationId },
+    data: { balanceCents: next },
+  });
+  const entry = await tx.saasAiLedgerEntry.create({
+    data: {
+      organizationId: input.organizationId,
+      kind: input.kind,
+      amountCents: input.amountCents,
+      balanceAfterCents: next,
+      idempotencyKey: input.idempotencyKey,
+      reason: input.reason ?? null,
+      actorUserId: input.actorUserId ?? null,
+      meta: input.meta ?? {},
+    },
+    select: { id: true },
+  });
+  return { created: true, entryId: entry.id, balanceCents: next };
+}
+
 /** Lança na carteira (cria a carteira na primeira vez). */
 export async function applyAiLedgerEntry(
   input: AiLedgerInput,
 ): Promise<AiLedgerResult> {
   assertAmount(input);
   try {
-    return await saasTransaction(prisma, async (tx) => {
-      const replay = await tx.saasAiLedgerEntry.findUnique({
-        where: { idempotencyKey: input.idempotencyKey },
-      });
-      if (replay) {
-        if (
-          replay.organizationId !== input.organizationId ||
-          replay.amountCents !== input.amountCents ||
-          replay.kind !== input.kind
-        ) {
-          throw new AiWalletError(
-            "IDEMPOTENCY_CONFLICT",
-            "a mesma chave foi usada para outro lançamento",
-            409,
-          );
-        }
-        const wallet = await tx.saasAiWallet.findUniqueOrThrow({
-          where: { organizationId: input.organizationId },
-        });
-        return {
-          created: false,
-          entryId: replay.id,
-          balanceCents: wallet.balanceCents,
-        };
-      }
-
-      const org = await tx.saasOrganization.findUnique({
-        where: { id: input.organizationId },
-        select: { id: true },
-      });
-      if (!org) {
-        throw new AiWalletError(
-          "ORGANIZATION_NOT_FOUND",
-          "organização não encontrada",
-          404,
-        );
-      }
-      await tx.saasAiWallet.upsert({
-        where: { organizationId: input.organizationId },
-        update: {},
-        create: { organizationId: input.organizationId },
-      });
-      const [locked] = await tx.$queryRaw<{ balanceCents: number }[]>`
-        SELECT "balanceCents" FROM "SaasAiWallet"
-        WHERE "organizationId" = ${input.organizationId}
-        FOR UPDATE`;
-      const next = (locked?.balanceCents ?? 0) + input.amountCents;
-      if (next < 0) {
-        throw new AiWalletError(
-          "INSUFFICIENT_BALANCE",
-          "saldo de IA insuficiente",
-          402,
-        );
-      }
-      await tx.saasAiWallet.update({
-        where: { organizationId: input.organizationId },
-        data: { balanceCents: next },
-      });
-      const entry = await tx.saasAiLedgerEntry.create({
-        data: {
-          organizationId: input.organizationId,
-          kind: input.kind,
-          amountCents: input.amountCents,
-          balanceAfterCents: next,
-          idempotencyKey: input.idempotencyKey,
-          reason: input.reason ?? null,
-          actorUserId: input.actorUserId ?? null,
-          meta: input.meta ?? {},
-        },
-        select: { id: true },
-      });
-      return { created: true, entryId: entry.id, balanceCents: next };
-    });
+    return await saasTransaction(prisma, (tx) =>
+      applyAiLedgerEntryInTx(tx, input),
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&

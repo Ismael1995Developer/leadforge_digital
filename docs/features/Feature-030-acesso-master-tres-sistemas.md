@@ -96,6 +96,38 @@ Em aberto: nenhum bloqueante. A 030.1 inclui definir a URL do app (env
 pública), uma porta própria para o dev do Legispro e o botão "Entrar" levando
 ao `/painel/login`.
 
+## 11.1 Desenho técnico (auditoria de 2026-11-13)
+
+**Flow (LeadForge):** quem entra em `/flow` é decidido por
+`resolveActorTenancy` (`Back_end/src/lib/tenant/actor-tenancy.ts`), usado no
+layout do Flow e no `auth-guard`. O Master é "agência" e volta ao painel.
+
+- Tabela `SupportSession` (masterUserId, organizationId, tenantId, motivo,
+  `expiresAt` = 60 min, `endedAt`, criado por quem/quando). Cookie
+  `lf_support` HttpOnly com o id assinado (HMAC com `AUTH_SECRET`).
+- Ação "Entrar como suporte" na ficha da organização (Gestão SaaS): só Master
+  com 2FA; grava a sessão e a trilha; abre `/flow`.
+- `resolveActorTenancy`: Master **com sessão de suporte válida** (cookie
+  confere, não expirada, não encerrada) resolve para o tenant da organização,
+  marcado `support: true`. Sem cookie válido, nada muda.
+- **Somente leitura em duas camadas:** o middleware do Next recusa (403)
+  qualquer `POST/PUT/PATCH/DELETE` em `/api/**` enquanto o cookie existir
+  (exceto sair do modo suporte e o próprio login/logout); o guard global do
+  Nest repete a recusa, para o caso de a API ser chamada sem passar pelo Next.
+- Faixa "Modo suporte — somente leitura · Sair" no topo do Flow.
+
+**Legispro:** sessão por JWT em cookie; Master da plataforma é a allowlist
+`PLATFORM_ADMIN_USER_IDS` (`src/lib/tenant/context.ts`).
+
+- A LeadForge emite um token de uso único (HMAC com o segredo da plataforma,
+  60 s, `jti`, slug do escritório, e-mail do Master) e redireciona para
+  `/api/platform/support/enter` do Legispro.
+- O Legispro confere assinatura, validade e `jti` não usado (tabela
+  `SupportEntry`), abre sessão do usuário Master da plataforma com
+  `supportTenantId` e `readOnly: true` no JWT; `resolveTenantContext` aceita o
+  tenant do suporte só para usuário da allowlist; toda escrita é recusada
+  enquanto `readOnly`.
+
 ## 12. Andamento
 
 | Data       | Etapa | Entregue      | PR  | Observação                   |

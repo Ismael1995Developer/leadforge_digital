@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                  |
 | ------------ | ---------------------------------------------------------------------- |
-| Status       | Anotada (2026-11-12) — **não planejada em detalhe nem aprovada**        |
+| Status       | Planejada (2026-11-13); 027.1–027.2 sem pendência de decisão           |
 | Área         | Back_end / Front_End (master) / saas/legispro                          |
 | Branch       | a definir                                                              |
 | Criado em    | 2026-11-12                                                             |
@@ -48,8 +48,64 @@ escritório e lançamento por consumo; gateway interno de IA (único ponto que f
 com os provedores, mede tokens e aplica as regras acima); catálogo de modelos por
 plano; telas do cliente (escolher modelo, ver saldo e consumo).
 
-## 4. Andamento
+## 4. Fluxo atual (auditoria de 2026-11-13)
+
+- IA hoje é **só da agência**: `Back_end/src/lib/ai/policy.ts` (kill switch
+  `AI_FEATURES_ENABLED`, `Tenant.aiEnabled`, `aiMonthlyLimitCents`) e chamadas
+  diretas em módulos da agência (`planejamento-editorial/ai.ts`,
+  `calendario-editorial/ai.ts`, `precifica/combo-ai.ts`, `bio-ai/client.ts`).
+- **Trava 017.4c:** tenant de organização SaaS **nunca** tem IA, qualquer flag
+  (`policy.ts`, teste `policy.saas.integration.test.ts`). Abrir IA ao SaaS é
+  trocar essa trava por uma liberação **explícita** (saldo + módulo), nunca
+  remover a trava.
+- Não existe catálogo de modelos, carteira, medição de tokens nem gateway único.
+
+## 5. Arquitetura proposta
+
+- **Chaves dos provedores:** variáveis de ambiente do servidor da LeadForge
+  (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`…), nunca banco nem tela — regra do
+  projeto ("segredo mora em variável de ambiente"). A tela do Master mostra só
+  se a chave existe.
+- **Catálogo de modelos** (`SaasAiModel`): provedor, id do modelo, nome
+  exibido, preço por milhão de tokens de entrada e de saída **em centavos**
+  (o preço que a LeadForge cobra, já com margem), ativo/inativo, planos que
+  podem usar. Editável só pelo Master.
+- **Carteira por organização** (`SaasAiWallet` + `SaasAiLedgerEntry`): saldo em
+  centavos, só lançamentos novos (crédito por recarga, débito por uso, ajuste
+  do Master com motivo). Débito idempotente por chave; saldo nunca negativo
+  (restrição no banco); tudo em transação.
+- **Recarga:** serviço de cobrança única da 029.4 ("Recarga de IA R$ X"); a
+  baixa do pagamento credita a carteira (mesma idempotência).
+- **Gateway interno de IA** (`lib/saas-ai/gateway.ts`): único ponto que fala com
+  os provedores para o SaaS. Antes: confere módulo, saldo e teto; reserva o
+  custo estimado. Depois: debita o custo real pelos tokens medidos e libera a
+  sobra. Registra só metadados (organização, modelo, tokens, custo, duração) —
+  **nunca o texto do prompt ou da resposta** (minimização, LGPD).
+- **Escopo de dados:** a IA só recebe o que a tela montou para aquela tarefa,
+  dentro do escritório e das permissões de quem chamou; processo em segredo de
+  justiça fica fora; escrita sempre como **proposta** que o humano confirma.
+
+## 6. Decisões em aberto (do dono)
+
+1. Modelos e provedores do primeiro catálogo e o preço por milhão de tokens.
+2. Valor mínimo de recarga e se o saldo expira.
+3. Primeira funcionalidade de IA para o cliente (sugestão: resumo de
+   publicação do SIJ no Legispro, como proposta).
+4. Texto dos termos/aviso de IA ao cliente e o DPA com os provedores (LGPD).
+
+## 7. Etapas de entrega
+
+| Etapa | Entrega | Depende de decisão? | Risco |
+| ----- | ------- | ------------------- | ----- |
+| 027.1 | Catálogo de modelos (tabela + tela do Master), chaves só por ambiente | Não (preços editáveis) | Baixo |
+| 027.2 | Carteira e razão de lançamentos (crédito, débito idempotente, ajuste do Master) | Não | Médio (dinheiro) |
+| 027.3 | Recarga pelo checkout avulso (029.4) creditando a carteira | 2 | Médio (dinheiro) |
+| 027.4 | Gateway interno (reserva, medição, débito, metadados sem conteúdo) + troca da trava 017.4c por liberação explícita | 1 | Alto (segurança/LGPD) |
+| 027.5 | Primeira função de IA no SaaS, como proposta com confirmação | 3, 4 | Alto |
+
+## 8. Andamento
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-12 | 027.0 | Direção e pauta de segurança registradas | — | Falta plano técnico e aprovação |
+| 2026-11-13 | 027.0 | Plano técnico (auditoria, arquitetura, decisões, etapas) | — | 027.1 e 027.2 não dependem de decisão; 027.3–027.5 aguardam as decisões da seção 6 |

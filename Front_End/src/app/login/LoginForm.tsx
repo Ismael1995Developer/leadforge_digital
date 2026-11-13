@@ -21,7 +21,14 @@ type FormData = z.infer<typeof schema>;
 
 const REMEMBER_KEY = "leadforge_remembered_email";
 
-export function LoginForm({ produto }: { produto?: "flow" }) {
+export function LoginForm({
+  produto,
+  next = null,
+}: {
+  produto?: "flow";
+  /** Destino interno já validado por `safeNextPath` (029.5). */
+  next?: string | null;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -101,7 +108,7 @@ export function LoginForm({ produto }: { produto?: "flow" }) {
       const session = await getSession();
       const signup = (session?.user as { saasSignup?: boolean } | undefined)
         ?.saasSignup;
-      router.push(signup ? "/cadastro/painel" : "/dashboard");
+      router.push(signup ? "/cadastro/painel" : (next ?? "/dashboard"));
     }
   };
 

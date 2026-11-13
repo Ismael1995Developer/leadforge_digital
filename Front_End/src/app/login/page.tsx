@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { safeNextPath } from "./safe-next";
 import { LoginForm } from "./LoginForm";
 
 /**
@@ -14,14 +15,22 @@ import { LoginForm } from "./LoginForm";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ produto?: string | string[] }>;
+  searchParams: Promise<{
+    produto?: string | string[];
+    next?: string | string[];
+  }>;
 }) {
   const session = await auth();
   if (session?.user && (session.user as { saasSignup?: boolean }).saasSignup) {
     redirect("/cadastro/painel");
   }
-  if (session) redirect("/dashboard");
+  const params = await searchParams;
+  // `next` só aceita destinos internos de uma lista fechada (029.5).
+  const next = safeNextPath(params?.next);
+  if (session) redirect(next ?? "/dashboard");
   // `?produto=flow` só troca a marca da tela; a autenticação é a mesma.
-  const produto = (await searchParams)?.produto;
-  return <LoginForm produto={produto === "flow" ? "flow" : undefined} />;
+  const produto = params?.produto;
+  return (
+    <LoginForm produto={produto === "flow" ? "flow" : undefined} next={next} />
+  );
 }

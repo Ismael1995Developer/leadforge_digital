@@ -452,7 +452,7 @@ export async function startCheckout(
 
   const subscription = await prisma.saasSubscription.findFirst({
     where: { id: body.subscriptionId, organizationId: holder.organizationId },
-    select: { id: true },
+    select: { id: true, product: { select: { key: true } } },
   });
   if (!subscription) {
     throw new SaasBillingError(
@@ -481,7 +481,7 @@ export async function startCheckout(
     provider,
     now: context.now,
     mode: context.mode,
-    backUrl: defaultCheckoutBackUrl(),
+    backUrl: defaultCheckoutBackUrl(process.env, subscription.product.key),
   });
   if (started.outcome === "provider_error") {
     throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");

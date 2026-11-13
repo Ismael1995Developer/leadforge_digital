@@ -30,6 +30,10 @@ import type { NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
 import { spaceForTicketsVanityPath } from "@backend/lib/spaces/config";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
+import {
+  SUPPORT_COOKIE,
+  supportWriteBlocked,
+} from "@backend/lib/saas-master-access/write-guard";
 
 /**
  * `null` = o path não é um caminho comercial de tickets (deixa o resto do
@@ -71,7 +75,28 @@ export function signupDashboardRedirect(
 
 const { auth } = NextAuth(authConfig);
 
+/**
+ * Modo suporte do Master (Feature-030) é somente leitura: com o cookie
+ * `lf_support`, qualquer escrita é recusada aqui, antes de rota Next ou de
+ * desvio para a API Nest.
+ */
+export function supportWriteResponse(req: NextRequest): NextResponse | null {
+  const blocked = supportWriteBlocked({
+    hasSupportCookie: Boolean(req.cookies.get(SUPPORT_COOKIE)?.value),
+    method: req.method,
+    pathname: req.nextUrl.pathname,
+  });
+  return blocked
+    ? NextResponse.json(
+        { error: "Modo suporte: somente leitura." },
+        { status: 403 },
+      )
+    : null;
+}
+
 export default auth((req) => {
+  const readOnly = supportWriteResponse(req);
+  if (readOnly) return readOnly;
   const vanity = ticketsVanityPathResponse(req);
   if (vanity) return vanity;
   const signup = (req.auth?.user as { saasSignup?: boolean } | undefined)

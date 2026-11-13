@@ -6,6 +6,7 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { SaasPlanoNome } from "./SaasPlanoNome";
+import { SaasExtrasSection } from "./SaasExtrasSection";
 import { SaasCadastroCard } from "./SaasCadastroCard";
 import { SaasOfertaRascunho } from "./SaasOfertaRascunho";
 import { Modal } from "@frontend/components/panel/Modal";
@@ -18,6 +19,7 @@ import {
   PACKAGE_CODES,
   buildOfferPatch,
   describePatch,
+  addonsOf,
   hasChanges,
   isBasicPaid,
   pricingOf,
@@ -44,6 +46,7 @@ function initialWorking(draft: OfferDraftView): WorkingState {
     packages: draft.packages,
     pricing: pricingOf(draft),
     basicPaid: isBasicPaid(draft),
+    addons: addonsOf(draft),
   });
 }
 
@@ -148,6 +151,24 @@ export function SaasPlanosView() {
       for (const m of draft.packages[code]) keys.add(m.moduleKey);
     }
     return [...keys];
+  }, [draft]);
+
+  // Cotas que um extra pode somar: as métricas que a versão já tem.
+  const metricOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { moduleKey: string; metric: string }[] = [];
+    for (const code of PACKAGE_CODES) {
+      for (const m of draft?.packages[code] ?? []) {
+        for (const metric of Object.keys(m.limits)) {
+          const id = `${m.moduleKey}|${metric}`;
+          if (!seen.has(id)) {
+            seen.add(id);
+            out.push({ moduleKey: m.moduleKey, metric });
+          }
+        }
+      }
+    }
+    return out;
   }, [draft]);
 
   const toggleModule = useCallback(
@@ -619,6 +640,12 @@ export function SaasPlanosView() {
               );
             })}
           </div>
+
+          <SaasExtrasSection
+            addons={working.addons}
+            metrics={metricOptions}
+            onChange={(addons) => setWorking((w) => (w ? { ...w, addons } : w))}
+          />
 
           <div className="flex flex-wrap items-center gap-3">
             <Button

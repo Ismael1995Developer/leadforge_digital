@@ -127,3 +127,4 @@ estorno proporcional por padrão; a confirmar).
 | ---------- | ----- | ------------- | -- | -------------------------- |
 | 2026-11-12 | —     | Plano escrito | —  | Aguardando aprovação do dono |
 | 2026-11-12 | —     | Decisões do dono incorporadas; plano aprovado | — | Início da 029.1 |
+| 2026-11-12 | 029.1 e 029.2 | Patch da oferta cria/edita/remove extras (`addons`, extra de módulo só copia módulo existente; versão aprovada exige nova versão aprovada); rascunho expõe `addons`; seção "Recursos extras" na aba Planos (nome, o que soma, quantidade, planos, valor mensal/anual, remover) no mesmo "Revisar alterações" | — | Testes: patch, Zod, montagem do patch e componente. Navegador ainda não conferido |

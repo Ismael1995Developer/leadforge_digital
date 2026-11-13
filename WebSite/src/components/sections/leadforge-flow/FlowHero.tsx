@@ -6,6 +6,7 @@ import { SectionLink } from "@website/components/shared/SectionLink";
 import { FLOW_BREADCRUMB, FLOW_HERO } from "@website/content/leadforge-flow";
 import { BrandLogo } from "@website/components/shared/BrandLogo";
 import { ProductAccessLinks } from "@website/components/shared/ProductAccessLinks";
+import { painelUrl } from "@website/utils/painel-url";
 import { FlowPreview } from "./FlowPreview";
 
 /** Único H1 da página. Proposta de valor, CTA de demonstração e a prévia. */
@@ -74,8 +75,8 @@ export function FlowHero({ comOferta = false }: { comOferta?: boolean }) {
                 <ChevronDown aria-hidden="true" className="h-5 w-5" />
               </SectionLink>
               <ProductAccessLinks
-                entrarHref="/login?produto=flow"
-                criarContaHref={comOferta ? "/cadastro" : null}
+                entrarHref={painelUrl("/login?produto=flow")}
+                criarContaHref={comOferta ? painelUrl("/cadastro") : null}
               />
             </div>
             <ul className="mt-8 space-y-2.5">

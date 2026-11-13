@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, X, UserCircle } from "lucide-react";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { SectionLink } from "../shared/SectionLink";
+import { painelUrl } from "../../utils/painel-url";
 
 // Só páginas: cada item é uma URL própria (`/contato`), nunca uma âncora
 // da home (`/#contato`). "Início" não está aqui: é o toggler abaixo.
@@ -34,7 +35,7 @@ const entradas = [
   {
     nome: "LeadForge Flow",
     detalhe: "Gestão comercial (CRM)",
-    href: "/login?produto=flow",
+    href: painelUrl("/login?produto=flow"),
   },
   {
     nome: "Legispro",
@@ -42,7 +43,10 @@ const entradas = [
     href: "/legispro",
   },
 ] as const;
-const ENTRADA_EQUIPE = { nome: "Acesso da equipe LeadForge", href: "/login" };
+const ENTRADA_EQUIPE = {
+  nome: "Acesso da equipe LeadForge",
+  href: painelUrl("/login"),
+};
 
 /** Cor dos links: clara sobre o hero escuro (cabeçalho transparente). */
 function linkClassFor(transparent: boolean) {

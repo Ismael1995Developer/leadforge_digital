@@ -6996,6 +6996,7 @@ model SaasOrganization {
   featureIdeas       SaasFeatureIdea[]
   referralCode       SaasReferralCode?
   chatThread         SaasChatThread?
+  serviceOrders      SaasServiceOrder[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -8163,4 +8164,39 @@ model SaasRefundRequest {
 
   @@index([chargeId, status])
   @@index([status, createdAt])
+}
+
+/// Pedido de serviço de cobrança única (Feature-029.4): implantação assistida,
+/// treinamento… Nome e valor ficam congelados no pedido (vindos do snapshot da
+/// versão da organização). O pagamento é o `Payment` do checkout avulso, pela
+/// referência `saassvc:<id>`; a baixa (`open` → `paid`) é condicional e única.
+/// Só um pedido aberto por organização, produto e serviço (índice parcial).
+model SaasServiceOrder {
+  id                String                 @id @default(cuid())
+  organizationId    String
+  productId         String
+  offerVersionId    String
+  serviceKey        String
+  label             String
+  amountCents       Int
+  currency          String                 @default("BRL")
+  status            SaasServiceOrderStatus @default(open)
+  requestedByUserId String
+  idempotencyKey    String                 @unique
+  paymentId         String?                @unique
+  paidAt            DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, status])
+  @@index([productId])
+}
+
+enum SaasServiceOrderStatus {
+  open
+  paid
+  cancelled
 }

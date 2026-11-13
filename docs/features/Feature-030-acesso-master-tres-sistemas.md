@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                              |
 | ------------ | ------------------------------------------------------------------ |
-| Status       | Planejada (aguardando respostas do dono)                           |
+| Status       | Planejada; decisões do dono registradas (030.1 pode começar)       |
 | Área         | Front_End / Back_end / saas/legispro                               |
 | Branch       | `feat/feature-030-acesso-master`                                   |
 | Criado em    | 2026-11-12                                                         |
@@ -43,7 +43,7 @@ sistema tem a própria tela de entrada para o cliente.
 Entrada de suporte por **token curto de uso único**: o Master, logado na
 LeadForge, pede ao servidor um token assinado (HMAC, 60 s, uso único, escopo de
 uma organização); o Legispro valida com o segredo da plataforma e abre uma
-sessão de suporte com papel limitado e **trilha de auditoria** (quem entrou, em
+sessão de suporte **somente leitura** (decisão do dono) e **trilha de auditoria** (quem entrou, em
 qual organização, quando). Sem senha compartilhada. Alternativa descartada:
 replicar o usuário Master em cada app (credencial duplicada).
 
@@ -79,15 +79,26 @@ visível "Modo suporte" enquanto ativo.
 Unitários do token (expiração, replay, escopo errado); integração com banco;
 revisão de segurança; conferência no navegador.
 
-## 11. Pontos em aberto (perguntas ao dono)
+## 11. Decisões do dono (2026-11-12)
 
-1. O login do Legispro que você vê está em branco, não aparece ou só não tem o
-   visual esperado?
-2. O Master entra direto numa organização escolhida ou escolhe uma antes?
-3. Em modo suporte o Master pode **alterar** dados do cliente ou só ver?
+1. **404 no login do Legispro — causa (auditoria):** o Legispro é um app
+   separado (`saas/legispro`). O `/login` dele redireciona para
+   `/painel/login`, que responde 200 quando o app está de pé. No LeadForge
+   não existe rota `/painel/login`, então quem chega lá pelo domínio da
+   LeadForge cai no 404. Além disso: a página `/legispro` do site só mostra o
+   botão "Entrar" se `PUBLIC_LEGISPRO_APP_URL` estiver definida (não está no
+   `.env` local), e o `npm run dev` do Legispro usa a porta 3000, a mesma do
+   painel da LeadForge (rodar os dois ao mesmo tempo colide).
+2. O Master **escolhe a organização antes** de entrar.
+3. Em modo suporte o Master **só vê** (somente leitura); nenhuma escrita.
+
+Em aberto: nenhum bloqueante. A 030.1 inclui definir a URL do app (env
+pública), uma porta própria para o dev do Legispro e o botão "Entrar" levando
+ao `/painel/login`.
 
 ## 12. Andamento
 
 | Data       | Etapa | Entregue      | PR  | Observação                   |
 | ---------- | ----- | ------------- | --- | ---------------------------- |
 | 2026-11-12 | —     | Plano escrito | —   | Aguardando respostas do dono |
+| 2026-11-12 | —     | Decisões do dono e causa do 404 registradas | — | Legispro local testado em http://localhost:3200/painel/login (200) |

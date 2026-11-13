@@ -254,7 +254,7 @@ describe("pedido de serviço: valor do snapshot e idempotência", () => {
   it("pedidos simultâneos com chaves diferentes geram um único pedido", async () => {
     const h = await holder("corrida");
     const results = await Promise.allSettled([
-      order(h.userId, "implantacao"),
+      // Duas, não três: o CI usa pool de 3 conexões.
       order(h.userId, "implantacao"),
       order(h.userId, "implantacao"),
     ]);

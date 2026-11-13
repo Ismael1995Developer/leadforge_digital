@@ -260,7 +260,7 @@ export async function startLegisproSupport(input: {
   organizationId: string;
   reason: string;
   now?: Date;
-  env?: NodeJS.ProcessEnv;
+  env?: Readonly<Record<string, string | undefined>>;
 }): Promise<{ redirectUrl: string }> {
   const env = input.env ?? process.env;
   const secret = env.LEGISPRO_PLATFORM_SECRET?.trim();

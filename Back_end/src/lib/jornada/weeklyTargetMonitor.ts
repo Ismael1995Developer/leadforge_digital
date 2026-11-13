@@ -1,10 +1,10 @@
 /**
  * Lembretes de meta semanal (Fase 9.2) — reaproveita a Central de
- * Notificações (`createNotification`, lib/notificacoes) e o critério de
- * "colaborador do Space" já usado pelo monitor de atividade (Fase 10,
+ * Notificações (`createNotificationIfAbsent`, lib/notificacoes) e o critério
+ * de "colaborador do Space" já usado pelo monitor de atividade (Fase 10,
  * `usersWithSpaceAccess`, exportado de lib/tarefas/activity-monitor.ts).
  * Não é um sistema paralelo: mesmo padrão de idempotência via índice único
- * `tenantId+dedupKey` (o Postgres rejeita a duplicata, P2002 = "já
+ * `tenantId+dedupKey` (ON CONFLICT DO NOTHING; `created: false` = "já
  * notificado", nunca um "check antes de gravar" em código).
  *
  * Diferença chave pro monitor de atividade: lá existe um estado próprio
@@ -28,7 +28,7 @@ import {
 } from "@backend/lib/usuarios/classify-hours";
 import { usersWithSpaceAccess } from "@backend/lib/tarefas/activity-monitor";
 import { logWarn, logError } from "@backend/lib/observability/logger";
-import { createNotification } from "@backend/lib/notificacoes/repository";
+import { createNotificationIfAbsent } from "@backend/lib/notificacoes/repository";
 import {
   isNotificationEnabled,
   loadNotificationPreferences,
@@ -86,7 +86,9 @@ async function tryNotify(
 ): Promise<boolean> {
   const dedupKey = buildWeeklyTargetDedupKey(type, userId, space, periodKey);
   try {
-    await createNotification(prisma, {
+    // `created: false` = já notificado neste período — idempotência via
+    // índice único (ON CONFLICT DO NOTHING), sem erro no banco (Bug-027).
+    const { created } = await createNotificationIfAbsent(prisma, {
       space,
       userId,
       type,
@@ -95,13 +97,13 @@ async function tryNotify(
       metadata,
       dedupKey,
     });
-    return true;
+    return created;
   } catch (err) {
     if (
       err instanceof Prisma.PrismaClientKnownRequestError &&
       err.code === "P2002"
     ) {
-      // Já notificado neste período — idempotência via índice único, não é falha.
+      // Rede de segurança: mesmo significado de `created: false`.
       return false;
     }
     await logError({

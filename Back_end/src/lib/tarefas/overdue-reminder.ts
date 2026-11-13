@@ -35,7 +35,7 @@ import {
   zonedTimeToUtc,
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn, logError, logInfo } from "@backend/lib/observability/logger";
-import { createNotification } from "@backend/lib/notificacoes/repository";
+import { createNotificationIfAbsent } from "@backend/lib/notificacoes/repository";
 import {
   isNotificationEnabled,
   loadNotificationPreferences,
@@ -120,7 +120,7 @@ export async function evaluateOverdueTask(
 
   const late = daysLate(task.dueDate, today);
   try {
-    await createNotification(prisma, {
+    const { created } = await createNotificationIfAbsent(prisma, {
       space: task.space as SpaceId,
       userId: task.assigneeId,
       type: TASK_OVERDUE_EVENT,
@@ -134,9 +134,12 @@ export async function evaluateOverdueTask(
       metadata: { dueDate: task.dueDate.toISOString(), daysLate: late },
       dedupKey: buildOverdueDedupKey(task.id, today),
     });
+    // Chave do dia já registrada (esta varredura ou uma concorrente): a
+    // idempotência funcionando, sem erro no banco (Bug-027).
+    if (!created) return "ALREADY_NOTIFIED";
   } catch (err) {
-    // P2002 no dedupKey = já notificada hoje (por esta varredura ou uma
-    // concorrente) — não é falha de entrega, é a idempotência funcionando.
+    // Rede de segurança: P2002 no dedupKey continua significando "já
+    // notificada hoje", se algum caminho ainda chegar ao `create`.
     if (
       err instanceof Prisma.PrismaClientKnownRequestError &&
       err.code === "P2002"

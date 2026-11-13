@@ -7,10 +7,10 @@
  *
  * Idempotência de criação é responsabilidade do BANCO (índice único
  * `tenantId+dedupKey`, ver schema) — este módulo não faz "check antes de
- * gravar" em código; deixa o Postgres rejeitar a duplicata (P2002), e quem
- * decide o que fazer com isso é o caller (ver `evaluateUserActivity` em
- * `lib/tarefas/activity-monitor.ts`, que trata a colisão como "outra
- * varredura concorrente já registrou este evento").
+ * gravar" em código. Quem reavalia a mesma ocorrência a cada varredura usa
+ * `createNotificationIfAbsent` (ON CONFLICT DO NOTHING, sem erro);
+ * `createNotification` deixa o Postgres rejeitar a duplicata (P2002) e o
+ * caller decide o que fazer com ela.
  */
 
 import { prisma } from "@backend/lib/prisma";
@@ -83,6 +83,52 @@ export async function createNotification(
       ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     },
   });
+}
+
+/**
+ * Cria UMA notificação se a sua `dedupKey` ainda não existe no tenant.
+ *
+ * Para os produtores periódicos (lembrete de tarefa atrasada, aviso de
+ * ausência, metas semanais), a colisão é o caso comum: a mesma ocorrência é
+ * reavaliada a cada varredura. Com `create`, cada colisão virava um P2002 que
+ * o Prisma registra como `prisma:error` antes de o caller tratá-lo, e que
+ * dentro de uma transação interativa aborta a transação no Postgres.
+ * `createMany` + `skipDuplicates` vira `INSERT ... ON CONFLICT DO NOTHING`:
+ * a duplicata não gera erro e a garantia continua sendo do índice único
+ * `(tenantId, dedupKey)`, nunca de um "checa e grava" em código.
+ *
+ * `created: false` = a ocorrência já estava registrada. Nada da linha
+ * existente é tocado (`readAt`, `createdAt`, `message` ficam como estão).
+ * Sem `dedupKey` não há idempotência a garantir: cai no `create` normal.
+ * Mesmo default de tenant de `createNotification`.
+ */
+export async function createNotificationIfAbsent(
+  client: PrismaOrTx,
+  input: CreateNotificationInput,
+): Promise<{ created: boolean }> {
+  if (!input.dedupKey) {
+    await createNotification(client, input);
+    return { created: true };
+  }
+  const result = await client.notification.createMany({
+    data: [
+      {
+        tenantId: input.tenantId ?? TENANT_ID,
+        space: input.space,
+        userId: input.userId,
+        type: input.type,
+        title: input.title,
+        message: input.message,
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        metadata: (input.metadata ?? undefined) as Prisma.InputJsonValue,
+        dedupKey: input.dedupKey,
+        ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return { created: result.count === 1 };
 }
 
 /**

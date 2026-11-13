@@ -16,7 +16,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@backend/lib/prisma";
 import type { SpaceId } from "@backend/lib/spaces/config";
 import {
@@ -150,6 +150,40 @@ describe("evaluateOverdueTask — regras de detecção", () => {
     expect(await evaluateOverdueTask(input, today)).toBe("NOTIFIED");
     expect(await evaluateOverdueTask(input, today)).toBe("ALREADY_NOTIFIED");
 
+    expect(await getNotifications(user.id, SPACE)).toHaveLength(1);
+  });
+
+  it("2b. Bug-027: a 2ª avaliação do dia não gera erro no banco (sem `prisma:error` de P2002 no log)", async () => {
+    const user = await createTestUser();
+    const today = daysAgo(0);
+    const task = await createTask({ assigneeId: user.id, dueDate: daysAgo(1) });
+    const input = {
+      id: task.id,
+      title: task.title,
+      space: task.space,
+      assigneeId: task.assigneeId,
+      dueDate: task.dueDate,
+    };
+    expect(await evaluateOverdueTask(input, today)).toBe("NOTIFIED");
+
+    // O Prisma (log: ["error"]) escreve `prisma:error ... Unique constraint
+    // failed` no console mesmo quando o caller trata o P2002 — era o que
+    // enchia o log da produção a cada varredura de 5 minutos. O método do
+    // console usado pelo Prisma varia por caminho; espia os três.
+    const spies = (["error", "log", "warn"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      expect(await evaluateOverdueTask(input, today)).toBe("ALREADY_NOTIFIED");
+      const prismaErrors = spies
+        .flatMap((s) => s.mock.calls)
+        .filter((args) =>
+          args.some((a) => String(a).includes("Unique constraint")),
+        );
+      expect(prismaErrors).toEqual([]);
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
     expect(await getNotifications(user.id, SPACE)).toHaveLength(1);
   });
 

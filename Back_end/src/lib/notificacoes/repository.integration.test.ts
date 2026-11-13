@@ -21,6 +21,7 @@ import { Prisma } from "@prisma/client";
 import { NotFoundError } from "@backend/lib/api-errors";
 import {
   createNotification,
+  createNotificationIfAbsent,
   listNotifications,
   countUnreadNotifications,
   markNotificationRead,
@@ -312,5 +313,79 @@ describe("markNotificationRead / markAllNotificationsRead — segurança (Fase 1
     expect(
       await countUnreadNotifications(escopo(user.id, [SPACE, OTHER_SPACE])),
     ).toBe(1);
+  });
+});
+
+describe("createNotificationIfAbsent — idempotência sem erro no banco (Bug-027)", () => {
+  const base = (userId: string, dedupKey: string | null, message: string) => ({
+    space: SPACE,
+    userId,
+    type: "task.overdue",
+    title: "Tarefa atrasada",
+    message,
+    dedupKey,
+  });
+
+  it("mesmo (tenantId, dedupKey) 2x → created true e depois false, 1 linha, sem exceção e sem tocar a existente", async () => {
+    const user = await createTestUser();
+    const dedupKey = `task.overdue:${randomUUID()}:2026-11-13`;
+
+    expect(
+      await createNotificationIfAbsent(prisma, base(user.id, dedupKey, "1ª")),
+    ).toEqual({ created: true });
+    const [first] = await prisma.notification.findMany({
+      where: { userId: user.id },
+    });
+    // Usuário já leu a primeira: a repetição não pode "desler" nem reescrever.
+    await markNotificationRead(first.id, escopo(user.id, [SPACE]));
+    const lida = await prisma.notification.findUniqueOrThrow({
+      where: { id: first.id },
+    });
+
+    expect(
+      await createNotificationIfAbsent(prisma, base(user.id, dedupKey, "2ª")),
+    ).toEqual({ created: false });
+
+    const rows = await prisma.notification.findMany({
+      where: { userId: user.id },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].tenantId).toBe(TENANT);
+    expect(rows[0].message).toBe("1ª");
+    expect(rows[0].readAt?.toISOString()).toBe(lida.readAt?.toISOString());
+    expect(rows[0].createdAt.toISOString()).toBe(lida.createdAt.toISOString());
+  });
+
+  it("colisão dentro de transação interativa não aborta a transação", async () => {
+    const user = await createTestUser();
+    const dedupKey = `task.overdue:${randomUUID()}:2026-11-13`;
+    await createNotificationIfAbsent(prisma, base(user.id, dedupKey, "1ª"));
+
+    // Com `create` + P2002, o Postgres marcaria a transação como abortada e a
+    // consulta seguinte falharia ("current transaction is aborted").
+    const depois = await prisma.$transaction(async (tx) => {
+      const r = await createNotificationIfAbsent(
+        tx,
+        base(user.id, dedupKey, "2ª"),
+      );
+      const count = await tx.notification.count({
+        where: { userId: user.id },
+      });
+      return { ...r, count };
+    });
+    expect(depois).toEqual({ created: false, count: 1 });
+  });
+
+  it("sem dedupKey não há idempotência a garantir: cria sempre", async () => {
+    const user = await createTestUser();
+    expect(
+      await createNotificationIfAbsent(prisma, base(user.id, null, "a")),
+    ).toEqual({ created: true });
+    expect(
+      await createNotificationIfAbsent(prisma, base(user.id, null, "b")),
+    ).toEqual({ created: true });
+    expect(
+      await prisma.notification.count({ where: { userId: user.id } }),
+    ).toBe(2);
   });
 });

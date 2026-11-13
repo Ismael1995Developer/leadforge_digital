@@ -43,6 +43,7 @@ import {
   usersWithSpaceAccess,
   DEFAULT_TOLERANCE_MINUTES,
   buildActivityMissingWindowKey,
+  emitActivityMissing,
 } from "./activity-monitor";
 
 const TENANT_ID = "leadforge";
@@ -547,10 +548,10 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
     const t0 = spInstant(10, 0);
     await evaluateUserActivity(user.id, SPACE, 15, t0); // 1ª detecção
 
-    // Força createNotification a falhar SÓ nesta tentativa — simula uma
-    // falha técnica real ao persistir (ex.: banco fora do ar por um instante).
+    // Força createNotificationIfAbsent a falhar SÓ nesta tentativa — simula
+    // uma falha técnica real ao persistir (ex.: banco fora do ar por um instante).
     vi.doMock("@backend/lib/notificacoes/repository", () => ({
-      createNotification: vi.fn(async () => {
+      createNotificationIfAbsent: vi.fn(async () => {
         throw new Error("falha simulada ao persistir notificação");
       }),
     }));
@@ -595,5 +596,54 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
     expect(notifications[0].dedupKey).toBe(
       buildActivityMissingWindowKey(user.id, t2),
     );
+  });
+
+  it("Bug-027: aviso da janela já registrado → SILENCED, sem 2º aviso, sem remindedAt e sem erro no banco", async () => {
+    const user = await createTestUser();
+    const now = spInstant(10, 16);
+    const idleSince = spInstant(10, 0);
+    const dedupKey = buildActivityMissingWindowKey(user.id, now);
+
+    // Outro worker já gravou o aviso desta janela. `createdAt` antigo deixa a
+    // linha fora do "silêncio de 4 h", para a colisão acontecer de fato no
+    // índice único `(tenantId, dedupKey)`.
+    await prisma.notification.create({
+      data: {
+        tenantId: TENANT_ID,
+        space: SPACE,
+        userId: user.id,
+        type: "task.activity_missing",
+        title: "Sem atividade registrada",
+        message: "Aviso gravado por outro worker.",
+        dedupKey,
+        createdAt: new Date(now.getTime() - 5 * 60 * 60 * 1000),
+      },
+    });
+
+    const spies = (["error", "log", "warn"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      const outcome = await emitActivityMissing(
+        user.id,
+        [{ space: SPACE, idleSince, minutesIdle: 16 }],
+        now,
+        { enabled: true },
+      );
+      const prismaErrors = spies
+        .flatMap((s) => s.mock.calls)
+        .filter((args) =>
+          args.some((a) => String(a).includes("Unique constraint")),
+        );
+      expect(outcome).toBe("SILENCED");
+      expect(prismaErrors).toEqual([]);
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
+    const notifications = await getNotifications(user.id, SPACE);
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].message).toBe("Aviso gravado por outro worker.");
+    // Mesmo efeito do caminho P2002 de antes: nada marcado como lembrado.
+    expect(await getAlert(user.id, SPACE)).toBeNull();
   });
 });

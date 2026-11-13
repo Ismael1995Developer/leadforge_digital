@@ -34,7 +34,7 @@ import {
   toScheduleSnapshot,
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn, logError } from "@backend/lib/observability/logger";
-import { createNotification } from "@backend/lib/notificacoes/repository";
+import { createNotificationIfAbsent } from "@backend/lib/notificacoes/repository";
 import {
   isNotificationEnabled,
   loadNotificationPreferences,
@@ -240,7 +240,7 @@ export async function emitActivityMissing(
         });
         if (recent) return "SILENCED" as const;
 
-        await createNotification(tx, {
+        const { created } = await createNotificationIfAbsent(tx, {
           tenantId: TENANT_ID,
           space: primary.space,
           userId,
@@ -257,6 +257,11 @@ export async function emitActivityMissing(
           dedupKey: buildActivityMissingWindowKey(userId, now),
           createdAt: now,
         });
+        // Outro worker já registrou o aviso desta janela: o banco fez a
+        // idempotência (ON CONFLICT DO NOTHING, sem abortar a transação —
+        // Bug-027). Mesmo efeito do P2002 de antes: nada é gravado e
+        // `remindedAt` não é marcado.
+        if (!created) return "SILENCED" as const;
         for (const d of ordered) {
           await tx.userActivityAlert.upsert({
             where: {
@@ -281,8 +286,8 @@ export async function emitActivityMissing(
       { timeout: 15_000 },
     );
   } catch (err) {
-    // P2002 na dedupKey = outro worker criou o aviso desta janela: o banco
-    // fez a idempotência. Não é falha.
+    // Rede de segurança: P2002 na dedupKey = outro worker criou o aviso desta
+    // janela (mesmo significado de `created: false`). Não é falha.
     if (
       err instanceof Prisma.PrismaClientKnownRequestError &&
       err.code === "P2002"

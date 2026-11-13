@@ -130,45 +130,53 @@ estorno proporcional por padrão; a confirmar).
 | 2026-11-12 | 029.1 e 029.2 | Patch da oferta cria/edita/remove extras (`addons`, extra de módulo só copia módulo existente; versão aprovada exige nova versão aprovada); rascunho expõe `addons`; seção "Recursos extras" na aba Planos (nome, o que soma, quantidade, planos, valor mensal/anual, remover) no mesmo "Revisar alterações" | — | Testes: patch, Zod, montagem do patch e componente. Navegador ainda não conferido |
 | 2026-11-12 | 029.3 | Extra ganha `label` (nome ao cliente); oferta pública lista `addons`; checkout do Flow ganha "Recursos extras" (`FlowExtras`): contratar com cotação do servidor, hash e aceite; cancelar com pop-up de aviso (o que passa da cota fica só leitura/exportação, usuários além do limite perdem o acesso; nada é apagado). Usa as rotas que já existiam (`alteracoes/cotacao`, `alteracoes`) | — | Texto do aviso fala em perda de acesso, não em apagar dado, porque o sistema não apaga em silêncio. Legispro (app próprio) ainda sem tela de extras; 029.4 (cobrança única) pendente |
 
-## 13. Plano detalhado da 029.4 — cobrança única (a aprovar)
+## 13. Plano detalhado da 029.4 — cobrança única (revisado após auditoria)
 
-**Por que não cabe no que existe:** `SaasCharge` pertence a uma assinatura e a
-um período (`@@unique([subscriptionId, periodStart])`, `packageCode` e
-`billingCycle` obrigatórios) e `SaasPaymentAttempt` aponta para a cobrança.
-Serviço avulso (implantação assistida, treinamento de 1 h) não tem período nem
-ciclo.
+**Por que não usar a cobrança da assinatura:** `SaasCharge` pertence a uma
+assinatura e a um período (`@@unique([subscriptionId, periodStart])`) e o
+provedor SaaS do Mercado Pago é de **assinatura** (`/preapproval`). Serviço
+avulso não tem período nem ciclo.
 
-**Proposta (sem mexer nas tabelas recorrentes):**
+**O que já existe e será reaproveitado (sem tabela de pagamento nova):** o
+checkout avulso da LeadForge — gateway Mercado Pago da API Orders com **Pix e
+cartão** (`Back_end/src/lib/pagamentos/mercadopago.ts`), tabela `Payment`,
+`POST /api/pagamentos/criar`, webhook `/api/pagamentos/webhook`, conciliação
+(`reconciliacao.ts`, `applyGatewayResult`) e o componente `CheckoutBrick`
+(Payment Brick). O precedente é o pacote do site
+(`lib/sitePackages/checkout.ts`): referência com prefixo próprio, portão que
+recalcula o valor no servidor e baixa idempotente no webhook.
 
-- Catálogo: o extra ganha o tipo `service` (cobrança única, sem métrica nem
-  módulo), com `label` e valor único; o editor e a oferta pública já listam.
-- Pedido: tabela nova `SaasServiceOrder` (organização, produto, versão da
-  oferta, `serviceKey`, valor congelado, status `open|paid|cancelled|expired`,
-  `idempotencyKey` único, `paidAt`) e `SaasServicePayment` (provedor,
-  `externalId`, status, valor) — espelham cobrança/tentativa, sem tocar em
-  `SaasCharge`.
-- Pagamento: Mercado Pago, à vista, **Pix e cartão**, reaproveitando o cliente
-  de `saas-billing/provider` e o webhook (`webhook.ts`), que passa a rotear
-  pelo `external_reference` do pedido avulso.
-- Regras: valor sempre do snapshot da versão da organização; pedido
-  idempotente (duplo clique devolve o mesmo); webhook repetido não duplica
-  (índice único + P2002 tratado, como na FIX.12); valor divergente do
-  confirmado é recusado e registrado; a confirmação grava na trilha e avisa a
-  equipe (e-mail best-effort, nunca derruba a confirmação).
-- Tela: no checkout do Flow e (029.5) no Legispro, "Serviços": Contratar →
-  resumo → Mercado Pago (Pix/cartão) → volta e o servidor relê o pagamento,
-  como na assinatura.
+**Peças novas:**
 
-| Etapa   | Entrega                                                                   | Risco            |
-| ------- | ------------------------------------------------------------------------- | ---------------- |
-| 029.4.1 | Migration (`SaasServiceOrder`, `SaasServicePayment`) + tipo `service`     | Médio            |
-| 029.4.2 | Criar pedido + preferência Mercado Pago (Pix/cartão), idempotente         | Alto (dinheiro)  |
-| 029.4.3 | Webhook/conciliação do avulso, trilha e aviso à equipe                    | Alto             |
-| 029.4.4 | Tela "Serviços" no checkout do Flow                                       | Médio            |
+- Catálogo: extra do tipo `service` (cobrança única, sem métrica nem módulo);
+  `monthlyCents` guarda o **valor único** desse tipo. Editor e oferta pública
+  mostram "pagamento único".
+- Tabela `SaasServiceOrder` (organização, produto, versão da oferta,
+  `serviceKey`, nome e valor congelados, status `open|paid|cancelled`,
+  `idempotencyKey` único, `paymentId`, `paidAt`). Só o pedido; o pagamento é o
+  `Payment` existente.
+- Referência `saassvc:<orderId>`; portão `checkSaasServiceCheckoutGate` em
+  `/api/pagamentos/criar` usa o valor do pedido (nunca o do navegador), tenant
+  `leadforge`, espaço `marketing`.
+- Baixa `settleSaasServiceOrderFromApprovedPayment` em `applyGatewayResult` e
+  na conciliação: marca o pedido como pago uma única vez (update condicional
+  `status = open`), confere valor, grava a trilha e avisa a equipe (e-mail
+  best-effort).
+- Rotas do cliente: `POST /api/saas/servicos` (cria ou devolve o pedido
+  aberto; `Idempotency-Key`, CSRF, sessão, titular) e
+  `GET /api/saas/servicos` (pedidos da organização).
+- Tela: no Flow, seção "Serviços" (Contratar → pedido → página de pagamento
+  com o `CheckoutBrick`, Pix e cartão).
 
-**Em aberto:** a credencial local do Mercado Pago é de teste; o Pix só é
-validado ponta a ponta com a conta configurada pelo dono. A 029.5 depende da
-030 (acesso).
+| Etapa   | Entrega                                                          | Risco           |
+| ------- | ---------------------------------------------------------------- | --------------- |
+| 029.4.1 | Tipo `service` no catálogo (parse, patch, editor, oferta pública) | Baixo           |
+| 029.4.2 | Migration `SaasServiceOrder` + criar/listar pedido (idempotente) | Médio           |
+| 029.4.3 | Portão no `/pagamentos/criar` + baixa no webhook/conciliação     | Alto (dinheiro) |
+| 029.4.4 | Seção "Serviços" no Flow + página de pagamento                   | Médio           |
+
+**Em aberto:** a credencial local do Mercado Pago é de teste; o Pix real só se
+valida no servidor com a conta do dono.
 
 ## 14. 029.5 — extras dentro do Legispro (depois da 029.4 e da 030)
 

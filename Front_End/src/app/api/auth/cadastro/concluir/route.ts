@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireSessionAuth } from "@backend/lib/auth-guard";
@@ -5,6 +6,11 @@ import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
 import { SignupFlowError } from "@backend/lib/saas-signup/errors";
 import { completeFreeSignup } from "@backend/lib/saas-signup/provision";
+import {
+  SIGNUP_PLAN_COOKIE,
+  signupDestination,
+} from "@backend/lib/saas-signup/destination";
+import { isLegisproProduct } from "@backend/lib/saas-signup/key";
 import { concludeBodySchema } from "@backend/lib/saas-signup/validation";
 
 export const runtime = "nodejs";
@@ -39,6 +45,15 @@ export async function POST(req: NextRequest) {
       endsAt: result.endsAt,
       organizationName: result.organizationName,
       charged: false,
+      // Legispro: segue para a contratação (plano e ciclo do cookie, validados).
+      ...(isLegisproProduct(result.productKey)
+        ? {
+            next: signupDestination(
+              result.productKey,
+              (await cookies()).get(SIGNUP_PLAN_COOKIE)?.value,
+            ),
+          }
+        : {}),
     });
   } catch (error) {
     if (error instanceof SignupFlowError) {
@@ -55,6 +70,19 @@ export async function POST(req: NextRequest) {
         {
           error:
             "Ainda não há uma versão publicada para criar a organização. Nada foi concedido.",
+        },
+        { status: 409 },
+      );
+    }
+    // Versão sem condições de teste (promoção): nada foi concedido.
+    if (
+      error instanceof SaasCatalogError &&
+      error.code === "PROMOTION_WINDOW"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "A versão publicada ainda não está pronta para criar a organização. Nada foi concedido.",
         },
         { status: 409 },
       );

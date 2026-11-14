@@ -7,6 +7,8 @@ import {
   MIN_PASSWORD_MESSAGE,
 } from "@backend/lib/auth/password-policy";
 
+import { resolveSignupProduct } from "./products";
+
 const digits = (value: string) => value.replace(/\D/g, "");
 
 /** Dados cadastrais do titular (Feature-026.2). */
@@ -76,6 +78,16 @@ export const signupBodySchema = z
     turnstileToken: z.string().max(4_000).optional(),
     /** Código de indicação (`?ref=`); formato validado em `saas-referral/code`. */
     ref: z.string().max(40).optional(),
+    /**
+     * Produto escolhido no site (`?produto=`): `leadforge_flow`, `erp_juridico`
+     * ou o apelido `legispro`. Ausente = Flow. Valor fora da lista é recusado
+     * (400), nunca vira Flow. O produto canônico sai de `resolveSignupProduct`.
+     */
+    produto: z
+      .string()
+      .max(40)
+      .refine((value) => resolveSignupProduct(value).ok, "Produto inválido.")
+      .optional(),
     /** Dados cadastrais do titular (Feature-026.2). */
     contact: signupContactSchema,
   })

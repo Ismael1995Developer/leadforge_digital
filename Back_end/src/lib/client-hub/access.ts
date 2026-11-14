@@ -2,6 +2,7 @@ import { prisma } from "@backend/lib/prisma";
 import {
   provisionIdempotencyKey,
   SIGNUP_PRODUCT_KEY,
+  SIGNUP_PRODUCT_KEYS,
 } from "../saas-signup/key";
 import { assertNotMaster } from "./actor";
 import { HubError } from "./errors";
@@ -42,12 +43,21 @@ export interface HubScope {
 export async function organizationIdForUser(
   userId: string,
 ): Promise<{ id: string; name: string } | null> {
-  const provision = await prisma.saasProvision.findUnique({
-    where: {
-      idempotencyKey: provisionIdempotencyKey(userId, SIGNUP_PRODUCT_KEY),
+  // Feature-032.3: quem se cadastrou pelo Legispro tem a provisão do outro
+  // produto. O Flow vem primeiro (comportamento de sempre quando há os dois).
+  const keys = SIGNUP_PRODUCT_KEYS.map((productKey) =>
+    provisionIdempotencyKey(userId, productKey),
+  );
+  const provisions = await prisma.saasProvision.findMany({
+    where: { idempotencyKey: { in: keys } },
+    select: {
+      idempotencyKey: true,
+      organization: { select: { id: true, name: true } },
     },
-    select: { organization: { select: { id: true, name: true } } },
   });
+  const flowKey = provisionIdempotencyKey(userId, SIGNUP_PRODUCT_KEY);
+  const provision =
+    provisions.find((p) => p.idempotencyKey === flowKey) ?? provisions[0];
   return provision?.organization ?? null;
 }
 

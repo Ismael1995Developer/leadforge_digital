@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
+import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { FlowContratar } from "@frontend/components/flow/FlowContratar";
 import { SaldoIaCliente } from "@frontend/components/flow/SaldoIaCliente";
 
@@ -27,23 +28,40 @@ type ProductKey = keyof typeof PRODUCTS;
 export default async function ContaPlanoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ produto?: string | string[] }>;
+  searchParams: Promise<{
+    produto?: string | string[];
+    plano?: string | string[];
+    ciclo?: string | string[];
+  }>;
 }) {
-  const { produto } = await searchParams;
+  const { produto, plano, ciclo } = await searchParams;
   const product: ProductKey =
     produto === "erp_juridico" ? "erp_juridico" : "leadforge_flow";
   const session = await auth();
+  // Plano e ciclo vindos do site: lista fechada, o resto é ignorado.
+  const choice = parseSignupPlanChoice(
+    typeof plano === "string" && typeof ciclo === "string"
+      ? `${plano}.${ciclo}`
+      : null,
+  );
   if (!session?.user?.id) {
-    redirect(
-      `/login?next=${encodeURIComponent(`/conta/plano?produto=${product}`)}`,
-    );
+    const back = new URLSearchParams({ produto: product });
+    if (choice) {
+      back.set("plano", choice.plano);
+      back.set("ciclo", choice.ciclo);
+    }
+    redirect(`/login?next=${encodeURIComponent(`/conta/plano?${back}`)}`);
   }
   return (
     <main className="mx-auto max-w-4xl space-y-4 px-4 py-10">
       <h1 className="text-2xl font-semibold">
         Plano, extras e serviços — {PRODUCTS[product]}
       </h1>
-      <FlowContratar product={product} />
+      <FlowContratar
+        product={product}
+        initialPackage={choice?.plano}
+        initialCycle={choice?.ciclo}
+      />
       <SaldoIaCliente productKey={product} />
     </main>
   );

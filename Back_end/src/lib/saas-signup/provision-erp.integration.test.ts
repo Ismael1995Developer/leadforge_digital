@@ -1,0 +1,532 @@
+/**
+ * Cadastro do Legispro e "Adicionar Legispro" (Feature-032.3): a organização
+ * nasce (ou ganha o produto) vinculada à versão liberada do `erp_juridico`
+ * com o trial da própria versão, tenant `org-{id}`, dono único e sem elevar
+ * papel (Bug-021). Versão publicada só dentro deste teste.
+ *
+ * node scripts/run-with-test-env.mjs npx vitest run Back_end/src/lib/saas-signup/provision-erp.integration.test.ts --maxWorkers=1
+ */
+
+import { randomUUID } from "crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
+const bridge = vi.hoisted(() => ({ notify: vi.fn() }));
+vi.mock("@backend/lib/saas-legispro-bridge/after-provision", () => ({
+  notifyLegisproAfterProvision: bridge.notify,
+  syncLegisproForOrganization: vi.fn(),
+}));
+vi.mock("@backend/lib/automacoes/repository", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@backend/lib/automacoes/repository")
+  >()),
+  triggerAutomationsByType: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@backend/lib/tracking/crmPurchase", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@backend/lib/tracking/crmPurchase")
+  >()),
+  sendMetaPurchaseForWonDeal: vi.fn().mockResolvedValue(undefined),
+}));
+
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@backend/lib/prisma";
+import {
+  insertModule,
+  insertProduct,
+  publishOfferVersion,
+} from "@backend/lib/saas-catalog/repository";
+import {
+  releaseSignupVersion,
+  withdrawSignupRelease,
+} from "@backend/lib/saas-catalog/release";
+import { ERP_OFFER_DRAFT_V1 } from "@backend/lib/saas-catalog/draft-catalog";
+import {
+  createTestMasterAdmin,
+  enableLedgerCleanup,
+} from "@backend/lib/saas-billing/ledger-test-support";
+import { organizationIdForUser } from "@backend/lib/client-hub/access";
+import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
+import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+import { addLegisproToOrganization } from "./add-product";
+import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
+import { ensureOrganizationTenant } from "./organization-tenant";
+import { completeFreeSignup } from "./provision";
+import { registerPublicSignup } from "./repository";
+
+requireTestDatabaseUrl();
+
+const RUN = `m32${Date.now()}`;
+let productId = "";
+let versionId = "";
+let adminId = "";
+const userIds: string[] = [];
+const extraOrgIds: string[] = [];
+
+/** Snapshot do Legispro com promoção de 90 dias e Basic pago (028.2). */
+function erpSnapshot(): Prisma.InputJsonValue {
+  const { packages, promotion } = ERP_OFFER_DRAFT_V1;
+  return JSON.parse(
+    JSON.stringify({
+      packages: {
+        free: packages.free,
+        plus: packages.plus,
+        premium: packages.premium,
+      },
+      promotion: promotion
+        ? { durationDays: promotion.durationDays, modules: promotion.modules }
+        : null,
+      pricing: {
+        stage: "approved",
+        currency: "BRL",
+        packages: {
+          free: { monthlyCents: 5990, yearlyCents: 65900 },
+          plus: { monthlyCents: 18900, yearlyCents: 210000 },
+          premium: { monthlyCents: 38900, yearlyCents: 445900 },
+        },
+      },
+    }),
+  );
+}
+
+async function purge() {
+  if (!productId) return;
+  const bindings = await prisma.saasOrganizationProduct.findMany({
+    where: { productId },
+    select: { organizationId: true },
+  });
+  const organizationIds = [
+    ...new Set([...bindings.map((b) => b.organizationId), ...extraOrgIds]),
+  ];
+  const tenants = await prisma.saasOrganization.findMany({
+    where: { id: { in: organizationIds }, tenantId: { not: null } },
+    select: { tenantId: true },
+  });
+  const tenantIds = tenants.flatMap((t) => (t.tenantId ? [t.tenantId] : []));
+  await prisma.$transaction(async (tx) => {
+    await enableLedgerCleanup(tx);
+    await tx.deal.deleteMany({
+      where: { saasOrganizationId: { in: organizationIds } },
+    });
+    await tx.saasOfferRelease.deleteMany({ where: { productId } });
+    await tx.saasProvision.deleteMany({ where: { productId } });
+    await tx.saasGrantEvent.deleteMany({ where: { productId } });
+    await tx.saasPackageAssignment.deleteMany({ where: { productId } });
+    await tx.saasPromotionGrant.deleteMany({ where: { productId } });
+    await tx.saasOrganizationProduct.deleteMany({ where: { productId } });
+    if (organizationIds.length > 0) {
+      await tx.saasOrganization.deleteMany({
+        where: { id: { in: organizationIds } },
+      });
+    }
+    if (tenantIds.length > 0) {
+      await tx.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+    }
+    await tx.saasOfferVersion.deleteMany({ where: { productId } });
+    await tx.saasModule.deleteMany({ where: { productId } });
+    await tx.saasProduct.delete({ where: { id: productId } });
+  });
+}
+
+async function pessoa(productKey: string) {
+  const user = await prisma.user.create({
+    data: {
+      email: `${randomUUID()}@signup-erp.test`,
+      password: "x",
+      name: "Pessoa Legispro",
+      role: "colaborador",
+      kind: "HUMAN",
+      spaces: [],
+      isMasterAdmin: false,
+      emailVerifiedAt: new Date(),
+      twoFactorEnabled: false,
+    },
+  });
+  userIds.push(user.id);
+  await prisma.saasSignupDraft.create({
+    data: {
+      userId: user.id,
+      organizationName: `${RUN} escritorio`,
+      productKey,
+      twoFactorDeferredAt: new Date(),
+    },
+  });
+  return user;
+}
+
+function release() {
+  return prisma.$transaction((tx) =>
+    releaseSignupVersion(tx, {
+      productKey: "erp_juridico",
+      offerVersionId: versionId,
+      actorUserId: adminId,
+      reason: "Liberação de teste da 032.3",
+      confirmCommercial: true,
+    }),
+  );
+}
+
+function withdraw() {
+  return prisma.$transaction((tx) =>
+    withdrawSignupRelease(tx, {
+      productKey: "erp_juridico",
+      actorUserId: adminId,
+      reason: "Retirada de teste da 032.3",
+    }),
+  );
+}
+
+/** Organização que já existe (ex.: do Flow), com dono e SEM o Legispro. */
+async function organizacaoExistente() {
+  const user = await pessoa("leadforge_flow");
+  const org = await prisma.saasOrganization.create({
+    data: { name: `${RUN} existente` },
+  });
+  extraOrgIds.push(org.id);
+  // Fixture: a chave de provisão do Flow aponta para o catálogo do teste.
+  await prisma.saasProvision.create({
+    data: {
+      idempotencyKey: provisionIdempotencyKey(user.id, SIGNUP_PRODUCT_KEY),
+      organizationId: org.id,
+      productId,
+      offerVersionId: versionId,
+    },
+  });
+  const { tenantId } = await prisma.$transaction((tx) =>
+    ensureOrganizationTenant(tx, {
+      organizationId: org.id,
+      userId: user.id,
+    }),
+  );
+  return { user, organizationId: org.id, tenantId };
+}
+
+beforeAll(async () => {
+  const existing = await prisma.saasProduct.findUnique({
+    where: { key: "erp_juridico" },
+  });
+  if (existing && !existing.name.startsWith("m32")) {
+    throw new Error(
+      "erp_juridico já existe fora deste teste. A suíte não publica essa linha.",
+    );
+  }
+  if (existing) {
+    productId = existing.id;
+    await purge();
+  }
+  productId = await prisma.$transaction(async (tx) => {
+    const product = await insertProduct(tx, {
+      key: "erp_juridico",
+      name: `${RUN} Legispro`,
+    });
+    for (const [key, name] of [
+      ["jur.essencial", "Essencial"],
+      ["jur.processos", "Processos"],
+      ["jur.documentos", "Documentos"],
+      ["jur.financeiro", "Financeiro"],
+    ] as const) {
+      await insertModule(tx, { productId: product.id, key, name });
+    }
+    await publishOfferVersion(tx, {
+      productId: product.id,
+      versionNumber: 1,
+      limitsApproved: true,
+      snapshot: erpSnapshot(),
+      now: new Date(),
+    });
+    return product.id;
+  });
+  const version = await prisma.saasOfferVersion.findFirstOrThrow({
+    where: { productId, versionNumber: 1 },
+  });
+  versionId = version.id;
+  adminId = await createTestMasterAdmin(prisma, `${RUN}-admin`);
+  userIds.push(adminId);
+  await release();
+});
+
+afterAll(async () => {
+  await purge();
+  if (userIds.length > 0) {
+    await prisma.saasSignupDraft.deleteMany({
+      where: { userId: { in: userIds } },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  }
+});
+
+describe("cadastro do Legispro (032.3)", () => {
+  it("o rascunho grava o produto escolhido", async () => {
+    const email = `${randomUUID()}@signup-erp.test`;
+    const created = await registerPublicSignup({
+      organizationName: `${RUN} rascunho`,
+      email,
+      password: "senha-forte-123456",
+      productKey: "erp_juridico",
+    });
+    expect(created.outcome).toBe("created");
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    userIds.push(user.id);
+    const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(draft.productKey).toBe("erp_juridico");
+  });
+
+  it("provisiona no produto escolhido com trial, tenant org-{id} e dono único, sem elevar papel", async () => {
+    bridge.notify.mockClear();
+    const user = await pessoa("erp_juridico");
+    const result = await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date("2033-03-01T12:00:00.000Z"),
+    });
+    expect(result.kind).toBe("provisioned");
+    if (result.kind !== "provisioned") return;
+    expect(result.productKey).toBe("erp_juridico");
+    expect(result.created).toBe(true);
+    expect(result.endsAt).toBe("2033-05-30T12:00:00.000Z"); // 90 dias
+
+    const provision = await prisma.saasProvision.findUniqueOrThrow({
+      where: {
+        idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+      },
+    });
+    expect(provision.productId).toBe(productId);
+    expect(
+      await prisma.saasProvision.count({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, SIGNUP_PRODUCT_KEY),
+        },
+      }),
+    ).toBe(0);
+
+    const orgId = provision.organizationId;
+    expect(
+      await prisma.saasOrganizationProduct.count({
+        where: { organizationId: orgId, productId },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasPromotionGrant.count({
+        where: { organizationId: orgId, productId },
+      }),
+    ).toBe(1);
+    // o cadastro gratuito nunca cria SaasSubscription
+    expect(
+      await prisma.saasSubscription.count({ where: { organizationId: orgId } }),
+    ).toBe(0);
+
+    // tenant org-{id} e um único vínculo, o do titular
+    const org = await prisma.saasOrganization.findUniqueOrThrow({
+      where: { id: orgId },
+      include: { tenant: true },
+    });
+    expect(org.tenant?.slug).toBe(`org-${orgId}`);
+    const memberships = await prisma.tenantMembership.findMany({
+      where: { tenantId: org.tenantId! },
+    });
+    expect(memberships).toHaveLength(1);
+    expect(memberships[0].userId).toBe(user.id);
+
+    // sem elevação de papel
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { role: true, isMasterAdmin: true, spaces: true },
+    });
+    expect(stored).toEqual({
+      role: "colaborador",
+      isMasterAdmin: false,
+      spaces: [],
+    });
+
+    // Bug-021: o classificador devolve tenant (é o que faz o requireAuth recusar)
+    expect(
+      await resolveActorTenancy({ id: user.id, via: "session" }),
+    ).toMatchObject({ kind: "tenant", tenantId: org.tenantId });
+
+    // o titular do Legispro é achado como holder
+    expect(await organizationIdForUser(user.id)).toMatchObject({ id: orgId });
+    // a ponte é chamada depois do commit, só para o Legispro
+    expect(bridge.notify).toHaveBeenCalledWith(orgId);
+  });
+
+  it("repetir o concluir não cria outra organização nem outro trial", async () => {
+    const user = await pessoa("erp_juridico");
+    const first = await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date(),
+    });
+    const second = await completeFreeSignup({
+      userId: user.id,
+      action: "provision",
+      now: new Date(),
+    });
+    expect(first.kind === "provisioned" && first.created).toBe(true);
+    expect(second.kind === "provisioned" && second.created).toBe(false);
+    const provision = await prisma.saasProvision.findUniqueOrThrow({
+      where: {
+        idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+      },
+    });
+    expect(
+      await prisma.saasPromotionGrant.count({
+        where: { organizationId: provision.organizationId },
+      }),
+    ).toBe(1);
+  });
+
+  it("produto fora da lista no rascunho é recusado e não provisiona nada", async () => {
+    const user = await pessoa("produto_inexistente");
+    const before = await prisma.saasProvision.count({ where: { productId } });
+    await expect(
+      completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await prisma.saasProvision.count({ where: { productId } })).toBe(
+      before,
+    );
+  });
+
+  it("sem versão liberada o concluir recusa e nada é criado", async () => {
+    await withdraw();
+    try {
+      const user = await pessoa("erp_juridico");
+      const before = await prisma.saasProvision.count({ where: { productId } });
+      await expect(
+        completeFreeSignup({
+          userId: user.id,
+          action: "provision",
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({ code: "LIMITS_NOT_APPROVED" });
+      expect(await prisma.saasProvision.count({ where: { productId } })).toBe(
+        before,
+      );
+      const stored = await prisma.user.findUniqueOrThrow({
+        where: { id: user.id },
+        select: { role: true },
+      });
+      expect(stored.role).toBe("colaborador");
+    } finally {
+      await release();
+    }
+  });
+});
+
+describe("Adicionar Legispro a organização existente (032.3)", () => {
+  it("vincula o produto à MESMA organização, com trial, sem novo tenant nem vínculo", async () => {
+    bridge.notify.mockClear();
+    const { user, organizationId, tenantId } = await organizacaoExistente();
+    const membershipsBefore = await prisma.tenantMembership.count({
+      where: { tenantId },
+    });
+    const orgsBefore = await prisma.saasOrganization.count();
+    const tenantsBefore = await prisma.tenant.count();
+
+    const result = await addLegisproToOrganization(user.id);
+    expect(result).toEqual({ created: true, organizationId });
+
+    expect(
+      await prisma.saasOrganizationProduct.count({
+        where: { organizationId, productId },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasPromotionGrant.count({
+        where: { organizationId, productId },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasSubscription.count({ where: { organizationId } }),
+    ).toBe(0);
+    const org = await prisma.saasOrganization.findUniqueOrThrow({
+      where: { id: organizationId },
+    });
+    expect(org.tenantId).toBe(tenantId);
+    expect(await prisma.tenantMembership.count({ where: { tenantId } })).toBe(
+      membershipsBefore,
+    );
+    expect(await prisma.saasOrganization.count()).toBe(orgsBefore);
+    expect(await prisma.tenant.count()).toBe(tenantsBefore);
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { role: true, isMasterAdmin: true, spaces: true },
+    });
+    expect(stored).toEqual({
+      role: "colaborador",
+      isMasterAdmin: false,
+      spaces: [],
+    });
+    expect(bridge.notify).toHaveBeenCalledTimes(1);
+    expect(bridge.notify).toHaveBeenCalledWith(organizationId);
+  });
+
+  it("repetir é idempotente: sem segundo trial e sem nova chamada da ponte", async () => {
+    const { user, organizationId } = await organizacaoExistente();
+    await addLegisproToOrganization(user.id);
+    bridge.notify.mockClear();
+    const again = await addLegisproToOrganization(user.id);
+    expect(again.created).toBe(false);
+    expect(
+      await prisma.saasPromotionGrant.count({
+        where: { organizationId, productId },
+      }),
+    ).toBe(1);
+    expect(bridge.notify).not.toHaveBeenCalled();
+  });
+
+  it("duas chamadas simultâneas geram um único vínculo e um único trial", async () => {
+    const { user, organizationId } = await organizacaoExistente();
+    const results = await Promise.allSettled([
+      addLegisproToOrganization(user.id),
+      addLegisproToOrganization(user.id),
+    ]);
+    expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+    expect(
+      await prisma.saasOrganizationProduct.count({
+        where: { organizationId, productId },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasPromotionGrant.count({
+        where: { organizationId, productId },
+      }),
+    ).toBe(1);
+  });
+
+  it("sem versão liberada recusa com mensagem clara e não grava nada", async () => {
+    const { user, organizationId } = await organizacaoExistente();
+    await withdraw();
+    bridge.notify.mockClear();
+    try {
+      await expect(addLegisproToOrganization(user.id)).rejects.toMatchObject({
+        status: 409,
+        message:
+          "Ainda não há uma versão publicada para criar a organização. Nada foi concedido.",
+      });
+      expect(
+        await prisma.saasOrganizationProduct.count({
+          where: { organizationId, productId },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.saasPromotionGrant.count({ where: { organizationId } }),
+      ).toBe(0);
+      expect(bridge.notify).not.toHaveBeenCalled();
+    } finally {
+      await release();
+    }
+  });
+
+  it("quem não é titular não adiciona o produto", async () => {
+    const stranger = await pessoa("leadforge_flow");
+    await expect(addLegisproToOrganization(stranger.id)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+});

@@ -41,6 +41,8 @@ export function CadastroPainel({
         deferred?: boolean;
         endsAt?: string;
         organizationName?: string;
+        /** Legispro: caminho da contratação (sempre relativo ao próprio site). */
+        next?: string;
       };
       if (!res.ok) {
         setError(json.error ?? "Não foi possível continuar.");
@@ -48,6 +50,11 @@ export function CadastroPainel({
       }
       if (json.deferred) {
         setHome((current) => ({ ...current, deferred: true }));
+        return;
+      }
+      // Só caminho relativo do próprio site (nunca "//host" nem URL completa).
+      if (json.next && /^\/(?!\/)/.test(json.next)) {
+        window.location.assign(json.next);
         return;
       }
       if (json.endsAt) {
@@ -66,6 +73,8 @@ export function CadastroPainel({
   };
 
   const step = home.emailVerified ? 4 : 3;
+  // Legispro (Feature-032.3): mesmo trial do Flow; só o nome do produto muda.
+  const isLegispro = home.productKey === "erp_juridico";
 
   return (
     <main className="min-h-screen bg-background px-4 py-8 text-foreground">
@@ -96,7 +105,7 @@ export function CadastroPainel({
           <CardContent className="space-y-4">
             <h1 className="text-xl font-semibold">{home.organizationName}</h1>
             <div className="flex flex-wrap gap-2">
-              <Badge>Free</Badge>
+              <Badge>{isLegispro ? "Legispro" : "Free"}</Badge>
               {home.promotionApplies ? (
                 <Badge variant="warning">Benefício até a data abaixo</Badge>
               ) : null}

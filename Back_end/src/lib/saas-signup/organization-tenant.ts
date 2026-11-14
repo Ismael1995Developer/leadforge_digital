@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { SignupFlowError } from "./errors";
+import type { SaasProductKey } from "@backend/lib/saas-catalog/types";
 import { SIGNUP_PRODUCT_KEY } from "./key";
 
 type Tx = Prisma.TransactionClient;
@@ -42,7 +43,12 @@ export function organizationTenantSlug(organizationId: string): string {
  */
 export async function ensureOrganizationTenant(
   tx: Tx,
-  input: { organizationId: string; userId: string },
+  input: {
+    organizationId: string;
+    userId: string;
+    /** Produto do cadastro (Feature-032.3); ausente = Flow. */
+    productKey?: SaasProductKey;
+  },
 ): Promise<{ tenantId: string; created: boolean }> {
   await tx.$queryRaw`SELECT id FROM "SaasOrganization" WHERE id = ${input.organizationId} FOR UPDATE`;
   const organization = await tx.saasOrganization.findUnique({
@@ -90,7 +96,7 @@ export async function ensureOrganizationTenant(
 
   if (created) {
     const product = await tx.saasProduct.findUnique({
-      where: { key: SIGNUP_PRODUCT_KEY },
+      where: { key: input.productKey ?? SIGNUP_PRODUCT_KEY },
       select: { id: true },
     });
     if (product) {

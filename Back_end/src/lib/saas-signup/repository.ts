@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@backend/lib/prisma";
 
-import { SIGNUP_PRODUCT_KEY } from "./key";
+import { SIGNUP_PRODUCT_KEY, type SignupProductKey } from "./key";
 import { normalizeReferralCode } from "../saas-referral/code";
 import { attributeSignup } from "../saas-referral/repository";
 import { saasTransaction } from "../saas-billing/transaction";
@@ -37,6 +37,8 @@ export async function registerPublicSignup(input: {
   email: string;
   password: string;
   ref?: string;
+  /** Produto escolhido (lista fechada). Ausente = Flow. */
+  productKey?: SignupProductKey;
   /** Obrigatório no cadastro público (validado em `signupBodySchema`); opcional
    * aqui para os chamadores internos/testes que só criam a conta. */
   contact?: SignupContact;
@@ -71,7 +73,7 @@ export async function registerPublicSignup(input: {
         data: {
           userId: user.id,
           organizationName: input.organizationName,
-          productKey: SIGNUP_PRODUCT_KEY,
+          productKey: input.productKey ?? SIGNUP_PRODUCT_KEY,
           contactName: input.contact?.fullName,
           personType: input.contact?.personType,
           cpfCnpj: input.contact?.cpfCnpj?.replace(/\D/g, ""),

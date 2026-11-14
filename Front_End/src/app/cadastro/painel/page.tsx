@@ -3,6 +3,12 @@ import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
+import { cookies } from "next/headers";
+
+import {
+  SIGNUP_PLAN_COOKIE,
+  signupDestination,
+} from "@backend/lib/saas-signup/destination";
 import { loadSignupHome } from "@backend/lib/saas-signup/provision";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 
@@ -24,7 +30,16 @@ export default async function CadastroPainelPage() {
       id: session.user.id,
       via: "session",
     });
-    if (tenancy.kind === "tenant") redirect("/flow");
+    if (tenancy.kind === "tenant") {
+      // Feature-032.3: o Legispro continua na contratação; o Flow, em /flow.
+      const draftHome = await loadSignupHome(session.user.id);
+      redirect(
+        signupDestination(
+          draftHome?.productKey ?? "leadforge_flow",
+          (await cookies()).get(SIGNUP_PLAN_COOKIE)?.value,
+        ),
+      );
+    }
   }
   if (!publicSignupEnabled()) notFound();
   if (!session?.user?.id) redirect("/login");

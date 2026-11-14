@@ -91,7 +91,7 @@ Servidor renderiza tudo; sem script de terceiros.
 | 032.0 | "Entrar › Legispro" → `/painel/login` (com o Bug-028) | Baixo | Teste de rotas públicas; PR #565 |
 | 032.1 | Rótulos jurídicos + `GET /api/public/saas/ofertas/[produto]` | Médio | Oferta do `erp_juridico` com limites; 404 sem liberação; nada interno |
 | 032.2 | Landing na raiz do domínio do LegisPro | Médio | Planos dinâmicos, estado indisponível, sem "LeadForge", gate verde e visual |
-| 032.3 | Vínculo ao `erp_juridico` no cadastro e plano/ciclo no `/conta/plano` | Alto | Cadastro jurídico vincula; `NOT_BOUND` some; Flow igual |
+| 032.3 | Cadastro público cria organização LegisPro (`?produto=`) e "Adicionar Legispro" para organização existente; CTAs de `/legispro` levam ao cadastro | Alto | Produto escolhido no rascunho e na provisão; trial da versão; tenant `org-{id}` com dono único e sem elevar papel (Bug-021); sem versão → 409 e nada gravado; Flow igual |
 | 032.4 | Documentação e checklist de ativação | Baixo | Docs e `.env.example` |
 
 ## 10. Validação
@@ -114,3 +114,25 @@ no modo `simulated`, sem cobrança real.
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-14 | Plano | Plano aprovado | — | Landing no domínio do LegisPro; vínculo como etapa separada |
 | 2026-11-14 | 032.0 | "Entrar › Legispro" → `/painel/login`, junto do Bug-028 | #565 | `make check` completo verde |
+
+## Decisões da 032.3 (2026-11-14, a pedido do dono)
+
+- `?produto=` aceita `erp_juridico`, `leadforge_flow` e o apelido `legispro`; ausente = Flow; qualquer
+  outro valor = 400 (nunca cai no Flow). Resolvedor puro em `saas-signup/products.ts`.
+- O cadastro exige a liberação vigente (`currentSignupRelease`) do produto escolhido, no POST inicial
+  (nada é criado sem ela) e no concluir. A organização reaproveita `provisionFreeOrganization`,
+  `grantInitialPromotion` e `ensureOrganizationTenant` com o produto do rascunho.
+- Depois do commit, a provisão do Legispro chama `syncOrganizationToLegispro` sem esperar (falha é
+  engolida; o cron converge). O `after-settlement` não cobre o trial.
+- "Adicionar Legispro" (`POST /api/saas/legispro/adicionar`, só o titular): vincula o produto à
+  organização existente e concede o trial; não cria organização, tenant nem vínculo; idempotente.
+- `organizationIdForUser` passou a achar a provisão de qualquer produto do cadastro (sem isso a
+  conta só-Legispro não teria titular em `/conta/plano`).
+- Fora do escopo: suspender/reativar/cancelar, cobrança live, SSO, `SAAS_PUBLIC_SIGNUP`, publicar versão.
+
+### Riscos conhecidos
+
+- A ponte precisa ser chamada por organização (o `after-settlement` só cobre pagamento).
+- Hub e indicação (`saas-referral`) usam o produto fixo do Flow e podem não enxergar conta só-Legispro.
+- `SAAS_PUBLIC_SIGNUP` é global: abrir para o Legispro abre para o Flow.
+- O CTA da landing no domínio do LegisPro pode ficar desatualizado em relação a este caminho.

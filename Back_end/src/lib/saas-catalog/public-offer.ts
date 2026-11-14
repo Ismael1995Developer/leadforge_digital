@@ -14,12 +14,7 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 
-import {
-  FLOW_METRICS,
-  FLOW_MODULES,
-  SAAS_PACKAGE_LABEL,
-  metricLabel,
-} from "./labels";
+import { SAAS_PACKAGE_LABEL, catalogLabelsFor, metricLabel } from "./labels";
 import { loadPackageLabels } from "./package-labels";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
@@ -94,6 +89,8 @@ export function toPublicOffer(
   const premium = pricing.packages.premium;
   if (!plus || !premium) return null;
 
+  // Módulos e métricas visíveis dependem do PRODUTO (Flow ou Legispro).
+  const catalog = catalogLabelsFor(productKey);
   const packages = ORDER.map((code): PublicOfferPackage => {
     const price = pricing.packages[code];
     return {
@@ -102,13 +99,13 @@ export function toPublicOffer(
       monthlyCents: price?.monthlyCents ?? null,
       yearlyCents: price?.yearlyCents ?? null,
       modules: snapshot.packages[code].map((module) => {
-        const meta = FLOW_MODULES.find((m) => m.key === module.key);
+        const meta = catalog.modules.find((m) => m.key === module.key);
         return {
           label: meta?.label ?? module.key,
           write: module.write,
           planned: meta?.planned === true,
           limits: Object.entries(module.limits).flatMap(([metric, amount]) => {
-            const visible = FLOW_METRICS[metric];
+            const visible = catalog.metrics[metric];
             return visible
               ? [{ label: visible.label, unit: visible.unit, amount }]
               : [];
@@ -123,7 +120,7 @@ export function toPublicOffer(
       label: addon.label ?? key,
       summary:
         addon.stack === "add" && addon.metric && addon.amount
-          ? `+${addon.amount} ${metricLabel(addon.metric)}`
+          ? `+${addon.amount} ${catalog.metrics[addon.metric]?.label ?? metricLabel(addon.metric)}`
           : null,
       packages: [...addon.packages],
       monthlyCents: addon.monthlyCents,

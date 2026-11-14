@@ -1,7 +1,9 @@
 /**
- * Landing do Legispro (`/legispro`). View portável: serve a rota do Astro
+ * Landing do Legispro (`/legispro`). View portável: serve a rota do Next
+ * (`Front_End/src/app/legispro/page.tsx`, a de produção) e a do Astro
  * (`WebSite/src/pages/legispro.astro`). Texto em `content/legispro`.
- * Conversão: `LeadDialog` e WhatsApp de vendas; "Entrar" só com a URL do app.
+ * Conversão: `LeadDialog` e WhatsApp de vendas. O login do app fica só no
+ * menu "Entrar" do cabeçalho, não na landing (decisão do dono, 2026-11-13).
  */
 import HeaderHome from "@website/components/layout/HeaderHome";
 import { Footer } from "@website/components/layout/Footer";
@@ -21,7 +23,7 @@ import {
   legisproSoftwareSchema,
 } from "@website/content/legispro";
 
-export function LegisproView({ appUrl = null }: { appUrl?: string | null }) {
+export function LegisproView() {
   return (
     <>
       <script
@@ -32,7 +34,7 @@ export function LegisproView({ appUrl = null }: { appUrl?: string | null }) {
       />
       <HeaderHome />
       <main>
-        <LegisproHero appUrl={appUrl} />
+        <LegisproHero />
         <LegisproModulos />
         <LegisproSeguranca />
         <Section background="muted" id="perguntas">

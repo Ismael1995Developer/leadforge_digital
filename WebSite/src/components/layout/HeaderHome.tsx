@@ -1,13 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, X, UserCircle } from "lucide-react";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
 import { SectionLink } from "../shared/SectionLink";
-import { painelUrl } from "../../utils/painel-url";
+import { LEGISPRO_LOGIN_URL, painelUrl } from "../../utils/painel-url";
 
 // Só páginas: cada item é uma URL própria (`/contato`), nunca uma âncora
 // da home (`/#contato`). "Início" não está aqui: é o toggler abaixo.
@@ -31,22 +37,53 @@ const homeSections = [
 
 // Telas de entrada dos produtos. O acesso da equipe da LeadForge (sistema
 // interno) existe, mas não é o principal: fica por último, em texto menor.
+// `externo`: o login fica em outro domínio (app do Legispro).
 const entradas = [
   {
     nome: "LeadForge Flow",
     detalhe: "Gestão comercial (CRM)",
     href: painelUrl("/login?produto=flow"),
+    externo: false,
   },
   {
     nome: "Legispro",
     detalhe: "Gestão para advocacia",
-    href: "/legispro",
+    href: LEGISPRO_LOGIN_URL,
+    externo: true,
   },
 ] as const;
 const ENTRADA_EQUIPE = {
   nome: "Acesso da equipe LeadForge",
   href: painelUrl("/login"),
 };
+
+/** Entrada de outro domínio é `<a>` comum, na mesma aba, sem o router. */
+function EntradaLink({
+  href,
+  externo,
+  className,
+  onClick,
+  children,
+}: {
+  href: string;
+  externo: boolean;
+  className: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  if (externo) {
+    return (
+      <a href={href} className={className} onClick={onClick}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} className={className} onClick={onClick}>
+      {children}
+    </Link>
+  );
+}
 
 /** Cor dos links: clara sobre o hero escuro (cabeçalho transparente). */
 function linkClassFor(transparent: boolean) {
@@ -190,8 +227,9 @@ function EntrarMenu({ transparent }: { transparent: boolean }) {
         >
           {entradas.map((e) => (
             <li key={e.nome}>
-              <Link
+              <EntradaLink
                 href={e.href}
+                externo={e.externo}
                 onClick={() => setOpen(false)}
                 className={itemClass}
               >
@@ -199,7 +237,7 @@ function EntrarMenu({ transparent }: { transparent: boolean }) {
                 <span className="block text-xs text-navy-600 dark:text-zinc-400">
                   {e.detalhe}
                 </span>
-              </Link>
+              </EntradaLink>
             </li>
           ))}
           <li
@@ -374,9 +412,10 @@ function HeaderHomeComponent() {
                   Entrar
                 </p>
                 {entradas.map((e) => (
-                  <Link
+                  <EntradaLink
                     key={e.nome}
                     href={e.href}
+                    externo={e.externo}
                     onClick={() => setMobileMenuOpen(false)}
                     className="block rounded-md px-2 py-2 text-sm font-semibold text-navy-800 hover:bg-navy-50"
                   >
@@ -384,7 +423,7 @@ function HeaderHomeComponent() {
                     <span className="block text-xs font-normal text-navy-600">
                       {e.detalhe}
                     </span>
-                  </Link>
+                  </EntradaLink>
                 ))}
                 <Link
                   href={ENTRADA_EQUIPE.href}

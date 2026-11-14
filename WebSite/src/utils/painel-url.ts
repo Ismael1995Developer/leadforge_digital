@@ -11,3 +11,13 @@ export function painelUrl(path: string): string {
   const base = env?.PUBLIC_PAINEL_URL?.trim().replace(/\/+$/, "") ?? "";
   return `${base}${path}`;
 }
+
+/**
+ * Tela de login do app Legispro, que tem domínio próprio. Destino de "Entrar ›
+ * Legispro" no cabeçalho; `/legispro` continua sendo a apresentação do
+ * produto. Constante, não env: o site em produção é servido pelo Next, onde o
+ * `import.meta.env` do Astro não existe, e uma env lida só num dos runtimes
+ * daria um link diferente em cada um.
+ */
+export const LEGISPRO_LOGIN_URL =
+  "https://legispro.leadforgedigital.com.br/painel/login";

@@ -7,8 +7,15 @@ import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 
 import { SignupFlowError } from "./errors";
 import { ensureOrganizationTenant } from "./organization-tenant";
-import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
+import {
+  isSignupProductKey,
+  provisionIdempotencyKey,
+  SIGNUP_PRODUCT_KEY,
+  isLegisproProduct,
+  type SignupProductKey,
+} from "./key";
 import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
+import { notifyLegisproAfterProvision } from "@backend/lib/saas-legispro-bridge/after-provision";
 import type { SignupHome } from "./view";
 import { saasTransaction } from "../saas-billing/transaction";
 
@@ -18,6 +25,8 @@ export type ConcludeResult =
   | { kind: "deferred" }
   | {
       kind: "provisioned";
+      /** Produto do cadastro: define o destino depois de criar a organização. */
+      productKey: SignupProductKey;
       created: boolean;
       endsAt: string;
       organizationName: string;
@@ -40,16 +49,28 @@ export async function completeFreeSignup(input: {
   if (result.kind === "provisioned") {
     // 018.2: o negócio no CRM "SaaS Gestão" nasce DEPOIS do commit, e uma
     // falha dele vira evento na trilha — nunca desfaz nem atrasa a provisão.
+    const draft = await prisma.saasSignupDraft.findUnique({
+      where: { userId: input.userId },
+      select: { productKey: true },
+    });
     const provision = await prisma.saasProvision.findUnique({
       where: {
         idempotencyKey: provisionIdempotencyKey(
           input.userId,
-          SIGNUP_PRODUCT_KEY,
+          draft?.productKey ?? SIGNUP_PRODUCT_KEY,
         ),
       },
       select: { organizationId: true },
     });
-    if (provision) await syncOrganizationDealSafe(provision.organizationId);
+    if (provision) {
+      await syncOrganizationDealSafe(provision.organizationId);
+      // Legispro: o escritório sai logo, sem esperar o job de 15 min. Depois
+      // do commit e sem esperar: falha nunca desfaz a provisão (o cron converge).
+      // O Flow não chama a ponte.
+      if (isLegisproProduct(result.productKey)) {
+        notifyLegisproAfterProvision(provision.organizationId);
+      }
+    }
   }
   return result;
 }
@@ -71,9 +92,12 @@ async function concludeInTransaction(
     where: { userId: user.id },
   });
   if (!draft) throw new SignupFlowError(404, "Cadastro não encontrado.");
-  if (draft.productKey !== SIGNUP_PRODUCT_KEY) {
+  // Lista fechada de produtos do cadastro (Feature-032.3): qualquer outro
+  // valor no rascunho é recusado, nunca provisionado.
+  if (!isSignupProductKey(draft.productKey)) {
     throw new SignupFlowError(403, "Este cadastro não pode continuar.");
   }
+  const productKey = draft.productKey;
 
   if (input.action === "defer") {
     if (user.twoFactorEnabled) {
@@ -108,7 +132,7 @@ async function concludeInTransaction(
   // só a versão LIBERADA para o cadastro; publicar uma versão não a libera.
   const offerVersionId =
     existing?.offerVersionId ??
-    (await currentSignupRelease(tx, SIGNUP_PRODUCT_KEY))?.offerVersionId;
+    (await currentSignupRelease(tx, productKey))?.offerVersionId;
   if (!offerVersionId) {
     throw new SaasCatalogError(
       "LIMITS_NOT_APPROVED",
@@ -118,7 +142,7 @@ async function concludeInTransaction(
 
   const granted = await provisionFreeOrganization(tx, {
     name: draft.organizationName,
-    productKey: SIGNUP_PRODUCT_KEY,
+    productKey,
     offerVersionId,
     idempotencyKey,
     now: input.now,
@@ -128,6 +152,7 @@ async function concludeInTransaction(
   await ensureOrganizationTenant(tx, {
     organizationId: granted.organizationId,
     userId: user.id,
+    productKey,
   });
   const promotion = await tx.saasPromotionGrant.findUnique({
     where: { id: granted.promotionId },
@@ -138,6 +163,7 @@ async function concludeInTransaction(
   }
   return {
     kind: "provisioned",
+    productKey,
     created: granted.created,
     endsAt: promotion.endsAt.toISOString(),
     organizationName: draft.organizationName,

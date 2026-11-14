@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { publicSignupEnabled, signupTurnstileConfigured } from "./access";
 import { provisionIdempotencyKey } from "./key";
+import { resolveSignupProduct, SIGNUP_PRODUCT_KEYS } from "./products";
 import { concludeBodySchema, signupBodySchema } from "./validation";
 
 const contact = {
@@ -119,5 +120,63 @@ describe("cadastro público — entrada", () => {
     expect(key).toHaveLength(64);
     expect(key).not.toContain("user-1");
     expect(provisionIdempotencyKey("user-1", "leadforge_flow")).toBe(key);
+  });
+});
+
+describe("produto no cadastro (Feature-032.3)", () => {
+  it("a lista fechada tem só Flow e Legispro", () => {
+    expect(SIGNUP_PRODUCT_KEYS).toEqual(["leadforge_flow", "erp_juridico"]);
+  });
+
+  it("o resolvedor: ausente é Flow, apelido legispro e chave valem, o resto é inválido", () => {
+    expect(resolveSignupProduct(undefined)).toEqual({
+      ok: true,
+      productKey: "leadforge_flow",
+    });
+    expect(resolveSignupProduct("")).toEqual({
+      ok: true,
+      productKey: "leadforge_flow",
+    });
+    expect(resolveSignupProduct("legispro")).toEqual({
+      ok: true,
+      productKey: "erp_juridico",
+    });
+    expect(resolveSignupProduct("erp_juridico")).toEqual({
+      ok: true,
+      productKey: "erp_juridico",
+    });
+    expect(resolveSignupProduct("leadforge_flow")).toEqual({
+      ok: true,
+      productKey: "leadforge_flow",
+    });
+    for (const bad of [
+      "tenants",
+      "ERP_JURIDICO",
+      "Legispro",
+      "__proto__",
+      "flow",
+    ]) {
+      expect(resolveSignupProduct(bad)).toEqual({ ok: false });
+    }
+  });
+
+  it("o campo produto do corpo aceita só o que o resolvedor aceita", () => {
+    const produto = signupBodySchema.shape.produto;
+    expect(produto.safeParse(undefined).success).toBe(true);
+    expect(produto.safeParse("legispro").success).toBe(true);
+    expect(produto.safeParse("erp_juridico").success).toBe(true);
+    expect(produto.safeParse("tenants").success).toBe(false);
+    expect(produto.safeParse("ERP_JURIDICO").success).toBe(false);
+  });
+
+  it("o corpo continua estrito: campo injetado é recusado", () => {
+    expect(
+      signupBodySchema.safeParse({
+        organizationName: "Escritório",
+        email: "a@b.co",
+        password: "senha-forte-123456",
+        productKey: "erp_juridico",
+      }).success,
+    ).toBe(false);
   });
 });

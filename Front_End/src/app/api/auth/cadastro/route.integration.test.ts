@@ -15,6 +15,7 @@ vi.mock("@backend/lib/email/sender", () => ({
 
 import { prisma } from "@backend/lib/prisma";
 import { sendEmail } from "@backend/lib/email/sender";
+import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import { requireTestDatabaseUrl } from "../../../../../../test/guard-database";
 import { POST } from "./route";
 
@@ -254,5 +255,45 @@ describe("POST /api/auth/cadastro", () => {
       where: { key: `signup-ip:${ip}` },
     });
     expect(bucket?.count).toBeGreaterThanOrEqual(5);
+  });
+
+  it("produto inválido responde 400 e não grava (nunca cai no Flow)", async () => {
+    enable();
+    const email = `${randomUUID()}@cadastro.test`;
+    const res = await post(
+      {
+        organizationName: "Oficina",
+        contact,
+        email,
+        password: "senha-longa",
+        produto: "tenants",
+      },
+      "203.0.113.30",
+    );
+    expect(res.status).toBe(400);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  });
+
+  it("legispro sem versão liberada responde 409 e não cria usuário nem rascunho", async () => {
+    // Pré-condição: este banco não tem liberação vigente do Legispro.
+    expect(await currentSignupRelease(prisma, "erp_juridico")).toBeNull();
+    enable();
+    const email = `${randomUUID()}@cadastro.test`;
+    const res = await post(
+      {
+        organizationName: "Escritório",
+        contact,
+        email,
+        password: "senha-longa",
+        produto: "legispro",
+      },
+      "203.0.113.31",
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(
+      "Ainda não há uma versão publicada para criar a organização. Nada foi concedido.",
+    );
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

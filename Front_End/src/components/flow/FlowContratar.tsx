@@ -101,9 +101,17 @@ async function post<T>(
  */
 export function FlowContratar({
   product = "leadforge_flow",
+  initialPackage,
+  initialCycle,
 }: {
   /** Produto contratado nesta tela (Flow ou Legispro, Feature-029.5). */
   product?: "leadforge_flow" | "erp_juridico";
+  /**
+   * Plano e ciclo escolhidos no site (Feature-032.3). Só PRÉ-SELECIONAM: pedem
+   * a cotação ao servidor, que recalcula o valor. Nada daqui decide preço.
+   */
+  initialPackage?: SaasPackageCode;
+  initialCycle?: "monthly" | "yearly";
 } = {}) {
   const PRODUCT = product;
   const [state, setState] = useState<
@@ -115,7 +123,10 @@ export function FlowContratar({
     SAAS_PACKAGE_LABEL[code as SaasPackageCode] ??
     code;
   const [subs, setSubs] = useState<SubscriptionView[]>([]);
-  const [cycle, setCycle] = useState<"monthly" | "yearly">("monthly");
+  const [cycle, setCycle] = useState<"monthly" | "yearly">(
+    initialCycle ?? "monthly",
+  );
+  const preselected = useRef(false);
   const [quote, setQuote] = useState<QuoteBody | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,6 +165,31 @@ export function FlowContratar({
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** "Adicionar Legispro": o servidor vincula e concede o trial (sem corpo). */
+  async function addLegispro() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/saas/legispro/adicionar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setMessage(body?.error ?? "Não foi possível adicionar o Legispro.");
+        return;
+      }
+      await load();
+    } catch {
+      setMessage("Não foi possível adicionar o Legispro.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const current =
     subs.find((s) => (s.productKey ?? "leadforge_flow") === PRODUCT) ?? null;
@@ -205,6 +241,17 @@ export function FlowContratar({
       setBusy(false);
     }
   }
+
+  // Feature-032.3: chegou do site com plano escolhido e ainda não assina esse
+  // produto: já pede a cotação (uma vez). O valor continua vindo do servidor.
+  useEffect(() => {
+    if (preselected.current || state !== "ready" || !initialPackage) return;
+    preselected.current = true;
+    if (current) return;
+    if (!offer?.packages.some((p) => p.code === initialPackage)) return;
+    void askQuote(initialPackage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, offer, current, initialPackage]);
 
   async function confirm() {
     if (!quote || !accepted) return;
@@ -411,7 +458,28 @@ export function FlowContratar({
         />
       ) : null}
 
-      {!current && !offer ? (
+      {!current && !offer && PRODUCT === "erp_juridico" ? (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            Sua organização ainda não usa o Legispro. Adicione o produto para
+            começar o período de teste e ver os planos.
+          </p>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => void addLegispro()}
+          >
+            Adicionar Legispro
+          </Button>
+          {message ? (
+            <p role="alert" className="text-sm">
+              {message}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {!current && !offer && PRODUCT !== "erp_juridico" ? (
         <p className="text-sm text-muted-foreground">
           Os planos pagos ainda não estão disponíveis para a sua conta.
         </p>

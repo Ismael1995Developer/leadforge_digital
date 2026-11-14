@@ -33,7 +33,7 @@ export const LEGISPRO_HERO = {
   titulo: "Gestão do escritório de advocacia em um só sistema",
   subtitulo:
     "O Legispro organiza processos, prazos, agenda, clientes, contratos e financeiro do escritório no mesmo ambiente, com dados separados por escritório e acesso por perfil de usuário.",
-  ctaPrincipal: "Solicitar demonstração",
+  ctaPrincipal: "Criar conta no Legispro",
   ctaSecundario: "Conhecer módulos",
   apoio: [
     "Plataforma em preparação comercial, apresentada em demonstração",
@@ -115,9 +115,12 @@ export const LEGISPRO_CTA_FINAL = {
   titulo: "Veja o Legispro com a rotina do seu escritório",
   texto:
     "Conte como o escritório trabalha hoje e mostramos, na demonstração, como o sistema se encaixa.",
-  ctaPrincipal: "Solicitar demonstração",
+  ctaPrincipal: "Criar conta no Legispro",
   ctaWhatsapp: "Falar pelo WhatsApp",
 } as const;
+
+/** Cadastro do Legispro na LeadForge (Feature-032.3): o produto vai na URL. */
+export const LEGISPRO_CADASTRO_PATH = "/cadastro?produto=erp_juridico";
 
 export const LEGISPRO_FAQ: readonly PerguntaFrequente[] = [
   {
@@ -128,7 +131,7 @@ export const LEGISPRO_FAQ: readonly PerguntaFrequente[] = [
   {
     pergunta: "O Legispro já está disponível para contratar?",
     resposta:
-      "Está em preparação comercial. Hoje é apresentado em demonstração; solicite pelo formulário ou pelo WhatsApp.",
+      "Você cria a conta pelo botão desta página. Se o cadastro ainda não estiver aberto para o seu escritório, solicite uma demonstração pelo WhatsApp.",
   },
   {
     pergunta: "Os dados do meu escritório ficam separados dos de outros?",

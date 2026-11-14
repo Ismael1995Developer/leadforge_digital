@@ -3,6 +3,15 @@
 import { useEffect, useState } from "react";
 
 import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
+import {
+  formatSignupPlanChoice,
+  parseSignupPlanChoice,
+  SIGNUP_PLAN_COOKIE,
+} from "@backend/lib/saas-signup/destination";
+import {
+  SIGNUP_PRODUCT_KEY,
+  type SignupProductKey,
+} from "@backend/lib/saas-signup/products";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -49,7 +58,12 @@ const EMPTY_CONTACT: ContactForm = {
   state: "",
 };
 
-export function CadastroWizard() {
+export function CadastroWizard({
+  produto = SIGNUP_PRODUCT_KEY,
+}: {
+  /** Produto do cadastro, já validado no servidor (lista fechada). */
+  produto?: SignupProductKey;
+} = {}) {
   const [step, setStep] = useState(1);
   const [organizationName, setOrganizationName] = useState("");
   const [contact, setContact] = useState<ContactForm>(EMPTY_CONTACT);
@@ -62,6 +76,9 @@ export function CadastroWizard() {
   const [turnstileToken, setTurnstileToken] = useState("");
   // Código de indicação da URL (`/cadastro?ref=CODIGO`); o servidor valida.
   const [ref, setRef] = useState("");
+  // Plano e ciclo escolhidos no site (`?plano=plus&ciclo=yearly`): lista fechada.
+  // O PRODUTO vem validado do servidor (prop), nunca da URL no navegador.
+  const [planChoice, setPlanChoice] = useState<string | null>(null);
   const [turnstileReset, setTurnstileReset] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [code, setCode] = useState("");
@@ -69,7 +86,12 @@ export function CadastroWizard() {
 
   useEffect(() => {
     setMounted(true);
-    setRef(new URLSearchParams(window.location.search).get("ref") ?? "");
+    const params = new URLSearchParams(window.location.search);
+    setRef(params.get("ref") ?? "");
+    const choice = parseSignupPlanChoice(
+      `${params.get("plano") ?? ""}.${params.get("ciclo") ?? ""}`,
+    );
+    setPlanChoice(choice ? formatSignupPlanChoice(choice) : null);
     fetch("/api/turnstile")
       .then((response) => (response.ok ? response.json() : { siteKey: null }))
       .then((json: { siteKey?: string | null }) =>
@@ -100,6 +122,7 @@ export function CadastroWizard() {
           },
           ...(turnstileToken ? { turnstileToken } : {}),
           ...(ref ? { ref } : {}),
+          ...(produto !== SIGNUP_PRODUCT_KEY ? { produto } : {}),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -107,6 +130,11 @@ export function CadastroWizard() {
         setTurnstileReset((value) => value + 1);
         setError(json.error ?? "Não foi possível concluir o cadastro.");
         return;
+      }
+      // Plano e ciclo seguem num cookie curto até a tela de contratação
+      // (não são segredo e não decidem preço: o servidor cota de novo).
+      if (produto === "erp_juridico" && planChoice) {
+        document.cookie = `${SIGNUP_PLAN_COOKIE}=${planChoice}; path=/; max-age=7200; samesite=lax`;
       }
       setStep(4);
     } catch {

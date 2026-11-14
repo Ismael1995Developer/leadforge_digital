@@ -1,13 +1,13 @@
 import { ArrowRight, ChevronDown, MessageCircle } from "lucide-react";
 import { Container } from "@website/components/ui/Container";
 import { Section } from "@website/components/ui/Section";
-import { LeadCtaButton } from "@website/components/shared/LeadCtaButton";
 import { MetaContactLink } from "@website/components/shared/MetaContactLink";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { SectionLink } from "@website/components/shared/SectionLink";
 import { BrandLogo } from "@website/components/shared/BrandLogo";
 import {
   LEGISPRO_BREADCRUMB,
+  LEGISPRO_CADASTRO_PATH,
   LEGISPRO_CTA_FINAL,
   LEGISPRO_HERO,
   LEGISPRO_MODULOS,
@@ -60,10 +60,10 @@ export function LegisproHero() {
             {LEGISPRO_HERO.subtitulo}
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <LeadCtaButton origin="LegisproHero" className={BTN_PRIMARIO}>
+            <a href={LEGISPRO_CADASTRO_PATH} className={BTN_PRIMARIO}>
               {LEGISPRO_HERO.ctaPrincipal}
               <ArrowRight aria-hidden="true" className="h-5 w-5" />
-            </LeadCtaButton>
+            </a>
             <SectionLink section="modulos" className={BTN_SECUNDARIO}>
               {LEGISPRO_HERO.ctaSecundario}
               <ChevronDown aria-hidden="true" className="h-5 w-5" />
@@ -142,10 +142,10 @@ export function LegisproCtaFinal() {
             {LEGISPRO_CTA_FINAL.texto}
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <LeadCtaButton origin="LegisproCtaFinal" className={BTN_PRIMARIO}>
+            <a href={LEGISPRO_CADASTRO_PATH} className={BTN_PRIMARIO}>
               {LEGISPRO_CTA_FINAL.ctaPrincipal}
               <ArrowRight aria-hidden="true" className="h-5 w-5" />
-            </LeadCtaButton>
+            </a>
             <MetaContactLink
               source="legispro-cta-final"
               href={legisproWhatsappUrl()}

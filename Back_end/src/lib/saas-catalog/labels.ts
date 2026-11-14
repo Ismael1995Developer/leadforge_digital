@@ -37,11 +37,48 @@ export const FLOW_METRICS: Record<
   storageMb: { label: "Armazenamento", unit: "MB" },
 };
 
+/**
+ * Módulos do Legispro (`erp_juridico`) na ordem da tela. Os nomes são os do
+ * catálogo (`bootstrap.ts`). Feature-032.1: sem estes mapas a oferta pública do
+ * Legispro saía com a chave crua (`jur.processos`) e sem os limites.
+ */
+export const ERP_MODULES: { key: string; label: string; planned?: boolean }[] =
+  [
+    { key: "jur.essencial", label: "Essencial" },
+    { key: "jur.processos", label: "Processos" },
+    { key: "jur.documentos", label: "Documentos" },
+    { key: "jur.financeiro", label: "Financeiro e honorários" },
+  ];
+
+/** Métricas que o cliente do Legispro vê (limites do plano). */
+export const ERP_METRICS: Record<
+  string,
+  { label: string; unit: string | null }
+> = {
+  users: { label: "Usuários", unit: null },
+  activeProcesses: { label: "Processos ativos", unit: null },
+  storageGb: { label: "Armazenamento", unit: "GB" },
+};
+
+/** Rótulos de módulo e de métrica visíveis ao cliente de cada produto. */
+export interface ProductCatalogLabels {
+  modules: { key: string; label: string; planned?: boolean }[];
+  metrics: Record<string, { label: string; unit: string | null }>;
+}
+
+export function catalogLabelsFor(productKey: string): ProductCatalogLabels {
+  return productKey === "erp_juridico"
+    ? { modules: ERP_MODULES, metrics: ERP_METRICS }
+    : { modules: FLOW_MODULES, metrics: FLOW_METRICS };
+}
+
 /** Rótulos para a equipe da agência: todas as métricas do catálogo. */
 export const ADMIN_METRIC_LABELS: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(FLOW_METRICS).map(([key, meta]) => [key, meta.label]),
   ),
+  activeProcesses: "Processos ativos",
+  storageGb: "Armazenamento (GB)",
   automations: "Automações",
   whatsappConnections: "Conexões de WhatsApp",
   messages: "Mensagens",

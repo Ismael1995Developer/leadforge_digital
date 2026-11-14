@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseOfferSnapshot } from "./publication";
 import { metricLabel } from "./labels";
+import { ERP_OFFER_DRAFT_V1 } from "./draft-catalog";
 import { toPublicOffer } from "./public-offer";
 
 const crm = (limits: Record<string, number>) => ({
@@ -186,5 +187,81 @@ describe("toPublicOffer — serviços (029.4)", () => {
         services: { treino: { ...service, packages: ["gold"] } },
       }),
     ).toThrow();
+  });
+});
+
+describe("toPublicOffer — Legispro (Feature-032.1)", () => {
+  const erp = parseOfferSnapshot({
+    packages: {
+      free: ERP_OFFER_DRAFT_V1.packages.free,
+      plus: ERP_OFFER_DRAFT_V1.packages.plus,
+      premium: ERP_OFFER_DRAFT_V1.packages.premium,
+    },
+    promotion: null,
+    pricing: {
+      stage: "approved",
+      currency: "BRL",
+      packages: {
+        free: { monthlyCents: 5990, yearlyCents: 65900 },
+        plus: { monthlyCents: 18900, yearlyCents: 210000 },
+        premium: { monthlyCents: 38900, yearlyCents: 445900 },
+      },
+    },
+  });
+
+  it("módulos com nome do produto e limites de usuários, processos ativos e armazenamento", () => {
+    const offer = toPublicOffer("erp_juridico", 4, erp)!;
+    const plus = offer.packages.find((p) => p.code === "plus")!;
+
+    const nomes = plus.modules.map((m) => m.label);
+    expect(nomes).toContain("Processos");
+    expect(nomes).toContain("Documentos");
+    // Nenhuma chave crua de módulo escapa.
+    expect(JSON.stringify(offer)).not.toContain("jur.");
+
+    const limites = plus.modules.flatMap((m) => m.limits);
+    expect(limites.map((l) => l.label).sort()).toEqual([
+      "Armazenamento",
+      "Processos ativos",
+      "Usuários",
+    ]);
+    expect(limites.find((l) => l.label === "Armazenamento")?.unit).toBe("GB");
+  });
+
+  it("preço mensal e anual saem do snapshot (nada fixo no código)", () => {
+    const offer = toPublicOffer("erp_juridico", 4, erp)!;
+    expect(
+      offer.packages.map((p) => [p.label, p.monthlyCents, p.yearlyCents]),
+    ).toEqual([
+      ["Basic", 5990, 65900],
+      ["Plus", 18900, 210000],
+      ["Premium", 38900, 445900],
+    ]);
+  });
+
+  it("o mapa do Flow continua valendo para o Flow (limite de Legispro não vaza lá)", () => {
+    // `activeProcesses` não é métrica visível do Flow: continua descartada.
+    const flowLike = parseOfferSnapshot({
+      packages: {
+        free: [
+          {
+            key: "flow.crm",
+            features: [],
+            write: true,
+            limits: { activeProcesses: 3 },
+          },
+        ],
+        plus: [{ key: "flow.crm", features: [], write: true, limits: {} }],
+        premium: [{ key: "flow.crm", features: [], write: true, limits: {} }],
+      },
+      promotion: null,
+      pricing: {
+        stage: "approved",
+        currency: "BRL",
+        packages: { plus: { monthlyCents: 1 }, premium: { monthlyCents: 2 } },
+      },
+    });
+    const offer = toPublicOffer("leadforge_flow", 1, flowLike)!;
+    expect(offer.packages[0].modules[0].limits).toEqual([]);
   });
 });

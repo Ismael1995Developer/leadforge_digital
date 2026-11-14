@@ -6,7 +6,6 @@ import { MetaContactLink } from "@website/components/shared/MetaContactLink";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { SectionLink } from "@website/components/shared/SectionLink";
 import { BrandLogo } from "@website/components/shared/BrandLogo";
-import { ProductAccessLinks } from "@website/components/shared/ProductAccessLinks";
 import {
   LEGISPRO_BREADCRUMB,
   LEGISPRO_CTA_FINAL,
@@ -22,8 +21,8 @@ const BTN_PRIMARIO =
 const BTN_SECUNDARIO =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-white/30 px-6 py-3.5 whitespace-nowrap text-base font-semibold text-white transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none";
 
-/** Único H1 da página. `appUrl` (env pública) liga o botão "Entrar". */
-export function LegisproHero({ appUrl }: { appUrl: string | null }) {
+/** Único H1 da página. Sem botão "Entrar": o login fica no menu do cabeçalho. */
+export function LegisproHero() {
   return (
     <section
       aria-labelledby="legispro-titulo"
@@ -69,7 +68,6 @@ export function LegisproHero({ appUrl }: { appUrl: string | null }) {
               {LEGISPRO_HERO.ctaSecundario}
               <ChevronDown aria-hidden="true" className="h-5 w-5" />
             </SectionLink>
-            <ProductAccessLinks entrarHref={appUrl} />
           </div>
         </div>
       </Container>

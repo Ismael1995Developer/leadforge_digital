@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                              |
 | ------------ | -------------------------------------------------------------------------------------------------- |
-| Status       | Aprovada                                                                                           |
+| Status       | Em execução (C, B, A e D entregues em branch; Basic pago como 4º pacote e e2e em sandbox pendentes) |
 | Área         | Back_end + Front_End + database + WebSite (`/legispro`) e repo `legispro` (landing, CSP, entrada)  |
 | Branch       | `feat/feature-033-N-nome-curto`, uma por etapa (sem `git worktree`)                                |
 | Criado em    | 2026-11-15                                                                                         |

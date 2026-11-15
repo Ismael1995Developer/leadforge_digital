@@ -15,8 +15,10 @@
  *   do corpo de um evento.
  *
  * Segurança:
- * - Só opera com credencial de USUÁRIO DE TESTE (`/users/me` precisa ser conta
- *   de teste); qualquer outra falha o fecha. Não existe modo `live` aqui.
+ * - A conta tem de combinar com o modo (conferido em `/users/me` na primeira
+ *   chamada): `sandbox` só opera com USUÁRIO DE TESTE; `live` (Feature-033.A1)
+ *   só opera com conta REAL e recusa usuário de teste. Qualquer outra falha o
+ *   fecha.
  * - Assinatura do webhook (`x-signature`, `ts` + `v1`) com HMAC-SHA256 e
  *   `timingSafeEqual`, janela de ±5 min, fail-closed sem segredo.
  * - Erro nunca carrega corpo de resposta, token ou e-mail: só código e status.
@@ -56,6 +58,8 @@ export interface MercadoPagoSaasOptions {
   webhookSecret?: string;
   fetchFn?: FetchFn;
   baseUrl?: string;
+  /** `sandbox` (padrão) exige conta de teste; `live` exige conta real. */
+  mode?: "sandbox" | "live";
   /** Só testes: pula a conferência de conta de teste. */
   skipTestAccountCheck?: boolean;
 }
@@ -163,11 +167,13 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
   }
 
   /**
-   * Fecha o adaptador para qualquer credencial que não seja de usuário de
-   * teste. Falha = nada é chamado; a próxima chamada tenta de novo.
+   * Fecha o adaptador quando a credencial não combina com o modo: `sandbox`
+   * exige usuário de teste e `live` exige conta real. Falha = nada é chamado; a
+   * próxima chamada tenta de novo.
    */
   private assertTestAccount(): Promise<void> {
     if (this.options.skipTestAccountCheck) return Promise.resolve();
+    const live = this.options.mode === "live";
     this.testAccount ??= (async () => {
       const me = await this.call<Record<string, unknown>>(
         "GET",
@@ -178,7 +184,15 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
       );
       const email = typeof me.email === "string" ? me.email.toLowerCase() : "";
       const nickname = typeof me.nickname === "string" ? me.nickname : "";
-      if (!email.endsWith("@testuser.com") && !nickname.startsWith("TEST")) {
+      const isTest =
+        email.endsWith("@testuser.com") || nickname.startsWith("TEST");
+      if (live && isTest) {
+        throw new SaasBillingError(
+          "TEST_ACCOUNT_IN_LIVE",
+          "credencial de usuário de teste em modo live",
+        );
+      }
+      if (!live && !isTest) {
         throw new SaasBillingError(
           "NOT_TEST_ACCOUNT",
           "credencial não é de usuário de teste",

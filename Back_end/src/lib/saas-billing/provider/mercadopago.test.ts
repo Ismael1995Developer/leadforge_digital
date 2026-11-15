@@ -185,6 +185,37 @@ describe("MercadoPagoSaasProvider — conta de teste", () => {
     expect(h.calls.map((c) => c.url)).toEqual(["/users/me"]);
   });
 
+  it("modo live recusa usuário de teste e nada mais é chamado (033.A1)", async () => {
+    const h = http(TEST_USER);
+    const provider = new MercadoPagoSaasProvider({
+      accessToken: "T",
+      mode: "live",
+      fetchFn: h.fetchFn,
+    });
+    await expect(provider.createCharge(input())).rejects.toMatchObject({
+      code: "TEST_ACCOUNT_IN_LIVE",
+    });
+    expect(h.calls.map((c) => c.url)).toEqual(["/users/me"]);
+  });
+
+  it("modo live aceita conta real e cria a assinatura", async () => {
+    const h = http({
+      "GET /users/me": { email: "dono@empresa.com.br", nickname: "EMPRESA" },
+      "POST /preapproval": {
+        id: "PRE12345",
+        init_point: "https://www.mercadopago.com.br/x",
+      },
+    });
+    const provider = new MercadoPagoSaasProvider({
+      accessToken: "T",
+      mode: "live",
+      fetchFn: h.fetchFn,
+    });
+    const charge = await provider.createCharge(input());
+    expect(charge.subscriptionRef).toBe("PRE12345");
+    expect(h.calls.map((c) => c.url)).toEqual(["/users/me", "/preapproval"]);
+  });
+
   it("a conferência é feita uma vez por processo", async () => {
     const { provider, calls } = make({
       "POST /preapproval": { id: "PRE12345", init_point: "x" },

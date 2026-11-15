@@ -6,6 +6,7 @@ import type { SaasBillingProvider } from "./types";
 let fake: FakeSaasBillingProvider | null = null;
 let mercadopago: MercadoPagoSaasProvider | null = null;
 let mercadopagoToken: string | undefined;
+let mercadopagoMode: "sandbox" | "live" | undefined;
 
 /**
  * Base da API do Mercado Pago só para homologação local: um simulador em
@@ -36,7 +37,9 @@ export function localMercadoPagoBase(
  *   e `SAAS_MERCADOPAGO_WEBHOOK_SECRET`, credenciais PRÓPRIAS do SaaS (nunca as
  *   da agência). Sem token, sem provedor. O adaptador ainda confere, na
  *   primeira chamada, que a conta é de usuário de teste.
- * O modo `live` não existe.
+ * - `live` (Feature-033.A1): o mesmo adaptador, em modo `live` (recusa usuário
+ *   de teste). `effectiveSaasBillingMode` só devolve `live` com token e segredo
+ *   do webhook presentes. Base local da API nunca vale em `live`.
  */
 export function getSaasBillingProvider(
   requested?: SaasBillingMode,
@@ -49,15 +52,21 @@ export function getSaasBillingProvider(
     });
     return fake;
   }
-  if (mode === "sandbox") {
+  if (mode === "sandbox" || mode === "live") {
     const token = env.SAAS_MERCADOPAGO_ACCESS_TOKEN?.trim();
     if (!token) return null;
-    if (!mercadopago || mercadopagoToken !== token) {
+    if (
+      !mercadopago ||
+      mercadopagoToken !== token ||
+      mercadopagoMode !== mode
+    ) {
       mercadopagoToken = token;
+      mercadopagoMode = mode;
       mercadopago = new MercadoPagoSaasProvider({
         accessToken: token,
         webhookSecret: env.SAAS_MERCADOPAGO_WEBHOOK_SECRET || undefined,
-        baseUrl: localMercadoPagoBase(env),
+        baseUrl: mode === "sandbox" ? localMercadoPagoBase(env) : undefined,
+        mode,
       });
     }
     return mercadopago;
@@ -70,4 +79,5 @@ export function resetSaasBillingProviderForTests(): void {
   fake = null;
   mercadopago = null;
   mercadopagoToken = undefined;
+  mercadopagoMode = undefined;
 }

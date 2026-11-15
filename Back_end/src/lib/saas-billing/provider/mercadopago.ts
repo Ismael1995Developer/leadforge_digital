@@ -14,6 +14,16 @@
  *   servidor (`createCharge` recebe o centavo exato) e nunca devolve o valor
  *   do corpo de um evento.
  *
+ * Pix e débito (Feature-033.A3) são cobrança AVULSA por período, fora do
+ * `/preapproval` (que só aceita cartão de crédito):
+ * - Pix: `POST /v1/payments` com `payment_method_id: "pix"`; guarda QR Code,
+ *   copia-e-cola e validade.
+ * - Débito: preferência do Checkout Pro restrita a cartão de débito
+ *   (`excluded_payment_types` tira boleto e tudo o mais).
+ * - `externalId` da tentativa = `ref:<referência>`, onde a referência
+ *   (`lfa_<36 hex>`) é nossa e volta como `external_reference` em todo evento
+ *   de pagamento: dá para resolver o evento sem consultar o nosso banco.
+ *
  * Segurança:
  * - A conta tem de combinar com o modo (conferido em `/users/me` na primeira
  *   chamada): `sandbox` só opera com USUÁRIO DE TESTE; `live` (Feature-033.A1)
@@ -93,6 +103,47 @@ export function parseAttemptExternalId(
   return { subscriptionRef, ordinal };
 }
 
+const ONE_OFF_PREFIX = "ref:";
+const REFERENCE_RE = /^lf[pd]_[0-9a-f]{36}$/;
+/** Pix vale de 1 min a 30 dias no Mercado Pago; mantemos uma folga. */
+const PIX_MIN_MS = 15 * 60 * 1000;
+const PIX_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * Tipos de pagamento que o Checkout Pro NÃO pode oferecer: só sobra o cartão de
+ * débito (`debit_card`). Boleto (`ticket`) fica de fora por decisão do dono.
+ */
+export const DEBIT_ONLY_EXCLUDED_TYPES = [
+  "ticket",
+  "bank_transfer",
+  "atm",
+  "credit_card",
+  "prepaid_card",
+  "account_money",
+  "digital_currency",
+  "digital_wallet",
+] as const;
+
+export function oneOffExternalId(reference: string): string {
+  return `${ONE_OFF_PREFIX}${reference}`;
+}
+
+export function parseOneOffExternalId(externalId: string): string | null {
+  if (!externalId.startsWith(ONE_OFF_PREFIX)) return null;
+  const reference = externalId.slice(ONE_OFF_PREFIX.length);
+  return REFERENCE_RE.test(reference) ? reference : null;
+}
+
+const mpDate = (date: Date) => date.toISOString().replace("Z", "+00:00");
+
+interface PaymentTransactionData {
+  qr_code?: string;
+  qr_code_base64?: string;
+}
+interface Preference {
+  id?: string;
+  init_point?: string;
+}
+
 interface Preapproval {
   id?: string;
   status?: string;
@@ -112,6 +163,10 @@ interface Payment {
   status?: string;
   transaction_amount?: number;
   transaction_amount_refunded?: number;
+  external_reference?: string;
+  date_created?: string;
+  date_of_expiration?: string;
+  point_of_interaction?: { transaction_data?: PaymentTransactionData };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -210,6 +265,9 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
   async createCharge(
     input: CreateProviderChargeInput,
   ): Promise<ProviderCharge> {
+    if (input.method === "pix" || input.method === "debit_card") {
+      return this.createOneOff(input);
+    }
     const recurring = input.recurring;
     if (!recurring) {
       throw new SaasBillingError(
@@ -287,6 +345,182 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
     };
   }
 
+  // ── Pix e débito: cobrança avulsa (Feature-033.A3) ───────────────────────
+
+  private async createOneOff(
+    input: CreateProviderChargeInput,
+  ): Promise<ProviderCharge> {
+    const oneOff = input.oneOff;
+    if (!oneOff || !REFERENCE_RE.test(oneOff.reference)) {
+      throw new SaasBillingError(
+        "PROVIDER_ERROR",
+        "cobrança avulsa exige os dados do pagador",
+      );
+    }
+    const amount = input.amountCents / 100;
+    const externalId = oneOffExternalId(oneOff.reference);
+    const base = {
+      externalId,
+      amountCents: input.amountCents,
+      currency: "BRL",
+      refundedCents: 0,
+    };
+
+    if (input.method === "pix") {
+      const now = (input.now ?? new Date()).getTime();
+      const expires = new Date(
+        Math.min(
+          Math.max(input.expiresAt.getTime(), now + PIX_MIN_MS),
+          now + PIX_MAX_MS,
+        ),
+      );
+      const payment = await this.call<Payment>(
+        "POST",
+        "/v1/payments",
+        {
+          transaction_amount: amount,
+          description: input.description.slice(0, 250),
+          payment_method_id: "pix",
+          payer: { email: oneOff.payerEmail },
+          external_reference: oneOff.reference,
+          date_of_expiration: mpDate(expires),
+        },
+        input.idempotencyKey,
+      );
+      const data = payment.point_of_interaction?.transaction_data;
+      if (typeof data?.qr_code !== "string" || !data.qr_code) {
+        throw new SaasBillingError("PROVIDER_ERROR", "resposta sem código Pix");
+      }
+      const reportedExpiry = payment.date_of_expiration
+        ? new Date(payment.date_of_expiration)
+        : null;
+      return {
+        ...base,
+        status: mapPaymentStatus(payment),
+        pix: {
+          qrCode: data.qr_code,
+          qrCodeBase64:
+            typeof data.qr_code_base64 === "string"
+              ? data.qr_code_base64
+              : null,
+        },
+        expiresAt:
+          reportedExpiry && !Number.isNaN(reportedExpiry.getTime())
+            ? reportedExpiry
+            : expires,
+      };
+    }
+
+    // Débito: Checkout Pro só com cartão de débito. O link vale pelo menos 2 dias
+    // (o cliente pode pagar depois do vencimento) e no máximo 30.
+    const now = (input.now ?? new Date()).getTime();
+    const debitExpires = new Date(
+      Math.min(
+        Math.max(input.expiresAt.getTime(), now + 2 * 24 * 60 * 60 * 1000),
+        now + PIX_MAX_MS,
+      ),
+    );
+    const preference = await this.call<Preference>(
+      "POST",
+      "/checkout/preferences",
+      {
+        items: [
+          {
+            id: oneOff.reference.slice(0, 30),
+            title: input.description.slice(0, 120),
+            quantity: 1,
+            unit_price: amount,
+            currency_id: "BRL",
+          },
+        ],
+        external_reference: oneOff.reference,
+        payer: { email: oneOff.payerEmail },
+        payment_methods: {
+          excluded_payment_types: DEBIT_ONLY_EXCLUDED_TYPES.map((id) => ({
+            id,
+          })),
+          installments: 1,
+        },
+        binary_mode: true,
+        back_urls: {
+          success: oneOff.backUrl,
+          pending: oneOff.backUrl,
+          failure: oneOff.backUrl,
+        },
+        auto_return: "approved",
+        expires: true,
+        expiration_date_to: mpDate(debitExpires),
+      },
+      input.idempotencyKey,
+    );
+    if (typeof preference.init_point !== "string" || !preference.init_point) {
+      throw new SaasBillingError("PROVIDER_ERROR", "resposta sem link");
+    }
+    return {
+      ...base,
+      status: "pending",
+      checkoutUrl: preference.init_point,
+      expiresAt: debitExpires,
+    };
+  }
+
+  /**
+   * Estado de uma cobrança avulsa pela referência. Vale o pagamento que tem
+   * dinheiro (aprovado, estornado, chargeback); senão o mais recente; sem
+   * nenhum, ainda pendente (o titular não pagou).
+   */
+  private async getOneOff(
+    reference: string,
+    expected?: { amountCents: number },
+  ): Promise<ProviderCharge> {
+    const found = await this.call<{ results?: Payment[] }>(
+      "GET",
+      `/v1/payments/search?external_reference=${encodeURIComponent(reference)}&sort=date_created&criteria=desc&limit=20`,
+    );
+    const rows = (Array.isArray(found.results) ? found.results : []).filter(
+      (row) => row.external_reference === reference,
+    );
+    const SETTLED = new Set([
+      "approved",
+      "authorized",
+      "refunded",
+      "charged_back",
+    ]);
+    const chosen =
+      rows.find((row) => SETTLED.has(String(row.status))) ?? rows[0];
+    const externalId = oneOffExternalId(reference);
+    if (!chosen) {
+      return {
+        externalId,
+        status: "pending",
+        amountCents: expected?.amountCents ?? 0,
+        currency: "BRL",
+        refundedCents: 0,
+      };
+    }
+    let status = mapPaymentStatus(chosen);
+    // Débito: recusa ou desistência de UMA tentativa não encerra a cobrança, o
+    // cliente pode tentar de novo no mesmo link. (Pix recusado é final.)
+    if (
+      reference.startsWith("lfd_") &&
+      (status === "rejected" || status === "cancelled")
+    ) {
+      status = "pending";
+    }
+    return {
+      externalId,
+      status,
+      amountCents: toCents(chosen.transaction_amount),
+      currency: "BRL",
+      refundedCents: toCents(chosen.transaction_amount_refunded),
+      ...(chosen.id !== undefined &&
+      chosen.id !== null &&
+      SETTLED.has(String(chosen.status))
+        ? { paymentRef: String(chosen.id) }
+        : {}),
+    };
+  }
+
   private async debitsOf(
     subscriptionRef: string,
   ): Promise<AuthorizedPayment[]> {
@@ -300,7 +534,12 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
     );
   }
 
-  async getCharge(externalId: string): Promise<ProviderCharge> {
+  async getCharge(
+    externalId: string,
+    expected?: { amountCents: number },
+  ): Promise<ProviderCharge> {
+    const oneOff = parseOneOffExternalId(externalId);
+    if (oneOff) return this.getOneOff(oneOff, expected);
     const ref = parseAttemptExternalId(externalId);
     if (!ref) {
       throw new SaasBillingError("PROVIDER_ERROR", "identificador inválido");
@@ -354,7 +593,28 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
   async cancelCharge(
     externalId: string,
     idempotencyKey: string,
+    expected?: { amountCents: number },
   ): Promise<ProviderCharge> {
+    const oneOff = parseOneOffExternalId(externalId);
+    if (oneOff) {
+      // Pix ainda pendente se cancela; o link do débito só expira sozinho (o
+      // pagamento tardio, se vier, vira pendência de conciliação).
+      const found = await this.call<{ results?: Payment[] }>(
+        "GET",
+        `/v1/payments/search?external_reference=${encodeURIComponent(oneOff)}&sort=date_created&criteria=desc&limit=20`,
+      );
+      for (const row of found.results ?? []) {
+        if (row.external_reference === oneOff && row.status === "pending") {
+          await this.call(
+            "PUT",
+            `/v1/payments/${row.id}`,
+            { status: "cancelled" },
+            idempotencyKey,
+          );
+        }
+      }
+      return this.getOneOff(oneOff, expected);
+    }
     const ref = parseAttemptExternalId(externalId);
     if (!ref) {
       throw new SaasBillingError("PROVIDER_ERROR", "identificador inválido");
@@ -517,6 +777,29 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
     const type = event.externalId.slice(0, cut);
     const id = event.externalId.slice(cut + 1);
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
+    if (type === "payment") {
+      // Pagamento avulso (Pix/débito): a referência da tentativa volta no
+      // pagamento. Pagamento de outra origem (ex.: débito da assinatura
+      // recorrente) não tem a nossa referência e é ignorado aqui.
+      let payment: Payment;
+      try {
+        payment = await this.call<Payment>("GET", `/v1/payments/${id}`);
+      } catch (error) {
+        // 404: pagamento que não existe para nós (ex.: notificação de teste do
+        // painel). Qualquer outra falha segue como indisponibilidade e repete.
+        if (
+          error instanceof SaasBillingError &&
+          error.message === "provedor respondeu 404"
+        ) {
+          return null;
+        }
+        throw error;
+      }
+      const reference = payment.external_reference;
+      return typeof reference === "string" && REFERENCE_RE.test(reference)
+        ? oneOffExternalId(reference)
+        : null;
+    }
     if (type === "subscription_preapproval") return `${REF_PREFIX}${id}:*`;
     if (type === "subscription_authorized_payment") {
       const debit = await this.call<AuthorizedPayment>(

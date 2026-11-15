@@ -13,6 +13,7 @@
 
 import { createHash } from "node:crypto";
 import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
+import { notifyBillingAfterChange } from "./mail";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import {
@@ -27,6 +28,11 @@ import type {
   SaasBillingProvider,
 } from "./provider/types";
 import { isTerminal } from "./state-machine";
+import {
+  attemptReferenceFor,
+  isOneOffMethod,
+  type SaasPaymentMethodCode,
+} from "./payment-method";
 import { SaasBillingError } from "./types";
 import { saasTransaction } from "./transaction";
 
@@ -104,6 +110,8 @@ export async function buildProviderChargeInput(
   },
   idempotencyKey: string,
   backUrl: string,
+  method: SaasPaymentMethodCode = "credit_card",
+  now?: Date,
 ): Promise<CreateProviderChargeInput> {
   const base: CreateProviderChargeInput = {
     chargeId: charge.id,
@@ -112,6 +120,8 @@ export async function buildProviderChargeInput(
     description: `Assinatura SaaS ${charge.id}`,
     idempotencyKey,
     expiresAt: charge.dueAt,
+    method,
+    ...(now ? { now } : {}),
   };
   if (!provider.recurring) return base;
   const subscription = await db.saasSubscription.findUniqueOrThrow({
@@ -134,19 +144,37 @@ export async function buildProviderChargeInput(
       "faltam dados do titular para a cobrança recorrente",
     );
   }
-  const periodOrdinal = await db.saasCharge.count({
-    where: {
-      subscriptionId: charge.subscriptionId,
-      periodStart: { lte: charge.periodStart },
-    },
-  });
+  if (isOneOffMethod(method)) {
+    // Pix e débito: cobrança avulsa, sem assinatura no provedor.
+    if (!holder?.email || !backUrl) {
+      throw new SaasBillingError(
+        "PROVIDER_ERROR",
+        "faltam dados do titular para a cobrança",
+      );
+    }
+    return {
+      ...base,
+      oneOff: {
+        reference: attemptReferenceFor(idempotencyKey, method),
+        payerEmail: holder.email,
+        backUrl,
+      },
+    };
+  }
+  const subscriptionRef =
+    subscription.externalProvider === provider.key
+      ? subscription.externalSubscriptionId
+      : null;
+  const periodOrdinal = await periodOrdinalFor(
+    db,
+    charge.subscriptionId,
+    charge.id,
+    subscriptionRef,
+  );
   return {
     ...base,
     recurring: {
-      subscriptionRef:
-        subscription.externalProvider === provider.key
-          ? subscription.externalSubscriptionId
-          : null,
+      subscriptionRef,
       periodOrdinal,
       cycle: subscription.billingCycle === "yearly" ? "yearly" : "monthly",
       payerEmail: holder.email,
@@ -154,6 +182,32 @@ export async function buildProviderChargeInput(
       backUrl,
     },
   };
+}
+
+/**
+ * Ordem do período DENTRO da assinatura do provedor (o N-ésimo débito dela).
+ * Assinatura nova (inclusive depois de trocar de forma de pagamento e voltar
+ * ao cartão) começa em 1; as seguintes contam as cobranças que já têm tentativa
+ * nessa mesma assinatura.
+ */
+async function periodOrdinalFor(
+  db: PrismaClient,
+  subscriptionId: string,
+  chargeId: string,
+  subscriptionRef: string | null,
+): Promise<number> {
+  if (!subscriptionRef) return 1;
+  const prefix = `pa:${subscriptionRef}:`;
+  const attempts = await db.saasPaymentAttempt.findMany({
+    where: { subscriptionId, externalId: { startsWith: prefix } },
+    select: { chargeId: true, externalId: true },
+  });
+  const mine = attempts.find((a) => a.chargeId === chargeId);
+  if (mine?.externalId) {
+    const ordinal = Number(mine.externalId.slice(prefix.length));
+    if (Number.isInteger(ordinal) && ordinal >= 1) return ordinal;
+  }
+  return new Set(attempts.map((a) => a.chargeId)).size + 1;
 }
 
 /** Grava, uma vez, o vínculo com a assinatura criada no provedor. */
@@ -185,6 +239,8 @@ export interface StartPaymentInput {
   mode?: SaasBillingMode;
   /** Retorno do titular ao `/flow` (provedor recorrente). */
   backUrl?: string;
+  /** Forma de pagamento. Ausente = a da assinatura (padrão: cartão recorrente). */
+  method?: SaasPaymentMethodCode;
 }
 
 export type StartPaymentResult =
@@ -194,6 +250,7 @@ export type StartPaymentResult =
       status: AttemptStatus;
       /** Link para autorizar a cobrança no provedor (só na criação). */
       checkoutUrl?: string;
+      method?: SaasPaymentMethodCode;
     }
   | { outcome: "provider_error"; attemptId: string };
 
@@ -209,7 +266,9 @@ export async function startPayment(
     await lockSubscription(tx, input.subscriptionId);
     const charge = await tx.saasCharge.findFirst({
       where: { id: input.chargeId, subscriptionId: input.subscriptionId },
-      include: { subscription: { select: { status: true } } },
+      include: {
+        subscription: { select: { status: true, paymentMethod: true } },
+      },
     });
     if (!charge) {
       throw new SaasBillingError("CHARGE_NOT_FOUND", "cobrança inexistente");
@@ -217,13 +276,48 @@ export async function startPayment(
     if (charge.status !== "open" || isTerminal(charge.subscription.status)) {
       throw new SaasBillingError("CHARGE_NOT_OPEN", "cobrança não está aberta");
     }
+    const method: SaasPaymentMethodCode =
+      input.method ?? charge.subscription.paymentMethod;
     const inFlight = await tx.saasPaymentAttempt.findFirst({
       where: {
         chargeId: charge.id,
         status: { in: ["initiated", "pending"] },
       },
     });
-    if (inFlight) return { attempt: inFlight, charge };
+    const stillValid =
+      inFlight != null &&
+      inFlight.paymentMethod === method &&
+      !(
+        inFlight.expiresAt &&
+        inFlight.expiresAt.getTime() <= input.now.getTime()
+      );
+    if (inFlight && stillValid) {
+      return { attempt: inFlight, charge, method, superseded: null };
+    }
+    // Outra forma de pagamento com tentativa em andamento: a antiga é
+    // cancelada aqui e no provedor (depois do commit); nasce a nova.
+    let superseded: {
+      externalId: string | null;
+      idempotencyKey: string;
+      amountCents: number;
+    } | null = null;
+    if (inFlight) {
+      await tx.saasPaymentAttempt.update({
+        where: { id: inFlight.id },
+        data: {
+          status: "cancelled",
+          failureCode:
+            inFlight.paymentMethod === method
+              ? "link_expired"
+              : "method_changed",
+        },
+      });
+      superseded = {
+        externalId: inFlight.externalId,
+        idempotencyKey: inFlight.idempotencyKey,
+        amountCents: inFlight.amountCents,
+      };
+    }
     const sequence = await tx.saasPaymentAttempt.count({
       where: { chargeId: charge.id },
     });
@@ -236,14 +330,29 @@ export async function startPayment(
         idempotencyKey: sha256(`saas-attempt:${charge.id}:${sequence + 1}`),
         amountCents: charge.amountCents,
         currency: charge.currency,
+        paymentMethod: method,
       },
     });
-    return { attempt, charge };
+    return { attempt, charge, method, superseded };
   });
 
-  const { attempt, charge } = prepared;
+  const { attempt, charge, method, superseded } = prepared;
+  if (superseded?.externalId && provider.cancelCharge) {
+    // Melhor esforço: se falhar, um pagamento tardio da tentativa antiga vira
+    // pendência de conciliação (nunca é ignorado em silêncio).
+    await provider
+      .cancelCharge(superseded.externalId, superseded.idempotencyKey, {
+        amountCents: superseded.amountCents,
+      })
+      .catch(() => undefined);
+  }
   if (attempt.status === "pending") {
-    return { outcome: "started", attemptId: attempt.id, status: "pending" };
+    return {
+      outcome: "started",
+      attemptId: attempt.id,
+      status: "pending",
+      method,
+    };
   }
 
   // 2) chamada externa, fora de transação. O valor é o da cobrança congelada.
@@ -256,6 +365,8 @@ export async function startPayment(
         charge,
         attempt.idempotencyKey,
         input.backUrl ?? defaultCheckoutBackUrl(),
+        method,
+        input.now,
       ),
     );
     await rememberProviderSubscription(
@@ -264,6 +375,18 @@ export async function startPayment(
       provider,
       created,
     );
+    // O que o titular precisa para pagar fica guardado (retomar a tela, Pix).
+    if (created.checkoutUrl || created.pix) {
+      await db.saasPaymentAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          checkoutUrl: created.checkoutUrl ?? null,
+          pixQrCode: created.pix?.qrCode ?? null,
+          pixQrCodeBase64: created.pix?.qrCodeBase64 ?? null,
+          expiresAt: created.expiresAt ?? null,
+        },
+      });
+    }
   } catch {
     // Indisponibilidade do provedor: a tentativa fica `initiated` e a
     // repetição reaproveita a mesma chave. Nada do cliente é perdido.
@@ -287,6 +410,7 @@ export async function startPayment(
     outcome: "started",
     attemptId: attempt.id,
     status: status.attemptStatus,
+    method,
     ...(created.checkoutUrl ? { checkoutUrl: created.checkoutUrl } : {}),
   };
 }
@@ -410,6 +534,19 @@ export async function applyProviderState(
     case "approved": {
       if (attempt.status === "initiated" || attempt.status === "pending") {
         await set("approved");
+      }
+      if (
+        attempt.status === "cancelled" ||
+        attempt.status === "expired" ||
+        attempt.status === "rejected"
+      ) {
+        // Dinheiro entrou numa tentativa que o sistema já havia encerrado
+        // (ex.: Pix pago depois de trocar de forma de pagamento): nunca em
+        // silêncio. Decisão humana (aplicar ou estornar).
+        await open("payment_not_applied", `approved_on_${attempt.status}`, {
+          reason: "approved_on_closed_attempt",
+        });
+        break;
       }
       if (status === "approved") {
         // Mesma chave do webhook e da conciliação: aplicar duas vezes é inócuo.
@@ -537,7 +674,9 @@ export async function reconcileAttempts(
       // Chamada externa fora de transação. Sem identificador, retoma a criação
       // com a mesma chave (o provedor devolve a mesma cobrança).
       const provided = attempt.externalId
-        ? await options.provider.getCharge(attempt.externalId)
+        ? await options.provider.getCharge(attempt.externalId, {
+            amountCents: attempt.amountCents,
+          })
         : await options.provider.createCharge(
             await buildProviderChargeInput(
               db,
@@ -545,6 +684,8 @@ export async function reconcileAttempts(
               attempt.charge,
               attempt.idempotencyKey,
               defaultCheckoutBackUrl(),
+              attempt.paymentMethod,
+              options.now,
             ),
           );
       if (!attempt.externalId) {
@@ -568,6 +709,7 @@ export async function reconcileAttempts(
         summary.changed += 1;
         // Pós-commit, sem esperar: libera os módulos no Legispro na hora.
         notifyLegisproAfterSettlement(attempt.subscriptionId);
+        notifyBillingAfterChange(db, attempt.subscriptionId);
       }
     } catch (error) {
       summary.failures.push(

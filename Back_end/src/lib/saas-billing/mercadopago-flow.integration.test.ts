@@ -80,11 +80,32 @@ const mp = {
   seq: 0,
   refundCalls: 0,
   failRefunds: false,
+  /** Pagamentos avulsos (Pix/débito), por id. */
+  payments: new Map<
+    number,
+    {
+      id: number;
+      status: string;
+      amount: number;
+      reference: string;
+      refunded: number;
+      createdAt: string;
+    }
+  >(),
+  preferences: [] as { reference: string; body: Record<string, unknown> }[],
+  payCalls: [] as Record<string, unknown>[],
+  cancelledPayments: [] as number[],
+  paySeq: 7000,
   reset() {
     this.preapprovals.clear();
-    this.seq = 0;
+    // `seq` não volta a zero: os ids de assinatura são únicos no banco de teste.
     this.refundCalls = 0;
     this.failRefunds = false;
+    this.payments.clear();
+    this.preferences = [];
+    this.payCalls = [];
+    this.cancelledPayments = [];
+    this.paySeq = 7000;
   },
 };
 
@@ -96,6 +117,73 @@ async function fakeFetch(url: string, init: { method: string; body?: string }) {
     status: 200,
     json: async () => value,
   });
+  // Pix e débito (Feature-033.A3)
+  if (path === "/v1/payments" && init.method === "POST") {
+    mp.payCalls.push(body);
+    const id = (mp.paySeq += 1);
+    mp.payments.set(id, {
+      id,
+      status: "pending",
+      amount: body.transaction_amount,
+      reference: body.external_reference,
+      refunded: 0,
+      createdAt: new Date(NOW.getTime() + id).toISOString(),
+    });
+    return json({
+      id,
+      status: "pending",
+      transaction_amount: body.transaction_amount,
+      external_reference: body.external_reference,
+      date_of_expiration: body.date_of_expiration,
+      point_of_interaction: {
+        transaction_data: { qr_code: `PIX-${id}`, qr_code_base64: `B64-${id}` },
+      },
+    });
+  }
+  if (path === "/checkout/preferences" && init.method === "POST") {
+    mp.preferences.push({ reference: body.external_reference, body });
+    return json({
+      id: `PREF-${mp.preferences.length}`,
+      init_point: `https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=PREF-${mp.preferences.length}`,
+    });
+  }
+  const paySearch = path.match(
+    /^\/v1\/payments\/search\?external_reference=([^&]+)/,
+  );
+  if (paySearch) {
+    const reference = decodeURIComponent(paySearch[1]);
+    return json({
+      results: [...mp.payments.values()]
+        .filter((x) => x.reference === reference)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((x) => ({
+          id: x.id,
+          status: x.status,
+          transaction_amount: x.amount,
+          transaction_amount_refunded: x.refunded,
+          external_reference: x.reference,
+          date_created: x.createdAt,
+        })),
+    });
+  }
+  const onePay = path.match(/^\/v1\/payments\/(\d+)$/);
+  if (onePay && mp.payments.has(Number(onePay[1]))) {
+    const row = mp.payments.get(Number(onePay[1]))!;
+    if (init.method === "PUT") {
+      if (body.status === "cancelled") {
+        row.status = "cancelled";
+        mp.cancelledPayments.push(row.id);
+      }
+      return json({});
+    }
+    return json({
+      id: row.id,
+      status: row.status,
+      transaction_amount: row.amount,
+      transaction_amount_refunded: row.refunded,
+      external_reference: row.reference,
+    });
+  }
   if (path === "/preapproval" && init.method === "POST") {
     const id = `PRE${(mp.seq += 1)}ABCD`;
     mp.preapprovals.set(id, {
@@ -814,5 +902,430 @@ describe("livro financeiro real do SaaS (022.9)", () => {
     expect(JSON.stringify(after)).not.toMatch(/@testuser|token|segredo/i);
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature-033.A3/A4 — Pix e débito avulsos, troca de forma, estorno
+// ---------------------------------------------------------------------------
+
+import { switchPaymentMethod } from "./self-service";
+
+const startAs = (
+  subscriptionId: string,
+  chargeId: string,
+  method: "credit_card" | "debit_card" | "pix",
+) =>
+  startPayment(prisma, {
+    subscriptionId,
+    chargeId,
+    provider,
+    now: NOW,
+    mode: "sandbox",
+    method,
+    backUrl: "https://app.test/conta/plano",
+  });
+
+const attemptsOf = (subscriptionId: string) =>
+  prisma.saasPaymentAttempt.findMany({
+    where: { subscriptionId },
+    orderBy: { createdAt: "asc" },
+  });
+
+/** Entrega o evento `payment` assinado e o processa, como o webhook real. */
+async function deliverPayment(paymentId: number, eventKey: string) {
+  const received = await receiveWebhook(prisma, {
+    provider,
+    ...signed(String(paymentId), "payment", eventKey),
+    now: NOW,
+    mode: "sandbox",
+  });
+  if (!received.accepted) throw new Error("recusado");
+  if (received.duplicate) return { received, summary: null };
+  const summary = await processReceivedEvents(prisma, {
+    provider,
+    now: NOW,
+    mode: "sandbox",
+    onlyEventIds: [received.eventRowId!],
+  });
+  return { received, summary };
+}
+
+const lastPaymentOf = (reference: string) =>
+  [...mp.payments.values()].filter((x) => x.reference === reference).at(-1)!;
+
+describe("Pix avulso (033.A3/A4)", () => {
+  it("inicia sem criar assinatura recorrente e guarda QR, copia-e-cola e validade", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    const out = await startAs(sub.id, charge.id, "pix");
+    expect(out).toMatchObject({ outcome: "started", method: "pix" });
+    expect(mp.preapprovals.size).toBe(0);
+    expect(mp.payCalls[0]).toMatchObject({
+      payment_method_id: "pix",
+      transaction_amount: charge.amountCents / 100,
+    });
+    const [attempt] = await attemptsOf(sub.id);
+    expect(attempt).toMatchObject({
+      paymentMethod: "pix",
+      status: "pending",
+      amountCents: charge.amountCents,
+    });
+    expect(attempt!.externalId).toMatch(/^ref:lfp_[0-9a-f]{36}$/);
+    expect(attempt!.pixQrCode).toMatch(/^PIX-/);
+    expect(attempt!.pixQrCodeBase64).toMatch(/^B64-/);
+    expect(attempt!.expiresAt).toBeInstanceOf(Date);
+    const row = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: sub.id },
+    });
+    expect(row.externalSubscriptionId).toBeNull();
+    expect(row.status).toBe("pending_payment");
+  });
+
+  it("repetir o pedido não gera outro Pix (idempotente)", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    await startAs(sub.id, charge.id, "pix");
+    expect(mp.payCalls).toHaveLength(1);
+    expect(await attemptsOf(sub.id)).toHaveLength(1);
+  });
+
+  it("pagamento aprovado: webhook ativa, marca a cobrança paga e registra o evento; duplicado é ignorado", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const reference = attempt!.externalId!.slice(4);
+    lastPaymentOf(reference).status = "approved";
+    const paymentId = lastPaymentOf(reference).id;
+
+    const first = await deliverPayment(paymentId, `p${seq}a`);
+    expect(first.summary?.processed).toBe(1);
+    expect(await statusOf(sub.id)).toBe("active");
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("paid");
+    expect(
+      (
+        await prisma.saasPaymentAttempt.findUniqueOrThrow({
+          where: { id: attempt!.id },
+        })
+      ).status,
+    ).toBe("approved");
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { subscriptionId: sub.id, chargeId: charge.id },
+      }),
+    ).toBeGreaterThan(0);
+
+    const again = await deliverPayment(paymentId, `p${seq}a`);
+    expect(again.received).toMatchObject({ accepted: true, duplicate: true });
+    // O mesmo pagamento em outro evento não aplica duas vezes.
+    await deliverPayment(paymentId, `p${seq}b`);
+    expect(
+      await prisma.saasPaymentAttempt.count({
+        where: { subscriptionId: sub.id, status: "approved" },
+      }),
+    ).toBe(1);
+  });
+
+  it("pagamento recusado não ativa; o titular gera um Pix novo", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [first] = await attemptsOf(sub.id);
+    const reference = first!.externalId!.slice(4);
+    lastPaymentOf(reference).status = "rejected";
+    await deliverPayment(lastPaymentOf(reference).id, `r${seq}a`);
+    expect(await statusOf(sub.id)).toBe("pending_payment");
+    expect(
+      (
+        await prisma.saasPaymentAttempt.findUniqueOrThrow({
+          where: { id: first!.id },
+        })
+      ).status,
+    ).toBe("rejected");
+
+    await startAs(sub.id, charge.id, "pix");
+    const attempts = await attemptsOf(sub.id);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]!.externalId).not.toBe(attempts[0]!.externalId);
+    expect(attempts[1]!.status).toBe("pending");
+  });
+
+  it("valor divergente do provedor não ativa e abre pendência", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    row.amount = 1; // R$ 1,00 em vez do valor da cobrança
+    await deliverPayment(row.id, `m${seq}a`);
+    expect(await statusOf(sub.id)).toBe("pending_payment");
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: sub.id, kind: "amount_mismatch" },
+      }),
+    ).toBe(1);
+  });
+
+  it("evento de pagamento que não é nosso é ignorado sem pendência", async () => {
+    mp.reset();
+    const { sub } = await subscribe();
+    mp.payments.set(9001, {
+      id: 9001,
+      status: "approved",
+      amount: 5,
+      reference: "ckjx3k2m1000008l4abcd1234",
+      refunded: 0,
+      createdAt: NOW.toISOString(),
+    });
+    const out = await deliverPayment(9001, `x${seq}a`);
+    expect(out.summary?.ignored).toBe(1);
+    expect(await statusOf(sub.id)).toBe("pending_payment");
+  });
+
+  it("estorno pelo Mercado Pago (refunded) atualiza a cobrança e o direito", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await deliverPayment(row.id, `f${seq}a`);
+    expect(await statusOf(sub.id)).toBe("active");
+
+    row.status = "refunded";
+    row.refunded = row.amount;
+    await deliverPayment(row.id, `f${seq}b`);
+    expect(await statusOf(sub.id)).toBe("refunded");
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("refunded");
+    expect(
+      (
+        await prisma.saasPaymentAttempt.findUniqueOrThrow({
+          where: { id: attempt!.id },
+        })
+      ).status,
+    ).toBe("refunded");
+  });
+
+  it("chargeback atualiza a cobrança e abre revisão humana", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await deliverPayment(row.id, `c${seq}a`);
+    row.status = "charged_back";
+    await deliverPayment(row.id, `c${seq}b`);
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("charged_back");
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: sub.id, kind: "chargeback_review" },
+      }),
+    ).toBe(1);
+  });
+});
+
+describe("débito avulso (033.A3)", () => {
+  it("cria o link do Checkout Pro só com débito (sem boleto) e guarda o link", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    const out = await startAs(sub.id, charge.id, "debit_card");
+    expect(out).toMatchObject({ outcome: "started", method: "debit_card" });
+    if (out.outcome !== "started") return;
+    expect(out.checkoutUrl).toContain("mercadopago.com.br");
+    const excluded = (
+      mp.preferences[0]!.body.payment_methods as {
+        excluded_payment_types: { id: string }[];
+      }
+    ).excluded_payment_types.map((t) => t.id);
+    expect(excluded).toContain("ticket");
+    expect(excluded).toContain("credit_card");
+    expect(excluded).not.toContain("debit_card");
+    const [attempt] = await attemptsOf(sub.id);
+    expect(attempt).toMatchObject({
+      paymentMethod: "debit_card",
+      status: "pending",
+    });
+    expect(attempt!.checkoutUrl).toContain("pref_id=");
+    expect(attempt!.externalId).toMatch(/^ref:lfd_/);
+  });
+
+  it("recusa de uma tentativa do cartão não encerra: o cliente tenta de novo e a aprovação vale", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "debit_card");
+    const [attempt] = await attemptsOf(sub.id);
+    const reference = attempt!.externalId!.slice(4);
+    // o cliente erra a senha: pagamento recusado no mesmo link
+    mp.payments.set(8001, {
+      id: 8001,
+      status: "rejected",
+      amount: charge.amountCents / 100,
+      reference,
+      refunded: 0,
+      createdAt: new Date(NOW.getTime() + 1).toISOString(),
+    });
+    await deliverPayment(8001, `d${seq}a`);
+    expect(
+      (
+        await prisma.saasPaymentAttempt.findUniqueOrThrow({
+          where: { id: attempt!.id },
+        })
+      ).status,
+    ).toBe("pending");
+    expect(await statusOf(sub.id)).toBe("pending_payment");
+    // segunda tentativa aprovada
+    mp.payments.set(8002, {
+      id: 8002,
+      status: "approved",
+      amount: charge.amountCents / 100,
+      reference,
+      refunded: 0,
+      createdAt: new Date(NOW.getTime() + 2).toISOString(),
+    });
+    await deliverPayment(8002, `d${seq}b`);
+    expect(await statusOf(sub.id)).toBe("active");
+  });
+});
+
+describe("troca de forma de pagamento (033, decisão 4)", () => {
+  const holderOf = async (subscriptionId: string) => {
+    const row = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: subscriptionId },
+    });
+    return {
+      userId: row.holderUserId,
+      organizationId: row.organizationId,
+      organizationName: "Org",
+      scope: AuthorizedOrganizationScope.fromLoadedRow({
+        id: row.organizationId,
+      }),
+    };
+  };
+
+  it("cartão → Pix: cancela a assinatura recorrente no Mercado Pago, solta o vínculo e registra o evento", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "credit_card");
+    const before = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: sub.id },
+    });
+    const ref = before.externalSubscriptionId!;
+    expect(mp.preapprovals.get(ref)!.status).toBe("pending");
+
+    await switchPaymentMethod(
+      await holderOf(sub.id),
+      sub.id,
+      "pix",
+      provider,
+      NOW,
+    );
+    expect(mp.preapprovals.get(ref)!.status).toBe("cancelled");
+    const after = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: sub.id },
+    });
+    expect(after).toMatchObject({
+      paymentMethod: "pix",
+      externalSubscriptionId: null,
+      externalProvider: null,
+    });
+    const event = await prisma.saasBillingEvent.findFirstOrThrow({
+      where: { subscriptionId: sub.id, type: "payment_method_changed" },
+    });
+    expect(event.safeFields).toMatchObject({
+      from: "credit_card",
+      to: "pix",
+      providerSubscriptionCancelled: true,
+    });
+    // repetir a troca para a mesma forma não faz nada
+    await switchPaymentMethod(
+      await holderOf(sub.id),
+      sub.id,
+      "pix",
+      provider,
+      NOW,
+    );
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { subscriptionId: sub.id, type: "payment_method_changed" },
+      }),
+    ).toBe(1);
+  });
+
+  it("se o Mercado Pago não cancelar a assinatura, nada muda (não cobra em dobro)", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "credit_card");
+    const failing = new MercadoPagoSaasProvider({
+      accessToken: "t",
+      webhookSecret: SECRET,
+      skipTestAccountCheck: true,
+      fetchFn: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+    });
+    await expect(
+      switchPaymentMethod(await holderOf(sub.id), sub.id, "pix", failing, NOW),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    const row = await prisma.saasSubscription.findUniqueOrThrow({
+      where: { id: sub.id },
+    });
+    expect(row.paymentMethod).toBe("credit_card");
+    expect(row.externalSubscriptionId).not.toBeNull();
+  });
+
+  it("Pix → cartão com Pix em aberto: o Pix é cancelado e a nova assinatura nasce já para a cobrança vigente", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const pix = (await attemptsOf(sub.id))[0]!;
+    await switchPaymentMethod(
+      await holderOf(sub.id),
+      sub.id,
+      "credit_card",
+      provider,
+      NOW,
+    );
+    const out = await startAs(sub.id, charge.id, "credit_card");
+    expect(out).toMatchObject({ outcome: "started", method: "credit_card" });
+    const attempts = await attemptsOf(sub.id);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({
+      id: pix.id,
+      status: "cancelled",
+      failureCode: "method_changed",
+    });
+    expect(attempts[1]!.externalId).toMatch(/^pa:PRE\d+ABCD:1$/);
+    // o Pix aberto foi cancelado também no Mercado Pago
+    expect(mp.cancelledPayments).toHaveLength(1);
+    // a assinatura nova é a primeira do cartão: sem cobrança em dobro
+    expect(mp.preapprovals.size).toBe(1);
+  });
+
+  it("pagamento tardio do Pix já cancelado vira pendência, nunca é ignorado", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const old = (await attemptsOf(sub.id))[0]!;
+    await startAs(sub.id, charge.id, "debit_card"); // troca: o Pix é cancelado
+    const row = lastPaymentOf(old.externalId!.slice(4));
+    row.status = "approved"; // o dinheiro entrou mesmo assim
+    await deliverPayment(row.id, `t${seq}a`);
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: sub.id, kind: "payment_not_applied" },
+      }),
+    ).toBe(1);
+    expect(await statusOf(sub.id)).toBe("pending_payment");
   });
 });

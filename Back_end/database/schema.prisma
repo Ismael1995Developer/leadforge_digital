@@ -7409,6 +7409,13 @@ enum SaasReconciliationStatus {
   resolved
 }
 
+/// Forma de pagamento da assinatura SaaS (Feature-033.A2). Boleto não existe.
+enum SaasPaymentMethod {
+  credit_card
+  debit_card
+  pix
+}
+
 enum SaasBillingEventSource {
   provider_webhook
   job
@@ -7435,6 +7442,8 @@ model SaasSubscription {
   /// Assinatura recorrente no provedor (Feature-022.4): gravada uma vez, nunca muda.
   externalProvider       String?
   externalSubscriptionId String?
+  /// Forma de pagamento escolhida pelo titular (033.A2). Padrão: cartão recorrente.
+  paymentMethod          SaasPaymentMethod      @default(credit_card)
   refundRequests         SaasRefundRequest[]
   status                 SaasSubscriptionStatus @default(pending_payment)
   currentPeriodStart     DateTime?
@@ -7530,20 +7539,26 @@ model SaasBillingEvent {
 /// externa e a chave de idempotência torna a repetição segura. Nunca guarda
 /// payload do provedor.
 model SaasPaymentAttempt {
-  id             String            @id @default(cuid())
-  chargeId       String
-  subscriptionId String
-  organizationId String
-  provider       String
-  externalId     String?
-  idempotencyKey String            @unique
-  status         SaasAttemptStatus @default(initiated)
-  amountCents    Int
-  currency       String            @default("BRL")
-  failureCode    String?
-  lastCheckedAt  DateTime?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  id              String            @id @default(cuid())
+  chargeId        String
+  subscriptionId  String
+  organizationId  String
+  provider        String
+  externalId      String?
+  idempotencyKey  String            @unique
+  status          SaasAttemptStatus @default(initiated)
+  amountCents     Int
+  currency        String            @default("BRL")
+  failureCode     String?
+  lastCheckedAt   DateTime?
+  /// Forma de pagamento desta tentativa e o que o titular precisa para pagar (033.A2).
+  paymentMethod   SaasPaymentMethod @default(credit_card)
+  checkoutUrl     String?
+  pixQrCode       String?
+  pixQrCodeBase64 String?
+  expiresAt    DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 
   charge              SaasCharge               @relation(fields: [chargeId, subscriptionId], references: [id, subscriptionId], onDelete: Restrict, onUpdate: Cascade)
   subscription        SaasSubscription         @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)

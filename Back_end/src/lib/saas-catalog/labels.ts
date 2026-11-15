@@ -86,7 +86,23 @@ export const ADMIN_METRIC_LABELS: Record<string, string> = {
 };
 
 export function moduleLabel(key: string): string {
-  return FLOW_MODULES.find((m) => m.key === key)?.label ?? key;
+  return (
+    FLOW_MODULES.find((m) => m.key === key)?.label ??
+    ERP_MODULES.find((m) => m.key === key)?.label ??
+    key
+  );
+}
+
+/** Singular dos rótulos de métrica (Feature-033.B4): "+1 Usuário", "+50 Usuários". */
+const METRIC_SINGULAR: Record<string, string> = {
+  Usuários: "Usuário",
+  Membros: "Membro",
+  "Processos ativos": "Processo ativo",
+  "Processos monitorados": "Processo monitorado",
+};
+
+export function metricAmountLabel(label: string, amount: number): string {
+  return amount === 1 ? (METRIC_SINGULAR[label] ?? label) : label;
 }
 
 export function metricLabel(key: string): string {

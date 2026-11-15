@@ -40,4 +40,16 @@ describe("signupDestination (Feature-032.3)", () => {
     const choice = parseSignupPlanChoice("premium.monthly")!;
     expect(formatSignupPlanChoice(choice)).toBe("premium.monthly");
   });
+
+  it("aceita basic como nome comercial do pacote free (033.B1)", () => {
+    expect(parseSignupPlanChoice("basic.monthly")).toEqual({
+      plano: "free",
+      ciclo: "monthly",
+    });
+    expect(parseSignupPlanChoice("basic.yearly")).toEqual({
+      plano: "free",
+      ciclo: "yearly",
+    });
+    expect(parseSignupPlanChoice("basico.monthly")).toBeNull();
+  });
 });

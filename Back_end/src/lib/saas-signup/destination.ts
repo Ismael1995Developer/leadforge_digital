@@ -25,8 +25,10 @@ export function parseSignupPlanChoice(
   value: string | null | undefined,
 ): SignupPlanChoice | null {
   if (!value) return null;
-  const [plano, ciclo, extra] = value.split(".");
+  const [rawPlano, ciclo, extra] = value.split(".");
   if (extra !== undefined) return null;
+  // Feature-033.B1: `basic` é o nome comercial do pacote `free` (Basic) na URL.
+  const plano = rawPlano === "basic" ? "free" : rawPlano;
   if (!(PLAN_CODES as readonly string[]).includes(plano ?? "")) return null;
   if (!(CYCLES as readonly string[]).includes(ciclo ?? "")) return null;
   return {

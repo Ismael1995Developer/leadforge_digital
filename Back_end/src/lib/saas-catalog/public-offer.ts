@@ -14,7 +14,12 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 
-import { SAAS_PACKAGE_LABEL, catalogLabelsFor, metricLabel } from "./labels";
+import {
+  SAAS_PACKAGE_LABEL,
+  catalogLabelsFor,
+  metricAmountLabel,
+  metricLabel,
+} from "./labels";
 import { loadPackageLabels } from "./package-labels";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
@@ -72,6 +77,8 @@ export interface PublicOffer {
   packages: PublicOfferPackage[];
   addons: PublicOfferAddon[];
   services: PublicOfferService[];
+  /** Dias de promoção que a organização nova recebe (033.B3); `null` = sem promoção. */
+  promotionDays: number | null;
 }
 
 const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
@@ -120,7 +127,7 @@ export function toPublicOffer(
       label: addon.label ?? key,
       summary:
         addon.stack === "add" && addon.metric && addon.amount
-          ? `+${addon.amount} ${catalog.metrics[addon.metric]?.label ?? metricLabel(addon.metric)}`
+          ? `+${addon.amount} ${metricAmountLabel(catalog.metrics[addon.metric]?.label ?? metricLabel(addon.metric), addon.amount)}`
           : null,
       packages: [...addon.packages],
       monthlyCents: addon.monthlyCents,
@@ -142,6 +149,7 @@ export function toPublicOffer(
     packages,
     addons,
     services,
+    promotionDays: snapshot.promotion?.durationDays ?? null,
   };
 }
 

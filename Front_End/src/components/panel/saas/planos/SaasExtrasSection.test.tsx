@@ -71,6 +71,37 @@ describe("SaasExtrasSection", () => {
     ).toBeInTheDocument();
   });
 
+  it("com mais de uma métrica exige escolher o que o extra soma (033.B4)", () => {
+    const seen: DraftAddons[] = [];
+    render(
+      <SaasExtrasSection
+        addons={{}}
+        metrics={[
+          { moduleKey: "jur.essencial", metric: "users" },
+          { moduleKey: "jur.processos", metric: "activeProcesses" },
+        ]}
+        onChange={(next) => seen.push(next)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Novo recurso extra"), {
+      target: { value: "Processos extra" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Escolha o que");
+    expect(seen).toHaveLength(0);
+    fireEvent.change(
+      screen.getByLabelText("O que soma", { selector: "#extra-metrica" }),
+      {
+        target: { value: "jur.processos|activeProcesses" },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+    expect(seen.at(-1)!.processos_extra).toMatchObject({
+      moduleKey: "jur.processos",
+      metric: "activeProcesses",
+    });
+  });
+
   it("recusa nome repetido e nome curto demais", () => {
     render(<Harness onState={() => {}} />);
     const input = screen.getByLabelText("Novo recurso extra");

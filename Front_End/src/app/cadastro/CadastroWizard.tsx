@@ -20,6 +20,7 @@ import {
   SIGNUP_PRODUCT_KEY,
   type SignupProductKey,
 } from "@backend/lib/saas-signup/products";
+import { ResumoContratacao } from "./ResumoContratacao";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -288,6 +289,9 @@ export function CadastroWizard({
           </CardHeader>
           <CardContent className="space-y-4">
             {!mounted ? <Skeleton className="h-11 w-full" /> : null}
+            {mounted ? (
+              <ResumoContratacao productKey={produto} planChoice={planChoice} />
+            ) : null}
 
             {mounted && step === 1 ? (
               <form

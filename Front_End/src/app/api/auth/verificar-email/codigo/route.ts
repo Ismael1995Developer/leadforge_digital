@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { consumeEmailVerificationCode } from "@backend/lib/auth/email-verification-code";
+import {
+  consumeEmailVerificationCode,
+  consumeEmailVerificationCodeForUser,
+} from "@backend/lib/auth/email-verification-code";
+import {
+  PENDING_VERIFY_COOKIE,
+  readPendingVerify,
+} from "@backend/lib/auth/pending-verify-cookie";
 import { trustedClientIp } from "@backend/lib/public-origin";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 
@@ -9,7 +16,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  email: z.string().trim().email().max(200),
+  // Com o cookie de cadastro pendente (033.C1) o e-mail é dispensável.
+  email: z.string().trim().email().max(200).optional(),
   code: z
     .string()
     .trim()
@@ -29,14 +37,21 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: INVALID }, { status: 400 });
   }
-  const email = parsed.data.email.toLowerCase();
+  const pendingUserId = readPendingVerify(
+    req.cookies.get(PENDING_VERIFY_COOKIE)?.value,
+  );
+  if (!pendingUserId && !parsed.data.email) {
+    return NextResponse.json({ error: INVALID }, { status: 400 });
+  }
+  const email = (parsed.data.email ?? "").toLowerCase();
+  const limitKey = pendingUserId ? `user:${pendingUserId}` : email;
   const byIp = await consumeSharedRateLimit(
     `verify-code-ip:${trustedClientIp(req)}`,
     20,
     15 * 60 * 1000,
   );
   const byEmail = await consumeSharedRateLimit(
-    `verify-code:${email}`,
+    `verify-code:${limitKey}`,
     10,
     15 * 60 * 1000,
   );
@@ -47,7 +62,12 @@ export async function POST(req: NextRequest) {
     );
   }
   try {
-    const ok = await consumeEmailVerificationCode(email, parsed.data.code);
+    const ok = pendingUserId
+      ? await consumeEmailVerificationCodeForUser(
+          pendingUserId,
+          parsed.data.code,
+        )
+      : await consumeEmailVerificationCode(email, parsed.data.code);
     if (!ok) return NextResponse.json({ error: INVALID }, { status: 400 });
     return NextResponse.json({ ok: true });
   } catch {

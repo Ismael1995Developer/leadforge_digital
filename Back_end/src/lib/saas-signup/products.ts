@@ -54,3 +54,8 @@ export function resolveSignupProduct(
 export function isLegisproProduct(productKey: string): boolean {
   return productKey === "erp_juridico";
 }
+
+/** Marca do produto nos e-mails do cadastro (Feature-033.C6). */
+export function signupBrand(productKey: string | null | undefined): string {
+  return productKey === "erp_juridico" ? "LegisPro" : "LeadForge OS";
+}

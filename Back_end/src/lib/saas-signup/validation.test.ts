@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { publicSignupEnabled, signupTurnstileConfigured } from "./access";
 import { provisionIdempotencyKey } from "./key";
 import { resolveSignupProduct, SIGNUP_PRODUCT_KEYS } from "./products";
+import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
 import { concludeBodySchema, signupBodySchema } from "./validation";
 
 const contact = {
@@ -23,6 +24,9 @@ const base = {
   email: "Pessoa@Example.com",
   password: "senha-longa",
   contact,
+  acceptTerms: true as const,
+  termsVersion: SIGNUP_TERMS_VERSION,
+  privacyVersion: SIGNUP_PRIVACY_VERSION,
 };
 
 describe("cadastro público — entrada", () => {
@@ -63,6 +67,21 @@ describe("cadastro público — entrada", () => {
     const parsed = signupBodySchema.parse(base);
     expect(parsed.email).toBe("pessoa@example.com");
     expect(parsed.organizationName).toBe("Oficina Norte");
+  });
+
+  it("exige o aceite dos Termos e da Privacidade nas versões vigentes (033.C3)", () => {
+    const sem: Partial<typeof base> = { ...base };
+    delete sem.acceptTerms;
+    expect(signupBodySchema.safeParse(sem).success).toBe(false);
+    expect(
+      signupBodySchema.safeParse({ ...base, acceptTerms: false }).success,
+    ).toBe(false);
+    expect(
+      signupBodySchema.safeParse({ ...base, termsVersion: "2020-01" }).success,
+    ).toBe(false);
+    expect(
+      signupBodySchema.safeParse({ ...base, privacyVersion: "x" }).success,
+    ).toBe(false);
   });
 
   it("exige os dados cadastrais e normaliza a UF", () => {

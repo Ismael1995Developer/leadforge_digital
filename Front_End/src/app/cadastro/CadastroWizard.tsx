@@ -1,13 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
+import { cepDigits, fetchAddressByCep } from "@backend/lib/cep";
+import { BR_STATES } from "@backend/lib/prospect/scrape/br-locations";
+import { maskCpfCnpj, maskEmail, maskPhone } from "@backend/lib/shared/masks";
 import {
   formatSignupPlanChoice,
   parseSignupPlanChoice,
   SIGNUP_PLAN_COOKIE,
 } from "@backend/lib/saas-signup/destination";
+import {
+  SIGNUP_PRIVACY_PATH,
+  SIGNUP_PRIVACY_VERSION,
+  SIGNUP_TERMS_PATH,
+  SIGNUP_TERMS_VERSION,
+} from "@backend/lib/saas-signup/terms";
 import {
   SIGNUP_PRODUCT_KEY,
   type SignupProductKey,
@@ -21,7 +29,16 @@ import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ProgressBar } from "@/components/panel/shared/ProgressBar";
 
-const STEPS = ["Organização", "Dados", "Acesso", "E-mail"] as const;
+const STEPS = [
+  "Organização",
+  "Dados pessoais",
+  "Endereço",
+  "Acesso",
+  "E-mail",
+] as const;
+const TOTAL_STEPS = STEPS.length;
+/** Depois disto sem token o Turnstile ganha um aviso (033.C5). */
+const TURNSTILE_SLOW_MS = 10_000;
 
 const maskCep = (value: string) => {
   const digits = value.replace(/\D/g, "").slice(0, 8);
@@ -73,6 +90,17 @@ export function CadastroWizard({
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [siteKey, setSiteKey] = useState<string | null>(null);
+  // "loading" até o fetch da chave terminar; "none" = sem chave (o cadastro não
+  // pode seguir: o servidor sempre exige o Turnstile).
+  const [siteKeyState, setSiteKeyState] = useState<
+    "loading" | "ready" | "none"
+  >("loading");
+  const [turnstileSlow, setTurnstileSlow] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [cepStatus, setCepStatus] = useState<"idle" | "searching" | "notfound">(
+    "idle",
+  );
+  const lastCep = useRef("");
   const [turnstileToken, setTurnstileToken] = useState("");
   // Código de indicação da URL (`/cadastro?ref=CODIGO`); o servidor valida.
   const [ref, setRef] = useState("");
@@ -94,11 +122,50 @@ export function CadastroWizard({
     setPlanChoice(choice ? formatSignupPlanChoice(choice) : null);
     fetch("/api/turnstile")
       .then((response) => (response.ok ? response.json() : { siteKey: null }))
-      .then((json: { siteKey?: string | null }) =>
-        setSiteKey(json.siteKey ?? null),
-      )
-      .catch(() => setSiteKey(null));
+      .then((json: { siteKey?: string | null }) => {
+        setSiteKey(json.siteKey ?? null);
+        setSiteKeyState(json.siteKey ? "ready" : "none");
+      })
+      .catch(() => {
+        setSiteKey(null);
+        setSiteKeyState("none");
+      });
   }, []);
+
+  // 033.C5: avisa quando o desafio demora (script bloqueado, rede lenta).
+  useEffect(() => {
+    if (step !== 4 || siteKeyState !== "ready" || turnstileToken) {
+      setTurnstileSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setTurnstileSlow(true), TURNSTILE_SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [step, siteKeyState, turnstileToken, turnstileReset]);
+
+  // 033.C4: endereço pelo CEP (ViaCEP). Falha ou CEP desconhecido não bloqueia:
+  // o preenchimento manual continua valendo.
+  const lookupCep = async (zip: string) => {
+    const digits = cepDigits(zip);
+    if (digits.length !== 8 || lastCep.current === digits) return;
+    lastCep.current = digits;
+    setCepStatus("searching");
+    const found = await fetchAddressByCep(digits);
+    if (lastCep.current !== digits) return;
+    if (!found) {
+      setCepStatus("notfound");
+      return;
+    }
+    setCepStatus("idle");
+    setContact((current) => ({
+      ...current,
+      streetName: found.address || current.streetName,
+      neighborhood: found.neighborhood || current.neighborhood,
+      city: found.city || current.city,
+      state: BR_STATES.some((uf) => uf.uf === found.state)
+        ? found.state
+        : current.state,
+    }));
+  };
 
   const setField = <K extends keyof ContactForm>(
     key: K,
@@ -120,6 +187,9 @@ export function CadastroWizard({
             ...contact,
             complement: contact.complement || undefined,
           },
+          acceptTerms: acceptedTerms,
+          termsVersion: SIGNUP_TERMS_VERSION,
+          privacyVersion: SIGNUP_PRIVACY_VERSION,
           ...(turnstileToken ? { turnstileToken } : {}),
           ...(ref ? { ref } : {}),
           ...(produto !== SIGNUP_PRODUCT_KEY ? { produto } : {}),
@@ -136,7 +206,7 @@ export function CadastroWizard({
       if (produto === "erp_juridico" && planChoice) {
         document.cookie = `${SIGNUP_PLAN_COOKIE}=${planChoice}; path=/; max-age=7200; samesite=lax`;
       }
-      setStep(4);
+      setStep(5);
     } catch {
       setError("Não foi possível concluir o cadastro.");
     } finally {
@@ -170,12 +240,18 @@ export function CadastroWizard({
   const resend = async () => {
     setError(null);
     setInfo(null);
-    await fetch("/api/auth/verificar-email/reenviar", {
+    const res = await fetch("/api/auth/verificar-email/reenviar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email }),
-    }).catch(() => undefined);
-    setInfo("Se o e-mail puder receber a mensagem, enviamos um novo código.");
+    }).catch(() => null);
+    if (res?.status === 429) {
+      setError("Muitas tentativas. Aguarde alguns minutos e tente de novo.");
+      return;
+    }
+    setInfo(
+      `Se ${maskEmail(email)} puder receber a mensagem, enviamos um novo código. Só o código mais recente vale. Confira também o spam.`,
+    );
   };
 
   const errorBlock = error ? (
@@ -189,7 +265,9 @@ export function CadastroWizard({
       <div className="mx-auto w-full max-w-lg">
         <Card>
           <CardHeader className="space-y-4">
-            <p className="text-sm text-muted-foreground">Etapa {step} de 4</p>
+            <p className="text-sm text-muted-foreground">
+              Etapa {step} de {TOTAL_STEPS}
+            </p>
             <ol className="flex flex-wrap gap-2">
               {STEPS.map((label, index) => {
                 const current = index + 1 === step;
@@ -203,9 +281,9 @@ export function CadastroWizard({
               })}
             </ol>
             <ProgressBar
-              percent={(step / 4) * 100}
+              percent={(step / TOTAL_STEPS) * 100}
               label="Progresso do cadastro"
-              valueText={`Etapa ${step} de 4`}
+              valueText={`Etapa ${step} de ${TOTAL_STEPS}`}
             />
           </CardHeader>
           <CardContent className="space-y-4">
@@ -321,6 +399,29 @@ export function CadastroWizard({
                     required
                   />
                 </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setStep(1)}
+                  >
+                    Voltar
+                  </Button>
+                  <Button type="submit" variant="primaryContrast">
+                    Continuar
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {mounted && step === 3 ? (
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setStep(4);
+                }}
+              >
                 <div className="space-y-2">
                   <Label htmlFor="cep">CEP</Label>
                   <Input
@@ -328,11 +429,29 @@ export function CadastroWizard({
                     inputMode="numeric"
                     autoComplete="postal-code"
                     value={contact.zipCode}
-                    onChange={(event) =>
-                      setField("zipCode", maskCep(event.target.value))
-                    }
+                    onChange={(event) => {
+                      const masked = maskCep(event.target.value);
+                      setField("zipCode", masked);
+                      if (cepDigits(masked).length < 8) {
+                        lastCep.current = "";
+                        setCepStatus("idle");
+                      }
+                      void lookupCep(masked);
+                    }}
+                    aria-describedby="cep-ajuda"
                     required
                   />
+                  <p
+                    id="cep-ajuda"
+                    role="status"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {cepStatus === "searching"
+                      ? "Buscando o endereço…"
+                      : cepStatus === "notfound"
+                        ? "CEP não encontrado. Preencha o endereço manualmente."
+                        : "Digite o CEP para preencher o endereço."}
+                  </p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-2 sm:col-span-2">
@@ -394,23 +513,30 @@ export function CadastroWizard({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="uf">UF</Label>
-                    <Input
+                    <select
                       id="uf"
                       autoComplete="address-level1"
-                      maxLength={2}
                       value={contact.state}
                       onChange={(event) =>
-                        setField("state", event.target.value.toUpperCase())
+                        setField("state", event.target.value)
                       }
                       required
-                    />
+                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">Selecione</option>
+                      {BR_STATES.map((uf) => (
+                        <option key={uf.uf} value={uf.uf}>
+                          {uf.uf} — {uf.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setStep(1)}
+                    onClick={() => setStep(2)}
                   >
                     Voltar
                   </Button>
@@ -421,7 +547,7 @@ export function CadastroWizard({
               </form>
             ) : null}
 
-            {mounted && step === 3 ? (
+            {mounted && step === 4 ? (
               <form
                 className="space-y-4"
                 onSubmit={(event) => {
@@ -461,12 +587,61 @@ export function CadastroWizard({
                     Mínimo de 8 caracteres. Sem cartão.
                   </p>
                 </div>
-                {siteKey ? (
-                  <TurnstileWidget
-                    siteKey={siteKey}
-                    onToken={setTurnstileToken}
-                    resetKey={turnstileReset}
+                <div className="flex items-start gap-2">
+                  <input
+                    id="aceite"
+                    type="checkbox"
+                    className="mt-1"
+                    checked={acceptedTerms}
+                    onChange={(event) => setAcceptedTerms(event.target.checked)}
+                    required
                   />
+                  <label htmlFor="aceite" className="text-sm">
+                    Li e aceito os{" "}
+                    <a
+                      className="underline"
+                      href={SIGNUP_TERMS_PATH}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Termos de Uso
+                    </a>{" "}
+                    e a{" "}
+                    <a
+                      className="underline"
+                      href={SIGNUP_PRIVACY_PATH}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Política de Privacidade
+                    </a>
+                    , inclusive o tratamento dos meus dados (LGPD).
+                  </label>
+                </div>
+                {siteKeyState === "ready" && siteKey ? (
+                  <div className="space-y-2">
+                    <TurnstileWidget
+                      siteKey={siteKey}
+                      onToken={setTurnstileToken}
+                      resetKey={turnstileReset}
+                    />
+                    {!turnstileToken ? (
+                      <p
+                        role="status"
+                        className="text-sm text-muted-foreground"
+                      >
+                        {turnstileSlow
+                          ? "A verificação de segurança está demorando. Se ela não aparecer, recarregue a página."
+                          : "Aguarde a verificação de segurança para continuar."}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {siteKeyState === "none" ? (
+                  <p role="alert" className="text-sm text-red-600">
+                    Não foi possível carregar a verificação de segurança.
+                    Recarregue a página para continuar.
+                  </p>
                 ) : null}
                 {errorBlock}
                 <div className="flex flex-wrap gap-2">
@@ -475,7 +650,7 @@ export function CadastroWizard({
                     variant="outline"
                     onClick={() => {
                       setError(null);
-                      setStep(2);
+                      setStep(3);
                     }}
                   >
                     Voltar
@@ -483,7 +658,12 @@ export function CadastroWizard({
                   <Button
                     type="submit"
                     variant="primaryContrast"
-                    disabled={loading}
+                    disabled={
+                      loading ||
+                      siteKeyState !== "ready" ||
+                      !turnstileToken ||
+                      !acceptedTerms
+                    }
                   >
                     {loading ? "Enviando…" : "Criar conta"}
                   </Button>
@@ -491,7 +671,7 @@ export function CadastroWizard({
               </form>
             ) : null}
 
-            {mounted && step === 4 && !confirmed ? (
+            {mounted && step === 5 && !confirmed ? (
               <form
                 className="space-y-4"
                 onSubmit={(event) => {
@@ -501,8 +681,9 @@ export function CadastroWizard({
               >
                 <h1 className="text-xl font-semibold">Confirme seu e-mail</h1>
                 <p className="text-sm text-muted-foreground">
-                  Se o endereço puder receber a mensagem, enviamos um código de
-                  6 dígitos. Digite-o abaixo. A organização ainda não existe e a
+                  Se o endereço <strong>{maskEmail(email)}</strong> puder
+                  receber a mensagem, enviamos um código de 6 dígitos. Digite-o
+                  abaixo nesta mesma aba. A organização ainda não existe e a
                   promoção não começou.
                 </p>
                 <div className="space-y-2">
@@ -536,11 +717,25 @@ export function CadastroWizard({
                   <Button type="button" variant="outline" onClick={resend}>
                     Reenviar código
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setError(null);
+                      setInfo(null);
+                      setCode("");
+                      setTurnstileToken("");
+                      setTurnstileReset((value) => value + 1);
+                      setStep(4);
+                    }}
+                  >
+                    Trocar e-mail
+                  </Button>
                 </div>
               </form>
             ) : null}
 
-            {mounted && step === 4 && confirmed ? (
+            {mounted && step === 5 && confirmed ? (
               <div className="space-y-3">
                 <h1 className="text-xl font-semibold">E-mail confirmado</h1>
                 <p className="text-sm">

@@ -85,9 +85,23 @@ export async function consumeEmailVerificationCode(
 ): Promise<boolean> {
   const email = rawEmail.trim().toLowerCase();
   if (!email || !/^\d{6}$/.test(code.trim())) return false;
-
   const user = await prisma.user.findUnique({
     where: { email },
+    select: { id: true },
+  });
+  if (!user) return false;
+  return consumeEmailVerificationCodeForUser(user.id, code, now);
+}
+
+/** Mesma conferência, pelo usuário já identificado (cookie de cadastro pendente, 033.C1). */
+export async function consumeEmailVerificationCodeForUser(
+  userId: string,
+  code: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  if (!/^\d{6}$/.test(code.trim())) return false;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
     select: { id: true, emailVerifiedAt: true },
   });
   if (!user || user.emailVerifiedAt) return false;

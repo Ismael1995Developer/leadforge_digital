@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 
 import { SIGNUP_PRODUCT_KEY, type SignupProductKey } from "./key";
+import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
 import { normalizeReferralCode } from "../saas-referral/code";
 import { attributeSignup } from "../saas-referral/repository";
 import { saasTransaction } from "../saas-billing/transaction";
@@ -42,6 +43,8 @@ export async function registerPublicSignup(input: {
   /** Obrigatório no cadastro público (validado em `signupBodySchema`); opcional
    * aqui para os chamadores internos/testes que só criam a conta. */
   contact?: SignupContact;
+  /** Aceite dos termos (033.C3), gravado junto com a conta. IP já truncado. */
+  consent?: { ipTruncated: string | null; userAgent: string | null };
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
@@ -87,6 +90,17 @@ export async function registerPublicSignup(input: {
           state: input.contact?.state,
         },
       });
+      if (input.consent) {
+        await tx.signupTermsAcceptance.create({
+          data: {
+            userId: user.id,
+            termsVersion: SIGNUP_TERMS_VERSION,
+            privacyVersion: SIGNUP_PRIVACY_VERSION,
+            ipTruncated: input.consent.ipTruncated,
+            userAgent: input.consent.userAgent?.slice(0, 200) ?? null,
+          },
+        });
+      }
       // Indicação (021.6): código inválido ou desconhecido é ignorado.
       await attributeSignup(tx, {
         code: normalizeReferralCode(input.ref),

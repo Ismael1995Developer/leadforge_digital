@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  PENDING_VERIFY_COOKIE,
+  pendingVerifyCookieOptions,
+  signPendingVerify,
+} from "@backend/lib/auth/pending-verify-cookie";
 import { trustedClientIp } from "@backend/lib/public-origin";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 import { verifyTurnstile } from "@backend/lib/turnstile";
@@ -17,7 +22,9 @@ import {
   SIGNUP_PRODUCT_KEY,
 } from "@backend/lib/saas-signup/products";
 import { registerPublicSignup } from "@backend/lib/saas-signup/repository";
+import { sendExistingAccountEmail } from "@backend/lib/saas-signup/existing-account-email";
 import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
+import { truncateIpForConsent } from "@backend/lib/saas-signup/terms";
 import { signupBodySchema } from "@backend/lib/saas-signup/validation";
 
 export const runtime = "nodejs";
@@ -81,16 +88,52 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       );
     }
+    // 033.C3: o aceite dos termos (já validado no schema) é gravado com a
+    // conta: versões vigentes, data/hora do servidor e IP truncado.
     const result = await registerPublicSignup({
-      ...parsed.data,
+      organizationName: parsed.data.organizationName,
+      email: parsed.data.email,
+      password: parsed.data.password,
+      ref: parsed.data.ref,
+      contact: parsed.data.contact,
       productKey,
+      consent: {
+        ipTruncated: truncateIpForConsent(ip),
+        userAgent: req.headers.get("user-agent"),
+      },
     });
     const userId =
       result.outcome === "created" ? result.userId : result.resendUserId;
-    if (userId) {
-      await sendVerificationEmail(userId);
+    // 033.C2: conta já verificada não recebe código; recebe o aviso "você já
+    // tem conta", no endereço dono dela. A resposta HTTP continua idêntica e o
+    // envio é limitado a um por 6 h por e-mail.
+    if (
+      result.outcome === "existing" &&
+      !result.resendUserId &&
+      (
+        await consumeSharedRateLimit(
+          `signup-existing-mail:${email}`,
+          1,
+          6 * 60 * 60 * 1000,
+        )
+      ).ok
+    ) {
+      await sendExistingAccountEmail(email, productKey);
     }
-    return NextResponse.json(SIGNUP_ACK);
+    const response = NextResponse.json(SIGNUP_ACK);
+    // 033.C1: o cookie só nasce quando um código/link foi realmente emitido.
+    // Conta já verificada (userId nulo) não ganha cookie; a resposta é igual.
+    if (userId && (await sendVerificationEmail(userId))) {
+      const value = signPendingVerify(userId);
+      if (value) {
+        response.cookies.set(
+          PENDING_VERIFY_COOKIE,
+          value,
+          pendingVerifyCookieOptions(),
+        );
+      }
+    }
+    return response;
   } catch {
     return NextResponse.json(
       { error: "Não foi possível concluir o cadastro." },

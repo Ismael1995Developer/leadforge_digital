@@ -88,8 +88,12 @@ describe("getSaasBillingProvider por modo", () => {
     const provider = getSaasBillingProvider(undefined, live);
     expect(provider?.key).toBe("mercadopago");
     expect(provider?.recurring).toBe(true);
-    const { SAAS_MERCADOPAGO_WEBHOOK_SECRET: _omit, ...semSegredo } = live;
-    expect(getSaasBillingProvider(undefined, semSegredo)).toBeNull();
+    expect(
+      getSaasBillingProvider(undefined, {
+        ...live,
+        SAAS_MERCADOPAGO_WEBHOOK_SECRET: "",
+      }),
+    ).toBeNull();
   });
 
   it("trocar sandbox por live não reaproveita o provedor em cache", () => {

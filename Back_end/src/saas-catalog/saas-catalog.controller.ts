@@ -51,6 +51,10 @@ import {
 } from "@backend/lib/saas-catalog/admin-org";
 import { describeBillingError } from "@backend/lib/saas-billing/self-service";
 import {
+  listOrganizationBilling,
+  refundChargeAsMaster,
+} from "@backend/lib/saas-billing/admin-billing";
+import {
   decideRefund,
   executeRefund,
   listRefunds,
@@ -58,6 +62,7 @@ import {
 } from "@backend/lib/saas-billing/refunds";
 import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import {
+  masterChargeRefundSchema,
   masterRefundRequestSchema,
   refundDecisionSchema,
   refundListQuerySchema,
@@ -167,6 +172,49 @@ export class SaasCatalogController {
     return listOrganizationMembers(prisma, organizationId).catch(
       mapCatalogError,
     );
+  }
+
+  /**
+   * Assinatura, cobranças (status, valor, vencimento, forma de pagamento) e
+   * eventos da organização (Feature-033.A7). Só Master; leitura.
+   */
+  @Get("organizacoes/:id/cobrancas")
+  async cobrancas(@Param("id") id: string) {
+    await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    return listOrganizationBilling(prisma, organizationId).catch(
+      mapBillingError,
+    );
+  }
+
+  /**
+   * Botão "Estornar" (Feature-033.A9): o Master estorna uma cobrança paga da
+   * organização, com motivo. Pede, aprova e executa (idempotente).
+   */
+  @Post("organizacoes/:id/cobrancas/:chargeId/estornar")
+  @HttpCode(200)
+  async estornarCobranca(
+    @Param("id") id: string,
+    @Param("chargeId") chargeId: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const parsed = masterChargeRefundSchema.safeParse(body);
+    if (!parsed.success || !/^[a-zA-Z0-9_-]{8,40}$/.test(chargeId)) {
+      throw new BadRequestError("dados inválidos");
+    }
+    const provider = getSaasBillingProvider();
+    if (!provider) throw new NotFoundError("cobrança desligada");
+    const result = await refundChargeAsMaster(prisma, {
+      organizationId,
+      chargeId,
+      masterUserId: actor.id,
+      provider,
+      now: new Date(),
+      ...parsed.data,
+    }).catch(mapBillingError);
+    return { ok: result.outcome === "confirmed", ...result };
   }
 
   /** Histórico (concessões e cobrança), do mais novo ao mais antigo. */

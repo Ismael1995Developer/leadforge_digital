@@ -8,6 +8,7 @@ import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
 import { EntrarComoSuporte } from "./EntrarComoSuporte";
+import { OrganizacaoCobrancas } from "./OrganizacaoCobrancas";
 import { metricLabel, moduleLabel } from "@backend/lib/saas-catalog/labels";
 import type {
   OrganizationHistoryPage,
@@ -664,6 +665,7 @@ export function OrganizacaoGestao({
         organizationName={detail.name}
       />
       <Membros organizationId={organizationId} />
+      <OrganizacaoCobrancas organizationId={organizationId} reload={reload} />
       <Historico organizationId={organizationId} reload={reload} />
     </div>
   );

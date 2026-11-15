@@ -238,6 +238,14 @@ async function fakeFetch(url: string, init: { method: string; body?: string }) {
     if (mp.failRefunds) {
       return { ok: false, status: 500, json: async () => ({}) };
     }
+    const onePayment = mp.payments.get(Number(refund[1]));
+    if (onePayment) {
+      onePayment.refunded += body?.amount ?? onePayment.amount;
+      if (onePayment.refunded >= onePayment.amount) {
+        onePayment.status = "refunded";
+      }
+      return json({});
+    }
     for (const pre of mp.preapprovals.values()) {
       const d = pre.debits.find((x) => String(x.paymentId) === refund[1]);
       if (d) {
@@ -909,6 +917,7 @@ describe("livro financeiro real do SaaS (022.9)", () => {
 // Feature-033.A3/A4 — Pix e débito avulsos, troca de forma, estorno
 // ---------------------------------------------------------------------------
 
+import { listOrganizationBilling, refundChargeAsMaster } from "./admin-billing";
 import { switchPaymentMethod } from "./self-service";
 
 const startAs = (
@@ -1327,5 +1336,139 @@ describe("troca de forma de pagamento (033, decisão 4)", () => {
       }),
     ).toBe(1);
     expect(await statusOf(sub.id)).toBe("pending_payment");
+  });
+});
+
+describe("Gestão SaaS: cobranças do cliente e botão Estornar (033.A7/A9)", () => {
+  async function paidPix() {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    // Como o checkout faz: a forma escolhida fica gravada na assinatura.
+    await prisma.saasSubscription.update({
+      where: { id: sub.id },
+      data: { paymentMethod: "pix" },
+    });
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await deliverPayment(row.id, `g${seq}a`);
+    expect(await statusOf(sub.id)).toBe("active");
+    return { sub, charge, payment: row };
+  }
+  const orgOf = async (subscriptionId: string) =>
+    (
+      await prisma.saasSubscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
+      })
+    ).organizationId;
+
+  it("lista assinatura, cobranças (status, valor, vencimento, forma) e eventos, sem dado pessoal", async () => {
+    const { sub, charge } = await paidPix();
+    const out = await listOrganizationBilling(prisma, await orgOf(sub.id));
+    expect(out.subscriptions).toHaveLength(1);
+    const [row] = out.subscriptions;
+    expect(row).toMatchObject({
+      id: sub.id,
+      productKey: "erp_juridico",
+      status: "active",
+      paymentMethod: "pix",
+    });
+    expect(row!.charges[0]).toMatchObject({
+      id: charge.id,
+      status: "paid",
+      amountCents: charge.amountCents,
+      paymentMethod: "pix",
+      attemptStatus: "approved",
+    });
+    expect(row!.charges[0]!.dueAt).toMatch(/^\d{4}-/);
+    expect(row!.events.length).toBeGreaterThan(0);
+    expect(JSON.stringify(out)).not.toMatch(/@testuser\.com|idempotency|lfp_/);
+  });
+
+  it("organização inexistente é erro", async () => {
+    await expect(
+      listOrganizationBilling(prisma, "org-que-nao-existe"),
+    ).rejects.toMatchObject({ code: "SUBSCRIPTION_NOT_FOUND" });
+  });
+
+  it("Estornar: pede, aprova e executa; cobrança e direito atualizam; repetir não estorna de novo", async () => {
+    const { sub, charge, payment } = await paidPix();
+    const organizationId = await orgOf(sub.id);
+    const m = await master("g1");
+    const call = () =>
+      refundChargeAsMaster(prisma, {
+        organizationId,
+        chargeId: charge.id,
+        reason: "Compra de teste interno, estorno combinado",
+        idempotencyKey: "estorno-teste-1",
+        masterUserId: m,
+        provider,
+        now: NOW,
+      });
+    const first = await call();
+    expect(first.outcome).toBe("confirmed");
+    expect(payment.status).toBe("refunded");
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("refunded");
+    expect(await statusOf(sub.id)).toBe("refunded");
+    const calls = mp.refundCalls;
+    const again = await call();
+    expect(again).toMatchObject({
+      outcome: "confirmed",
+      requestId: first.requestId,
+    });
+    expect(mp.refundCalls).toBe(calls);
+    // trilha: pedido do Master + evento da cobrança
+    const request = await prisma.saasRefundRequest.findUniqueOrThrow({
+      where: { id: first.requestId },
+    });
+    expect(request).toMatchObject({
+      status: "confirmed",
+      requestedByKind: "master",
+    });
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { chargeId: charge.id, type: "master_refund_requested" },
+      }),
+    ).toBe(1);
+  });
+
+  it("cobrança de outra organização some; motivo curto é recusado; cobrança aberta não estorna", async () => {
+    const { charge } = await paidPix();
+    const m = await master("g2");
+    const other = await subscribe();
+    const base = {
+      masterUserId: m,
+      provider,
+      now: NOW,
+      idempotencyKey: "estorno-teste-2",
+    };
+    await expect(
+      refundChargeAsMaster(prisma, {
+        ...base,
+        organizationId: await orgOf(other.sub.id),
+        chargeId: charge.id,
+        reason: "Compra de teste interno, estorno combinado",
+      }),
+    ).rejects.toMatchObject({ code: "CHARGE_NOT_FOUND" });
+    await expect(
+      refundChargeAsMaster(prisma, {
+        ...base,
+        organizationId: await orgOf(other.sub.id),
+        chargeId: other.charge.id,
+        reason: "curto",
+      }),
+    ).rejects.toBeTruthy();
+    await expect(
+      refundChargeAsMaster(prisma, {
+        ...base,
+        organizationId: await orgOf(other.sub.id),
+        chargeId: other.charge.id,
+        reason: "Compra de teste interno, estorno combinado",
+      }),
+    ).rejects.toMatchObject({ code: "CHARGE_NOT_OPEN" });
   });
 });

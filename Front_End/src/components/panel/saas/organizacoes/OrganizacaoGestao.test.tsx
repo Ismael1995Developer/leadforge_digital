@@ -87,6 +87,14 @@ function stub(opts: { membersBody?: unknown; post?: number } = {}) {
         json: async () => ({ ok: true, created: true }),
       };
     }
+    // `/cobrancas` (033.A7) tem teste próprio; aqui só não pode virar alerta.
+    if (String(url).includes("/cobrancas")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ subscriptions: [] }),
+      };
+    }
     const body = String(url).includes("/membros")
       ? (opts.membersBody ?? members)
       : history;

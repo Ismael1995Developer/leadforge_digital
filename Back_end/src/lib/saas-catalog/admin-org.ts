@@ -54,6 +54,9 @@ const BILLING_LABEL: Record<string, string> = {
   addon_removal_scheduled: "Remoção de complemento agendada",
   version_transition_applied: "Troca de versão aplicada",
   version_transition_expired: "Troca de versão expirada",
+  payment_method_changed: "Forma de pagamento trocada",
+  email_sent: "E-mail de cobrança enviado",
+  master_refund_requested: "Estorno pedido pelo Master",
 };
 
 function billingLabel(type: string): string {

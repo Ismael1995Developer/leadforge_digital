@@ -74,6 +74,14 @@ export const masterRefundRequestSchema = z
   })
   .strict();
 
+/** Botão "Estornar" da Gestão SaaS (033.A9): a cobrança vem da rota; só motivo e chave. */
+export const masterChargeRefundSchema = z
+  .object({
+    reason: refundText,
+    idempotencyKey: z.string().trim().min(8).max(80),
+  })
+  .strict();
+
 export const refundDecisionSchema = z
   .object({
     decision: z.enum(["approve", "deny"]),

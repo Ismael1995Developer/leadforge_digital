@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
+import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
 import { FlowContratar } from "@frontend/components/flow/FlowContratar";
 import { SaldoIaCliente } from "@frontend/components/flow/SaldoIaCliente";
 
@@ -32,9 +33,10 @@ export default async function ContaPlanoPage({
     produto?: string | string[];
     plano?: string | string[];
     ciclo?: string | string[];
+    aviso?: string | string[];
   }>;
 }) {
-  const { produto, plano, ciclo } = await searchParams;
+  const { produto, plano, ciclo, aviso } = await searchParams;
   const product: ProductKey =
     produto === "erp_juridico" ? "erp_juridico" : "leadforge_flow";
   const session = await auth();
@@ -57,6 +59,9 @@ export default async function ContaPlanoPage({
       <h1 className="text-2xl font-semibold">
         Plano, extras e serviços — {PRODUCTS[product]}
       </h1>
+      {product === "erp_juridico" ? (
+        <AbrirLegispro aviso={aviso === "legispro"} />
+      ) : null}
       <FlowContratar
         product={product}
         initialPackage={choice?.plano}

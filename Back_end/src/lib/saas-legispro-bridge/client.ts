@@ -21,6 +21,30 @@ export function readBridgeConfig(
   return { baseUrl, secret };
 }
 
+let warnedInert = false;
+
+/**
+ * A ponte inerte (Feature-033.D1) era silenciosa: o cliente criava a conta, nada
+ * acontecia no LegisPro e não havia nada nos logs. Avisa UMA vez por processo,
+ * sem expor valor de variável.
+ */
+export function warnBridgeInertOnce(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  log: (message: string) => void = (m) => console.warn(m),
+): boolean {
+  if (warnedInert || readBridgeConfig(env as NodeJS.ProcessEnv)) return false;
+  warnedInert = true;
+  log(
+    "[legispro-bridge] inerte: defina LEGISPRO_BRIDGE_URL (https://…) e LEGISPRO_PLATFORM_SECRET para criar escritórios e liberar módulos no LegisPro.",
+  );
+  return true;
+}
+
+/** Só testes. */
+export function resetBridgeWarningForTests(): void {
+  warnedInert = false;
+}
+
 export interface ProvisionPayload {
   name: string;
   modules: string[];

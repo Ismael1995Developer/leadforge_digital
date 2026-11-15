@@ -26,7 +26,6 @@
  */
 
 import { prisma } from "@backend/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { getSpace, type SpaceId } from "@backend/lib/spaces/config";
 import { DEFAULT_TIMEZONE } from "@backend/lib/usuarios/schedule";
 import {
@@ -35,7 +34,7 @@ import {
   zonedTimeToUtc,
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn, logError, logInfo } from "@backend/lib/observability/logger";
-import { createNotification } from "@backend/lib/notificacoes/repository";
+import { createNotificationsIdempotent } from "@backend/lib/notificacoes/repository";
 import {
   isNotificationEnabled,
   loadNotificationPreferences,
@@ -119,8 +118,11 @@ export async function evaluateOverdueTask(
   if (!enabled) return "SKIPPED_DISABLED";
 
   const late = daysLate(task.dueDate, today);
-  try {
-    await createNotification(prisma, {
+  // Feature-033.D3: `ON CONFLICT DO NOTHING`. "Já notificada hoje (por esta
+  // varredura ou uma concorrente)" é a idempotência funcionando, não uma exceção.
+  const { created } = await createNotificationsIdempotent(prisma, [
+    {
+      tenantId: TENANT_ID,
       space: task.space as SpaceId,
       userId: task.assigneeId,
       type: TASK_OVERDUE_EVENT,
@@ -133,19 +135,9 @@ export async function evaluateOverdueTask(
       entityId: task.id,
       metadata: { dueDate: task.dueDate.toISOString(), daysLate: late },
       dedupKey: buildOverdueDedupKey(task.id, today),
-    });
-  } catch (err) {
-    // P2002 no dedupKey = já notificada hoje (por esta varredura ou uma
-    // concorrente) — não é falha de entrega, é a idempotência funcionando.
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      return "ALREADY_NOTIFIED";
-    }
-    throw err;
-  }
-  return "NOTIFIED";
+    },
+  ]);
+  return created > 0 ? "NOTIFIED" : "ALREADY_NOTIFIED";
 }
 
 /**

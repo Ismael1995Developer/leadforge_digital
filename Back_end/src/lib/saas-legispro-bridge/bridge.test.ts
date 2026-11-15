@@ -133,3 +133,28 @@ describe("provisionLegisproTenant", () => {
     });
   });
 });
+
+import { resetBridgeWarningForTests, warnBridgeInertOnce } from "./client";
+
+describe("ponte inerte avisa uma vez (033.D1)", () => {
+  it("sem as variáveis avisa e não repete; com elas não avisa; sem expor valor", () => {
+    resetBridgeWarningForTests();
+    const logs: string[] = [];
+    const log = (m: string) => logs.push(m);
+    expect(warnBridgeInertOnce({}, log)).toBe(true);
+    expect(warnBridgeInertOnce({}, log)).toBe(false);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("LEGISPRO_BRIDGE_URL");
+    resetBridgeWarningForTests();
+    expect(
+      warnBridgeInertOnce(
+        {
+          LEGISPRO_BRIDGE_URL: "https://x.test",
+          LEGISPRO_PLATFORM_SECRET: "s",
+        },
+        log,
+      ),
+    ).toBe(false);
+    expect(logs).toHaveLength(1);
+  });
+});

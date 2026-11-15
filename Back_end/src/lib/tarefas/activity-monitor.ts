@@ -26,7 +26,6 @@
  */
 
 import { prisma } from "@backend/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { SPACE_IDS, getSpace, type SpaceId } from "@backend/lib/spaces/config";
 import { getSchedule } from "@backend/lib/usuarios/repository";
 import {
@@ -34,7 +33,7 @@ import {
   toScheduleSnapshot,
 } from "@backend/lib/usuarios/classify-hours";
 import { logWarn, logError } from "@backend/lib/observability/logger";
-import { createNotification } from "@backend/lib/notificacoes/repository";
+import { createNotificationsIdempotent } from "@backend/lib/notificacoes/repository";
 import {
   isNotificationEnabled,
   loadNotificationPreferences,
@@ -240,23 +239,29 @@ export async function emitActivityMissing(
         });
         if (recent) return "SILENCED" as const;
 
-        await createNotification(tx, {
-          tenantId: TENANT_ID,
-          space: primary.space,
-          userId,
-          type: TASK_ACTIVITY_MISSING_EVENT,
-          title: "Sem atividade registrada",
-          message: buildActivityMissingMessage(ordered),
-          // `idleSince` é o do espaço principal (o de `Notification.space`); a
-          // escalada por e-mail confere se aquele episódio ainda é o mesmo.
-          metadata: {
-            minutesIdle: Math.max(...ordered.map((d) => d.minutesIdle)),
-            idleSince: primary.idleSince.toISOString(),
-            spaces: ordered.map((d) => d.space),
+        // `ON CONFLICT DO NOTHING` (Feature-033.D3): outro worker já criou o aviso
+        // desta janela = SILENCED, sem exceção (que abortaria a transação e
+        // enchia o log do Prisma com P2002).
+        const { created } = await createNotificationsIdempotent(tx, [
+          {
+            tenantId: TENANT_ID,
+            space: primary.space,
+            userId,
+            type: TASK_ACTIVITY_MISSING_EVENT,
+            title: "Sem atividade registrada",
+            message: buildActivityMissingMessage(ordered),
+            // `idleSince` é o do espaço principal (o de `Notification.space`); a
+            // escalada por e-mail confere se aquele episódio ainda é o mesmo.
+            metadata: {
+              minutesIdle: Math.max(...ordered.map((d) => d.minutesIdle)),
+              idleSince: primary.idleSince.toISOString(),
+              spaces: ordered.map((d) => d.space),
+            },
+            dedupKey: buildActivityMissingWindowKey(userId, now),
+            createdAt: now,
           },
-          dedupKey: buildActivityMissingWindowKey(userId, now),
-          createdAt: now,
-        });
+        ]);
+        if (created === 0) return "SILENCED" as const;
         for (const d of ordered) {
           await tx.userActivityAlert.upsert({
             where: {
@@ -281,14 +286,6 @@ export async function emitActivityMissing(
       { timeout: 15_000 },
     );
   } catch (err) {
-    // P2002 na dedupKey = outro worker criou o aviso desta janela: o banco
-    // fez a idempotência. Não é falha.
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      return "SILENCED";
-    }
     // Qualquer outra falha impede a entrega de verdade: ERROR, e `remindedAt`
     // continua sem marcar — a próxima varredura tenta de novo.
     await logError({

@@ -24,6 +24,7 @@ import { EMAIL_EVENTS, type EmailEventKey } from "@backend/lib/email/events";
 export const USER_EMAIL_NOTIFICATIONS = [
   "activity.missing_task",
   "editorial.reminder",
+  "saas.business",
 ] as const satisfies readonly EmailEventKey[];
 
 export type UserEmailNotificationKey =

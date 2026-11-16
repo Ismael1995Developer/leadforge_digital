@@ -24,6 +24,7 @@ import { navigateTo } from "@backend/lib/notificacoes/navigation";
 import { isSpaceId } from "@backend/lib/spaces/config";
 import { setTabSpace } from "@backend/lib/spaces/tab-space";
 import { NotificationPreferencesDialog } from "./NotificationPreferencesDialog";
+import { saasNotificationHref, severityDotClass } from "./saasNotification";
 
 interface NotificationItem {
   id: string;
@@ -35,6 +36,8 @@ interface NotificationItem {
   entityId: string | null;
   readAt: string | null;
   createdAt: string;
+  /** Feature-035: avisos do SaaS trazem `severity` e `href` (por destinatário). */
+  metadata?: unknown;
 }
 
 /** Fallback de polling (mesmo padrão de `WhatsAppProvider`) — o sino não tem
@@ -444,7 +447,10 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                   <div className="flex items-start gap-2">
                     {!n.readAt && (
                       <span
-                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-400"
+                        className={cn(
+                          "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
+                          severityDotClass(n),
+                        )}
                         aria-hidden="true"
                       />
                     )}
@@ -499,6 +505,15 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
                         >
                           Abrir OS
                         </a>
+                      )}
+                      {saasNotificationHref(n) && (
+                        <Link
+                          href={saasNotificationHref(n)!}
+                          onClick={() => markRead(n.id)}
+                          className="mt-2 inline-block text-[11px] font-medium text-cyan-300 hover:text-cyan-200"
+                        >
+                          Ver no painel
+                        </Link>
                       )}
                       {n.type !== ACTIVITY_MISSING_TYPE &&
                         n.entityType === "task" &&

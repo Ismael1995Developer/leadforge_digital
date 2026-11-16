@@ -15,6 +15,8 @@
  * - o link leva a `/conta/plano`, onde o servidor gera o Pix/checkout.
  */
 
+import { billingBrand, brl } from "./format";
+import { runSaasBusinessNotices } from "../saas-notifications/events";
 import type { PrismaClient } from "@prisma/client";
 import { sendEmail } from "@backend/lib/email/sender";
 import { authorizedEmailOrigin } from "@backend/lib/public-origin";
@@ -42,14 +44,12 @@ export interface BillingMailContext {
   link: string;
 }
 
-const brl = (cents: number) =>
-  (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const day = (date: Date) =>
   date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 
-export function billingBrand(productKey: string): string {
-  return productKey === "erp_juridico" ? "LegisPro" : "LeadForge Flow";
-}
+// `brl` e `billingBrand` moram em `./format` (Feature-035: compartilhados com
+// os avisos à equipe); o reexport mantém quem importava daqui.
+export { billingBrand } from "./format";
 
 const SUBJECT: Record<BillingMailKind, string> = {
   charge_created: "Nova cobrança gerada",
@@ -360,4 +360,6 @@ export function notifyBillingAfterChange(
   // simulado e o modo desligado nunca mandam e-mail.
   if (!isMercadoPagoMode(resolveSaasBillingMode())) return;
   void runBillingNotices(db, { subscriptionId });
+  // Feature-035: o mesmo gatilho avisa a equipe (sino/e-mail opcional).
+  void runSaasBusinessNotices(db, { subscriptionId });
 }

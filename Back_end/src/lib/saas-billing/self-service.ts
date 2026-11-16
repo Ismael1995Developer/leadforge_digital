@@ -44,6 +44,7 @@ import {
   verifyPresentedQuote,
 } from "./quote";
 import { requestRefund } from "./refunds";
+import { notifyRefundRequested } from "../saas-notifications/events";
 import { createSubscriptionIntent } from "./repository";
 import { SaasBillingError } from "./types";
 import {
@@ -813,6 +814,10 @@ export async function requestRefundAsHolder(
     idempotencyKey: body.idempotencyKey,
     now: context.now,
   });
+  // Feature-035: aviso à equipe depois do commit, só no pedido novo.
+  if (created.created) {
+    await notifyRefundRequested(prisma, { refundRequestId: created.id });
+  }
   return { ok: true as const, ...created };
 }
 

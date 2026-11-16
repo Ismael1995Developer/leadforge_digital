@@ -9,7 +9,16 @@
  */
 
 import { createHmac } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { prisma } from "@backend/lib/prisma";
 import {
   createTestMasterAdmin,
@@ -32,6 +41,8 @@ import { MercadoPagoSaasProvider } from "./provider/mercadopago";
 import { createSubscriptionIntent } from "./repository";
 import { processReceivedEvents, receiveWebhook } from "./webhook";
 import { forwardMercadoPagoNotification } from "./agency-webhook-bridge";
+import { runSaasBusinessNotices } from "../saas-notifications/events";
+import { setNotificationPreference } from "../notificacoes/preferences";
 
 const KEY = "erp_juridico" as const;
 const RUN = `mp22-${Date.now()}`;
@@ -1638,5 +1649,143 @@ describe("Bug-030 — notificação do SaaS pela rota da agência", () => {
         mode: "off",
       }),
     ).toEqual({ kind: "not_saas" });
+  });
+});
+
+// ── Feature-035: avisos de negócio à equipe da agência ───────────────────────
+
+describe("Feature-035 — varredura de avisos da cobrança SaaS", () => {
+  const AG = `t035f-${Date.now().toString(36)}`;
+  let dono = "";
+
+  beforeAll(async () => {
+    await prisma.tenant.create({
+      data: { id: AG, slug: AG, name: "Agência 035", active: true },
+    });
+    dono = (
+      await prisma.user.create({
+        data: {
+          email: `dono-035-${AG}@exemplo.test`,
+          password: "x",
+          name: "Dono 035",
+          role: "admin",
+          kind: "HUMAN",
+        },
+        select: { id: true },
+      })
+    ).id;
+    await prisma.tenantMembership.create({
+      data: { tenantId: AG, userId: dono, role: "owner", active: true },
+    });
+  });
+  beforeEach(() => {
+    vi.stubEnv("DEFAULT_TENANT_ID", AG);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  afterAll(async () => {
+    await prisma.notification.deleteMany({ where: { tenantId: AG } });
+    await prisma.userNotificationPreference.deleteMany({
+      where: { tenantId: AG },
+    });
+    await prisma.tenantMembership.deleteMany({ where: { tenantId: AG } });
+    await prisma.user.deleteMany({ where: { id: dono } });
+    await prisma.tenant.deleteMany({ where: { id: AG } });
+  });
+
+  const avisos = (type: string) =>
+    prisma.notification.findMany({
+      where: { tenantId: AG, userId: dono, type },
+    });
+  const varrer = (subscriptionId: string) =>
+    runSaasBusinessNotices(prisma, { subscriptionId, now: new Date() });
+
+  it("pago: um aviso por cobrança, mesmo com webhook repetido e varredura repetida", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await deliverPayment(row.id, `n${seq}a`);
+    await deliverPayment(row.id, `n${seq}a`);
+    await varrer(sub.id);
+    await varrer(sub.id);
+    const pagos = (await avisos("saas.subscription_paid")).filter((n) =>
+      n.dedupKey!.includes(charge.id),
+    );
+    expect(pagos).toHaveLength(1);
+    expect(pagos[0]!.message).toMatch(/· R\$/);
+    expect(pagos[0]!.metadata).toMatchObject({ severity: "info" });
+  });
+
+  it("Pix aberto: nada por padrão; ligado, um só aviso por cobrança", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    await varrer(sub.id);
+    expect(await avisos("saas.pix_pending")).toHaveLength(0);
+    await setNotificationPreference(AG, dono, "saas.pix_pending", true);
+    await varrer(sub.id);
+    await varrer(sub.id);
+    expect(
+      (await avisos("saas.pix_pending")).filter((n) =>
+        n.dedupKey!.includes(charge.id),
+      ),
+    ).toHaveLength(1);
+    await setNotificationPreference(AG, dono, "saas.pix_pending", false);
+  });
+
+  it("recusa vira payment_failed; troca de forma de pagamento não", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [first] = await attemptsOf(sub.id);
+    // trocar Pix → cartão cancela o Pix com method_changed: não é falha
+    await startAs(sub.id, charge.id, "credit_card");
+    await varrer(sub.id);
+    expect(
+      (await avisos("saas.payment_failed")).filter((n) =>
+        n.dedupKey!.includes(first!.id),
+      ),
+    ).toHaveLength(0);
+
+    mp.reset();
+    const other = await subscribe();
+    await startAs(other.sub.id, other.charge.id, "pix");
+    const [attempt] = await attemptsOf(other.sub.id);
+    lastPaymentOf(attempt!.externalId!.slice(4)).status = "rejected";
+    await deliverPayment(
+      lastPaymentOf(attempt!.externalId!.slice(4)).id,
+      `rj${seq}`,
+    );
+    await varrer(other.sub.id);
+    await varrer(other.sub.id);
+    const falhas = (await avisos("saas.payment_failed")).filter((n) =>
+      n.dedupKey!.includes(attempt!.id),
+    );
+    expect(falhas).toHaveLength(1);
+    expect(falhas[0]!.metadata).toMatchObject({ severity: "aviso" });
+  });
+
+  it("estorno efetivado encerra a assinatura e vira subscription_cancelled (alto)", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await deliverPayment(row.id, `x${seq}a`);
+    row.status = "refunded";
+    row.refunded = row.amount;
+    await deliverPayment(row.id, `x${seq}b`);
+    await varrer(sub.id);
+    const encerradas = (await avisos("saas.subscription_cancelled")).filter(
+      (n) => n.dedupKey!.includes(sub.id),
+    );
+    expect(encerradas).toHaveLength(1);
+    expect(encerradas[0]!.message).toMatch(/encerrada por estorno/);
+    expect(encerradas[0]!.metadata).toMatchObject({ severity: "alto" });
   });
 });

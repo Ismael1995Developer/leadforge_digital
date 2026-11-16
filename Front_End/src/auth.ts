@@ -27,6 +27,11 @@ import { recordActivity } from "@backend/lib/auditoria/repository";
 import { signupSessionBlocksAgencyTenant } from "@backend/lib/saas-signup/isolation";
 import { getDefaultTenantId } from "@backend/lib/tenant/context";
 import { canLoginWithPassword } from "@backend/lib/usuarios/types";
+import {
+  CHECKOUT_TICKET_COOKIE,
+  canEnterWithCheckoutTicket,
+  consumeCheckoutLoginTicket,
+} from "@backend/lib/auth/checkout-ticket";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -274,6 +279,80 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           whatsappSpaces: user.whatsappSpaces,
           ...(tenantId ? { tenantId } : { saasSignup: true as const }),
           stayConnected: parsed.data.stayConnected !== "false",
+        };
+      },
+    }),
+    /**
+     * Feature-036 — checkout do LegisPro: quem acabou de confirmar o código do
+     * e-mail no MESMO navegador do cadastro entra sem digitar a senha de novo
+     * (decisão do dono). Aceita só o ticket de uso único do cookie httpOnly
+     * `lf_checkout_ticket` (5 min); conta com 2FA, Master, inativa ou sem
+     * e-mail confirmado nunca entra por aqui.
+     */
+    Credentials({
+      id: "checkout-ticket",
+      name: "Checkout",
+      credentials: {},
+      authorize: async (_credentials, request) => {
+        const userAgent = request?.headers.get("user-agent") ?? null;
+        const ip =
+          request?.headers.get("cf-connecting-ip") ||
+          request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+          null;
+        const userId = await consumeCheckoutLoginTicket(
+          prisma,
+          readCookie(request, CHECKOUT_TICKET_COOKIE),
+        );
+        if (!userId) return null;
+        const user = await prisma.user.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            role: true,
+            spaces: true,
+            whatsappSpaces: true,
+            active: true,
+            kind: true,
+            emailVerifiedAt: true,
+            twoFactorEnabled: true,
+            isMasterAdmin: true,
+            tenantMemberships: {
+              where: { active: true, tenant: { active: true } },
+              orderBy: { createdAt: "asc" },
+              take: 1,
+              select: { tenantId: true },
+            },
+          },
+        });
+        if (!user || !canEnterWithCheckoutTicket(user)) return null;
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date() },
+        });
+        const blocksAgency = await signupSessionBlocksAgencyTenant(user.id);
+        const tenantId = blocksAgency
+          ? null
+          : (user.tenantMemberships[0]?.tenantId ?? getDefaultTenantId());
+        if (tenantId) {
+          await recordAccess({
+            tenantId,
+            kind: "LOGIN_SUCCESS",
+            userId: user.id,
+            ip,
+            userAgent,
+          });
+        }
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          spaces: user.spaces,
+          whatsappSpaces: user.whatsappSpaces,
+          ...(tenantId ? { tenantId } : { saasSignup: true as const }),
+          stayConnected: true,
         };
       },
     }),

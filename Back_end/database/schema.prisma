@@ -85,6 +85,7 @@ model User {
   billableRates              BillableRate[]
   apiKeys                    UserApiKey[]
   signupDraft                SaasSignupDraft?
+  checkoutLoginTickets       CheckoutLoginTicket[]
   signupTermsAcceptances     SignupTermsAcceptance[]
   saasAnnouncementDismissals SaasAnnouncementDismissal[]
   saasSupportRequests        SaasSupportRequest[]
@@ -7233,9 +7234,29 @@ model SaasSignupDraft {
   neighborhood String?
   city         String?
   state        String?
+  /// Feature-036: plano e ciclo escolhidos na landing (lista fechada; `basic` = `free`).
+  /// Só pré-selecionam: preço e cotação saem sempre do servidor.
+  packageCode  SaasPackageCode?
+  billingCycle SaasBillingCycle?
   createdAt    DateTime          @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+/// Feature-036: ticket de uso único que troca a confirmação do código do e-mail
+/// (no mesmo navegador do cadastro) por sessão no checkout do LegisPro. Só o
+/// hash do token é guardado; vale 5 minutos e uma vez.
+model CheckoutLoginTicket {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId])
 }
 
 /// Contador de limite compartilhado entre processos. A chave é a operação
@@ -7556,7 +7577,7 @@ model SaasPaymentAttempt {
   checkoutUrl     String?
   pixQrCode       String?
   pixQrCodeBase64 String?
-  expiresAt    DateTime?
+  expiresAt       DateTime?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 

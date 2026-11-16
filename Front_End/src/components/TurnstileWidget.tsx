@@ -28,15 +28,19 @@ declare global {
 /**
  * Renderiza o widget do Cloudflare Turnstile e devolve o token via `onToken`.
  * `resetKey`: mude o valor para forçar um novo desafio (ex.: após erro de login).
+ * `theme` (Feature-036): o do fundo da página — `dark` (padrão, telas escuras)
+ * ou `light` (checkout claro); `auto` segue o sistema.
  */
 export function TurnstileWidget({
   siteKey,
   onToken,
   resetKey = 0,
+  theme = "dark",
 }: {
   siteKey: string;
   onToken: (token: string) => void;
   resetKey?: number;
+  theme?: "light" | "dark" | "auto";
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const widgetId = useRef<string | null>(null);
@@ -54,7 +58,7 @@ export function TurnstileWidget({
         callback: (t) => onToken(t),
         "expired-callback": () => onToken(""),
         "error-callback": () => onToken(""),
-        theme: "dark",
+        theme,
       });
     };
 
@@ -84,7 +88,7 @@ export function TurnstileWidget({
       cancelled = true;
       if (poll) clearInterval(poll);
     };
-  }, [siteKey, onToken]);
+  }, [siteKey, onToken, theme]);
 
   useEffect(() => {
     if (resetKey > 0 && widgetId.current && window.turnstile) {

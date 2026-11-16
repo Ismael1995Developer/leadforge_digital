@@ -145,6 +145,25 @@ describe("FlowContratar", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("Master (403 ACCOUNT_BLOCKED): diz que é a conta Master e aponta a Gestão SaaS (Feature-036)", async () => {
+    stub({
+      status: {
+        status: 403,
+        body: { error: "O Master não contrata.", code: "ACCOUNT_BLOCKED" },
+      },
+    });
+    render(<FlowContratar />);
+    expect(
+      await screen.findByText(/Você está na conta Master/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Abrir a Gestão SaaS" }),
+    ).toHaveAttribute("href", "/dashboard/saas");
+    expect(
+      screen.queryByText(/gerenciada pelo titular da organização/),
+    ).not.toBeInTheDocument();
+  });
+
   it("mostra a oferta do servidor e só segue ao pagamento depois do aceite", async () => {
     const { calls } = stub();
     const assign = vi.fn();

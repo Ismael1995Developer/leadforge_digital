@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 
 import { SIGNUP_PRODUCT_KEY, type SignupProductKey } from "./key";
+import type { SignupPlanChoice } from "./destination";
 import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
 import { normalizeReferralCode } from "../saas-referral/code";
 import { attributeSignup } from "../saas-referral/repository";
@@ -45,6 +46,12 @@ export async function registerPublicSignup(input: {
   contact?: SignupContact;
   /** Aceite dos termos (033.C3), gravado junto com a conta. IP já truncado. */
   consent?: { ipTruncated: string | null; userAgent: string | null };
+  /**
+   * Feature-036: plano/ciclo da landing, já validados por
+   * `parseSignupPlanChoice`. Ficam no rascunho para a escolha sobreviver à
+   * confirmação do e-mail em outro aparelho (o cookie é só atalho).
+   */
+  planChoice?: SignupPlanChoice | null;
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
@@ -88,6 +95,8 @@ export async function registerPublicSignup(input: {
           neighborhood: input.contact?.neighborhood,
           city: input.contact?.city,
           state: input.contact?.state,
+          packageCode: input.planChoice?.plano ?? null,
+          billingCycle: input.planChoice?.ciclo ?? null,
         },
       });
       if (input.consent) {

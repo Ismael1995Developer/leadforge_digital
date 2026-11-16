@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
+import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
 import { FlowContratar } from "@frontend/components/flow/FlowContratar";
 import { SaldoIaCliente } from "@frontend/components/flow/SaldoIaCliente";
@@ -53,6 +54,16 @@ export default async function ContaPlanoPage({
       back.set("ciclo", choice.ciclo);
     }
     redirect(`/login?next=${encodeURIComponent(`/conta/plano?${back}`)}`);
+  }
+  // Feature-036: com plano escolhido e ainda sem o LegisPro pago, a primeira
+  // compra é no checkout único (que devolve o assinante para cá, sem o plano).
+  if (product === "erp_juridico" && choice) {
+    const state = await loadCheckoutState(session.user.id);
+    if (state.kind === "ready" || state.kind === "needs_org") {
+      redirect(
+        `/checkout?produto=erp_juridico&plano=${choice.plano}&ciclo=${choice.ciclo}`,
+      );
+    }
   }
   return (
     <main className="mx-auto max-w-4xl space-y-4 px-4 py-10">

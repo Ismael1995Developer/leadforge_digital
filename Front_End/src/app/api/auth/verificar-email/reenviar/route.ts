@@ -1,4 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  PENDING_VERIFY_COOKIE,
+  readPendingVerify,
+} from "@backend/lib/auth/pending-verify-cookie";
 import { prisma } from "@backend/lib/prisma";
 import { trustedClientIp } from "@backend/lib/public-origin";
 import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
@@ -26,21 +30,30 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // 033.C1: o vínculo do servidor (cookie) vale mais que o e-mail da aba.
+    const pendingUserId = readPendingVerify(
+      req.cookies.get(PENDING_VERIFY_COOKIE)?.value,
+    );
     const body = await req.json().catch(() => ({}));
     const email = String(body?.email ?? "")
       .trim()
       .toLowerCase();
-    if (!email) return generic;
+    const limitKey = pendingUserId ? `user:${pendingUserId}` : email;
+    if (!limitKey) return generic;
     if (
       !(
-        await consumeSharedRateLimit(`verify-email:${email}`, 3, 60 * 60 * 1000)
+        await consumeSharedRateLimit(
+          `verify-email:${limitKey}`,
+          3,
+          60 * 60 * 1000,
+        )
       ).ok
     ) {
       return generic;
     }
 
     const user = await prisma.user.findUnique({
-      where: { email },
+      where: pendingUserId ? { id: pendingUserId } : { email },
       select: { id: true, email: true, emailVerifiedAt: true },
     });
     if (!user || user.emailVerifiedAt) return generic;

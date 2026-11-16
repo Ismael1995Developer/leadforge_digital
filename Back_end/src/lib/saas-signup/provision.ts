@@ -154,6 +154,11 @@ async function concludeInTransaction(
     userId: user.id,
     productKey,
   });
+  // 033.C1: o rascunho fica marcado como consumido (não apagado: tem os dados do CRM).
+  await tx.saasSignupDraft.updateMany({
+    where: { userId: user.id, consumedAt: null },
+    data: { consumedAt: input.now },
+  });
   const promotion = await tx.saasPromotionGrant.findUnique({
     where: { id: granted.promotionId },
     select: { endsAt: true },

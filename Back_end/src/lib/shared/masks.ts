@@ -48,3 +48,12 @@ export function maskCpfCnpj(value: string, personType?: "PF" | "PJ"): string {
   const d = value.replace(/\D/g, "");
   return d.length <= 11 ? maskCpf(value) : maskCnpj(value);
 }
+
+/** "ismael@gmail.com" → "is***@gmail.com" (mostra só o começo do usuário). */
+export function maskEmail(value: string): string {
+  const email = value.trim();
+  const at = email.lastIndexOf("@");
+  if (at < 1) return email ? "***" : "";
+  const user = email.slice(0, at);
+  return `${user.slice(0, Math.min(2, user.length))}***${email.slice(at)}`;
+}

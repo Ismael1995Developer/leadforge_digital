@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isValidUf } from "@backend/lib/prospect/scrape/br-locations";
 import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 
 import {
@@ -8,6 +9,7 @@ import {
 } from "@backend/lib/auth/password-policy";
 
 import { resolveSignupProduct } from "./products";
+import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
 
 const digits = (value: string) => value.replace(/\D/g, "");
 
@@ -46,7 +48,8 @@ const signupContactSchema = z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{2}$/, "Informe a UF com 2 letras."),
+      .regex(/^[A-Z]{2}$/, "Informe a UF com 2 letras.")
+      .refine(isValidUf, "Selecione uma UF válida."),
   })
   .superRefine((value, ctx) => {
     if (!isValidCpfCnpj(value.cpfCnpj, value.personType)) {
@@ -90,6 +93,20 @@ export const signupBodySchema = z
       .optional(),
     /** Dados cadastrais do titular (Feature-026.2). */
     contact: signupContactSchema,
+    /**
+     * Aceite dos Termos de Uso e da Política de Privacidade (Feature-033.C3).
+     * Obrigatório; as versões precisam ser as vigentes (o servidor registra
+     * data, hora, versões e IP truncado).
+     */
+    acceptTerms: z.literal(true, {
+      message: "Aceite os Termos de Uso e a Política de Privacidade.",
+    }),
+    termsVersion: z.literal(SIGNUP_TERMS_VERSION, {
+      message: "Os Termos mudaram. Atualize a página e aceite de novo.",
+    }),
+    privacyVersion: z.literal(SIGNUP_PRIVACY_VERSION, {
+      message: "A Política mudou. Atualize a página e aceite de novo.",
+    }),
   })
   .strict();
 

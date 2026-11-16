@@ -321,6 +321,11 @@ describe("completeFreeSignup", () => {
     expect(first.created).toBe(true);
     expect(second.created).toBe(false);
     expect(second.endsAt).toBe(first.endsAt);
+    // 033.C1: o rascunho é marcado como consumido na 1ª provisão e não muda depois.
+    const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(draft.consumedAt?.toISOString()).toBe(now.toISOString());
     expect(await prisma.invoice.count()).toBe(invoicesBefore);
     expect(await prisma.payment.count()).toBe(paymentsBefore);
     // 017.2: a organização ganha o tenant próprio, e só ele (repetir não cria outro).

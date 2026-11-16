@@ -16,12 +16,22 @@ vi.mock("@backend/lib/email/sender", () => ({
 import { prisma } from "@backend/lib/prisma";
 import { sendEmail } from "@backend/lib/email/sender";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
+import {
+  SIGNUP_PRIVACY_VERSION,
+  SIGNUP_TERMS_VERSION,
+} from "@backend/lib/saas-signup/terms";
 import { requireTestDatabaseUrl } from "../../../../../../test/guard-database";
 import { POST } from "./route";
 
 requireTestDatabaseUrl();
 
 const ids: string[] = [];
+
+const aceite = {
+  acceptTerms: true,
+  termsVersion: SIGNUP_TERMS_VERSION,
+  privacyVersion: SIGNUP_PRIVACY_VERSION,
+};
 
 const contact = {
   fullName: "Maria da Silva",
@@ -79,6 +89,7 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Oficina",
         contact,
+        ...aceite,
         email,
         password: "senha-longa",
       },
@@ -96,12 +107,34 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Oficina",
         contact,
+        ...aceite,
         email,
         password: "senha-longa",
       },
       "203.0.113.11",
     );
     expect(res.status).toBe(403);
+    expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+  });
+
+  it("sem o aceite dos Termos recusa e não grava (033.C3)", async () => {
+    enable();
+    const email = `${randomUUID()}@cadastro.test`;
+    const semAceite = {
+      termsVersion: aceite.termsVersion,
+      privacyVersion: aceite.privacyVersion,
+    };
+    const res = await post(
+      {
+        organizationName: "Oficina",
+        contact,
+        email,
+        password: "senha-longa",
+        ...semAceite,
+      },
+      "203.0.113.13",
+    );
+    expect(res.status).toBe(400);
     expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
   });
 
@@ -112,6 +145,7 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Oficina",
         contact,
+        ...aceite,
         email,
         password: "senha-longa",
         organizationId: "org-cliente",
@@ -133,6 +167,7 @@ describe("POST /api/auth/cadastro", () => {
     const body = {
       organizationName: "Oficina Norte",
       contact,
+      ...aceite,
       email,
       password: "senha-longa",
     };
@@ -142,6 +177,10 @@ describe("POST /api/auth/cadastro", () => {
     expect(second.status).toBe(200);
     expect(await first.json()).toEqual({ ok: true });
     expect(await second.json()).toEqual({ ok: true });
+    // 033.C1: código/link emitido → cookie httpOnly de cadastro pendente.
+    const setCookie = first.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("lf_pending_verify=");
+    expect(setCookie.toLowerCase()).toContain("httponly");
 
     const users = await prisma.user.findMany({ where: { email } });
     expect(users).toHaveLength(1);
@@ -168,6 +207,15 @@ describe("POST /api/auth/cadastro", () => {
       state: "RS",
     });
     expect(draft.organizationName).toBe("Oficina Norte");
+    // 033.C3: aceite registrado com versões e IP truncado (nunca o IP inteiro).
+    const aceiteGravado = await prisma.signupTermsAcceptance.findFirstOrThrow({
+      where: { userId: user.id },
+    });
+    expect(aceiteGravado).toMatchObject({
+      termsVersion: SIGNUP_TERMS_VERSION,
+      privacyVersion: SIGNUP_PRIVACY_VERSION,
+      ipTruncated: "203.0.113.0",
+    });
     expect(sendEmail).toHaveBeenCalledTimes(2);
     const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
     expect(html).toContain(
@@ -198,6 +246,7 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Invasão",
         contact,
+        ...aceite,
         email,
         password: "outra-senha-123",
       },
@@ -205,6 +254,10 @@ describe("POST /api/auth/cadastro", () => {
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+    // 033.C1: e-mail já verificado não ganha cookie (resposta igual no corpo).
+    expect(res.headers.get("set-cookie") ?? "").not.toContain(
+      "lf_pending_verify",
+    );
     const depois = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
     });
@@ -214,7 +267,15 @@ describe("POST /api/auth/cadastro", () => {
     expect(
       await prisma.saasSignupDraft.findUnique({ where: { userId: user.id } }),
     ).toBeNull();
-    expect(sendEmail).not.toHaveBeenCalled();
+    // 033.C2: sem código; só o aviso "você já tem conta", ao dono do endereço.
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const sent = vi.mocked(sendEmail).mock.calls[0]?.[0];
+    expect(sent?.to).toBe(email);
+    expect(sent?.subject).toContain("Você já tem conta");
+    expect(String(sent?.text)).not.toMatch(/\d{6}/);
+    expect(
+      await prisma.emailVerificationCode.count({ where: { userId: user.id } }),
+    ).toBe(0);
   });
 
   it("a sexta chamada do mesmo IP responde 429 sem dizer se a conta existe", async () => {
@@ -228,6 +289,7 @@ describe("POST /api/auth/cadastro", () => {
           email,
           password: "senha-longa",
           contact,
+          ...aceite,
         },
         ip,
       );
@@ -242,6 +304,7 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Oficina",
         contact,
+        ...aceite,
         email: `${randomUUID()}@cadastro.test`,
         password: "senha-longa",
       },
@@ -264,6 +327,7 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Oficina",
         contact,
+        ...aceite,
         email,
         password: "senha-longa",
         produto: "tenants",
@@ -283,6 +347,7 @@ describe("POST /api/auth/cadastro", () => {
       {
         organizationName: "Escritório",
         contact,
+        ...aceite,
         email,
         password: "senha-longa",
         produto: "legispro",

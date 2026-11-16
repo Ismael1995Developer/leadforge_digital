@@ -85,6 +85,7 @@ model User {
   billableRates              BillableRate[]
   apiKeys                    UserApiKey[]
   signupDraft                SaasSignupDraft?
+  signupTermsAcceptances     SignupTermsAcceptance[]
   saasAnnouncementDismissals SaasAnnouncementDismissal[]
   saasSupportRequests        SaasSupportRequest[]
 }
@@ -7191,6 +7192,22 @@ model SaasProvision {
   @@index([offerVersionId])
 }
 
+/// Aceite dos Termos de Uso e da Política de Privacidade no cadastro público
+/// (Feature-033.C3): quem, quando, quais versões. IP já truncado (LGPD).
+model SignupTermsAcceptance {
+  id             String   @id @default(cuid())
+  userId         String
+  termsVersion   String
+  privacyVersion String
+  acceptedAt     DateTime @default(now())
+  ipTruncated    String?
+  userAgent      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId])
+}
+
 /// Intenção do cadastro público, antes da organização existir.
 /// O browser não escolhe organização, data nem chave de idempotência.
 /// Some junto com o usuário. Não cria tenant, fatura nem promoção.
@@ -7200,6 +7217,8 @@ model SaasSignupDraft {
   organizationName    String
   productKey          String
   twoFactorDeferredAt DateTime?
+  /// Feature-033.C1: preenchido quando a organização é criada a partir do rascunho.
+  consumedAt          DateTime?
 
   /// Feature-026.2: dados cadastrais informados no cadastro (viram o cliente do CRM
   /// da agência quando o e-mail é confirmado).

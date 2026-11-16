@@ -84,6 +84,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [028](Feature-028-planos-nome-e-basic-pago.md) | Planos: nome editável e Basic com preço | Back_end + Front_End + database | 028.1 feita; 028.2 feita (PR #556) | — |
 | [029](Feature-029-recursos-extras-contrataveis.md) | Recursos extras contratáveis, com valores editáveis | Back_end + Front_End | 029.1–029.3 feitas; 029.4/029.5 planejadas | — |
 | [030](Feature-030-acesso-master-tres-sistemas.md) | Acesso do Master aos três sistemas e telas de entrada | Front_End + Back_end + saas/legispro | Planejada | — |
+| [033](Feature-033-legispro-compra-ponta-a-ponta.md) | Compra do LegisPro de ponta a ponta: cobrança live (crédito, débito, Pix), planos, cadastro e entrada no app | Back_end + Front_End + database + WebSite + legispro | Planejada | — |
 
 ## Antes deste padrão
 

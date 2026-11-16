@@ -65,6 +65,7 @@ const quote = {
 interface Routes {
   status?: { status: number; body?: unknown };
   checkoutUrl?: string | null;
+  estorno?: { status: number; body?: unknown };
 }
 
 function stub(routes: Routes = {}) {
@@ -104,6 +105,10 @@ function stub(routes: Routes = {}) {
             ? "https://www.mercadopago.com.br/subscriptions/checkout?id=1"
             : routes.checkoutUrl,
       });
+    }
+    if (u.endsWith("/estorno")) {
+      const r = routes.estorno ?? { status: 200, body: { id: "rr_1" } };
+      return json(r.status, r.body ?? {});
     }
     if (u.endsWith("/pagamento/atualizar")) {
       return json(200, {
@@ -250,5 +255,90 @@ describe("FlowContratar", () => {
       "Não foi possível abrir o pagamento",
     );
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("pedido de estorno (Bug-031)", () => {
+  const ativa = {
+    status: 200,
+    body: {
+      twoFactorEnabled: false,
+      subscriptions: [
+        {
+          id: "sub_12345678",
+          productKey: "leadforge_flow",
+          packageCode: "plus",
+          billingCycle: "monthly",
+          status: "active",
+          currentPeriodEnd: "2032-04-10T03:00:00.000Z",
+          openCharge: null,
+          lastPaidCharge: {
+            id: "ch_12345678",
+            status: "paid",
+            amountCents: 5990,
+            periodEnd: "2032-04-10T03:00:00.000Z",
+            paidAt: "2032-03-10T15:00:00.000Z",
+          },
+        },
+      ],
+    },
+  };
+
+  async function pedir() {
+    render(<FlowContratar />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Pedir estorno" }),
+    );
+    fireEvent.change(screen.getByLabelText(/Conte o motivo/), {
+      target: { value: "nao gostei kk" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar pedido" }));
+  }
+
+  it("sem 2FA: explica e leva a ativar, em vez de 'Não foi possível enviar o pedido agora'", async () => {
+    stub({
+      status: ativa,
+      estorno: {
+        status: 403,
+        body: { error: "Ative a verificação.", code: "TWO_FACTOR_REQUIRED" },
+      },
+    });
+    await pedir();
+    expect(
+      await screen.findByText(
+        "Ative a verificação em duas etapas para pedir estorno.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Ativar verificação em duas etapas" }),
+    ).toHaveAttribute("href", expect.stringContaining("/conta/seguranca"));
+    expect(
+      screen.queryByText("Não foi possível enviar o pedido agora."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("outra recusa mostra a mensagem do servidor", async () => {
+    stub({
+      status: ativa,
+      estorno: {
+        status: 404,
+        body: {
+          error: "Não há pagamento aprovado para estornar.",
+          code: "CHARGE_NOT_FOUND",
+        },
+      },
+    });
+    await pedir();
+    expect(
+      await screen.findByText("Não há pagamento aprovado para estornar."),
+    ).toBeInTheDocument();
+  });
+
+  it("com sucesso, confirma o envio", async () => {
+    stub({ status: ativa });
+    await pedir();
+    expect(
+      await screen.findByText(/Pedido de estorno enviado/),
+    ).toBeInTheDocument();
   });
 });

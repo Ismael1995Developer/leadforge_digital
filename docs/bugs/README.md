@@ -141,6 +141,8 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [028](Bug-028-legispro-404-no-site.md) | `/legispro` responde 404 e "Entrar › Legispro" não leva ao login | S2 | Corrigido no código | `fix/bug-028-legispro-404-entrar`, sem commit |
 | [029](Bug-029-ci-main-testes-data-e-auth-secret.md) | CI da `main` vermelho após a Feature-033: teste com data vencida e cookie sem `AUTH_SECRET` | S3 | Corrigido no código | `fix/bug-029-ci-main-testes-data-e-auth-secret` |
 | [030](Bug-030-webhook-mp-saas-na-rota-da-agencia.md) | Pagamento do SaaS chega pela rota de webhook da agência e vira "Falha crítica"; poll da tela estoura 429 | S2 | Corrigido no código | `fix/bug-030-webhook-mp-repasse-saas` |
+| [031](Bug-031-estorno-esconde-motivo-da-recusa.md) | Pedido de estorno recusado mostra só "Não foi possível enviar o pedido agora" (esconde o 2FA) | S3 | Corrigido no código | `feat/feature-036-checkout-legispro` |
+| [032](Bug-032-abrir-legispro-endereco-local.md) | "Abrir LegisPro" pode levar a endereço local em produção | S2 | Corrigido no código | `feat/feature-036-checkout-legispro` |
 
 ## Antes deste padrão
 

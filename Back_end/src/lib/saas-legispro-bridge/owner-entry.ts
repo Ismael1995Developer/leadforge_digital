@@ -70,20 +70,34 @@ export type OwnerEntryResult =
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Base pública do LegisPro (https em produção; http só em loopback). */
+/** Domínio público do LegisPro (o mesmo que o LegisPro usa como padrão). */
+export const LEGISPRO_PRODUCTION_URL =
+  "https://legispro.leadforgedigital.com.br";
+
+/**
+ * Base pública do LegisPro (https em produção; http só em loopback, fora de
+ * produção).
+ *
+ * Bug-032: em produção um endereço local (`localhost`/`127.0.0.1`, o endereço
+ * interno do container) mandava o cliente para uma página local em vez do
+ * LegisPro. Em produção, valor local, inválido ou ausente cai no domínio
+ * público do produto — a mesma regra do `resolvePublicUrl` do LegisPro.
+ */
 export function legisproPublicUrl(env: Env = process.env): string | null {
+  const production = env.NODE_ENV === "production";
   const raw = env.LEGISPRO_PUBLIC_URL?.trim().replace(/\/+$/, "");
-  if (!raw) return null;
+  if (!raw) return production ? LEGISPRO_PRODUCTION_URL : null;
   try {
     const url = new URL(raw);
     const loopback =
       url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (production && loopback) return LEGISPRO_PRODUCTION_URL;
     if (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) {
-      return null;
+      return production ? LEGISPRO_PRODUCTION_URL : null;
     }
     return url.origin;
   } catch {
-    return null;
+    return production ? LEGISPRO_PRODUCTION_URL : null;
   }
 }
 

@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                              |
 | ------------ | -------------------------------------------------------------------------------------------------- |
-| Status       | Aprovada                                                                                           |
+| Status       | Em execução (C, B, A e D entregues em branch; Basic pago como 4º pacote e e2e em sandbox pendentes) |
 | Área         | Back_end + Front_End + database + WebSite (`/legispro`) e repo `legispro` (landing, CSP, entrada)  |
 | Branch       | `feat/feature-033-N-nome-curto`, uma por etapa (sem `git worktree`)                                |
 | Criado em    | 2026-11-15                                                                                         |
@@ -222,7 +222,7 @@ destravam o cliente e não mexem em dinheiro; A é a mais arriscada e precisa do
 1. Migrations na ordem dos PRs (`migrate deploy`, com backup), antes de subir a imagem.
 2. Variáveis novas/conferidas na LeadForge: `SAAS_BILLING_MODE`, `SAAS_MERCADOPAGO_ACCESS_TOKEN`,
    `SAAS_MERCADOPAGO_WEBHOOK_SECRET`, `LEGISPRO_BRIDGE_URL`, `LEGISPRO_PLATFORM_SECRET`,
-   `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`, `SIGNUP_TERMS_VERSION`. No LegisPro: `LEADFORGE_BRIDGE_URL`,
+   `TURNSTILE_SITE_KEY`/`TURNSTILE_SECRET_KEY`, `SAAS_PAYMENT_DEBIT_ENABLED` (padrão `false`). As versões dos Termos e da Privacidade ficam em `saas-signup/terms.ts`, não em variável. No LegisPro: `LEADFORGE_BRIDGE_URL`,
    o mesmo `LEGISPRO_PLATFORM_SECRET`.
 3. Ligar com segurança: (a) homologar em `sandbox` fora de produção com credencial de teste e o E2E da A8;
    (b) cadastrar a URL do webhook no painel do Mercado Pago com o segredo de produção; (c) publicar com
@@ -273,3 +273,28 @@ destravam o cliente e não mexem em dinheiro; A é a mais arriscada e precisa do
 | 2026-11-15 | Plano | Auditoria e plano escritos | — | Aguardando aprovação; Basic = `free` e variáveis da ponte mudam os itens 7, 8 e 21 |
 | 2026-11-15 | Plano | Decisões do dono incorporadas (§11.1); execução iniciada pela Parte C | — | Ordem C → B → A → D |
 | 2026-11-15 | C1–C6 | Cookie `lf_pending_verify`, código/reenvio pelo vínculo do servidor, e-mail mascarado e Trocar e-mail, `consumedAt` no rascunho, e-mail "Você já tem conta", aceite de Termos/Privacidade (`SignupTermsAcceptance`, versões em `saas-signup/terms.ts`, não em env), CEP + UF em lista + 5 etapas, Turnstile travando o botão, e-mail de confirmação com texto puro e marca do produto | — | Migrations `20261128120000` e `20261128130000` aplicadas só no `leadforge_test`; testes focados e typecheck/lint verdes; `make check` e PR pendentes |
+| 2026-11-15 | B1–B5 | `plano=basic` aceito na URL como nome do pacote `free`; rota `/assinar` (logado → `/conta/plano`, senão `/cadastro`); resumo da contratação em todas as etapas (preço e promoção da oferta pública); extra novo exige escolher o que soma e singular/plural; `/legispro` sem "em preparação comercial" | — | **Basic pago como 4º pacote NÃO foi feito** (ver "Desvios") |
+| 2026-11-15 | A1 | Modo `live` (fail-closed, exige as duas credenciais; adaptador recusa conta de teste em `live`); runbook `docs/saas-cobranca-live.md` | — | |
+| 2026-11-15 | A2–A6 | `SaasPaymentMethod`; Pix (Payments API) e débito (Checkout Pro só débito, sem boleto) avulsos; webhook `payment`; troca de forma de pagamento agora; tela com Pix, 2FA antes do botão e `/conta/seguranca`; e-mails de cobrança e lembretes | — | Migrations `20261129120000` e `20261129130000` (aplicadas só no `leadforge_test`) |
+| 2026-11-15 | A7, A9 | Gestão SaaS: assinatura, cobranças e eventos por cliente; botão **Estornar** (Master, com motivo; pede, aprova e executa) | — | |
+| 2026-11-15 | D1–D4 | "Abrir LegisPro" (token de titular, 5 min, uso único) e "Entrar com LeadForge"; ponte inerte avisa; notificações `ON CONFLICT DO NOTHING`; CSP do Cloudflare Insights (repo `legispro`) | — | Teste de integração do LegisPro escrito e **não executado** |
+
+## Desvios do plano (decididos durante a execução)
+
+1. **Basic pago como pacote `basic` (decisão 1 do dono) — pendente.** O motor já vende o Basic
+   (`free`) com preço (028.2), o nome é editável (028.1) e `free` é o piso pós-promoção. Um 4º
+   pacote exige novo valor no enum, resolvedor de direitos, regras de troca de plano e ~30
+   arquivos, só para mudar o nome. Entregue o que dá o mesmo resultado visível: `plano=basic` na
+   URL e preço único na oferta (a landing lê a oferta publicada). Se o dono ainda quiser o 4º
+   pacote, vira feature própria (Feature-034).
+2. **Plano interno "teste-interno" de R$ 5,00:** sem pacote novo. Usa uma **versão oculta** da
+   oferta (publicar não libera para o cadastro) à qual só a organização de teste do dono é
+   vinculada. Roteiro em `docs/saas-cobranca-live.md`.
+3. **E2E em sandbox (A8):** roteiro manual no runbook; depende de credencial e rede do Mercado
+   Pago, não roda no CI.
+4. **Lembretes de renovação:** só para Pix e débito (no cartão recorrente o débito é automático).
+5. **Aceite de termos:** versões em constantes (`saas-signup/terms.ts`), não em variável de ambiente.
+6. **Cookie `lf_pending_verify`:** `Secure` só em produção; o corpo com e-mail segue aceito
+   como fallback quando não há cookie.
+7. **Entrega:** C e B no mesmo PR (branch `feat/feature-033-c-cadastro`, que também carrega a A e a D
+   empilhadas); o repo `legispro` tem a própria branch.

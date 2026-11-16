@@ -9,14 +9,17 @@
  * fora do ar), o job `saas-legispro-sincronizar` converge depois. Inerte sem
  * LEGISPRO_BRIDGE_URL / LEGISPRO_PLATFORM_SECRET.
  */
-import { readBridgeConfig } from "./client";
+import { readBridgeConfig, warnBridgeInertOnce } from "./client";
 import { syncOrganizationToLegispro } from "./sync";
 
 export async function syncLegisproForOrganization(
   organizationId: string,
 ): Promise<void> {
   try {
-    if (!readBridgeConfig()) return;
+    if (!readBridgeConfig()) {
+      warnBridgeInertOnce();
+      return;
+    }
     await syncOrganizationToLegispro(organizationId);
   } catch (error) {
     console.error(

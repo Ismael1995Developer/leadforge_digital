@@ -18,7 +18,6 @@
  */
 
 import { prisma } from "@backend/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { SPACE_IDS, type SpaceId } from "@backend/lib/spaces/config";
 import { getSchedule } from "@backend/lib/usuarios/repository";
 import { hmToMinutes } from "@backend/lib/usuarios/schedule";
@@ -28,7 +27,7 @@ import {
 } from "@backend/lib/usuarios/classify-hours";
 import { usersWithSpaceAccess } from "@backend/lib/tarefas/activity-monitor";
 import { logWarn, logError } from "@backend/lib/observability/logger";
-import { createNotification } from "@backend/lib/notificacoes/repository";
+import { createNotificationsIdempotent } from "@backend/lib/notificacoes/repository";
 import {
   isNotificationEnabled,
   loadNotificationPreferences,
@@ -86,24 +85,23 @@ async function tryNotify(
 ): Promise<boolean> {
   const dedupKey = buildWeeklyTargetDedupKey(type, userId, space, periodKey);
   try {
-    await createNotification(prisma, {
-      space,
-      userId,
-      type,
-      title,
-      message,
-      metadata,
-      dedupKey,
-    });
-    return true;
+    // `ON CONFLICT DO NOTHING` (Feature-033.D3): "já notificado neste período"
+    // é o caso normal e não pode virar exceção — o Prisma registrava cada P2002
+    // como erro nos logs mesmo com o erro tratado.
+    const { created } = await createNotificationsIdempotent(prisma, [
+      {
+        tenantId: TENANT_ID,
+        space,
+        userId,
+        type,
+        title,
+        message,
+        metadata,
+        dedupKey,
+      },
+    ]);
+    return created > 0;
   } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2002"
-    ) {
-      // Já notificado neste período — idempotência via índice único, não é falha.
-      return false;
-    }
     await logError({
       scope: "jornada",
       action: "weekly-target-monitor",

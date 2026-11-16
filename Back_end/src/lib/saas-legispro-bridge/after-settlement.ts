@@ -10,14 +10,17 @@
  * não são o `erp_juridico`.
  */
 import { prisma } from "@backend/lib/prisma";
-import { readBridgeConfig } from "./client";
+import { readBridgeConfig, warnBridgeInertOnce } from "./client";
 import { syncOrganizationToLegispro } from "./sync";
 
 export async function syncLegisproForSubscription(
   subscriptionId: string,
 ): Promise<void> {
   try {
-    if (!readBridgeConfig()) return;
+    if (!readBridgeConfig()) {
+      warnBridgeInertOnce();
+      return;
+    }
     const subscription = await prisma.saasSubscription.findUnique({
       where: { id: subscriptionId },
       select: { organizationId: true, product: { select: { key: true } } },

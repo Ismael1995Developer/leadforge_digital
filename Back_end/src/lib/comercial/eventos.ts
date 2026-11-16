@@ -45,6 +45,7 @@ export type CommercialEventType =
   | "saas.coupon_changed"
   // Ponte com o Legispro (Feature-024.9): escritório criado/sincronizado ou falha.
   | "saas.legispro_sync"
+  | "saas.legispro_owner_entry"
   // Motor de direitos em modo sombra (Feature-017.3): operação de tenant SaaS
   // que SERIA negada. Só campos permitidos (`toShadowRecord`).
   | "saas.entitlement_shadow"

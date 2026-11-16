@@ -129,6 +129,7 @@ export async function createNotificationsIdempotent(
       entityId: input.entityId ?? null,
       metadata: (input.metadata ?? undefined) as Prisma.InputJsonValue,
       dedupKey: input.dedupKey,
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     })),
     skipDuplicates: true,
   });

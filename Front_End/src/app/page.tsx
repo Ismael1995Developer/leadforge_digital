@@ -29,11 +29,10 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
-    absolute:
-      "LeadForge Digital — Marketing Digital, Sites e Automação em Caxias do Sul",
+    absolute: "LeadForge Digital — Marketing Digital, Sites e Automação",
   },
   description:
-    "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM e automação para pequenos negócios da Serra Gaúcha que querem gerar leads e organizar o atendimento.",
+    "Agência de marketing digital: tráfego pago, criação de sites, CRM e automação para pequenos negócios de todo o Brasil que querem gerar leads e organizar o atendimento.",
 };
 
 export default async function HomePage() {

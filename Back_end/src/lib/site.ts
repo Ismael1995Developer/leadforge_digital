@@ -50,7 +50,7 @@ export function absoluteUrl(path = "/"): string {
 export const EMPRESA = {
   nome: "LeadForge Digital",
   descricao:
-    "Agência de marketing digital especializada em pequenos negócios: tráfego pago, criação de sites, CRM, automação de WhatsApp com IA e SEO local em Caxias do Sul e na Serra Gaúcha.",
+    "Agência de marketing digital especializada em pequenos negócios: tráfego pago, criação de sites, CRM, automação de WhatsApp com IA e SEO local, com atendimento personalizado em todo o Brasil.",
   url: SITE_URL,
   logo: absoluteUrl("/logo-leadforge.png"),
   imagem: absoluteUrl("/og-image.jpg"),

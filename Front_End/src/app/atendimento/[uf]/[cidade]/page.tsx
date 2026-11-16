@@ -86,8 +86,8 @@ export default async function CidadePage({ params }: Params) {
       ]}
       badge={
         cidade.base
-          ? `Base da ${EMPRESA.nome} · atendimento a distância`
-          : `Atendimento a distância em ${cidade.nome} (${estado.sigla})`
+          ? `Atendimento em ${cidade.nome} · base da ${EMPRESA.nome}`
+          : `Atendimento em ${cidade.nome} (${estado.sigla})`
       }
       h1={cidade.h1}
       intro={cidade.intro}

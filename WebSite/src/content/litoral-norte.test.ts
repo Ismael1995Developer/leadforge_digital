@@ -112,6 +112,14 @@ describe("páginas de serviço no Litoral Norte — conteúdo verdadeiro", () =>
     }
   });
 
+  it("atendimento descrito sem base em Caxias do Sul nem 'remoto' (Feature-034)", () => {
+    for (const p of PAGINAS_SERVICO_LOCAL) {
+      for (const texto of [p.titulo, p.descricao, ...conteudoDe(p)]) {
+        expect(texto, chave(p)).not.toMatch(/Caxias do Sul|\bremot[oa]\b/i);
+      }
+    }
+  });
+
   it("sem estatística nem preço inventados no texto", () => {
     for (const p of PAGINAS_SERVICO_LOCAL) {
       for (const texto of conteudoDe(p)) {

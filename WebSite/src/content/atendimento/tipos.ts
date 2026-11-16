@@ -36,7 +36,7 @@ export interface PaginaRegional {
   aplicacoes: readonly AplicacaoServico[];
   /**
    * Como o atendimento acontece para quem está nesta região. Ausente = o
-   * texto padrão do template (a distância, a partir de Caxias do Sul).
+   * texto padrão do template (atendimento personalizado).
    */
   atendimento?: string;
   perguntas: readonly PerguntaFrequente[];

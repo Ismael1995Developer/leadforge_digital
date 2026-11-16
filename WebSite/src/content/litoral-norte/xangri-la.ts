@@ -23,11 +23,11 @@ export const TRAFEGO_XANGRI_LA: PaginaServicoLocal = {
   atualizadoEm: "2026-10-20",
   titulo: "Gestão de Tráfego Pago em Xangri-Lá e Atlântida",
   descricao:
-    "Google Ads e Meta Ads para empresas que atendem Xangri-Lá e Atlântida, incluindo quem presta serviço nos condomínios. Atendimento remoto.",
+    "Google Ads e Meta Ads para empresas que atendem Xangri-Lá e Atlântida, incluindo quem presta serviço nos condomínios. Atendimento personalizado.",
   h1: "Gestão de tráfego pago em Xangri-Lá para quem atende casas, condomínios e visitantes",
   hero: [
     "A LeadForge Digital cria e gerencia anúncios no Google e no Meta para empresas de Xangri-Lá e de Atlântida. As campanhas são pensadas para três públicos: quem tem casa na cidade, quem está de passagem e quem mora em Xangri-Lá o ano inteiro.",
-    "Todo o trabalho é feito a distância, a partir de Caxias do Sul, com conversas pelo WhatsApp, reuniões por videochamada e acompanhamento dos resultados.",
+    "Todo o trabalho tem atendimento personalizado, com conversas pelo WhatsApp, reuniões por videochamada e acompanhamento dos resultados.",
   ],
   contexto: {
     titulo: "Xangri-Lá: condomínios, casas de praia e quem vive na cidade",
@@ -138,7 +138,7 @@ export const TRAFEGO_XANGRI_LA: PaginaServicoLocal = {
     {
       pergunta: "A LeadForge atende presencialmente em Xangri-Lá?",
       resposta:
-        "Não. A LeadForge Digital tem base em Caxias do Sul e trabalha a distância com empresas de Xangri-Lá e de Atlântida, pelo WhatsApp e por videochamada. Os anúncios são criados e acompanhados on-line.",
+        "Não. Empresas de Xangri-Lá e de Atlântida são atendidas pelo WhatsApp e por videochamada, e os anúncios são criados e acompanhados on-line.",
     },
     {
       pergunta: "Dá para anunciar só dentro de Xangri-Lá?",
@@ -173,7 +173,7 @@ export const SITES_XANGRI_LA: PaginaServicoLocal = {
   h1: "Criação de sites em Xangri-Lá para prestadores de serviço, corretores e comércio",
   hero: [
     "A LeadForge Digital cria sites para empresas de Xangri-Lá e de Atlântida que precisam mostrar o próprio trabalho antes do primeiro contato: o que fazem, onde atendem, fotos de serviços realizados e um caminho direto para pedir orçamento.",
-    "O site é feito a distância, a partir de Caxias do Sul, com cada etapa aprovada por você pelo WhatsApp ou por videochamada.",
+    "O site é construído com cada etapa aprovada por você pelo WhatsApp ou por videochamada.",
   ],
   contexto: {
     titulo: "Por que um site faz diferença para quem atende em Xangri-Lá",
@@ -283,7 +283,7 @@ export const SITES_XANGRI_LA: PaginaServicoLocal = {
       pergunta:
         "Preciso me encontrar com a equipe em Xangri-Lá para fazer o site?",
       resposta:
-        "Não. A LeadForge tem base em Caxias do Sul e cria o site a distância, com reuniões por videochamada e conversas pelo WhatsApp. Você aprova cada etapa antes de o site ir ao ar.",
+        "Não. A LeadForge cria o site com reuniões por videochamada e conversas pelo WhatsApp, e você aprova cada etapa antes de o site ir ao ar.",
     },
     {
       pergunta: "Posso mostrar fotos dos trabalhos que já fiz?",
@@ -318,7 +318,7 @@ export const CRM_XANGRI_LA: PaginaServicoLocal = {
   h1: "WhatsApp com IA em Xangri-Lá para receber pedidos e orçamentos completos",
   hero: [
     "O CRM com WhatsApp e IA — LeadForge Digital coloca uma inteligência artificial no WhatsApp da sua empresa em Xangri-Lá ou Atlântida. Ela responde as primeiras perguntas, pede as informações que faltam, como endereço, serviço e data, e entrega o pedido organizado no CRM para a sua equipe.",
-    "A plataforma é implantada a distância pela LeadForge, a partir de Caxias do Sul, funciona no navegador e usa o número de WhatsApp que você já tem.",
+    "A plataforma é implantada pela LeadForge, funciona no navegador e usa o número de WhatsApp que você já tem.",
   ],
   contexto: {
     titulo: "Pedidos e orçamentos que chegam incompletos",
@@ -427,7 +427,7 @@ export const CRM_XANGRI_LA: PaginaServicoLocal = {
     {
       pergunta: "A implantação do CRM com WhatsApp e IA é feita em Xangri-Lá?",
       resposta:
-        "Não. A implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos. A plataforma funciona pelo navegador, sem instalar programas.",
+        "Não. A LeadForge faz a implantação on-line, com onboarding e suporte incluídos. A plataforma funciona pelo navegador, sem instalar programas.",
     },
     {
       pergunta: "A IA consegue montar o orçamento sozinha?",

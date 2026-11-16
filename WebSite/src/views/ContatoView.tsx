@@ -5,12 +5,11 @@ import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { Container } from "@website/components/ui/Container";
 import { Section } from "@website/components/ui/Section";
 import { Contact } from "@website/components/sections/Contact";
-import { EMPRESA } from "@backend/lib/site";
 
 const PAGE_PATH = "/contato";
 
 const DESCRICAO =
-  "Fale com a LeadForge Digital pelo formulário, WhatsApp ou e-mail e peça um orçamento de site, tráfego pago ou CRM com IA no WhatsApp. Base em Caxias do Sul (RS), atendimento a distância.";
+  "Fale com a LeadForge Digital pelo formulário, WhatsApp ou e-mail e peça um orçamento de site, tráfego pago ou CRM com IA no WhatsApp. Atendimento personalizado.";
 
 /**
  * Contato é página própria: o menu e o rodapé apontavam para `/#contato`,
@@ -38,8 +37,7 @@ export function ContatoView() {
 
             <p className="max-w-3xl text-lg leading-relaxed text-navy-100/85">
               Conte o que você precisa — site, anúncios, WhatsApp com IA ou um
-              diagnóstico do que já existe. A base é em{" "}
-              {EMPRESA.endereco.cidade} e todo o atendimento é a distância, pelo
+              diagnóstico do que já existe. O atendimento é personalizado, pelo
               WhatsApp e por videochamada.
             </p>
           </Container>

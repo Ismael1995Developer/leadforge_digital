@@ -10,13 +10,13 @@ const saoPaulo: CidadeAtendida = {
   nome: "São Paulo",
   deNome: "da cidade de São Paulo",
   h1: "Sites e anúncios segmentados por região para empresas da cidade de São Paulo",
-  titulo: "Sites, tráfego pago e CRM no WhatsApp na cidade de São Paulo",
+  titulo: "Criação de sites e marketing digital em São Paulo",
   descricao:
-    "Sites, WordPress, Google Ads e Meta Ads segmentados por região e CRM com IA no WhatsApp para empresas da cidade de São Paulo. Atendimento 100% a distância.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas da cidade de São Paulo, por região. Atendimento personalizado em São Paulo.",
   resumo:
     "Na capital, anunciar para a cidade inteira desperdiça verba: segmentação por região e atendimento rápido fazem a diferença.",
   intro: [
-    "A LeadForge Digital atende empresas da cidade de São Paulo a distância, a partir da base em Caxias do Sul (RS). Não há escritório em São Paulo: reuniões por videochamada e acompanhamento pelo WhatsApp, no mesmo fuso horário.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas da cidade de São Paulo, por região, com atendimento personalizado em São Paulo. Reuniões por videochamada e acompanhamento pelo WhatsApp, no mesmo fuso horário.",
     "Em uma cidade tão extensa, o cliente de um negócio de bairro raramente atravessa a cidade para comprar. O trabalho começa por definir onde está o seu público — e concentrar a verba ali.",
   ],
   contexto: {
@@ -49,13 +49,13 @@ const saoPaulo: CidadeAtendida = {
     },
   ],
   atendimento:
-    "O atendimento à capital paulista é 100% a distância: planejamento por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega antes de ir ao ar — no mesmo horário de Brasília.",
+    "O atendimento na capital paulista é personalizado: planejamento por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega antes de ir ao ar — no mesmo horário de Brasília.",
   perguntas: [
     {
       pergunta:
         "Preciso de uma agência com escritório na capital para anunciar em São Paulo?",
       resposta:
-        "Não. Campanhas de Google Ads e Meta Ads são criadas e ajustadas on-line, e a segmentação por região funciona igual de qualquer lugar. A LeadForge não tem escritório em São Paulo: a base é em Caxias do Sul (RS) e o atendimento é por videochamada e WhatsApp.",
+        "Não. Campanhas de Google Ads e Meta Ads são criadas e ajustadas on-line, e a segmentação por região funciona igual de qualquer lugar.",
     },
     {
       pergunta: "Dá para anunciar só para alguns bairros de São Paulo?",
@@ -63,9 +63,9 @@ const saoPaulo: CidadeAtendida = {
         "Sim. O Google Ads e o Meta Ads permitem limitar os anúncios a um raio em volta de um endereço ou a regiões específicas. A escolha das áreas é feita no planejamento, de acordo com onde estão os seus clientes.",
     },
     {
-      pergunta: "Atender a distância atrapalha o acompanhamento?",
+      pergunta: "Como funciona o acompanhamento das campanhas?",
       resposta:
-        "Não. Campanhas, sites e CRM são gerenciados on-line em qualquer caso. As reuniões acontecem por videochamada e o dia a dia pelo WhatsApp, no mesmo fuso horário de São Paulo.",
+        "Campanhas, sites e CRM são gerenciados on-line, com relatórios e ajustes contínuos. As reuniões acontecem por videochamada e o dia a dia pelo WhatsApp, no mesmo fuso horário de São Paulo.",
     },
   ],
 };
@@ -74,13 +74,13 @@ const beloHorizonte: CidadeAtendida = {
   slug: "belo-horizonte",
   nome: "Belo Horizonte",
   h1: "Sites, anúncios e WhatsApp com IA para Belo Horizonte e região metropolitana",
-  titulo: "Marketing digital em Belo Horizonte: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Belo Horizonte",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas de Belo Horizonte e da região metropolitana. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Belo Horizonte e da Grande BH. Atendimento personalizado em Belo Horizonte.",
   resumo:
     "Capital e região metropolitana: campanhas que separam quem atende a cidade de quem atende o entorno.",
   intro: [
-    "A LeadForge Digital atende empresas de Belo Horizonte a distância, a partir da base em Caxias do Sul (RS). Não há escritório em Minas Gerais: o contato é por videochamada e WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Belo Horizonte e da Grande BH, com atendimento personalizado em Belo Horizonte. O contato é por videochamada e WhatsApp.",
     "Para um negócio da capital mineira, a primeira decisão é até onde ir: só Belo Horizonte, alguns bairros ou também as cidades da região metropolitana. Essa resposta define os anúncios, as páginas e até o roteiro do atendimento.",
   ],
   contexto: {
@@ -113,12 +113,12 @@ const beloHorizonte: CidadeAtendida = {
     },
   ],
   atendimento:
-    "Belo Horizonte é atendida a distância: planejamento por videochamada, acompanhamento pelo WhatsApp e cada entrega enviada para aprovação — no mesmo horário de Brasília.",
+    "O atendimento em Belo Horizonte é personalizado: planejamento por videochamada, acompanhamento pelo WhatsApp e cada entrega enviada para aprovação — no mesmo horário de Brasília.",
   perguntas: [
     {
       pergunta: "Como é o atendimento para quem está em Belo Horizonte?",
       resposta:
-        "Todo a distância: a LeadForge não tem escritório em Minas Gerais e a base é em Caxias do Sul (RS). O planejamento é feito por videochamada e o acompanhamento pelo WhatsApp, no horário de Brasília.",
+        "Personalizado: o planejamento é feito por videochamada e o acompanhamento pelo WhatsApp, no horário de Brasília, com cada entrega aprovada por você.",
     },
     {
       pergunta: "Dá para anunciar também para a região metropolitana?",
@@ -140,19 +140,19 @@ export const saoPauloEstado: EstadoAtendido = {
   nome: "São Paulo",
   deNome: "do estado de São Paulo",
   h1: "Marketing digital para empresas paulistas, da capital ao interior",
-  titulo: "Sites e tráfego pago para empresas do estado de São Paulo",
+  titulo: "Agência de marketing digital no estado de São Paulo",
   descricao:
-    "A LeadForge Digital atende a distância empresas do estado de São Paulo com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp. Base em Caxias do Sul (RS), sem escritório em SP.",
+    "Agência de marketing digital para empresas da capital e do interior do estado de São Paulo: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
-    "Atendimento a distância em todo o estado, com campanhas segmentadas para mercados concorridos.",
+    "Atendimento personalizado em todo o estado, com campanhas segmentadas para mercados concorridos.",
   intro: [
-    "A LeadForge Digital atende empresas do estado de São Paulo a distância. A base da empresa é em Caxias do Sul (RS) e não há escritório em São Paulo: o trabalho é conduzido por videochamada e WhatsApp, no mesmo fuso horário.",
+    "A LeadForge Digital atende empresas da capital e do interior do estado de São Paulo com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no estado de São Paulo. O trabalho é conduzido por videochamada e WhatsApp, no mesmo fuso horário.",
     "Seja na capital ou no interior, a lógica é a mesma: descobrir onde estão os clientes da sua empresa e investir em sites, anúncios e atendimento que falem com eles — não com o estado inteiro.",
   ],
   contexto: {
     titulo: "Cobertura no estado de São Paulo",
     paragrafos: [
-      "O atendimento a distância vale para qualquer cidade paulista. A capital tem página própria porque concentra uma concorrência particularmente alta nas buscas e nas redes sociais, o que muda a forma de planejar as campanhas.",
+      "O atendimento personalizado vale para qualquer cidade paulista. A capital tem página própria porque concentra uma concorrência particularmente alta nas buscas e nas redes sociais, o que muda a forma de planejar as campanhas.",
       "No interior, o desafio costuma ser outro: ser lembrado como referência na própria cidade e na região. Em ambos os casos, a segmentação por localização é o que separa um anúncio caro de um anúncio que traz cliente.",
     ],
   },
@@ -179,22 +179,22 @@ export const saoPauloEstado: EstadoAtendido = {
     },
   ],
   atendimento:
-    "Para todo o estado de São Paulo, o atendimento é 100% a distância: planejamento por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega antes de publicar.",
+    "Para todo o estado de São Paulo, o atendimento é personalizado: planejamento por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega antes de publicar.",
   perguntas: [
     {
       pergunta: "A LeadForge Digital tem escritório no estado de São Paulo?",
       resposta:
-        "Não. A base da empresa é em Caxias do Sul (RS). Empresas paulistas — da capital ou do interior — são atendidas a distância, por videochamada e WhatsApp.",
+        "Não. Empresas paulistas — da capital ou do interior — são atendidas por videochamada e WhatsApp.",
     },
     {
       pergunta: "Vocês atendem cidades do interior paulista?",
       resposta:
-        "Sim. O atendimento a distância vale para qualquer cidade do estado. A capital tem página própria, mas empresas do interior são atendidas da mesma forma.",
+        "Sim. O atendimento personalizado vale para qualquer cidade do estado. A capital tem página própria, mas empresas do interior são atendidas da mesma forma.",
     },
     {
       pergunta: "Como fica o fuso horário?",
       resposta:
-        "Caxias do Sul e São Paulo seguem o horário de Brasília, então as reuniões e o atendimento acontecem no mesmo horário comercial.",
+        "São Paulo segue o horário de Brasília, então as reuniões e o atendimento acontecem no mesmo horário comercial.",
     },
   ],
   cidades: [saoPaulo],
@@ -207,19 +207,19 @@ export const minasGerais: EstadoAtendido = {
   nome: "Minas Gerais",
   deNome: "de Minas Gerais",
   h1: "Marketing digital para empresas mineiras, com campanhas por região",
-  titulo: "Marketing digital para empresas mineiras: sites e anúncios",
+  titulo: "Agência de marketing digital em Minas Gerais",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Minas Gerais com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp. Base em Caxias do Sul (RS), sem escritório em MG.",
+    "Agência de marketing digital para empresas de Belo Horizonte e de todo o estado de Minas Gerais: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
-    "Atendimento a distância em todo o estado, com campanhas pensadas para mercados regionais diferentes.",
+    "Atendimento personalizado em todo o estado, com campanhas pensadas para mercados regionais diferentes.",
   intro: [
-    "A LeadForge Digital atende empresas de Minas Gerais a distância, a partir da base em Caxias do Sul (RS). Não há escritório em Minas: o trabalho é conduzido por videochamada e WhatsApp, no horário de Brasília.",
+    "A LeadForge Digital atende empresas de Belo Horizonte e de todo o estado de Minas Gerais com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Minas Gerais. O trabalho é conduzido por videochamada e WhatsApp, no horário de Brasília.",
     "Minas Gerais é um estado extenso, com mercados regionais bem diferentes entre si. Antes de criar qualquer campanha, a equipe define com você qual é a área que a sua empresa atende de verdade.",
   ],
   contexto: {
     titulo: "Cobertura em Minas Gerais",
     paragrafos: [
-      "O atendimento a distância vale para qualquer cidade mineira. Belo Horizonte tem página própria por reunir a capital e uma região metropolitana com cidades que, para muitos negócios, fazem parte do mesmo mercado.",
+      "O atendimento personalizado vale para qualquer cidade mineira. Belo Horizonte tem página própria por reunir a capital e uma região metropolitana com cidades que, para muitos negócios, fazem parte do mesmo mercado.",
       "Fora da capital, o trabalho costuma focar em ser encontrado por quem procura o serviço na própria cidade e nas vizinhas — com anúncios e páginas que deixam clara a área atendida.",
     ],
   },
@@ -246,17 +246,17 @@ export const minasGerais: EstadoAtendido = {
     },
   ],
   atendimento:
-    "Para todo o estado de Minas Gerais, o atendimento é a distância: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de ir ao ar.",
+    "Para todo o estado de Minas Gerais, o atendimento é personalizado: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de ir ao ar.",
   perguntas: [
     {
       pergunta: "A LeadForge Digital tem escritório em Minas Gerais?",
       resposta:
-        "Não. A base é em Caxias do Sul (RS) e o atendimento a empresas mineiras é feito a distância, por videochamada e WhatsApp.",
+        "Não. O atendimento a empresas mineiras é feito de forma personalizada, por videochamada e WhatsApp.",
     },
     {
       pergunta: "Vocês atendem cidades mineiras além de Belo Horizonte?",
       resposta:
-        "Sim. O atendimento a distância vale para qualquer cidade de Minas Gerais. Belo Horizonte tem página própria, mas as demais cidades são atendidas da mesma forma.",
+        "Sim. O atendimento personalizado vale para qualquer cidade de Minas Gerais. Belo Horizonte tem página própria, mas as demais cidades são atendidas da mesma forma.",
     },
     {
       pergunta: "O que preciso ter para começar?",
@@ -272,13 +272,13 @@ const rioDeJaneiro: CidadeAtendida = {
   nome: "Rio de Janeiro",
   deNome: "da cidade do Rio de Janeiro",
   h1: "Sites, anúncios e WhatsApp com IA para empresas cariocas, por zona da cidade",
-  titulo: "Marketing digital no Rio de Janeiro: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital no Rio de Janeiro",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas da cidade do Rio de Janeiro, com campanhas por zona da cidade. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de todas as zonas do Rio. Atendimento personalizado no Rio de Janeiro.",
   resumo:
     "Turismo, serviços e uma cidade dividida em zonas: campanhas que chegam ao bairro certo.",
   intro: [
-    "A LeadForge Digital atende empresas da cidade do Rio de Janeiro a distância, a partir da base em Caxias do Sul (RS). Não há escritório no Rio: reuniões por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de todas as zonas do Rio, com atendimento personalizado no Rio de Janeiro. Reuniões por videochamada e acompanhamento pelo WhatsApp.",
     "No Rio, falar com a cidade inteira quase nunca é o caso: Zona Sul, Zona Norte, Zona Oeste e Centro têm públicos, distâncias e hábitos de compra diferentes. O planejamento começa por escolher onde a empresa quer ser encontrada.",
   ],
   contexto: {
@@ -319,7 +319,7 @@ const rioDeJaneiro: CidadeAtendida = {
     {
       pergunta: "Como funciona o atendimento a quem está no Rio?",
       resposta:
-        "A distância: a base da LeadForge é em Caxias do Sul (RS) e não há escritório no Rio de Janeiro. O planejamento é por videochamada, o dia a dia pelo WhatsApp e cada entrega passa pela sua aprovação.",
+        "Personalizado: o planejamento é por videochamada, o dia a dia pelo WhatsApp e cada entrega passa pela sua aprovação.",
     },
     {
       pergunta: "Vale anunciar para turistas antes de eles chegarem?",
@@ -336,13 +336,13 @@ const rioDeJaneiroEstado: EstadoAtendido = {
   nome: "Rio de Janeiro",
   deNome: "do estado do Rio de Janeiro",
   h1: "Marketing digital para empresas fluminenses, da capital ao interior do estado",
-  titulo: "Sites e tráfego pago para empresas do estado do Rio de Janeiro",
+  titulo: "Agência de marketing digital no estado do Rio de Janeiro",
   descricao:
-    "Empresas da capital, da Região Serrana, da Região dos Lagos e do Norte Fluminense atendidas a distância pela LeadForge Digital com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas da capital, da Serra, dos Lagos e de todo o Rio de Janeiro: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Capital, serra, litoral e Norte Fluminense: um estado com mercados regionais bem distintos.",
   intro: [
-    "A LeadForge Digital atende empresas de todo o estado do Rio de Janeiro a distância, com base em Caxias do Sul (RS). Reuniões por videochamada e acompanhamento pelo WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas da capital, da Serra, dos Lagos e de todo o Rio de Janeiro com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no estado do Rio de Janeiro. Reuniões por videochamada e acompanhamento pelo WhatsApp.",
     "A capital tem página própria. Niterói, Petrópolis, Cabo Frio, Macaé, Campos dos Goytacazes e as demais cidades fluminenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -378,7 +378,7 @@ const rioDeJaneiroEstado: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Niterói e a Baixada Fluminense?",
       resposta:
-        "Sim. O atendimento a distância vale para a Região Metropolitana inteira e para o interior, e as campanhas incluem só as cidades que a sua empresa atende.",
+        "Sim. O atendimento personalizado vale para a Região Metropolitana inteira e para o interior, e as campanhas incluem só as cidades que a sua empresa atende.",
     },
     {
       pergunta: "Dá para separar campanhas de verão e de inverno?",
@@ -388,7 +388,7 @@ const rioDeJaneiroEstado: EstadoAtendido = {
     {
       pergunta: "A LeadForge Digital está no estado do Rio?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul. Empresas fluminenses são atendidas por videochamada e WhatsApp, no mesmo horário comercial.",
+        "Não. Empresas fluminenses são atendidas por videochamada e WhatsApp, no mesmo horário comercial.",
     },
   ],
   cidades: [rioDeJaneiro],
@@ -398,13 +398,13 @@ const vitoria: CidadeAtendida = {
   slug: "vitoria",
   nome: "Vitória",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Vitória e da Grande Vitória",
-  titulo: "Marketing digital em Vitória: sites, anúncios e WhatsApp com IA",
+  titulo: "Criação de sites e marketing digital em Vitória",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas de Vitória, Vila Velha, Serra e Cariacica. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Vitória, Vila Velha, Serra e Cariacica. Atendimento personalizado em Vitória.",
   resumo:
     "Capital capixaba e Grande Vitória: campanhas que tratam as cidades vizinhas como um mercado só — ou não.",
   intro: [
-    "A LeadForge Digital atende empresas de Vitória a distância, com base em Caxias do Sul (RS). O planejamento é por videochamada e o acompanhamento pelo WhatsApp — não há escritório no Espírito Santo.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Vitória, Vila Velha, Serra e Cariacica, com atendimento personalizado em Vitória. O planejamento é por videochamada e o acompanhamento pelo WhatsApp.",
     "Em Vitória, muitos negócios atendem também Vila Velha, Serra e Cariacica. A primeira decisão é se a Grande Vitória é um mercado só para a sua empresa ou se cada cidade merece campanha própria.",
   ],
   contexto: {
@@ -445,7 +445,7 @@ const vitoria: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge acompanha uma empresa de Vitória?",
       resposta:
-        "A distância, a partir de Caxias do Sul: reuniões por videochamada, conversas pelo WhatsApp e acompanhamento dos indicadores combinados na proposta. Não há escritório no Espírito Santo.",
+        "Com atendimento personalizado: reuniões por videochamada, conversas pelo WhatsApp e acompanhamento dos indicadores combinados na proposta.",
     },
     {
       pergunta: "Atendem empresas que vendem para outras empresas?",
@@ -462,13 +462,13 @@ const espiritoSanto: EstadoAtendido = {
   nome: "Espírito Santo",
   deNome: "do Espírito Santo",
   h1: "Marketing digital para empresas capixabas, da Grande Vitória ao interior",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Espírito Santo",
+  titulo: "Agência de marketing digital no Espírito Santo",
   descricao:
-    "A LeadForge Digital atende a distância empresas do Espírito Santo — da Grande Vitória ao litoral, à região serrana e ao sul do estado — com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas da Grande Vitória, do litoral e de todo o Espírito Santo: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Porto, café, rochas ornamentais e turismo: um estado compacto com mercados bem diferentes.",
   intro: [
-    "A LeadForge Digital atende empresas de todo o Espírito Santo a distância, com base em Caxias do Sul (RS). Não há escritório no estado: as conversas acontecem por videochamada e WhatsApp.",
+    "A LeadForge Digital atende empresas da Grande Vitória, do litoral e de todo o Espírito Santo com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Espírito Santo. As conversas acontecem por videochamada e WhatsApp.",
     "Vitória tem página própria. Vila Velha, Serra, Guarapari, Linhares, Cachoeiro de Itapemirim e as demais cidades capixabas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -504,7 +504,7 @@ const espiritoSanto: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Guarapari, Linhares e Cachoeiro de Itapemirim?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Espírito Santo, com campanhas ajustadas ao mercado de cada uma.",
+        "Sim. O atendimento vale para qualquer cidade do Espírito Santo, com campanhas ajustadas ao mercado de cada uma.",
     },
     {
       pergunta: "Uma empresa que exporta pode usar os serviços?",
@@ -514,7 +514,7 @@ const espiritoSanto: EstadoAtendido = {
     {
       pergunta: "Em que horário é o atendimento para o Espírito Santo?",
       resposta:
-        "No horário comercial de Brasília, o mesmo do estado. A base é em Caxias do Sul (RS) e todo o atendimento acontece a distância, por videochamada e WhatsApp.",
+        "No horário comercial de Brasília, o mesmo do estado, por videochamada e WhatsApp.",
     },
   ],
   cidades: [vitoria],

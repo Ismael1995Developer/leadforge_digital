@@ -12,7 +12,7 @@ import { MessageCircle, Mail, MapPin, Send, CheckCircle } from "lucide-react";
 import { contactFormSchema, type ContactFormData } from "@/utils/validations";
 import { maskPhone } from "@backend/lib/shared/masks";
 import { EMPRESA } from "@backend/lib/site";
-import { trackFbqEvent } from "@backend/lib/tracking";
+import { trackFbqEvent, trackGaLead } from "@backend/lib/tracking";
 import { MetaContactLink } from "@website/components/shared/MetaContactLink";
 
 export function Contact() {
@@ -67,6 +67,7 @@ export function Contact() {
         { content_name: "orcamento", servico: data.servico },
         result.eventId ?? eventId,
       );
+      trackGaLead("orcamento", { servico: data.servico });
       setIsSubmitted(true);
       reset();
 

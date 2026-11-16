@@ -1,11 +1,13 @@
 /**
  * Conteúdo regional (landing pages por estado e capital) — regras que valem
  * para qualquer localidade nova: URLs só das cadastradas, texto próprio por
- * página (não só o nome trocado), os quatro serviços aplicados e nenhuma
- * alegação de presença física fora da base em Caxias do Sul.
+ * página (não só o nome trocado), os quatro serviços aplicados, atendimento
+ * descrito no próprio local (sem "a distância" nem base em Caxias, Feature-034)
+ * e nenhuma alegação de presença física.
  */
 
 import { describe, expect, it } from "vitest";
+import { TITULO_MAX } from "@backend/lib/site";
 import {
   ESTADOS_ATENDIDOS,
   ONDE_ATENDEMOS,
@@ -153,9 +155,11 @@ describe("metadados próprios", () => {
 
   it("título cabe no resultado de busca e descrição tem tamanho útil", () => {
     for (const p of todos) {
-      expect(p.titulo.length, p.titulo).toBeLessThanOrEqual(65);
+      // Feature-034: o Google corta a descrição por volta de 155 caracteres,
+      // e era justamente o fim (a frase do atendimento) que sumia ou afastava.
+      expect(p.titulo.length, p.titulo).toBeLessThanOrEqual(TITULO_MAX);
       expect(p.descricao.length, p.descricao).toBeGreaterThanOrEqual(100);
-      expect(p.descricao.length, p.descricao).toBeLessThanOrEqual(230);
+      expect(p.descricao.length, p.descricao).toBeLessThanOrEqual(155);
     }
   });
 
@@ -248,15 +252,46 @@ describe("outras frentes de marketing digital", () => {
   });
 });
 
-describe("base em Caxias do Sul, atendimento a distância", () => {
-  it("toda página informa o atendimento a distância e a base em Caxias do Sul", () => {
-    for (const p of [
-      { nomeLocal: "Onde atendemos", texto: [...ONDE_ATENDEMOS.intro] },
-      ...paginas.map((p) => ({ nomeLocal: p.chave, texto: conteudoDe(p) })),
-    ]) {
-      const tudo = p.texto.join(" ");
-      expect(tudo, p.nomeLocal).toMatch(/a distância/);
-      expect(tudo, p.nomeLocal).toMatch(/Caxias do Sul/);
+describe("atendimento no próprio local (Feature-034)", () => {
+  /** "a distância", "remoto" e "base em Caxias" afastavam o clique no Google. */
+  const FORA_DO_LOCAL = /Caxias do Sul|\ba distância|\bremot[oa]\b/i;
+
+  it("fora da página de Caxias, nada cita a base em Caxias do Sul nem atendimento a distância", () => {
+    const textos = [
+      {
+        nomeLocal: "Onde atendemos",
+        texto: [
+          ONDE_ATENDEMOS.titulo,
+          ONDE_ATENDEMOS.descricao,
+          ...ONDE_ATENDEMOS.intro,
+          ...ONDE_ATENDEMOS.perguntas.flatMap((f) => [f.pergunta, f.resposta]),
+        ],
+      },
+      ...paginas
+        .filter((p) => !("base" in p && p.base))
+        .map((p) => ({
+          nomeLocal: p.chave,
+          texto: [p.titulo, p.descricao, p.resumo, ...conteudoDe(p)],
+        })),
+    ];
+    for (const p of textos) {
+      for (const texto of p.texto) {
+        expect(texto, p.nomeLocal).not.toMatch(FORA_DO_LOCAL);
+      }
+    }
+  });
+
+  it("título e descrição citam o próprio local", () => {
+    for (const p of paginas) {
+      expect(p.titulo, p.chave).toContain(p.nomeLocal);
+      expect(p.descricao, p.chave).toContain(p.nomeLocal);
+    }
+  });
+
+  it("a página da base também não fala em atendimento a distância", () => {
+    const base = paginas.find((p) => "base" in p && p.base)!;
+    for (const texto of [base.titulo, base.descricao, ...conteudoDe(base)]) {
+      expect(texto, base.chave).not.toMatch(/a distância|\bremot[oa]\b/i);
     }
   });
 

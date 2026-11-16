@@ -39,7 +39,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default:
-      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios em Caxias do Sul",
+      "LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios",
     // As páginas informam só o próprio assunto; a marca é anexada aqui.
     // Repetir "LeadForge Digital" no title da página gera duplicação
     // ("Assunto — LeadForge Digital | LeadForge Digital") e come caracteres
@@ -48,7 +48,7 @@ export const metadata: Metadata = {
     template: `%s${SUFIXO_MARCA_TITULO}`,
   },
   description:
-    "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM, automação e SEO local para pequenos negócios da Serra Gaúcha gerarem leads e organizarem o atendimento.",
+    "Agência de marketing digital: tráfego pago, criação de sites, CRM, automação e SEO local para pequenos negócios gerarem leads e organizarem o atendimento.",
   keywords: [
     "agência de marketing digital Caxias do Sul",
     "criação de sites Caxias do Sul",
@@ -98,9 +98,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "LeadForge Digital — Marketing, Automação e Sites em Caxias do Sul",
+    title: "LeadForge Digital — Marketing, Automação e Sites",
     description:
-      "Tráfego pago, criação de sites, CRM e automação para pequenos negócios da Serra Gaúcha.",
+      "Tráfego pago, criação de sites, CRM e automação para pequenos negócios.",
     images: ["/og-image.jpg"],
   },
   other: {

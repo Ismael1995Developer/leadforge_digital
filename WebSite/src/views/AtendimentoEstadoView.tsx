@@ -31,7 +31,7 @@ export function AtendimentoEstadoView({ estado }: Props) {
         { nome: "Onde atendemos", path: ATENDIMENTO_PATH },
         { nome: estado.nome, path },
       ]}
-      badge={`Atendimento a distância em todo o estado (${estado.sigla})`}
+      badge={`Atendimento personalizado em todo o estado (${estado.sigla})`}
       h1={estado.h1}
       intro={estado.intro}
       ctaSource={`atendimento_${estado.uf}_hero`}

@@ -9,13 +9,13 @@ const maceio: CidadeAtendida = {
   slug: "maceio",
   nome: "Maceió",
   h1: "Sites, anúncios e WhatsApp com IA para o turismo e os serviços de Maceió",
-  titulo: "Marketing digital em Maceió: sites, anúncios e WhatsApp com IA",
+  titulo: "Criação de sites e marketing digital em Maceió",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para hotéis, passeios, comércio e serviços de Maceió. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para hotéis, passeios, comércio e serviços de Maceió. Atendimento personalizado em Maceió.",
   resumo:
     "Praias, piscinas naturais e um turismo forte que convive com o mercado de quem mora na cidade.",
   intro: [
-    "A LeadForge Digital atende empresas de Maceió a distância, com base em Caxias do Sul (RS). Não há escritório em Alagoas: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para hotéis, passeios, comércio e serviços de Maceió, com atendimento personalizado em Maceió. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Em Maceió, o turista pesquisa praias, passeios e hospedagem antes de chegar — e o morador procura serviços perto de casa. Os dois públicos pedem campanhas e páginas diferentes.",
   ],
   contexto: {
@@ -63,7 +63,7 @@ const maceio: CidadeAtendida = {
     {
       pergunta: "Como é feito o atendimento para empresas de Maceió?",
       resposta:
-        "A distância, a partir de Caxias do Sul (RS): videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega antes de publicar.",
+        "Com atendimento personalizado: videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega antes de publicar.",
     },
   ],
 };
@@ -75,13 +75,13 @@ const alagoas: EstadoAtendido = {
   nome: "Alagoas",
   deNome: "de Alagoas",
   h1: "Marketing digital para empresas alagoanas, do litoral ao Agreste e ao Sertão",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Alagoas",
+  titulo: "Agência de marketing digital em Alagoas",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Maceió, Arapiraca, Maragogi e de todo o estado de Alagoas com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Maceió, Arapiraca, Maragogi e de todo o estado de Alagoas: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Litoral turístico, Agreste comercial e Sertão: um estado pequeno com públicos bem diferentes.",
   intro: [
-    "A LeadForge Digital atende empresas de Alagoas a distância, a partir da base em Caxias do Sul (RS). As conversas acontecem por videochamada e WhatsApp — não há escritório no estado.",
+    "A LeadForge Digital atende empresas de Maceió, Arapiraca, Maragogi e de todo o estado de Alagoas com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Alagoas. As conversas acontecem por videochamada e WhatsApp.",
     "Maceió tem página própria. Arapiraca, Maragogi, Penedo, Palmeira dos Índios e as demais cidades alagoanas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -127,7 +127,7 @@ const alagoas: EstadoAtendido = {
     {
       pergunta: "Preciso ir até a LeadForge para contratar?",
       resposta:
-        "Não. A LeadForge tem base em Caxias do Sul (RS) e não recebe clientes no endereço: tudo é feito a distância, por videochamada e WhatsApp.",
+        "Não. Tudo é feito por videochamada e WhatsApp, da proposta à aprovação de cada entrega.",
     },
   ],
   cidades: [maceio],
@@ -137,13 +137,13 @@ const salvador: CidadeAtendida = {
   slug: "salvador",
   nome: "Salvador",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Salvador, do turismo aos serviços",
-  titulo: "Marketing digital em Salvador: sites, anúncios e WhatsApp com IA",
+  titulo: "Criação de sites e marketing digital em Salvador",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para turismo, comércio e serviços de Salvador e da Região Metropolitana. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de Salvador. Atendimento personalizado em Salvador.",
   resumo:
     "Primeira capital do Brasil: turismo, cultura e uma Região Metropolitana com indústria.",
   intro: [
-    "A LeadForge Digital atende empresas de Salvador a distância, com base em Caxias do Sul (RS). Não há escritório na Bahia: as conversas acontecem por videochamada e WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de Salvador, com atendimento personalizado em Salvador. As conversas acontecem por videochamada e WhatsApp.",
     "Salvador recebe turistas o ano todo e tem um mercado local grande, com Lauro de Freitas e Camaçari logo ao lado. O planejamento separa quem vende para o visitante de quem vende para o morador e para outras empresas.",
   ],
   contexto: {
@@ -189,7 +189,7 @@ const salvador: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge atende uma empresa soteropolitana?",
       resposta:
-        "A distância, a partir de Caxias do Sul (RS): planejamento por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega. Não há escritório em Salvador.",
+        "Com atendimento personalizado: planejamento por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega.",
     },
   ],
 };
@@ -201,13 +201,13 @@ const bahia: EstadoAtendido = {
   nome: "Bahia",
   deNome: "da Bahia",
   h1: "Marketing digital para empresas baianas, de Salvador ao oeste do estado",
-  titulo: "Sites, tráfego pago e WhatsApp com IA na Bahia",
+  titulo: "Agência de marketing digital na Bahia",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Salvador, Feira de Santana, Vitória da Conquista, Porto Seguro, do oeste baiano e de todo o estado com sites, WordPress, tráfego pago e CRM no WhatsApp.",
+    "Agência de marketing digital para empresas de Salvador, Feira de Santana, Porto Seguro e de toda a Bahia: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Litoral turístico, comércio regional e agronegócio no oeste: vários mercados em um só estado.",
   intro: [
-    "A LeadForge Digital atende empresas de toda a Bahia a distância, a partir da base em Caxias do Sul (RS). Reuniões por videochamada, acompanhamento pelo WhatsApp e nenhum escritório no estado.",
+    "A LeadForge Digital atende empresas de Salvador, Feira de Santana, Porto Seguro e de toda a Bahia com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado na Bahia. Reuniões por videochamada, acompanhamento pelo WhatsApp.",
     "Salvador tem página própria. Feira de Santana, Vitória da Conquista, Porto Seguro, Luís Eduardo Magalhães e as demais cidades baianas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -243,7 +243,7 @@ const bahia: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Feira de Santana e Vitória da Conquista?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade da Bahia, com planejamento ajustado ao mercado de cada uma.",
+        "Sim. O atendimento vale para qualquer cidade da Bahia, com planejamento ajustado ao mercado de cada uma.",
     },
     {
       pergunta: "Dá para anunciar para turistas da Chapada Diamantina?",
@@ -253,7 +253,7 @@ const bahia: EstadoAtendido = {
     {
       pergunta: "A LeadForge Digital fica na Bahia?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul, e as empresas baianas são atendidas a distância, por videochamada e WhatsApp.",
+        "Não. As empresas baianas são atendidas de forma personalizada, por videochamada e WhatsApp.",
     },
   ],
   cidades: [salvador],
@@ -263,13 +263,13 @@ const fortaleza: CidadeAtendida = {
   slug: "fortaleza",
   nome: "Fortaleza",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Fortaleza, da Beira-Mar ao atacado de confecção",
-  titulo: "Marketing digital em Fortaleza: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Fortaleza",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, confecção, turismo e serviços de Fortaleza. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, confecção, turismo e serviços de Fortaleza. Atendimento personalizado em Fortaleza.",
   resumo:
     "Turismo na Beira-Mar e um comércio de confecção que atrai compradores de outros estados.",
   intro: [
-    "A LeadForge Digital atende empresas de Fortaleza a distância, com base em Caxias do Sul (RS). Não há escritório no Ceará: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, confecção, turismo e serviços de Fortaleza, com atendimento personalizado em Fortaleza. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Em Fortaleza, o cliente pode ser o turista da Beira-Mar, o morador do bairro ou o lojista que vem de outro estado comprar no atacado. Cada um pede uma campanha diferente.",
   ],
   contexto: {
@@ -316,7 +316,7 @@ const fortaleza: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge trabalha com empresas de Fortaleza?",
       resposta:
-        "A distância, a partir de Caxias do Sul (RS): videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega antes de ir ao ar.",
+        "Com atendimento personalizado: videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega antes de ir ao ar.",
     },
   ],
 };
@@ -328,13 +328,13 @@ const ceara: EstadoAtendido = {
   nome: "Ceará",
   deNome: "do Ceará",
   h1: "Marketing digital para empresas cearenses, da capital ao Cariri",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Ceará",
+  titulo: "Agência de marketing digital no Ceará",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Fortaleza, Juazeiro do Norte, Sobral, Jericoacoara e de todo o Ceará com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Fortaleza, Juazeiro do Norte, Sobral e de todo o Ceará: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Litoral turístico, Cariri e Sobral: polos cearenses com públicos e calendários próprios.",
   intro: [
-    "A LeadForge Digital atende empresas do Ceará a distância, com base em Caxias do Sul (RS). Videochamada para o planejamento e WhatsApp para o dia a dia — sem escritório no estado.",
+    "A LeadForge Digital atende empresas de Fortaleza, Juazeiro do Norte, Sobral e de todo o Ceará com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Ceará. Videochamada para o planejamento e WhatsApp para o dia a dia.",
     "Fortaleza tem página própria. Juazeiro do Norte, Sobral, Crato, Jijoca de Jericoacoara e as demais cidades cearenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -370,7 +370,7 @@ const ceara: EstadoAtendido = {
     {
       pergunta: "Vocês atendem negócios em Jericoacoara?",
       resposta:
-        "Sim. Pousadas, operadoras e restaurantes de Jericoacoara são atendidos a distância como qualquer empresa cearense, com foco em ser encontrado por quem está escolhendo o destino.",
+        "Sim. Pousadas, operadoras e restaurantes de Jericoacoara são atendidos como qualquer empresa cearense, com foco em ser encontrado por quem está escolhendo o destino.",
     },
     {
       pergunta: "Atendem empresas de Juazeiro do Norte e do Cariri?",
@@ -380,7 +380,7 @@ const ceara: EstadoAtendido = {
     {
       pergunta: "A LeadForge Digital tem sede no Ceará?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul, e as empresas cearenses são atendidas a distância, por videochamada e WhatsApp.",
+        "Não. As empresas cearenses são atendidas de forma personalizada, por videochamada e WhatsApp.",
     },
   ],
   cidades: [fortaleza],
@@ -390,13 +390,13 @@ const saoLuis: CidadeAtendida = {
   slug: "sao-luis",
   nome: "São Luís",
   h1: "Sites, anúncios e WhatsApp com IA para empresas da ilha de São Luís",
-  titulo: "Marketing digital em São Luís: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em São Luís",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para turismo, comércio e serviços de São Luís e da ilha. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de São Luís e da ilha. Atendimento personalizado em São Luís.",
   resumo:
     "Centro histórico reconhecido pela UNESCO, cultura própria e uma ilha com quatro municípios.",
   intro: [
-    "A LeadForge Digital atende empresas de São Luís a distância, com base em Caxias do Sul (RS). Não há escritório no Maranhão: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de São Luís e da ilha, com atendimento personalizado em São Luís. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "São Luís divide a ilha com São José de Ribamar, Paço do Lumiar e Raposa, e muitos negócios atendem as quatro cidades. O planejamento começa por definir essa área.",
   ],
   contexto: {
@@ -443,7 +443,7 @@ const saoLuis: CidadeAtendida = {
     {
       pergunta: "Onde é feito o atendimento para empresas ludovicenses?",
       resposta:
-        "A distância, a partir da base da LeadForge em Caxias do Sul (RS): videochamada para o planejamento e WhatsApp para o dia a dia.",
+        "Com atendimento personalizado: videochamada para o planejamento e WhatsApp para o dia a dia.",
     },
   ],
 };
@@ -455,13 +455,13 @@ const maranhao: EstadoAtendido = {
   nome: "Maranhão",
   deNome: "do Maranhão",
   h1: "Marketing digital para empresas maranhenses, da ilha de São Luís a Imperatriz",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Maranhão",
+  titulo: "Agência de marketing digital no Maranhão",
   descricao:
-    "A LeadForge Digital atende a distância empresas de São Luís, Imperatriz, Barreirinhas, Timon e de todo o Maranhão com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de São Luís, Imperatriz, Barreirinhas e de todo o Maranhão: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Capital na ilha, Lençóis Maranhenses e Imperatriz como polo do sudoeste: mercados distantes entre si.",
   intro: [
-    "A LeadForge Digital atende empresas do Maranhão a distância, com base em Caxias do Sul (RS). As reuniões são por videochamada e o acompanhamento pelo WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas de São Luís, Imperatriz, Barreirinhas e de todo o Maranhão com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Maranhão. As reuniões são por videochamada e o acompanhamento pelo WhatsApp.",
     "São Luís tem página própria. Imperatriz, Timon, Barreirinhas, Bacabal e as demais cidades maranhenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -497,7 +497,7 @@ const maranhao: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Imperatriz?",
       resposta:
-        "Sim. O atendimento é a distância e vale para Imperatriz e qualquer outra cidade do Maranhão, com campanhas voltadas ao mercado do sudoeste do estado.",
+        "Sim. O atendimento vale para Imperatriz e qualquer outra cidade do Maranhão, com campanhas voltadas ao mercado do sudoeste do estado.",
     },
     {
       pergunta: "Pousadas dos Lençóis Maranhenses podem anunciar o ano todo?",
@@ -507,7 +507,7 @@ const maranhao: EstadoAtendido = {
     {
       pergunta: "Quem faz o atendimento às empresas maranhenses?",
       resposta:
-        "A equipe da LeadForge Digital, a partir da base em Caxias do Sul (RS), por videochamada e WhatsApp.",
+        "A equipe da LeadForge Digital, com atendimento personalizado para empresas maranhenses, por videochamada e WhatsApp.",
     },
   ],
   cidades: [saoLuis],
@@ -517,13 +517,13 @@ const joaoPessoa: CidadeAtendida = {
   slug: "joao-pessoa",
   nome: "João Pessoa",
   h1: "Sites, anúncios e WhatsApp com IA para negócios da orla e dos bairros de João Pessoa",
-  titulo: "Marketing digital em João Pessoa: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em João Pessoa",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para turismo, comércio e serviços de João Pessoa. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de João Pessoa. Atendimento personalizado em João Pessoa.",
   resumo:
     "Orla urbana, turismo de praia e serviços para a capital e as cidades vizinhas.",
   intro: [
-    "A LeadForge Digital atende empresas de João Pessoa a distância, com base em Caxias do Sul (RS). O contato é por videochamada e WhatsApp — não há escritório na Paraíba.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de João Pessoa, com atendimento personalizado em João Pessoa. O contato é por videochamada e WhatsApp.",
     "Em João Pessoa, turismo e vida local dividem a mesma orla. Pousadas, restaurantes e passeios falam com o visitante; clínicas, escolas e comércios, com quem mora na capital e nas cidades vizinhas, como Cabedelo e Bayeux.",
   ],
   contexto: {
@@ -569,7 +569,7 @@ const joaoPessoa: CidadeAtendida = {
     {
       pergunta: "Como é feito o acompanhamento de uma empresa pessoense?",
       resposta:
-        "Por videochamada e WhatsApp, a partir da base da LeadForge em Caxias do Sul (RS), com cada entrega aprovada por você antes de ir ao ar.",
+        "Por videochamada e WhatsApp, com cada entrega aprovada por você antes de ir ao ar.",
     },
   ],
 };
@@ -581,13 +581,13 @@ const paraiba: EstadoAtendido = {
   nome: "Paraíba",
   deNome: "da Paraíba",
   h1: "Marketing digital para empresas paraibanas, do litoral a Campina Grande",
-  titulo: "Sites, tráfego pago e WhatsApp com IA na Paraíba",
+  titulo: "Agência de marketing digital na Paraíba",
   descricao:
-    "A LeadForge Digital atende a distância empresas de João Pessoa, Campina Grande, Patos e de todo o estado da Paraíba com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de João Pessoa, Campina Grande, Patos e de toda a Paraíba: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Capital litorânea e Campina Grande, polo de tecnologia e do São João: dois centros com perfis distintos.",
   intro: [
-    "A LeadForge Digital atende empresas da Paraíba a distância, com base em Caxias do Sul (RS). Reuniões por videochamada e acompanhamento pelo WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas de João Pessoa, Campina Grande, Patos e de toda a Paraíba com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado na Paraíba. Reuniões por videochamada e acompanhamento pelo WhatsApp.",
     "João Pessoa tem página própria. Campina Grande, Patos, Sousa, Cajazeiras e as demais cidades paraibanas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -623,7 +623,7 @@ const paraiba: EstadoAtendido = {
     {
       pergunta: "Vocês atendem empresas de Campina Grande?",
       resposta:
-        "Sim. O atendimento é a distância e vale para Campina Grande e qualquer outra cidade da Paraíba, com o mesmo processo usado na capital.",
+        "Sim. O atendimento vale para Campina Grande e qualquer outra cidade da Paraíba, com o mesmo processo usado na capital.",
     },
     {
       pergunta: "Dá para anunciar só no período das festas juninas?",
@@ -633,7 +633,7 @@ const paraiba: EstadoAtendido = {
     {
       pergunta: "A LeadForge Digital é paraibana?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul. Empresas paraibanas são atendidas a distância, por videochamada e WhatsApp.",
+        "Não. Empresas paraibanas são atendidas por videochamada e WhatsApp.",
     },
   ],
   cidades: [joaoPessoa],
@@ -644,12 +644,12 @@ const recife: CidadeAtendida = {
   nome: "Recife",
   deNome: "do Recife",
   h1: "Sites, anúncios e WhatsApp com IA para empresas do Recife, da saúde à tecnologia",
-  titulo: "Marketing digital no Recife: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital no Recife",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para clínicas, empresas de tecnologia, comércio e serviços do Recife. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para clínicas, tecnologia, comércio e serviços do Recife. Atendimento personalizado no Recife.",
   resumo: "Polo médico, Porto Digital e uma Região Metropolitana extensa.",
   intro: [
-    "A LeadForge Digital atende empresas do Recife a distância, com base em Caxias do Sul (RS). Não há escritório em Pernambuco: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para clínicas, tecnologia, comércio e serviços do Recife, com atendimento personalizado no Recife. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "O Recife concentra serviços que atendem toda a Região Metropolitana — Olinda, Jaboatão dos Guararapes, Paulista — e parte do Nordeste. Para muitos negócios, o cliente de outra cidade é tão importante quanto o do bairro.",
   ],
   contexto: {
@@ -693,9 +693,9 @@ const recife: CidadeAtendida = {
         "Sim. As cidades da Região Metropolitana entram na campanha da capital ou em campanhas próprias, conforme até onde a sua empresa atende.",
     },
     {
-      pergunta: "Como a LeadForge atende o Recife a distância?",
+      pergunta: "Como funciona o atendimento no Recife?",
       resposta:
-        "Com videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de ir ao ar. A base da empresa é em Caxias do Sul (RS).",
+        "Com videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de ir ao ar.",
     },
   ],
 };
@@ -707,13 +707,13 @@ const pernambuco: EstadoAtendido = {
   nome: "Pernambuco",
   deNome: "de Pernambuco",
   h1: "Marketing digital para empresas pernambucanas, do litoral ao Sertão",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Pernambuco",
+  titulo: "Agência de marketing digital em Pernambuco",
   descricao:
-    "A LeadForge Digital atende a distância empresas do Recife, de Caruaru, de Petrolina e de todo o estado de Pernambuco com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas do Recife, de Caruaru, de Petrolina e de todo Pernambuco: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Capital, Agreste e Vale do São Francisco: polos regionais com vocações próprias.",
   intro: [
-    "A LeadForge Digital atende empresas de Pernambuco a distância, com base em Caxias do Sul (RS). Videochamada para o planejamento, WhatsApp para o dia a dia e nenhum escritório no estado.",
+    "A LeadForge Digital atende empresas do Recife, de Caruaru, de Petrolina e de todo Pernambuco com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Pernambuco. Videochamada para o planejamento, WhatsApp para o dia a dia.",
     "O Recife tem página própria. Caruaru, Petrolina, Garanhuns, Olinda e as demais cidades pernambucanas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -749,7 +749,7 @@ const pernambuco: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Caruaru e Petrolina?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade de Pernambuco, com planejamento ajustado ao mercado de cada polo regional.",
+        "Sim. O atendimento vale para qualquer cidade de Pernambuco, com planejamento ajustado ao mercado de cada polo regional.",
     },
     {
       pergunta: "Dá para aproveitar o São João nas campanhas?",
@@ -757,9 +757,9 @@ const pernambuco: EstadoAtendido = {
         "Sim. Para negócios que vendem mais na época das festas juninas, as campanhas podem ser programadas para começar antes e ganhar força no período de maior procura.",
     },
     {
-      pergunta: "Onde a LeadForge Digital está instalada?",
+      pergunta: "Preciso me deslocar para ser atendido?",
       resposta:
-        "Em Caxias do Sul, no Rio Grande do Sul — o endereço é a base da equipe e não recebe clientes. Empresas pernambucanas são atendidas por videochamada e WhatsApp.",
+        "Não. Empresas pernambucanas são atendidas por videochamada e WhatsApp, com cada entrega enviada para aprovação.",
     },
   ],
   cidades: [recife],
@@ -769,13 +769,13 @@ const teresina: CidadeAtendida = {
   slug: "teresina",
   nome: "Teresina",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Teresina e de Timon",
-  titulo: "Marketing digital em Teresina: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Teresina",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, saúde e serviços de Teresina e Timon. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, saúde e serviços de Teresina e Timon. Atendimento personalizado em Teresina.",
   resumo:
     "A única capital nordestina longe do mar: centro de comércio e serviços para o Piauí e o Maranhão vizinho.",
   intro: [
-    "A LeadForge Digital atende empresas de Teresina a distância, com base em Caxias do Sul (RS). O planejamento é por videochamada e o acompanhamento pelo WhatsApp — não há escritório no Piauí.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, saúde e serviços de Teresina e Timon, com atendimento personalizado em Teresina. O planejamento é por videochamada e o acompanhamento pelo WhatsApp.",
     "Teresina atende clientes da própria cidade, de Timon, do outro lado do rio Parnaíba, e de muitas cidades do interior do Piauí e do Maranhão. Saber de onde vem o cliente muda onde anunciar.",
   ],
   contexto: {
@@ -821,7 +821,7 @@ const teresina: CidadeAtendida = {
     {
       pergunta: "O atendimento a Teresina é feito de onde?",
       resposta:
-        "De Caxias do Sul (RS), a distância: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de publicar.",
+        "Com atendimento personalizado: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de publicar.",
     },
   ],
 };
@@ -833,13 +833,13 @@ const piaui: EstadoAtendido = {
   nome: "Piauí",
   deNome: "do Piauí",
   h1: "Marketing digital para empresas piauienses, da capital ao litoral e à Serra da Capivara",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Piauí",
+  titulo: "Agência de marketing digital no Piauí",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Teresina, Parnaíba, Picos, Floriano e de todo o Piauí com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Teresina, Parnaíba, Picos, Floriano e de todo o Piauí: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Capital no interior, litoral curto e grandes distâncias entre os polos regionais.",
   intro: [
-    "A LeadForge Digital atende empresas do Piauí a distância, com base em Caxias do Sul (RS). Reuniões por videochamada e acompanhamento pelo WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas de Teresina, Parnaíba, Picos, Floriano e de todo o Piauí com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Piauí. Reuniões por videochamada e acompanhamento pelo WhatsApp.",
     "Teresina tem página própria. Parnaíba, Picos, Floriano, São Raimundo Nonato e as demais cidades piauienses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -885,7 +885,7 @@ const piaui: EstadoAtendido = {
     {
       pergunta: "Como a LeadForge chega a empresas do Piauí?",
       resposta:
-        "Pela internet: a base é em Caxias do Sul (RS) e todo o trabalho acontece por videochamada e WhatsApp, com aprovação de cada entrega.",
+        "Com atendimento personalizado: todo o trabalho acontece por videochamada e WhatsApp, com aprovação de cada entrega.",
     },
   ],
   cidades: [teresina],
@@ -895,13 +895,13 @@ const natal: CidadeAtendida = {
   slug: "natal",
   nome: "Natal",
   h1: "Sites, anúncios e WhatsApp com IA para negócios de Natal, da orla à Zona Norte",
-  titulo: "Marketing digital em Natal: sites, anúncios e WhatsApp com IA",
+  titulo: "Criação de sites e marketing digital em Natal",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para turismo, comércio e serviços de Natal e da Grande Natal. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de Natal e da Grande Natal. Atendimento personalizado em Natal.",
   resumo:
     "Dunas, praias urbanas e uma Grande Natal que reúne Parnamirim e São Gonçalo do Amarante.",
   intro: [
-    "A LeadForge Digital atende empresas de Natal a distância, com base em Caxias do Sul (RS). Planejamento por videochamada e acompanhamento pelo WhatsApp, sem escritório no Rio Grande do Norte.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, comércio e serviços de Natal e da Grande Natal, com atendimento personalizado em Natal. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Natal recebe turistas atraídos pelas praias e dunas e tem um mercado local que se estende a Parnamirim e São Gonçalo do Amarante. O planejamento separa o visitante do morador desde o início.",
   ],
   contexto: {
@@ -948,7 +948,7 @@ const natal: CidadeAtendida = {
     {
       pergunta: "De onde a LeadForge atende Natal?",
       resposta:
-        "De Caxias do Sul (RS), a distância: reuniões por videochamada, conversas pelo WhatsApp e aprovação de cada entrega antes de publicar.",
+        "Com atendimento personalizado: reuniões por videochamada, conversas pelo WhatsApp e aprovação de cada entrega antes de publicar.",
     },
   ],
 };
@@ -960,13 +960,13 @@ const rioGrandeDoNorte: EstadoAtendido = {
   nome: "Rio Grande do Norte",
   deNome: "do Rio Grande do Norte",
   h1: "Marketing digital para empresas potiguares, do litoral a Mossoró",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Rio Grande do Norte",
+  titulo: "Agência de marketing digital no Rio Grande do Norte",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Natal, Mossoró, Parnamirim, Pipa e de todo o Rio Grande do Norte com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Natal, Mossoró, Pipa e de todo o Rio Grande do Norte: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Turismo no litoral e uma economia do interior ligada ao sal, ao petróleo e à fruticultura.",
   intro: [
-    "A LeadForge Digital atende empresas do Rio Grande do Norte a distância, com base em Caxias do Sul (RS). Reuniões por videochamada, acompanhamento pelo WhatsApp e nenhum escritório no estado.",
+    "A LeadForge Digital atende empresas de Natal, Mossoró, Pipa e de todo o Rio Grande do Norte com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Rio Grande do Norte. Reuniões por videochamada, acompanhamento pelo WhatsApp.",
     "Natal tem página própria. Mossoró, Parnamirim, Caicó, a praia da Pipa, em Tibau do Sul, e as demais cidades potiguares são atendidas da mesma forma.",
   ],
   contexto: {
@@ -1002,7 +1002,7 @@ const rioGrandeDoNorte: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Mossoró e o interior do estado?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade potiguar; Natal tem página própria, mas o processo é o mesmo para as demais.",
+        "Sim. O atendimento vale para qualquer cidade potiguar; Natal tem página própria, mas o processo é o mesmo para as demais.",
     },
     {
       pergunta: "Pousadas da Pipa podem anunciar para turistas estrangeiros?",
@@ -1011,9 +1011,9 @@ const rioGrandeDoNorte: EstadoAtendido = {
     },
     {
       pergunta:
-        "Por que a LeadForge não tem escritório no Rio Grande do Norte?",
+        "Como funciona o atendimento para quem está no Rio Grande do Norte?",
       resposta:
-        "Porque todo o trabalho acontece on-line: a base é em Caxias do Sul (RS), e empresas de qualquer estado são atendidas por videochamada e WhatsApp.",
+        "Personalizado e on-line: reuniões por videochamada, conversas pelo WhatsApp e cada entrega enviada para a sua aprovação.",
     },
   ],
   cidades: [natal],
@@ -1023,13 +1023,13 @@ const aracaju: CidadeAtendida = {
   slug: "aracaju",
   nome: "Aracaju",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Aracaju e da orla de Atalaia",
-  titulo: "Marketing digital em Aracaju: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Aracaju",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, serviços e turismo de Aracaju. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e turismo de Aracaju. Atendimento personalizado em Aracaju.",
   resumo:
     "Capital planejada com orla turística: presença digital para quem atende morador e visitante.",
   intro: [
-    "A LeadForge Digital atende empresas de Aracaju a distância, com base em Caxias do Sul (RS). O planejamento é por videochamada e o acompanhamento pelo WhatsApp — sem escritório em Sergipe.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e turismo de Aracaju, com atendimento personalizado em Aracaju. O planejamento é por videochamada e o acompanhamento pelo WhatsApp.",
     "Em Aracaju, muitos negócios atendem ao mesmo tempo o morador e o visitante que chega pela orla. Separar esses dois públicos é o primeiro passo para anunciar sem desperdício.",
   ],
   contexto: {
@@ -1076,7 +1076,7 @@ const aracaju: CidadeAtendida = {
     {
       pergunta: "A LeadForge atende Aracaju de que forma?",
       resposta:
-        "Totalmente a distância: videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega. A base da empresa é em Caxias do Sul (RS).",
+        "Com atendimento personalizado: videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega.",
     },
   ],
 };
@@ -1088,13 +1088,13 @@ const sergipe: EstadoAtendido = {
   nome: "Sergipe",
   deNome: "de Sergipe",
   h1: "Marketing digital para empresas sergipanas, da capital ao interior",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Sergipe",
+  titulo: "Agência de marketing digital em Sergipe",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Aracaju, Nossa Senhora do Socorro, Lagarto, Itabaiana e de todo o estado de Sergipe com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Aracaju, Lagarto, Itabaiana e de todo o estado de Sergipe: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Menor estado do país: cidades próximas que muitas vezes formam um só mercado.",
   intro: [
-    "A LeadForge Digital atende empresas de Sergipe a distância, com base em Caxias do Sul (RS). Reuniões por videochamada, acompanhamento pelo WhatsApp e nenhum escritório no estado.",
+    "A LeadForge Digital atende empresas de Aracaju, Lagarto, Itabaiana e de todo o estado de Sergipe com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Sergipe. Reuniões por videochamada, acompanhamento pelo WhatsApp.",
     "Aracaju tem página própria. Nossa Senhora do Socorro, Lagarto, Itabaiana, Estância e as demais cidades sergipanas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -1135,12 +1135,12 @@ const sergipe: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Itabaiana e Lagarto?",
       resposta:
-        "Sim. O atendimento a distância vale para qualquer cidade sergipana, com o mesmo processo usado na capital.",
+        "Sim. O atendimento personalizado vale para qualquer cidade sergipana, com o mesmo processo usado na capital.",
     },
     {
       pergunta: "Quem é a LeadForge Digital?",
       resposta:
-        "Uma agência de marketing digital com base em Caxias do Sul (RS), que atende empresas de todo o Brasil a distância com sites, anúncios e CRM com IA no WhatsApp.",
+        "Uma agência de marketing digital que atende empresas de todo o Brasil com sites, anúncios e CRM com IA no WhatsApp, com atendimento personalizado.",
     },
   ],
   cidades: [aracaju],

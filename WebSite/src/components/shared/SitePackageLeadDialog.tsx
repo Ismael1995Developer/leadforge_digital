@@ -13,6 +13,7 @@ import {
   buildCheckoutUrl,
   getMetaAttribution,
   trackFbqEvent,
+  trackGaLead,
 } from "@backend/lib/tracking";
 import type { PublicSitePackageDTO } from "@backend/lib/sitePackages/types";
 
@@ -185,6 +186,7 @@ export function SitePackageLeadDialog({
         { content_name: "site_package_lead", cta_type: json.ctaType, origin },
         json.eventId ?? eventId,
       );
+      trackGaLead("site_package_lead", { origin });
       if (json.checkoutEventId) {
         trackFbqEvent(
           "InitiateCheckout",

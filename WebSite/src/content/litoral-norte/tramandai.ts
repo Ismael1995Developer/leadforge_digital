@@ -25,7 +25,7 @@ export const TRAFEGO_TRAMANDAI: PaginaServicoLocal = {
   h1: "Gestão de tráfego pago em Tramandaí para aparecer quando o cliente procura na cidade",
   hero: [
     "A LeadForge Digital gerencia campanhas de Google Ads e Meta Ads para o comércio e os prestadores de serviço de Tramandaí. O foco são as buscas do dia a dia, como dentista, oficina, material de construção ou academia em Tramandaí, sem deixar de lado o movimento da temporada.",
-    "O atendimento é a distância, a partir de Caxias do Sul, pelo WhatsApp e por videochamada, com a verba e os resultados acompanhados junto com você.",
+    "O atendimento é personalizado, pelo WhatsApp e por videochamada, com a verba e os resultados acompanhados junto com você.",
   ],
   contexto: {
     titulo: "Tramandaí: procura que existe o ano inteiro",
@@ -134,7 +134,7 @@ export const TRAFEGO_TRAMANDAI: PaginaServicoLocal = {
     {
       pergunta: "A LeadForge tem atendimento presencial em Tramandaí?",
       resposta:
-        "Não. A LeadForge Digital tem base em Caxias do Sul e atende empresas de Tramandaí a distância, pelo WhatsApp e por videochamada. As campanhas são montadas e acompanhadas on-line.",
+        "Não. O comércio e os serviços de Tramandaí são atendidos pelo WhatsApp e por videochamada, e as campanhas são montadas e acompanhadas on-line.",
     },
     {
       pergunta: "Dá para anunciar só para quem está em Tramandaí?",
@@ -169,7 +169,7 @@ export const SITES_TRAMANDAI: PaginaServicoLocal = {
   h1: "Criação de sites em Tramandaí para o comércio e os serviços da cidade",
   hero: [
     "A LeadForge Digital cria sites para lojas, oficinas, clínicas e prestadores de serviço de Tramandaí que querem ser encontrados no Google, e não só por quem já os segue no Instagram. O site mostra o que a empresa faz, onde fica e como falar com ela.",
-    "O projeto é conduzido a distância, a partir de Caxias do Sul, com reuniões por videochamada e aprovação de cada etapa pelo WhatsApp.",
+    "O projeto é conduzido com reuniões por videochamada e aprovação de cada etapa pelo WhatsApp.",
   ],
   contexto: {
     titulo: "Do Instagram ao Google em Tramandaí",
@@ -281,7 +281,7 @@ export const SITES_TRAMANDAI: PaginaServicoLocal = {
       pergunta:
         "Como funciona a criação do site sem reunião presencial em Tramandaí?",
       resposta:
-        "Tudo acontece a distância: a LeadForge tem base em Caxias do Sul, faz as reuniões por videochamada e envia cada etapa para a sua aprovação pelo WhatsApp antes de o site ir ao ar.",
+        "Tudo acontece on-line: a LeadForge faz as reuniões por videochamada e envia cada etapa para a sua aprovação pelo WhatsApp antes de o site ir ao ar.",
     },
     {
       pergunta: "Já tenho perfil no Google. Ainda preciso de site?",
@@ -316,7 +316,7 @@ export const CRM_TRAMANDAI: PaginaServicoLocal = {
   h1: "WhatsApp com IA em Tramandaí para atender o balcão e o celular ao mesmo tempo",
   hero: [
     "O CRM com WhatsApp e IA — LeadForge Digital coloca uma inteligência artificial no WhatsApp de lojas, oficinas, clínicas e prestadores de Tramandaí. Enquanto a equipe atende quem está na frente dela, a IA responde as mensagens, tira dúvidas e registra cada contato no CRM.",
-    "A implantação é feita a distância pela LeadForge, a partir de Caxias do Sul, com onboarding e suporte incluídos, e usa o mesmo número de WhatsApp da empresa.",
+    "A LeadForge faz a implantação com onboarding e suporte incluídos, e a plataforma usa o mesmo número de WhatsApp da empresa.",
   ],
   contexto: {
     titulo: "Quando o balcão e o WhatsApp disputam a mesma pessoa",
@@ -427,7 +427,7 @@ export const CRM_TRAMANDAI: PaginaServicoLocal = {
       pergunta:
         "Preciso de técnico em Tramandaí para instalar o CRM com WhatsApp e IA?",
       resposta:
-        "Não. A plataforma funciona pelo navegador, e a implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos.",
+        "Não. A plataforma funciona pelo navegador, e a implantação é feita on-line pela LeadForge, com onboarding e suporte incluídos.",
     },
     {
       pergunta: "A IA responde no lugar da minha equipe?",

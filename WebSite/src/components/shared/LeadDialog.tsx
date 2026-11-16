@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
 import { maskPhone } from "@backend/lib/shared/masks";
-import { trackFbqEvent } from "@backend/lib/tracking";
+import { trackFbqEvent, trackGaLead } from "@backend/lib/tracking";
 import { useModalFocus } from "./useModalFocus";
 
 type PersonType = "PF" | "CNPJ";
@@ -107,6 +107,7 @@ export function LeadDialog({
         { content_name: "lead_dialog", origin },
         json.eventId ?? eventId,
       );
+      trackGaLead("lead_dialog", { origin });
       setDone(true);
     } catch {
       setError("Erro de rede. Verifique sua conexão e tente de novo.");

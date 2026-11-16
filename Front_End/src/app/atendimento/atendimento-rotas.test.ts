@@ -67,10 +67,10 @@ describe("metadados e canonical", () => {
 
   it("estado e cidade com título e canonical da própria URL", async () => {
     const mg = await estadoPage.generateMetadata(params({ uf: "mg" }));
-    // 58 caracteres: com " | LeadForge Digital" passaria de 60, então sai
-    // sem a marca (`tituloDaPagina`).
+    // 44 caracteres: com " | LeadForge Digital" passaria de 60, então sai
+    // sem a marca (`tituloDaPagina`). Feature-034: começa pela busca.
     expect(mg.title).toEqual({
-      absolute: "Marketing digital para empresas mineiras: sites e anúncios",
+      absolute: "Agência de marketing digital em Minas Gerais",
     });
     expect(mg.alternates?.canonical).toBe("/atendimento/mg");
 

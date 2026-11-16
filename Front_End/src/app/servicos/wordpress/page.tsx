@@ -21,11 +21,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "criação de sites em WordPress".
   // Secundárias: manutenção de sites WordPress, site institucional, blog,
   // WooCommerce, SEO para empresas.
-  title: tituloDaPagina(
-    "Criação e Manutenção de Sites em WordPress em Caxias do Sul",
-  ),
+  title: tituloDaPagina("Criação e Manutenção de Sites em WordPress"),
   description:
-    "Criação e manutenção de sites em WordPress em Caxias do Sul: institucionais, blogs e lojas WooCommerce, otimizados para o Google e fáceis de atualizar sem depender de código.",
+    "Criação e manutenção de sites em WordPress: institucionais, blogs e lojas WooCommerce, otimizados para o Google e fáceis de atualizar sem depender de código.",
   keywords: [
     "criação de sites em WordPress",
     "manutenção de sites WordPress",

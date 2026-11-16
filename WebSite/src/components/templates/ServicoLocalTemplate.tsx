@@ -149,7 +149,7 @@ export function ServicoLocalTemplate({
 
             <span className="inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-400/10 px-4 py-1.5 text-sm font-semibold text-orange-300">
               <MapPin className="h-4 w-4" aria-hidden="true" />
-              {localidade.rotulo} · atendimento remoto
+              Atendimento em {localidade.rotulo}
             </span>
 
             <h1 className="max-w-4xl text-3xl font-extrabold leading-tight text-white sm:text-4xl lg:text-5xl">
@@ -333,15 +333,12 @@ export function ServicoLocalTemplate({
                   {semQuebraNoHifen(localidade.deNome)}
                 </h2>
                 <p className="leading-relaxed text-navy-100/80">
-                  O atendimento é remoto, a partir da base em{" "}
-                  {EMPRESA.endereco.cidade}: reunião inicial por videochamada,
-                  conversas do dia a dia pelo WhatsApp e cada entrega enviada
-                  para a sua aprovação antes de ir ao ar. A LeadForge não tem
-                  escritório em {localidade.nome}.
+                  O atendimento é personalizado: reunião inicial por
+                  videochamada, conversas do dia a dia pelo WhatsApp e cada
+                  entrega enviada para a sua aprovação antes de ir ao ar.
                 </p>
                 <p className="text-sm text-navy-100/80">
-                  Base em {EMPRESA.endereco.cidade} ({EMPRESA.endereco.estado}
-                  ). Atendimento {horarioAtendimento()}, no horário de Brasília.
+                  Atendimento {horarioAtendimento()}, no horário de Brasília.
                 </p>
               </div>
               <ol className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

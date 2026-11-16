@@ -23,11 +23,11 @@ export const TRAFEGO_CAPAO_DA_CANOA: PaginaServicoLocal = {
   atualizadoEm: "2026-11-07",
   titulo: "Gestão de Tráfego Pago em Capão da Canoa e Capão Novo",
   descricao:
-    "Google Ads e Meta Ads para empresas de Capão da Canoa e Capão Novo: campanhas para a temporada e o resto do ano, com atendimento remoto.",
+    "Google Ads e Meta Ads para empresas de Capão da Canoa e Capão Novo: campanhas para a temporada e o resto do ano, com atendimento personalizado.",
   h1: "Gestão de tráfego pago em Capão da Canoa para vender na temporada e fora dela",
   hero: [
     "A LeadForge Digital planeja e gerencia campanhas de Google Ads e Meta Ads para empresas de Capão da Canoa e de Capão Novo. As campanhas falam com dois públicos diferentes: quem já está na cidade e quem está em outro lugar, planejando a viagem.",
-    "O atendimento é remoto, a partir de Caxias do Sul. As conversas acontecem pelo WhatsApp e por videochamada, e cada campanha segue o calendário do seu negócio, da pré-temporada aos meses mais calmos.",
+    "O atendimento é personalizado: as conversas acontecem pelo WhatsApp e por videochamada, e cada campanha segue o calendário do seu negócio, da pré-temporada aos meses mais calmos.",
   ],
   contexto: {
     titulo: "Capão da Canoa: quem está na cidade e quem ainda vai chegar",
@@ -148,7 +148,7 @@ export const TRAFEGO_CAPAO_DA_CANOA: PaginaServicoLocal = {
     {
       pergunta: "A LeadForge tem escritório em Capão da Canoa?",
       resposta:
-        "Não. A LeadForge Digital tem base em Caxias do Sul e atende empresas de Capão da Canoa e de Capão Novo a distância, pelo WhatsApp, por videochamada e por e-mail. As campanhas são criadas e gerenciadas on-line, então a distância não muda o trabalho com os anúncios.",
+        "Não. As empresas de Capão da Canoa e de Capão Novo são atendidas pelo WhatsApp, por videochamada e por e-mail. As campanhas são criadas e gerenciadas on-line, sem que você precise sair do seu negócio.",
     },
     {
       pergunta: "Vale a pena anunciar em Capão da Canoa fora da temporada?",
@@ -189,7 +189,7 @@ export const SITES_CAPAO_DA_CANOA: PaginaServicoLocal = {
   h1: "Criação de sites em Capão da Canoa para quem pesquisa antes de viajar e para quem já chegou",
   hero: [
     "A LeadForge Digital cria sites e landing pages para empresas de Capão da Canoa e de Capão Novo. O objetivo é que a pessoa encontre no Google o que precisa para decidir, como o que você oferece, onde fica, quando abre e como falar com você, e chame no WhatsApp.",
-    "O projeto é feito de forma remota, a partir de Caxias do Sul: reuniões por videochamada, conversas pelo WhatsApp e cada etapa enviada para a sua aprovação antes de ir ao ar.",
+    "O projeto tem acompanhamento próximo: reuniões por videochamada, conversas pelo WhatsApp e cada etapa enviada para a sua aprovação antes de ir ao ar.",
   ],
   contexto: {
     titulo: "O que um site precisa mostrar em Capão da Canoa",
@@ -301,7 +301,7 @@ export const SITES_CAPAO_DA_CANOA: PaginaServicoLocal = {
       pergunta:
         "A criação do site exige reuniões presenciais em Capão da Canoa?",
       resposta:
-        "Não. A LeadForge não tem escritório na cidade: a base é em Caxias do Sul, e o site é feito a distância, com reuniões por videochamada e conversas pelo WhatsApp. Cada etapa é enviada para a sua aprovação antes de ir ao ar.",
+        "Não. O site é feito com reuniões por videochamada e conversas pelo WhatsApp, sem que você precise ir a um escritório. Cada etapa é enviada para a sua aprovação antes de ir ao ar.",
     },
     {
       pergunta: "O site aparece no Google para quem procura em Capão da Canoa?",
@@ -336,7 +336,7 @@ export const CRM_CAPAO_DA_CANOA: PaginaServicoLocal = {
   h1: "WhatsApp com inteligência artificial para empresas de Capão da Canoa",
   hero: [
     "O CRM com WhatsApp e IA — LeadForge Digital conecta o WhatsApp da sua empresa a uma inteligência artificial e a um CRM. A IA responde na hora, tira dúvidas, qualifica quem chama e registra cada contato, para que nenhuma conversa se perca quando o movimento aumenta em Capão da Canoa e Capão Novo.",
-    "A implantação é remota, a partir de Caxias do Sul, com onboarding e suporte incluídos. A plataforma funciona pelo navegador e se conecta ao número que você já usa.",
+    "A implantação é feita pela equipe da LeadForge, com onboarding e suporte incluídos. A plataforma funciona pelo navegador e se conecta ao número que você já usa.",
   ],
   contexto: {
     titulo: "Quando as mensagens chegam todas ao mesmo tempo",
@@ -448,7 +448,7 @@ export const CRM_CAPAO_DA_CANOA: PaginaServicoLocal = {
       pergunta:
         "Preciso de alguém em Capão da Canoa para instalar o CRM com WhatsApp e IA?",
       resposta:
-        "Não. A plataforma funciona pelo navegador e a implantação é remota, feita pela equipe da LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos. A LeadForge não tem escritório em Capão da Canoa.",
+        "Não. A plataforma funciona pelo navegador e a equipe da LeadForge conduz a implantação on-line, com onboarding e suporte incluídos, sem visita à sua empresa.",
     },
     {
       pergunta: "A IA responde sozinha os clientes da minha empresa?",

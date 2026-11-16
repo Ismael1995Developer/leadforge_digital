@@ -107,7 +107,10 @@ export function LeadDialog({
         { content_name: "lead_dialog", origin },
         json.eventId ?? eventId,
       );
-      trackGaLead("lead_dialog", { origin });
+      trackGaLead("lead_dialog", {
+        dedupKey: json.eventId ?? eventId,
+        extra: { cta_origin: origin },
+      });
       setDone(true);
     } catch {
       setError("Erro de rede. Verifique sua conexão e tente de novo.");

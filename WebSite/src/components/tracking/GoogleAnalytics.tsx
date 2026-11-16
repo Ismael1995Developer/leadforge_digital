@@ -2,7 +2,9 @@
 
 import Script from "next/script";
 import { useEffect, useState } from "react";
+import { CONTATO_VENDAS } from "@backend/lib/site";
 import { GA_TRACKING_ID } from "@backend/lib/tracking/config";
+import { instalarRastreioWhatsapp } from "@backend/lib/tracking/ga";
 import {
   COOKIE_CONSENT_CHANGE_EVENT,
   hasLiveAnalyticsConsent,
@@ -46,6 +48,11 @@ export function GoogleAnalytics() {
     window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
     return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, sync);
   }, []);
+
+  // Feature-034.5: clique em WhatsApp da empresa vira `generate_lead`. Um
+  // ouvinte só, no documento, para todos os links (o evento confere o
+  // consentimento de Análise e a existência do gtag a cada clique).
+  useEffect(() => instalarRastreioWhatsapp(CONTATO_VENDAS.whatsapp), []);
 
   // Não renderiza se não houver ID configurado nem sem consentimento.
   if (

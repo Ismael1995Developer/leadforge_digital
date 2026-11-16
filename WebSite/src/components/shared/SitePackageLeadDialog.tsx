@@ -186,7 +186,10 @@ export function SitePackageLeadDialog({
         { content_name: "site_package_lead", cta_type: json.ctaType, origin },
         json.eventId ?? eventId,
       );
-      trackGaLead("site_package_lead", { origin });
+      trackGaLead("site_package_lead", {
+        dedupKey: json.eventId ?? eventId,
+        extra: { cta_origin: origin },
+      });
       if (json.checkoutEventId) {
         trackFbqEvent(
           "InitiateCheckout",

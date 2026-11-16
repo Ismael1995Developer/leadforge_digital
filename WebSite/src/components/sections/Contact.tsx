@@ -67,7 +67,10 @@ export function Contact() {
         { content_name: "orcamento", servico: data.servico },
         result.eventId ?? eventId,
       );
-      trackGaLead("orcamento", { servico: data.servico });
+      trackGaLead("orcamento", {
+        dedupKey: result.eventId ?? eventId,
+        extra: { servico: data.servico },
+      });
       setIsSubmitted(true);
       reset();
 

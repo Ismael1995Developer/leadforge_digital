@@ -128,7 +128,7 @@ export function DiagnosticoClient() {
         { content_name: "diagnostico" },
         json.eventId ?? eventId,
       );
-      trackGaLead("diagnostico");
+      trackGaLead("diagnostico", { dedupKey: json.eventId ?? eventId });
       setResult(json.result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao analisar o site.");

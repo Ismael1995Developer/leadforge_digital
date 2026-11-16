@@ -64,6 +64,9 @@ describe("defaults", () => {
       "task.overdue": true,
       weekly_target: true,
       ticket: true,
+      // Feature-035: Pix pendente é o aviso mais barulhento — desligado.
+      "saas.pix_pending": false,
+      saas: true,
     });
     expect(await isNotificationEnabled(T1, u, "task.activity_missing")).toBe(
       false,
@@ -160,6 +163,10 @@ describe("categorias × tipos reais", () => {
     ["task.activity_missing", "task.activity_missing"],
     ["task.overdue", "task.overdue"],
     ["weekly_target.below_pace", "weekly_target"],
+    // Feature-035: o tipo exato (Pix pendente) ganha do prefixo `saas.`
+    ["saas.pix_pending", "saas.pix_pending"],
+    ["saas.subscription_paid", "saas"],
+    ["saas.churn_risk", "saas"],
     ["weekly_target.completed", "weekly_target"],
     ["ticket.sla_breached", "ticket"],
     ["ticket.created", "ticket"],

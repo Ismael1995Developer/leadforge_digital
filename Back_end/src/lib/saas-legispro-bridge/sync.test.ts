@@ -1,0 +1,107 @@
+/**
+ * Feature-035 — o resultado da ponte do LegisPro vira aviso à equipe:
+ * escritório criado com acesso enviado → "provisioned"; criado sem e-mail ou
+ * falha → "failed". Ressincronizar um escritório que já existe não avisa.
+ * Banco, direitos e trilha são dublês; o aviso é observado pelo spy.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const notifyLegisproSync = vi.fn<
+  (db: unknown, input: unknown) => Promise<void>
+>(async () => {});
+vi.mock("../saas-notifications/events", () => ({
+  notifyLegisproSync: (db: unknown, input: unknown) =>
+    notifyLegisproSync(db, input),
+}));
+vi.mock("@backend/lib/comercial/eventos", () => ({
+  logCommercialEvent: vi.fn(async () => {}),
+}));
+vi.mock("@backend/lib/saas-catalog/repository", () => ({
+  loadEffectiveRights: vi.fn(async () => ({})),
+}));
+vi.mock("./modules", () => ({ legisproModulesFromRights: () => ["base"] }));
+vi.mock("@backend/lib/saas-catalog/scope", () => ({
+  AuthorizedOrganizationScope: { fromLoadedRow: () => ({}) },
+}));
+vi.mock("@backend/lib/prisma", () => ({
+  prisma: {
+    saasOrganization: {
+      findUnique: vi.fn(async () => ({
+        id: "org-1",
+        name: "Escritório Teste",
+        tenantId: "org-tenant",
+        products: [{ id: "p1" }],
+      })),
+    },
+    tenantMembership: {
+      findFirst: vi.fn(async () => ({
+        user: { name: "Titular", email: "titular@exemplo.test" },
+      })),
+    },
+  },
+}));
+
+const { syncOrganizationToLegispro } = await import("./sync");
+
+const NOW = new Date("2026-11-16T12:00:00.000Z");
+const config = { url: "https://legispro.test", secret: "s".repeat(40) };
+const run = (push: unknown) =>
+  syncOrganizationToLegispro("org-1", {
+    config: config as never,
+    now: NOW,
+    push: push as never,
+  });
+
+beforeEach(() => {
+  notifyLegisproSync.mockClear();
+});
+
+describe("ponte do LegisPro → aviso à equipe (Feature-035)", () => {
+  it("escritório criado e acesso enviado: provisioned, e devolve o envio", async () => {
+    const out = await run(async () => ({
+      kind: "ok",
+      ownerCreated: true,
+      ownerEmailSent: true,
+    }));
+    expect(out).toEqual({
+      kind: "synced",
+      ownerCreated: true,
+      ownerEmailSent: true,
+    });
+    expect(notifyLegisproSync).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: "org-1",
+      outcome: "provisioned",
+      now: NOW,
+    });
+  });
+
+  it("escritório criado sem o e-mail de acesso: email_not_sent", async () => {
+    await run(async () => ({
+      kind: "ok",
+      ownerCreated: true,
+      ownerEmailSent: false,
+    }));
+    expect(notifyLegisproSync).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ outcome: "email_not_sent" }),
+    );
+  });
+
+  it("ressincronizar escritório que já existe não avisa", async () => {
+    await run(async () => ({
+      kind: "ok",
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+    expect(notifyLegisproSync).not.toHaveBeenCalled();
+  });
+
+  it("falha da ponte: failed", async () => {
+    const out = await run(async () => ({ kind: "unreachable" }));
+    expect(out).toEqual({ kind: "failed", reason: "unreachable" });
+    expect(notifyLegisproSync).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ outcome: "failed" }),
+    );
+  });
+});

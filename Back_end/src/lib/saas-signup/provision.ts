@@ -16,6 +16,7 @@ import {
 } from "./key";
 import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
 import { notifyLegisproAfterProvision } from "@backend/lib/saas-legispro-bridge/after-provision";
+import { notifySignupCompleted } from "@backend/lib/saas-notifications/events";
 import type { SignupHome } from "./view";
 import { saasTransaction } from "../saas-billing/transaction";
 
@@ -64,6 +65,13 @@ export async function completeFreeSignup(input: {
     });
     if (provision) {
       await syncOrganizationDealSafe(provision.organizationId);
+      // Feature-035: cliente novo no sino da equipe (uma vez; nunca lança).
+      if (result.created) {
+        await notifySignupCompleted(prisma, {
+          organizationId: provision.organizationId,
+          productKey: result.productKey,
+        });
+      }
       // Legispro: o escritório sai logo, sem esperar o job de 15 min. Depois
       // do commit e sem esperar: falha nunca desfaz a provisão (o cron converge).
       // O Flow não chama a ponte.

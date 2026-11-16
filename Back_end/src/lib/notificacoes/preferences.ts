@@ -64,6 +64,25 @@ export const NOTIFICATION_CATEGORIES = [
     types: [],
     prefix: "ticket.",
   },
+  // Feature-035. Vem ANTES da categoria `saas` (o tipo exato ganha do prefixo):
+  // Pix gerado e ainda aberto é o aviso que mais faz barulho — desligado.
+  {
+    key: "saas.pix_pending",
+    label: "SaaS — Pix aguardando pagamento",
+    description:
+      "Um aviso por cobrança quando o cliente gera um Pix e ainda não pagou.",
+    defaultEnabled: false,
+    types: ["saas.pix_pending"],
+  },
+  {
+    key: "saas",
+    label: "SaaS — clientes e cobrança",
+    description:
+      "Cadastro, pagamento, Pix vencido, recusa de cartão, estorno, encerramento e acesso ao LegisPro.",
+    defaultEnabled: true,
+    types: [],
+    prefix: "saas.",
+  },
 ] as const satisfies readonly NotificationCategory[];
 
 export type NotificationCategoryKey =

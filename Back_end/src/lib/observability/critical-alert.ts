@@ -24,6 +24,7 @@ import { prisma } from "@backend/lib/prisma";
 import { createNotificationsIdempotent } from "@backend/lib/notificacoes/repository";
 import { DEFAULT_SPACE, isSpaceId } from "@backend/lib/spaces/config";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
+import { listActiveHumanTenantOwners } from "@backend/lib/tenant/owners";
 
 export const CRITICAL_ALERT_TYPE = "system.critical";
 /** Um aviso por (tenant, escopo, ação, destinatário) por janela. */
@@ -74,16 +75,9 @@ export async function alertOnCritical(
     recentlyHandled.set(key, nowMs);
     handledKey = key;
 
-    const owners = await prisma.tenantMembership.findMany({
-      where: {
-        tenantId,
-        role: "owner",
-        active: true,
-        tenant: { active: true },
-        user: { active: true, kind: "HUMAN" },
-      },
-      select: { userId: true },
-    });
+    const owners = (await listActiveHumanTenantOwners(prisma, tenantId)).map(
+      (userId) => ({ userId }),
+    );
     if (owners.length === 0) return;
 
     const what = input.action

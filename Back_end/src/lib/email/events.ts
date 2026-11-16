@@ -66,6 +66,8 @@ export const EMAIL_EVENT_KEYS = [
   "activity.missing_task",
   "retention.archived",
   "editorial.reminder",
+  /** Feature-035: cadastro, pagamento e falhas dos clientes SaaS (equipe). */
+  "saas.business",
   "report.manual",
   "jornada.report",
   "site.contact",
@@ -695,6 +697,19 @@ export const EMAIL_EVENTS: Record<EmailEventKey, EmailEventMeta> = {
       "Usuários habilitados em Usuários → Notificações por e-mail (IA nunca recebe)",
     defaultSenderProfile: "UPDATES",
     ccClass: "SAFE_CC",
+  },
+  "saas.business": {
+    status: "AVAILABLE",
+    module: "sistema",
+    group: "SaaS — clientes e cobrança",
+    label: "Avisos de clientes SaaS",
+    description:
+      "Cadastro, pagamento, Pix vencido, recusa, estorno, encerramento e acesso ao LegisPro dos clientes SaaS.",
+    toRole: "equipe",
+    toDescription:
+      "Donos e Masters habilitados em Usuários → Notificações por e-mail (IA nunca recebe)",
+    defaultSenderProfile: "NO_REPLY",
+    ccClass: "NO_CC",
   },
   "report.manual": {
     status: "AVAILABLE",

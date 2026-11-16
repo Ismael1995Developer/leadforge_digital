@@ -24,9 +24,15 @@ import {
   type BridgeResult,
 } from "./client";
 import { legisproModulesFromRights } from "./modules";
+import { notifyLegisproSync } from "../saas-notifications/events";
 
 export type OrganizationSyncOutcome =
-  | { kind: "synced"; ownerCreated: boolean }
+  | {
+      kind: "synced";
+      ownerCreated: boolean;
+      /** Feature-035/036: o LegisPro informou se o e-mail de acesso saiu. */
+      ownerEmailSent: boolean | null;
+    }
   | { kind: "skipped"; reason: "bridge_off" | "no_product" | "no_owner" }
   | { kind: "failed"; reason: string };
 
@@ -111,6 +117,11 @@ export async function syncOrganizationToLegispro(
     // mexe no Legispro (nem concede, nem retira) e tenta de novo depois.
     const reason = error instanceof Error ? error.message : "rights_error";
     await trail(`Ponte Legispro: direitos indisponíveis (${reason}).`);
+    await notifyLegisproSync(prisma, {
+      organizationId,
+      outcome: "failed",
+      now: deps.now,
+    });
     return { kind: "failed", reason: "rights_unavailable" };
   }
 
@@ -121,6 +132,11 @@ export async function syncOrganizationToLegispro(
   });
   if (result.kind !== "ok") {
     await trail(`Ponte Legispro: falha ao sincronizar (${describe(result)}).`);
+    await notifyLegisproSync(prisma, {
+      organizationId,
+      outcome: "failed",
+      now: deps.now,
+    });
     return { kind: "failed", reason: describe(result) };
   }
   if (result.ownerCreated) {
@@ -129,8 +145,19 @@ export async function syncOrganizationToLegispro(
         ? "Ponte Legispro: escritório criado, mas o e-mail de acesso do titular NÃO foi enviado."
         : "Ponte Legispro: escritório criado e acesso enviado ao titular.",
     );
+    // Feature-035: só quando o escritório nasce (o resync não repete aviso).
+    await notifyLegisproSync(prisma, {
+      organizationId,
+      outcome:
+        result.ownerEmailSent === false ? "email_not_sent" : "provisioned",
+      now: deps.now,
+    });
   }
-  return { kind: "synced", ownerCreated: result.ownerCreated };
+  return {
+    kind: "synced",
+    ownerCreated: result.ownerCreated,
+    ownerEmailSent: result.ownerEmailSent,
+  };
 }
 
 export interface SyncAllResult {

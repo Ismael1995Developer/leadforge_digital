@@ -87,6 +87,7 @@ import {
   resolveSaasBillingMode,
 } from "@backend/lib/saas-billing/mode";
 import { runBillingNotices } from "@backend/lib/saas-billing/mail";
+import { runSaasBusinessNotices } from "@backend/lib/saas-notifications/events";
 import { reconcileAttempts } from "@backend/lib/saas-billing/payments";
 import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import { runSubscriptionJob } from "@backend/lib/saas-billing/repository";
@@ -394,7 +395,12 @@ export class CronController {
     const notices = isMercadoPagoMode(result.mode)
       ? await runBillingNotices(prisma)
       : null;
-    return { ok: true, ...result, notices };
+    // Feature-035: pago, Pix pendente/vencido, recusa e encerramento para a
+    // equipe (idempotente; nunca lança).
+    const business = isMercadoPagoMode(result.mode)
+      ? await runSaasBusinessNotices(prisma)
+      : null;
+    return { ok: true, ...result, notices, business };
   }
 
   /**

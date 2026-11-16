@@ -185,6 +185,37 @@ describe("MercadoPagoSaasProvider — conta de teste", () => {
     expect(h.calls.map((c) => c.url)).toEqual(["/users/me"]);
   });
 
+  it("modo live recusa usuário de teste e nada mais é chamado (033.A1)", async () => {
+    const h = http(TEST_USER);
+    const provider = new MercadoPagoSaasProvider({
+      accessToken: "T",
+      mode: "live",
+      fetchFn: h.fetchFn,
+    });
+    await expect(provider.createCharge(input())).rejects.toMatchObject({
+      code: "TEST_ACCOUNT_IN_LIVE",
+    });
+    expect(h.calls.map((c) => c.url)).toEqual(["/users/me"]);
+  });
+
+  it("modo live aceita conta real e cria a assinatura", async () => {
+    const h = http({
+      "GET /users/me": { email: "dono@empresa.com.br", nickname: "EMPRESA" },
+      "POST /preapproval": {
+        id: "PRE12345",
+        init_point: "https://www.mercadopago.com.br/x",
+      },
+    });
+    const provider = new MercadoPagoSaasProvider({
+      accessToken: "T",
+      mode: "live",
+      fetchFn: h.fetchFn,
+    });
+    const charge = await provider.createCharge(input());
+    expect(charge.subscriptionRef).toBe("PRE12345");
+    expect(h.calls.map((c) => c.url)).toEqual(["/users/me", "/preapproval"]);
+  });
+
   it("a conferência é feita uma vez por processo", async () => {
     const { provider, calls } = make({
       "POST /preapproval": { id: "PRE12345", init_point: "x" },
@@ -585,5 +616,298 @@ describe("MercadoPagoSaasProvider — resolver o evento", () => {
         event("subscription_preapproval:../x"),
       ),
     ).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature-033.A3 — Pix e débito (cobrança avulsa)
+// ---------------------------------------------------------------------------
+
+import { attemptReferenceFor } from "../payment-method";
+import {
+  DEBIT_ONLY_EXCLUDED_TYPES,
+  oneOffExternalId,
+  parseOneOffExternalId,
+} from "./mercadopago";
+
+const KEY = "a".repeat(64);
+const REF = attemptReferenceFor(KEY, "pix");
+const DEBIT_REF = attemptReferenceFor(KEY, "debit_card");
+const oneOffInput = (
+  method: "pix" | "debit_card",
+  over: Partial<CreateProviderChargeInput> = {},
+): CreateProviderChargeInput => ({
+  chargeId: "ch1",
+  amountCents: 5990,
+  currency: "BRL",
+  description: "Assinatura LegisPro",
+  idempotencyKey: KEY,
+  expiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+  method,
+  oneOff: {
+    reference: REF,
+    payerEmail: "comprador@testuser.com",
+    backUrl: "https://app.example.com/conta/plano",
+  },
+  ...over,
+});
+
+const SEARCH_KEY = `GET /v1/payments/search?external_reference=${REF}&sort=date_created&criteria=desc&limit=20`;
+
+describe("referência da cobrança avulsa", () => {
+  it("é curta (cabe nos 64 do Mercado Pago), estável e reversível", () => {
+    expect(REF).toBe(`lfp_${"a".repeat(36)}`);
+    expect(DEBIT_REF).toBe(`lfd_${"a".repeat(36)}`);
+    expect(REF.length).toBeLessThanOrEqual(64);
+    expect(attemptReferenceFor(KEY, "pix")).toBe(REF);
+    expect(parseOneOffExternalId(oneOffExternalId(REF))).toBe(REF);
+    expect(parseOneOffExternalId("ref:abc")).toBeNull();
+    expect(parseOneOffExternalId("pa:PRE12345:1")).toBeNull();
+  });
+});
+
+describe("MercadoPagoSaasProvider — Pix", () => {
+  const payment = (over: Record<string, unknown> = {}) => ({
+    id: 987654,
+    status: "pending",
+    transaction_amount: 59.9,
+    external_reference: REF,
+    point_of_interaction: {
+      transaction_data: { qr_code: "00020126PIX", qr_code_base64: "QkFTRTY0" },
+    },
+    ...over,
+  });
+
+  it("cria o pagamento Pix com o valor da cobrança e guarda QR, copia-e-cola e validade", async () => {
+    const { provider, calls } = make({ "POST /v1/payments": payment() });
+    const out = await provider.createCharge(oneOffInput("pix"));
+    expect(out).toMatchObject({
+      externalId: `ref:${REF}`,
+      status: "pending",
+      amountCents: 5990,
+      pix: { qrCode: "00020126PIX", qrCodeBase64: "QkFTRTY0" },
+    });
+    expect(out.expiresAt).toBeInstanceOf(Date);
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.url).toBe("/v1/payments");
+    expect(post.headers["X-Idempotency-Key"]).toBe(KEY);
+    expect(post.body).toMatchObject({
+      transaction_amount: 59.9,
+      payment_method_id: "pix",
+      external_reference: REF,
+      payer: { email: "comprador@testuser.com" },
+    });
+    // O Pix não passa pelo /preapproval nem pelo Checkout Pro.
+    expect(calls.some((c) => c.url === "/preapproval")).toBe(false);
+    expect(calls.some((c) => c.url.includes("preferences"))).toBe(false);
+  });
+
+  it("a validade nunca passa de 30 dias nem fica abaixo de 15 minutos", async () => {
+    const { provider, calls } = make({ "POST /v1/payments": payment() });
+    await provider.createCharge(
+      oneOffInput("pix", {
+        expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+      }),
+    );
+    await provider.createCharge(
+      oneOffInput("pix", { expiresAt: new Date(Date.now() - 1000) }),
+    );
+    const [far, past] = calls
+      .filter((c) => c.method === "POST")
+      .map((c) =>
+        new Date(
+          String((c.body as { date_of_expiration: string }).date_of_expiration),
+        ).getTime(),
+      );
+    expect(far! - Date.now()).toBeLessThanOrEqual(
+      30 * 24 * 60 * 60 * 1000 + 5000,
+    );
+    expect(past! - Date.now()).toBeGreaterThanOrEqual(14 * 60 * 1000);
+  });
+
+  it("resposta sem código Pix é erro e não vaza corpo nem token", async () => {
+    const { provider } = make({
+      "POST /v1/payments": payment({ point_of_interaction: {} }),
+    });
+    const error = await provider
+      .createCharge(oneOffInput("pix"))
+      .catch((e) => e);
+    expect(error).toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(String(error.message)).not.toContain("TOKEN-SECRETO");
+  });
+
+  it("sem os dados do pagador não chama o provedor", async () => {
+    const { provider, calls } = make({});
+    await expect(
+      provider.createCharge(oneOffInput("pix", { oneOff: undefined })),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("MercadoPagoSaasProvider — débito", () => {
+  it("cria a preferência só com cartão de débito, sem boleto", async () => {
+    const { provider, calls } = make({
+      "POST /checkout/preferences": {
+        id: "PREF-1",
+        init_point:
+          "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=PREF-1",
+      },
+    });
+    const out = await provider.createCharge(oneOffInput("debit_card"));
+    expect(out).toMatchObject({
+      externalId: `ref:${REF}`,
+      status: "pending",
+      amountCents: 5990,
+      checkoutUrl: expect.stringContaining("mercadopago.com.br"),
+    });
+    const body = calls.find((c) => c.url === "/checkout/preferences")!.body as {
+      external_reference: string;
+      items: { unit_price: number; id: string }[];
+      payment_methods: {
+        excluded_payment_types: { id: string }[];
+        installments: number;
+      };
+    };
+    const excluded = body.payment_methods.excluded_payment_types.map(
+      (t) => t.id,
+    );
+    expect(excluded).toContain("ticket"); // boleto fora
+    expect(excluded).toContain("credit_card");
+    expect(excluded).toContain("bank_transfer"); // Pix só pelo caminho próprio
+    expect(excluded).not.toContain("debit_card");
+    expect(DEBIT_ONLY_EXCLUDED_TYPES).not.toContain("debit_card");
+    expect(body.items[0]!.unit_price).toBe(59.9);
+    expect(body.items[0]!.id.length).toBeLessThanOrEqual(30);
+    expect(body.external_reference).toBe(REF);
+    expect(body.payment_methods.installments).toBe(1);
+  });
+
+  it("resposta sem link é erro", async () => {
+    const { provider } = make({ "POST /checkout/preferences": { id: "X" } });
+    await expect(
+      provider.createCharge(oneOffInput("debit_card")),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+  });
+});
+
+describe("MercadoPagoSaasProvider — ler cobrança avulsa", () => {
+  const search = (results: unknown[]) => ({ [SEARCH_KEY]: { results } });
+  const row = (over: Record<string, unknown>) => ({
+    id: 1,
+    status: "pending",
+    transaction_amount: 59.9,
+    transaction_amount_refunded: 0,
+    external_reference: REF,
+    ...over,
+  });
+  const read = (results: unknown[]) =>
+    make(search(results)).provider.getCharge(`ref:${REF}`);
+
+  it("sem pagamento ainda: pendente, com o valor esperado da tentativa", async () => {
+    const { provider } = make(search([]));
+    const out = await provider.getCharge(`ref:${REF}`, { amountCents: 5990 });
+    expect(out).toMatchObject({ status: "pending", amountCents: 5990 });
+    expect(out.paymentRef).toBeUndefined();
+  });
+
+  it("aprovado vale mais que um pagamento recusado mais novo", async () => {
+    const out = await read([
+      row({ id: 3, status: "rejected" }),
+      row({ id: 2, status: "approved" }),
+    ]);
+    expect(out).toMatchObject({
+      status: "approved",
+      amountCents: 5990,
+      paymentRef: "2",
+    });
+  });
+
+  it("estorno e chargeback chegam como estados próprios", async () => {
+    const refunded = await read([
+      row({ status: "refunded", transaction_amount_refunded: 59.9 }),
+    ]);
+    expect(refunded).toMatchObject({ status: "refunded", refundedCents: 5990 });
+    expect((await read([row({ status: "charged_back" })])).status).toBe(
+      "charged_back",
+    );
+  });
+
+  it("recusado e cancelado/expirado", async () => {
+    expect((await read([row({ status: "rejected" })])).status).toBe("rejected");
+    expect((await read([row({ status: "cancelled" })])).status).toBe(
+      "cancelled",
+    );
+  });
+
+  it("ignora pagamento de outra referência devolvido pela busca", async () => {
+    const { provider } = make(
+      search([
+        row({
+          external_reference: "lfp_" + "b".repeat(36),
+          status: "approved",
+        }),
+      ]),
+    );
+    const out = await provider.getCharge(`ref:${REF}`, { amountCents: 5990 });
+    expect(out.status).toBe("pending");
+  });
+
+  it("o valor lido é o do pagamento, não o esperado (a divergência é pega depois)", async () => {
+    const { provider } = make(
+      search([row({ status: "approved", transaction_amount: 1 })]),
+    );
+    const out = await provider.getCharge(`ref:${REF}`, { amountCents: 5990 });
+    expect(out.amountCents).toBe(100);
+  });
+});
+
+describe("MercadoPagoSaasProvider — cancelar e resolver Pix", () => {
+  it("cancela o Pix ainda pendente no provedor", async () => {
+    const { provider, calls } = make({
+      [SEARCH_KEY]: {
+        results: [
+          {
+            id: 77,
+            status: "pending",
+            transaction_amount: 59.9,
+            external_reference: REF,
+          },
+        ],
+      },
+      "PUT /v1/payments/77": {},
+    });
+    await provider.cancelCharge(`ref:${REF}`, "idem-cancel", {
+      amountCents: 5990,
+    });
+    const put = calls.find((c) => c.method === "PUT")!;
+    expect(put.body).toEqual({ status: "cancelled" });
+  });
+
+  const event = (id: string) => ({
+    eventId: "e1",
+    externalId: `payment:${id}`,
+    eventType: "payment",
+    eventTimestamp: new Date(),
+    payloadDigest: "x",
+  });
+
+  it("evento payment com a nossa referência resolve para a tentativa", async () => {
+    const { provider } = make({
+      "GET /v1/payments/555": { id: 555, external_reference: REF },
+    });
+    expect(await provider.resolveAttemptExternalId(event("555"))).toBe(
+      `ref:${REF}`,
+    );
+  });
+
+  it("pagamento de outra origem (ex.: débito da assinatura recorrente) é ignorado", async () => {
+    const { provider } = make({
+      "GET /v1/payments/556": {
+        id: 556,
+        external_reference: "ckjx3k2m1000008l4abcd1234",
+      },
+    });
+    expect(await provider.resolveAttemptExternalId(event("556"))).toBeNull();
   });
 });

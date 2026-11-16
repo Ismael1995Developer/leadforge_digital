@@ -82,7 +82,11 @@ import {
 import { logError, logWarn } from "@backend/lib/observability/logger";
 import type { WaMessage } from "@backend/lib/whatsapp/types";
 import { Public } from "../platform/auth.guard";
-import { resolveSaasBillingMode } from "@backend/lib/saas-billing/mode";
+import {
+  isMercadoPagoMode,
+  resolveSaasBillingMode,
+} from "@backend/lib/saas-billing/mode";
+import { runBillingNotices } from "@backend/lib/saas-billing/mail";
 import { reconcileAttempts } from "@backend/lib/saas-billing/payments";
 import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import { runSubscriptionJob } from "@backend/lib/saas-billing/repository";
@@ -385,7 +389,12 @@ export class CronController {
   async saasAssinaturas(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await runSubscriptionJob(prisma);
-    return { ok: true, ...result };
+    // 033.A6: avisos de renovação (5 dias antes e no dia), cobrança gerada,
+    // pagamento confirmado e falha. Só com a cobrança ligada; nunca lança.
+    const notices = isMercadoPagoMode(result.mode)
+      ? await runBillingNotices(prisma)
+      : null;
+    return { ok: true, ...result, notices };
   }
 
   /**

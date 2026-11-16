@@ -35,6 +35,13 @@ export interface ProviderCharge {
   subscriptionRef?: string;
   /** Pagamento aprovado no provedor (necessário para estornar). */
   paymentRef?: string;
+  /** Pix gerado (Feature-033.A3): o que o titular precisa para pagar. */
+  pix?: {
+    qrCode: string;
+    qrCodeBase64: string | null;
+  };
+  /** Validade do Pix ou do link do débito (Feature-033.A3). */
+  expiresAt?: Date | null;
 }
 
 export interface CreateProviderChargeInput {
@@ -45,6 +52,21 @@ export interface CreateProviderChargeInput {
   description: string;
   idempotencyKey: string;
   expiresAt: Date;
+  /**
+   * Forma de pagamento (Feature-033.A3). Ausente = cartão recorrente (o
+   * comportamento anterior). `pix` e `debit_card` usam `oneOff`.
+   */
+  method?: "credit_card" | "debit_card" | "pix";
+  /** Relógio do chamador (testes e validade do Pix). Ausente = agora. */
+  now?: Date;
+  /** Cobrança avulsa (Pix e débito): dados que só vão ao provedor. */
+  oneOff?: {
+    /** Referência própria da tentativa; volta no evento do provedor. */
+    reference: string;
+    payerEmail: string;
+    /** Para onde o titular volta depois de pagar (débito). */
+    backUrl: string;
+  };
   /** Recorrência (Feature-022.4): ignorados pelo provedor falso. */
   recurring?: {
     /** Assinatura já criada no provedor; ausente = criar agora. */
@@ -94,10 +116,18 @@ export interface SaasBillingProvider {
   /** Provedor com cobrança recorrente própria (assinatura): recebe `recurring`. */
   readonly recurring?: boolean;
   createCharge(input: CreateProviderChargeInput): Promise<ProviderCharge>;
-  getCharge(externalId: string): Promise<ProviderCharge>;
+  /**
+   * `expected` (Feature-033.A3): valor da tentativa local, usado quando o
+   * provedor ainda não tem pagamento para devolver (ex.: débito pendente).
+   */
+  getCharge(
+    externalId: string,
+    expected?: { amountCents: number },
+  ): Promise<ProviderCharge>;
   cancelCharge(
     externalId: string,
     idempotencyKey: string,
+    expected?: { amountCents: number },
   ): Promise<ProviderCharge>;
   verifyWebhook(input: WebhookInput): WebhookVerification;
   /**

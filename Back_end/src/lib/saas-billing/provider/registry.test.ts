@@ -78,6 +78,45 @@ describe("getSaasBillingProvider por modo", () => {
     ).toBeNull();
   });
 
+  it("live (033.A1): só com as duas credenciais; é o Mercado Pago recorrente", () => {
+    const live = {
+      NODE_ENV: "production",
+      SAAS_BILLING_MODE: "live",
+      SAAS_MERCADOPAGO_ACCESS_TOKEN: "t",
+      SAAS_MERCADOPAGO_WEBHOOK_SECRET: "s",
+    };
+    const provider = getSaasBillingProvider(undefined, live);
+    expect(provider?.key).toBe("mercadopago");
+    expect(provider?.recurring).toBe(true);
+    expect(
+      getSaasBillingProvider(undefined, {
+        ...live,
+        SAAS_MERCADOPAGO_WEBHOOK_SECRET: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("trocar sandbox por live não reaproveita o provedor em cache", () => {
+    const creds = {
+      SAAS_MERCADOPAGO_ACCESS_TOKEN: "t",
+      SAAS_MERCADOPAGO_WEBHOOK_SECRET: "s",
+    };
+    const sandbox = getSaasBillingProvider("sandbox", env(creds));
+    const live = getSaasBillingProvider("live", env(creds));
+    expect(sandbox).not.toBe(live);
+  });
+
+  it("base local da API nunca vale em live", () => {
+    // o adaptador recebe baseUrl indefinida: a chamada vai sempre à API oficial
+    const provider = getSaasBillingProvider("live", {
+      NODE_ENV: "development",
+      SAAS_MERCADOPAGO_ACCESS_TOKEN: "t",
+      SAAS_MERCADOPAGO_WEBHOOK_SECRET: "s",
+      SAAS_MERCADOPAGO_API_BASE_URL: "http://127.0.0.1:4599",
+    }) as unknown as { baseUrl: string };
+    expect(provider.baseUrl).toBe("https://api.mercadopago.com");
+  });
+
   it("simulated continua sendo o provedor falso", () => {
     expect(getSaasBillingProvider("simulated", env())?.key).toBe("fake");
   });

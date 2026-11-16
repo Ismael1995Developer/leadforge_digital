@@ -5,7 +5,13 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
+import { AvisoDuasEtapas } from "./AvisoDuasEtapas";
 import { FlowExtras, type ContractedAddon } from "./FlowExtras";
+import { PixPagamento, type PixInfo } from "./PixPagamento";
+import {
+  SAAS_PAYMENT_METHOD_LABEL,
+  type SaasPaymentMethodCode,
+} from "@backend/lib/saas-billing/payment-method";
 import { FlowServicos } from "./FlowServicos";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
@@ -13,17 +19,25 @@ import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 const POLL_MS = 4000;
 const POLL_MAX = 8;
 
+interface PaymentView {
+  method: SaasPaymentMethodCode;
+  checkoutUrl: string | null;
+  pix: PixInfo | null;
+  expiresAt: string | null;
+}
 interface ChargeView {
   id: string;
   status: string;
   amountCents: number;
   periodEnd: string;
+  payment?: PaymentView | null;
 }
 interface SubscriptionView {
   id: string;
   productKey?: string;
   packageCode: string;
   billingCycle: "monthly" | "yearly";
+  paymentMethod?: SaasPaymentMethodCode;
   status: string;
   currentPeriodEnd: string | null;
   openCharge: ChargeView | null;
@@ -32,6 +46,17 @@ interface SubscriptionView {
 }
 interface StatusBody {
   subscriptions: SubscriptionView[];
+  /** Contratar exige 2FA (033.A5). Ausente = servidor antigo: não bloqueia a tela. */
+  twoFactorEnabled?: boolean;
+  /** Formas que o servidor aceita agora (débito atrás de flag). */
+  paymentMethods?: SaasPaymentMethodCode[];
+}
+interface PayResponse {
+  status?: string;
+  method?: SaasPaymentMethodCode;
+  checkoutUrl: string | null;
+  pix: PixInfo | null;
+  expiresAt?: string | null;
 }
 interface QuoteBody {
   quote: {
@@ -136,6 +161,14 @@ export function FlowContratar({
   const [refundSent, setRefundSent] = useState(false);
   const idem = useRef(newKey());
   const polls = useRef(0);
+  const [twoFactor, setTwoFactor] = useState(true);
+  const [methods, setMethods] = useState<SaasPaymentMethodCode[]>([
+    "credit_card",
+    "pix",
+  ]);
+  const [method, setMethod] = useState<SaasPaymentMethodCode>("credit_card");
+  // Pix recém-gerado nesta sessão (a cobrança aberta guarda o mesmo, para retomar).
+  const [freshPix, setFreshPix] = useState<PixInfo | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -155,6 +188,8 @@ export function FlowContratar({
       const sBody = (await status.json()) as StatusBody;
       const oBody = (await offerRes.json()) as { offer: PublicOffer | null };
       setSubs(sBody.subscriptions.filter((s) => !isFinished(s.status)));
+      setTwoFactor(sBody.twoFactorEnabled !== false);
+      if (sBody.paymentMethods?.length) setMethods(sBody.paymentMethods);
       setOffer(oBody.offer);
       setState("ready");
     } catch {
@@ -280,17 +315,51 @@ export function FlowContratar({
       );
       return;
     }
-    const pay = await post<{ checkoutUrl: string | null }>(
-      "/api/saas/assinaturas/pagamento",
-      { subscriptionId },
-    );
+    await payWith(subscriptionId, method);
+    setBusy(false);
+  }
+
+  /** Pede ao servidor o pagamento da cobrança aberta pela forma escolhida. */
+  async function payWith(
+    subscriptionId: string,
+    chosen: SaasPaymentMethodCode,
+  ) {
+    const pay = await post<PayResponse>("/api/saas/assinaturas/pagamento", {
+      subscriptionId,
+      paymentMethod: chosen,
+    });
+    if (pay.ok && pay.data?.pix) {
+      setFreshPix(pay.data.pix);
+      await load();
+      return true;
+    }
     if (pay.ok && pay.data?.checkoutUrl) {
       window.location.assign(pay.data.checkoutUrl);
-      return;
+      return true;
     }
-    setBusy(false);
-    setMessage("Não foi possível abrir o pagamento agora. Tente de novo.");
+    if (pay.ok && pay.data?.status === "method_changed") {
+      setMessage(
+        "Forma de pagamento trocada. A próxima cobrança sai por ela e avisamos por e-mail.",
+      );
+      await load();
+      return true;
+    }
+    setMessage(
+      pay.status === 403
+        ? "Ative a verificação em duas etapas na sua conta para contratar."
+        : "Não foi possível abrir o pagamento agora. Tente de novo.",
+    );
     await load();
+    return false;
+  }
+
+  async function changeMethod(chosen: SaasPaymentMethodCode) {
+    if (!current) return;
+    setBusy(true);
+    setMessage(null);
+    setFreshPix(null);
+    await payWith(current.id, chosen);
+    setBusy(false);
   }
 
   async function requestRefund() {
@@ -371,20 +440,17 @@ export function FlowContratar({
             {current.currentPeriodEnd ? (
               <p>Período atual até {day(current.currentPeriodEnd)}.</p>
             ) : null}
-            {awaiting ? (
-              <>
-                <p role="status">
-                  Estamos confirmando o pagamento com o Mercado Pago. Isso pode
-                  levar alguns instantes; você pode fechar esta página.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void refresh()}
-                >
-                  Verificar de novo
-                </Button>
-              </>
+            {awaiting || current.openCharge ? (
+              <PagamentoAberto
+                current={current}
+                methods={methods}
+                busy={busy}
+                twoFactor={twoFactor}
+                freshPix={freshPix}
+                onChange={(chosen) => void changeMethod(chosen)}
+                onCheck={() => void refresh()}
+                awaiting={awaiting}
+              />
             ) : null}
             {current.status === "active" && current.lastPaidCharge ? (
               refundSent ? (
@@ -563,10 +629,31 @@ export function FlowContratar({
               <strong>{planLabel(quote.quote.packageCode)}</strong> por{" "}
               <strong>{brl(quote.quote.amountCents)}</strong>{" "}
               {quote.quote.billingCycle === "yearly" ? "por ano" : "por mês"},
-              com cobrança recorrente no cartão. O cartão é informado no Mercado
-              Pago; a LeadForge não o recebe. Você pode cancelar quando quiser
-              e, no primeiro pagamento, pedir estorno em até 7 dias.
+              {method === "credit_card"
+                ? "com cobrança recorrente no cartão de crédito. O cartão é informado no Mercado Pago; a LeadForge não o recebe."
+                : method === "pix"
+                  ? "pagando cada período por Pix. Avisamos por e-mail antes do vencimento, com o link para pagar."
+                  : "pagando cada período com cartão de débito, no Mercado Pago. Avisamos por e-mail antes do vencimento, com o link para pagar."}{" "}
+              Você pode cancelar quando quiser e, no primeiro pagamento, pedir
+              estorno em até 7 dias.
             </p>
+            <fieldset className="space-y-1">
+              <legend className="text-sm font-medium">
+                Forma de pagamento
+              </legend>
+              {methods.map((value) => (
+                <label key={value} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="forma-pagamento"
+                    checked={method === value}
+                    onChange={() => setMethod(value)}
+                  />
+                  {SAAS_PAYMENT_METHOD_LABEL[value]}
+                </label>
+              ))}
+            </fieldset>
+            {!twoFactor ? <AvisoDuasEtapas returnTo={returnPath()} /> : null}
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -579,10 +666,14 @@ export function FlowContratar({
             <div className="flex gap-2">
               <Button
                 type="button"
-                disabled={busy || !accepted}
+                disabled={busy || !accepted || !twoFactor}
                 onClick={() => void confirm()}
               >
-                {busy ? "Abrindo o Mercado Pago…" : "Ir para o pagamento"}
+                {busy
+                  ? "Abrindo o pagamento…"
+                  : method === "pix"
+                    ? "Gerar Pix"
+                    : "Ir para o pagamento"}
               </Button>
               <Button
                 type="button"
@@ -602,4 +693,90 @@ export function FlowContratar({
 
 function isFinished(status: string): boolean {
   return ["ended", "refunded", "abandoned"].includes(status);
+}
+
+/** Caminho atual (para voltar ao checkout depois de ativar o 2FA). */
+function returnPath(): string {
+  if (typeof window === "undefined") return "/conta/plano";
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+/**
+ * Cobrança em aberto: mostra o que falta para pagar (Pix, link do débito ou
+ * "confirmando o pagamento") e permite trocar a forma de pagamento AGORA.
+ */
+function PagamentoAberto({
+  current,
+  methods,
+  busy,
+  twoFactor,
+  freshPix,
+  onChange,
+  onCheck,
+  awaiting,
+}: {
+  current: SubscriptionView;
+  methods: SaasPaymentMethodCode[];
+  busy: boolean;
+  twoFactor: boolean;
+  freshPix: PixInfo | null;
+  onChange: (method: SaasPaymentMethodCode) => void;
+  onCheck: () => void;
+  awaiting: boolean;
+}) {
+  const charge = current.openCharge;
+  const payment = charge?.payment ?? null;
+  const pix = payment?.pix ?? freshPix;
+  const chosen = payment?.method ?? current.paymentMethod ?? "credit_card";
+  const amount = charge ? brl(charge.amountCents) : "";
+
+  return (
+    <div className="space-y-3">
+      {pix ? (
+        <PixPagamento
+          pix={pix}
+          amountLabel={amount}
+          busy={busy}
+          onCheck={onCheck}
+          onRegenerate={() => onChange("pix")}
+        />
+      ) : payment?.checkoutUrl ? (
+        <p>
+          <a className="underline" href={payment.checkoutUrl}>
+            Abrir o pagamento no Mercado Pago ({amount})
+          </a>
+        </p>
+      ) : awaiting ? (
+        <p role="status">
+          Estamos confirmando o pagamento com o Mercado Pago. Isso pode levar
+          alguns instantes; você pode fechar esta página.
+        </p>
+      ) : null}
+      {!twoFactor ? <AvisoDuasEtapas returnTo={returnPath()} /> : null}
+      {charge ? (
+        <fieldset className="space-y-1" disabled={busy || !twoFactor}>
+          <legend className="text-sm font-medium">Forma de pagamento</legend>
+          <div className="flex flex-wrap gap-2">
+            {methods.map((value) => (
+              <Button
+                key={value}
+                type="button"
+                variant={
+                  value === chosen && payment ? "primaryContrast" : "outline"
+                }
+                onClick={() => onChange(value)}
+              >
+                {value === chosen && payment
+                  ? `Pagando com ${SAAS_PAYMENT_METHOD_LABEL[value]}`
+                  : `Pagar com ${SAAS_PAYMENT_METHOD_LABEL[value]}`}
+              </Button>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+      <Button type="button" variant="outline" onClick={onCheck}>
+        Verificar de novo
+      </Button>
+    </div>
+  );
 }

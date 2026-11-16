@@ -26,6 +26,12 @@ import { loadEffectiveRights } from "../saas-catalog/repository";
 import { HolderError, resolveHolder, type Holder } from "./holder";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import {
+  allowedPaymentMethods,
+  isOneOffMethod,
+  SAAS_PAYMENT_METHODS,
+  type SaasPaymentMethodCode,
+} from "./payment-method";
+import {
   defaultCheckoutBackUrl,
   reconcileAttempts,
   startPayment,
@@ -47,6 +53,7 @@ import {
   subscribeInputSchema,
   subscribeRequestSchema,
 } from "./validation";
+import { lockSubscription } from "./locks";
 import { saasTransaction } from "./transaction";
 
 interface Context {
@@ -74,6 +81,20 @@ async function limit(key: string, max: number): Promise<void> {
 // Visões (nunca expõem titular, hash interno, chave de idempotência ou payload)
 // ---------------------------------------------------------------------------
 
+/** O que o titular precisa para pagar a cobrança aberta (Feature-033.A5). */
+export interface PaymentView {
+  method: SaasPaymentMethodCode;
+  /** Link do Mercado Pago (cartão ou débito). */
+  checkoutUrl: string | null;
+  pix: {
+    qrCode: string;
+    qrCodeBase64: string | null;
+    expiresAt: string | null;
+  } | null;
+  /** Validade do Pix ou do link do débito. */
+  expiresAt: string | null;
+}
+
 export interface ChargeView {
   id: string;
   status: string;
@@ -82,6 +103,8 @@ export interface ChargeView {
   dueAt: string;
   periodStart: string;
   periodEnd: string;
+  /** Só na cobrança aberta: a tentativa de pagamento em andamento, se houver. */
+  payment?: PaymentView | null;
 }
 
 export interface SubscriptionView {
@@ -90,6 +113,8 @@ export interface SubscriptionView {
   packageCode: string;
   pendingPackageCode: string | null;
   billingCycle: string;
+  /** Forma de pagamento escolhida (033.A2). */
+  paymentMethod: SaasPaymentMethodCode;
   status: string;
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
@@ -121,13 +146,37 @@ export interface SubscriptionView {
 type SubscriptionRow = Prisma.SaasSubscriptionGetPayload<{
   include: {
     product: { select: { key: true } };
-    charges: true;
+    charges: { include: { attempts: true } };
     addons: true;
     changes: true;
   };
 }>;
 
-function chargeView(charge: SubscriptionRow["charges"][number]): ChargeView {
+function paymentView(
+  charge: SubscriptionRow["charges"][number],
+): PaymentView | null {
+  const attempt = [...charge.attempts]
+    .filter((a) => a.status === "initiated" || a.status === "pending")
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (!attempt) return null;
+  return {
+    method: attempt.paymentMethod,
+    checkoutUrl: safeCheckoutUrl(attempt.checkoutUrl ?? undefined),
+    pix: attempt.pixQrCode
+      ? {
+          qrCode: attempt.pixQrCode,
+          qrCodeBase64: attempt.pixQrCodeBase64,
+          expiresAt: attempt.expiresAt?.toISOString() ?? null,
+        }
+      : null,
+    expiresAt: attempt.expiresAt?.toISOString() ?? null,
+  };
+}
+
+function chargeView(
+  charge: SubscriptionRow["charges"][number],
+  withPayment = false,
+): ChargeView {
   return {
     id: charge.id,
     status: charge.status,
@@ -136,6 +185,7 @@ function chargeView(charge: SubscriptionRow["charges"][number]): ChargeView {
     dueAt: charge.dueAt.toISOString(),
     periodStart: charge.periodStart.toISOString(),
     periodEnd: charge.periodEnd.toISOString(),
+    ...(withPayment ? { payment: paymentView(charge) } : {}),
   };
 }
 
@@ -148,11 +198,12 @@ function subscriptionView(row: SubscriptionRow): SubscriptionView {
     packageCode: row.packageCode,
     pendingPackageCode: row.pendingPackageCode,
     billingCycle: row.billingCycle,
+    paymentMethod: row.paymentMethod,
     status: row.status,
     currentPeriodStart: row.currentPeriodStart?.toISOString() ?? null,
     currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
-    openCharge: open ? chargeView(open) : null,
+    openCharge: open ? chargeView(open, true) : null,
     lastPaidCharge: paid
       ? { ...chargeView(paid), paidAt: paid.paidAt?.toISOString() ?? null }
       : null,
@@ -183,7 +234,11 @@ function subscriptionView(row: SubscriptionRow): SubscriptionView {
 
 const withProductAndCharges = {
   product: { select: { key: true } },
-  charges: { orderBy: { periodStart: "desc" as const }, take: 3 },
+  charges: {
+    orderBy: { periodStart: "desc" as const },
+    take: 3,
+    include: { attempts: true },
+  },
   addons: { orderBy: { createdAt: "asc" as const } },
   changes: { orderBy: { requestedAt: "desc" as const }, take: 10 },
 } satisfies Prisma.SaasSubscriptionInclude;
@@ -316,6 +371,10 @@ async function rightsSummary(holder: Holder, row: SubscriptionRow, now: Date) {
 export async function getStatus(userId: string, context: Context) {
   assertEnabled(context.mode);
   const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  const holderUser = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { twoFactorEnabled: true },
+  });
   const rows = await prisma.saasSubscription.findMany({
     where: { organizationId: holder.organizationId },
     include: withProductAndCharges,
@@ -355,6 +414,9 @@ export async function getStatus(userId: string, context: Context) {
   } | null;
   return {
     organization: { name: holder.organizationName },
+    /** Contratar exige 2FA: a tela avisa ANTES do botão (033.A5). */
+    twoFactorEnabled: holderUser?.twoFactorEnabled === true,
+    paymentMethods: allowedPaymentMethods(),
     versionTransition: transition
       ? {
           id: transition.id,
@@ -434,11 +496,96 @@ const checkoutSubscriptionSchema = z
   .object({ subscriptionId: z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/) })
   .strict();
 
+const startCheckoutSchema = checkoutSubscriptionSchema
+  .extend({ paymentMethod: z.enum(SAAS_PAYMENT_METHODS).optional() })
+  .strict();
+
 /**
- * Leva o titular ao Mercado Pago para autorizar a cobrança da assinatura que
- * ele acabou de contratar. O valor é o da cobrança congelada; a autorização do
- * cartão acontece no Mercado Pago, nunca aqui. Ativar o direito só acontece
- * quando o servidor relê o pagamento (`refreshCheckout`/webhook/conciliação).
+ * Troca a forma de pagamento da assinatura AGORA (Feature-033, decisão do
+ * dono). Ordem pensada para nunca cobrar em dobro:
+ * 1) saindo do cartão recorrente, a assinatura no Mercado Pago é cancelada
+ *    ANTES de qualquer gravação (se falhar, nada muda e o titular tenta de novo);
+ * 2) uma transação grava a forma nova, solta o vínculo com a assinatura antiga
+ *    (entrar no cartão de novo cria uma nova, já para a cobrança vigente) e
+ *    registra o evento da troca.
+ * A tentativa em andamento é cancelada por `startPayment` (aqui e no provedor).
+ */
+export async function switchPaymentMethod(
+  holder: Holder,
+  subscriptionId: string,
+  to: SaasPaymentMethodCode,
+  provider: NonNullable<ReturnType<typeof getSaasBillingProvider>>,
+  now: Date,
+): Promise<void> {
+  const current = await prisma.saasSubscription.findFirst({
+    where: { id: subscriptionId, organizationId: holder.organizationId },
+    select: {
+      paymentMethod: true,
+      externalProvider: true,
+      externalSubscriptionId: true,
+    },
+  });
+  if (!current) {
+    throw new SaasBillingError(
+      "SUBSCRIPTION_NOT_FOUND",
+      "assinatura inexistente",
+    );
+  }
+  if (current.paymentMethod === to) return;
+  const oldRef =
+    current.paymentMethod === "credit_card" &&
+    current.externalProvider === provider.key
+      ? current.externalSubscriptionId
+      : null;
+  if (oldRef) {
+    if (!provider.cancelSubscription) {
+      throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");
+    }
+    try {
+      await provider.cancelSubscription(oldRef);
+    } catch {
+      throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");
+    }
+  }
+  await saasTransaction(prisma, async (tx) => {
+    await lockSubscription(tx, subscriptionId);
+    const fresh = await tx.saasSubscription.findUniqueOrThrow({
+      where: { id: subscriptionId },
+      select: { paymentMethod: true },
+    });
+    if (fresh.paymentMethod === to) return;
+    await tx.saasSubscription.update({
+      where: { id: subscriptionId },
+      data: {
+        paymentMethod: to,
+        ...(oldRef
+          ? { externalProvider: null, externalSubscriptionId: null }
+          : {}),
+      },
+    });
+    await tx.saasBillingEvent.create({
+      data: {
+        subscriptionId,
+        source: "customer",
+        dedupKey: `payment_method_changed:${subscriptionId}:${fresh.paymentMethod}:${to}:${now.getTime()}`,
+        type: "payment_method_changed",
+        safeFields: {
+          from: fresh.paymentMethod,
+          to,
+          providerSubscriptionCancelled: Boolean(oldRef),
+        },
+        actorUserId: holder.userId,
+      },
+    });
+  });
+}
+
+/**
+ * Leva o titular ao pagamento da cobrança aberta, pela forma escolhida:
+ * cartão (link do Mercado Pago, assinatura recorrente), débito (link do
+ * Checkout Pro) ou Pix (QR Code e copia-e-cola). O valor é o da cobrança
+ * congelada; nada é ativado aqui: o direito só nasce quando o servidor relê o
+ * pagamento (`refreshCheckout`/webhook/conciliação).
  */
 export async function startCheckout(
   userId: string,
@@ -446,18 +593,43 @@ export async function startCheckout(
   context: Context,
 ) {
   assertEnabled(context.mode);
-  const body = checkoutSubscriptionSchema.parse(rawBody);
+  const body = startCheckoutSchema.parse(rawBody);
   const holder = await resolveHolder(userId, { requireTwoFactor: true });
   await limit(`saas-checkout:${userId}`, 10);
 
   const subscription = await prisma.saasSubscription.findFirst({
     where: { id: body.subscriptionId, organizationId: holder.organizationId },
-    select: { id: true, product: { select: { key: true } } },
+    select: {
+      id: true,
+      paymentMethod: true,
+      product: { select: { key: true } },
+    },
   });
   if (!subscription) {
     throw new SaasBillingError(
       "SUBSCRIPTION_NOT_FOUND",
       "assinatura inexistente",
+    );
+  }
+  const method: SaasPaymentMethodCode =
+    body.paymentMethod ?? subscription.paymentMethod;
+  if (!allowedPaymentMethods().includes(method)) {
+    throw new SaasBillingError(
+      "PAYMENT_METHOD_UNAVAILABLE",
+      "forma de pagamento indisponível",
+    );
+  }
+  const provider = getSaasBillingProvider(context.mode);
+  if (!provider?.recurring) {
+    throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  }
+  if (method !== subscription.paymentMethod) {
+    await switchPaymentMethod(
+      holder,
+      subscription.id,
+      method,
+      provider,
+      context.now,
     );
   }
   const charge = await prisma.saasCharge.findFirst({
@@ -469,11 +641,18 @@ export async function startCheckout(
     orderBy: { periodStart: "asc" },
   });
   if (!charge) {
+    // Período já pago: a troca vale para a próxima cobrança, que sai com a
+    // forma nova (e o e-mail com o link).
+    if (method !== subscription.paymentMethod) {
+      return {
+        status: "method_changed" as const,
+        method,
+        checkoutUrl: null,
+        pix: null,
+        expiresAt: null,
+      };
+    }
     throw new SaasBillingError("CHARGE_NOT_OPEN", "não há cobrança aberta");
-  }
-  const provider = getSaasBillingProvider(context.mode);
-  if (!provider?.recurring) {
-    throw new SaasBillingError("BILLING_DISABLED", "indisponível");
   }
   const started = await startPayment(prisma, {
     subscriptionId: subscription.id,
@@ -481,22 +660,50 @@ export async function startCheckout(
     provider,
     now: context.now,
     mode: context.mode,
+    method,
     backUrl: defaultCheckoutBackUrl(process.env, subscription.product.key),
   });
   if (started.outcome === "provider_error") {
     throw new SaasBillingError("PROVIDER_ERROR", "provedor indisponível");
   }
-  // Retomar um pagamento já iniciado devolve o link de novo.
+  const attempt = await prisma.saasPaymentAttempt.findUnique({
+    where: { id: started.attemptId },
+    select: {
+      checkoutUrl: true,
+      pixQrCode: true,
+      pixQrCodeBase64: true,
+      expiresAt: true,
+    },
+  });
+  // Retomar um pagamento já iniciado devolve o link de novo (cartão: relê o
+  // provedor; débito e Pix: o que ficou guardado na tentativa).
   const checkoutUrl = safeCheckoutUrl(
-    started.checkoutUrl ?? (await resumeCheckoutUrl(subscription.id, provider)),
+    started.checkoutUrl ??
+      attempt?.checkoutUrl ??
+      (isOneOffMethod(method)
+        ? undefined
+        : await resumeCheckoutUrl(subscription.id, provider)),
   );
-  if (!checkoutUrl && started.status === "pending") {
+  const pix = attempt?.pixQrCode
+    ? {
+        qrCode: attempt.pixQrCode,
+        qrCodeBase64: attempt.pixQrCodeBase64,
+        expiresAt: attempt.expiresAt?.toISOString() ?? null,
+      }
+    : null;
+  if (started.status === "pending" && !checkoutUrl && !pix) {
     throw new SaasBillingError(
       "PROVIDER_ERROR",
       "link de pagamento indisponível",
     );
   }
-  return { status: started.status, checkoutUrl };
+  return {
+    status: started.status,
+    method,
+    checkoutUrl,
+    pix,
+    expiresAt: attempt?.expiresAt?.toISOString() ?? null,
+  };
 }
 
 async function resumeCheckoutUrl(
@@ -731,7 +938,9 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   PROVIDER_ERROR: 502,
   CHARGE_NOT_FOUND: 404,
   REFUND_INVALID: 400,
+  PAYMENT_METHOD_UNAVAILABLE: 400,
   NOT_TEST_ACCOUNT: 404,
+  TEST_ACCOUNT_IN_LIVE: 404,
   SERVICE_UNKNOWN: 409,
   SERVICE_NOT_AVAILABLE: 409,
 };

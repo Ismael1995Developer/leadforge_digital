@@ -31,7 +31,8 @@ TURNSTILE_SECRET_KEY=<chave de teste>
 
 Reinicie o Next, abra `http://localhost:3000/cadastro`, confirme o e-mail
 (SMTP local), conclua; o `/login` leva para `/flow`. Use `localhost`, não `127.0.0.1`.
-Produção mantém `SAAS_BILLING_MODE=off`.
+Produção mantém `SAAS_BILLING_MODE=off` até ligar o modo `live` (como ligar e
+desligar: `docs/saas-cobranca-live.md`).
 
 ## Próximos módulos
 

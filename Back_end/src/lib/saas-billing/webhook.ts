@@ -28,6 +28,7 @@ import type {
 } from "./provider/types";
 import { saasTransaction } from "./transaction";
 import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
+import { notifyBillingAfterChange } from "./mail";
 
 /** Depois disto o evento sem solução deixa de ser reprocessado. */
 export const MAX_WEBHOOK_PROCESSING_ATTEMPTS = 5;
@@ -217,6 +218,7 @@ export async function processReceivedEvents(
             subscriptionId: true,
             chargeId: true,
             externalId: true,
+            amountCents: true,
           },
         })
       : await db.saasPaymentAttempt.findUnique({
@@ -231,6 +233,7 @@ export async function processReceivedEvents(
             subscriptionId: true,
             chargeId: true,
             externalId: true,
+            amountCents: true,
           },
         });
 
@@ -275,7 +278,9 @@ export async function processReceivedEvents(
     // Releitura no provedor, fora de transação. O corpo do evento não vale.
     let provided: ProviderCharge;
     try {
-      provided = await provider.getCharge(attempt.externalId ?? lookupId);
+      provided = await provider.getCharge(attempt.externalId ?? lookupId, {
+        amountCents: attempt.amountCents,
+      });
     } catch (error) {
       await recordProcessingFailure(
         db,
@@ -316,6 +321,8 @@ export async function processReceivedEvents(
         summary.processed += 1;
         // Pós-commit, sem esperar: libera os módulos no Legispro na hora.
         notifyLegisproAfterSettlement(attempt.subscriptionId);
+        // E-mail de pagamento confirmado/falha (033.A6), sem esperar nem lançar.
+        notifyBillingAfterChange(db, attempt.subscriptionId);
       } else summary.skipped += 1;
     } catch (error) {
       await recordProcessingFailure(

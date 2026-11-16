@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@backend/lib/api";
 import { prisma } from "@backend/lib/prisma";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
-import { resolveSaasBillingMode } from "@backend/lib/saas-billing/mode";
+import {
+  isMercadoPagoMode,
+  resolveSaasBillingMode,
+} from "@backend/lib/saas-billing/mode";
 import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import {
   processReceivedEvents,
@@ -25,7 +28,8 @@ const PER_IP_PER_MINUTE = 120;
  * janela de ±5 min, fail-closed sem segredo), o limite por IP e a releitura: o
  * corpo nunca é fonte de verdade e nunca é gravado nem logado (só digest).
  *
- * - Fora de `SAAS_BILLING_MODE=sandbox` (e sempre em produção): 404.
+ * - Fora de `SAAS_BILLING_MODE=sandbox|live` (com credenciais): 404. Em produção
+ *   só `live` responde.
  * - Assinatura inválida ou ausente: 401 sem dizer o motivo.
  * - Evento repetido: 200 (o Mercado Pago não reenvia).
  * - Falha interna ao processar: o evento fica gravado e a conciliação o
@@ -33,7 +37,7 @@ const PER_IP_PER_MINUTE = 120;
  */
 export async function POST(req: NextRequest) {
   const now = new Date();
-  if (resolveSaasBillingMode() !== "sandbox") {
+  if (!isMercadoPagoMode(resolveSaasBillingMode())) {
     return new NextResponse(null, { status: 404, headers: NO_STORE });
   }
   const provider = getSaasBillingProvider();

@@ -20,7 +20,7 @@ const offer = {
 };
 
 describe("ResumoContratacao", () => {
-  it("mostra produto, plano, ciclo, preço da oferta e o fim da promoção", async () => {
+  it("mostra produto, plano, ciclo e preço da oferta, sem a promoção (decisão do dono)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(offer), { status: 200 })),
@@ -36,9 +36,9 @@ describe("ResumoContratacao", () => {
     expect(screen.getByText("LegisPro")).toBeInTheDocument();
     expect(screen.getByText("Basic")).toBeInTheDocument();
     expect(screen.getByText("Anual")).toBeInTheDocument();
-    expect(
-      screen.getByText(/90 dias sem cobrança.*13\/02\/2027/),
-    ).toBeInTheDocument();
+    // Sem aba de promoções na Gestão SaaS: a promoção não aparece no resumo.
+    expect(screen.queryByText(/Promoção/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/dias sem cobrança/)).not.toBeInTheDocument();
   });
 
   it("sem oferta publicada continua mostrando o que se sabe, sem preço inventado", async () => {

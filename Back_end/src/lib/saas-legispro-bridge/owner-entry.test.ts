@@ -26,6 +26,7 @@ import { organizationTenantSlug } from "../saas-signup/organization-tenant";
 import {
   buildLegisproOwnerEntry,
   legisproPublicUrl,
+  LEGISPRO_PRODUCTION_URL,
   OWNER_TOKEN_TTL_S,
   signOwnerToken,
 } from "./owner-entry";
@@ -71,6 +72,28 @@ describe("legisproPublicUrl", () => {
       expect(legisproPublicUrl({ LEGISPRO_PUBLIC_URL: bad })).toBeNull();
     }
     expect(legisproPublicUrl({})).toBeNull();
+  });
+
+  it("Bug-032: em produção nunca manda o cliente para endereço local", () => {
+    const prod = (value?: string) =>
+      legisproPublicUrl({ NODE_ENV: "production", LEGISPRO_PUBLIC_URL: value });
+    for (const local of [
+      "http://localhost:3300",
+      "http://127.0.0.1:3000",
+      "https://localhost",
+      "http://legispro.test",
+      "lixo",
+      "",
+      undefined,
+    ]) {
+      expect(prod(local)).toBe(LEGISPRO_PRODUCTION_URL);
+    }
+    expect(prod("https://legispro.leadforgedigital.com.br/")).toBe(
+      "https://legispro.leadforgedigital.com.br",
+    );
+    expect(LEGISPRO_PRODUCTION_URL).toBe(
+      "https://legispro.leadforgedigital.com.br",
+    );
   });
 });
 

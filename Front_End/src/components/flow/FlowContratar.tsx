@@ -70,6 +70,8 @@ export function FlowContratar({
   const [refunding, setRefunding] = useState(false);
   const [refundReason, setRefundReason] = useState("");
   const [refundSent, setRefundSent] = useState(false);
+  /** Bug-031: o pedido de estorno exige 2FA; a tela leva a ativar. */
+  const [refundNeeds2fa, setRefundNeeds2fa] = useState(false);
   const idem = useRef(newKey());
   const [twoFactor, setTwoFactor] = useState(true);
   const [methods, setMethods] = useState<SaasPaymentMethodCode[]>([
@@ -307,12 +309,27 @@ export function FlowContratar({
     if (res.ok) {
       setRefundSent(true);
       setRefunding(false);
+      setRefundNeeds2fa(false);
+      return;
+    }
+    // Bug-031: a recusa dizia sempre "Não foi possível enviar o pedido agora"
+    // e escondia o motivo (o mais comum: falta o 2FA, exigido para estorno).
+    const failure = (res.data ?? {}) as { code?: string; error?: string };
+    if (res.status === 403 && failure.code === "TWO_FACTOR_REQUIRED") {
+      setRefundNeeds2fa(true);
+      setMessage(null);
       return;
     }
     setMessage(
       res.status === 409
-        ? "Já existe um pedido de estorno em andamento."
-        : "Não foi possível enviar o pedido agora.",
+        ? "Já existe um pedido de estorno em andamento para esta cobrança."
+        : res.status === 429
+          ? res.retryAfterSeconds
+            ? `Muitas tentativas. Tente de novo em ${Math.ceil(res.retryAfterSeconds)} s.`
+            : "Muitas tentativas. Tente de novo em instantes."
+          : res.status === 0
+            ? "Sem conexão com o servidor. Confira a internet e tente de novo."
+            : (failure.error ?? "Não foi possível enviar o pedido agora."),
     );
   }
 
@@ -412,6 +429,12 @@ export function FlowContratar({
                     value={refundReason}
                     onChange={(e) => setRefundReason(e.target.value)}
                   />
+                  {refundNeeds2fa ? (
+                    <AvisoDuasEtapas
+                      returnTo={returnPath()}
+                      acao="pedir estorno"
+                    />
+                  ) : null}
                   <div className="flex gap-2">
                     <Button
                       type="button"

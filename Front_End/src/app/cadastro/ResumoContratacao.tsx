@@ -14,24 +14,21 @@ const PRODUCT_NAME: Record<SignupProductKey, string> = {
 const brl = (cents: number) =>
   (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-const day = (date: Date) =>
-  date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-
 /**
  * Resumo do que está sendo contratado, visível em todas as etapas do cadastro
- * (Feature-033.B3): produto, plano, ciclo, preço e o período promocional com a
- * data de término. Preço e dias vêm da oferta PÚBLICA publicada (a mesma da
- * landing); nada é fixo aqui. A data de término é uma estimativa "se a
- * organização fosse criada hoje": a promoção só começa quando ela é criada.
+ * (Feature-033.B3): produto, plano, ciclo e preço. Preço vem da oferta PÚBLICA
+ * publicada (a mesma da landing); nada é fixo aqui. O período promocional saiu
+ * do resumo em 2026-11-16 (decisão do dono: sem aba de promoções na Gestão
+ * SaaS ainda).
  */
 export function ResumoContratacao({
   productKey,
   planChoice,
-  now = new Date(),
 }: {
   productKey: SignupProductKey;
   /** "plus.yearly" (já validado) ou `null`. */
   planChoice: string | null;
+  /** Mantido para compatibilidade com quem passa a data (sem uso hoje). */
   now?: Date;
 }) {
   const [offer, setOffer] = useState<PublicOffer | null>(null);
@@ -56,9 +53,6 @@ export function ResumoContratacao({
       ? pkg.yearlyCents
       : pkg.monthlyCents
     : null;
-  const days = offer?.promotionDays ?? null;
-  const promoEnd =
-    days && days > 0 ? new Date(now.getTime() + days * 86_400_000) : null;
 
   return (
     <aside
@@ -96,15 +90,9 @@ export function ResumoContratacao({
             <dd>Você escolhe depois de criar a conta</dd>
           </>
         )}
-        {promoEnd ? (
-          <>
-            <dt className="text-muted-foreground">Promoção</dt>
-            <dd>
-              {days} dias sem cobrança a partir da criação da organização (se
-              criada hoje, até {day(promoEnd)}).
-            </dd>
-          </>
-        ) : null}
+        {/* Promoção fora do resumo por decisão do dono (2026-11-16): ainda
+            não há aba na Gestão SaaS para ajustar promoções. Volta quando
+            houver. */}
       </dl>
       <p className="mt-2 text-xs text-muted-foreground">
         Nenhuma cobrança é feita no cadastro. O valor é confirmado pelo servidor

@@ -83,8 +83,8 @@ function lines(ctx: BillingMailContext): string[] {
       return [
         `Recebemos o pagamento de ${amount} do plano ${ctx.packageLabel} do ${brand}. Obrigado!`,
         // Feature-036: o pagamento garante o acesso. O LegisPro manda o acesso
-        // (com a senha temporária) quando o escritório é criado; aqui só
-        // lembramos como entrar — a senha nunca é reenviada nem citada.
+        // (botão "Definir minha senha", link de uso único — legispro#32) quando
+        // o escritório é criado; aqui só lembramos como entrar, sem senha.
         ctx.productKey === "erp_juridico"
           ? "Seu acesso está em dia. Para entrar no LegisPro, use o link de acesso que enviamos para este e-mail (assunto “Seu escritório no Legispro está pronto”) ou o botão Abrir LegisPro na sua assinatura."
           : "Seu acesso está em dia.",

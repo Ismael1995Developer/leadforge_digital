@@ -130,6 +130,7 @@ Sessão automática é mudança de autenticação: revisão de segurança antes 
 | 2026-11-16 | 036.6 | `checkTurnstile` (error-codes, hostname com/sem www, timeout); cadastro responde `TURNSTILE_EXPIRED/INVALID/UNAVAILABLE`; widget com tema; reset só depois de recusa que gastou o token | — | — |
 | 2026-11-16 | 036.7 | Mensagens por código (`checkout-messages.ts`); Master com mensagem própria também em `/conta/plano` | — | — |
 | 2026-11-16 | 036.8 | `payment_confirmed` do LegisPro lembra como entrar (sem senha); tela de sucesso com `AbrirLegispro` e convite ao 2FA | — | — |
+| 2026-11-16 | 036.9 | Pedido do dono: promoção de 90 dias fora do resumo (sem aba de promoções na Gestão SaaS); Bug-031 (estorno mostra o motivo e leva ao 2FA) e Bug-032 (LegisPro nunca abre endereço local em produção) | #579 | — |
 
 ### Revisão de segurança (padrao-de-seguranca.md)
 

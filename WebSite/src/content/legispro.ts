@@ -2,9 +2,10 @@
  * Landing page do Legispro (`/legispro`) — fonte ÚNICA do texto.
  *
  * Legispro = SaaS de gestão para escritórios de advocacia da LeadForge Digital,
- * em preparação comercial (Feature-023). Mesmas regras do Flow: sem valor,
- * resultado, depoimento ou promessa absoluta; só o que o produto tem hoje
- * (módulos do app `legispro/`).
+ * com cadastro e contratação abertos (Feature-033.B5). Mesmas regras do Flow:
+ * sem resultado, depoimento ou promessa absoluta; só o que o produto tem hoje
+ * (módulos do app `legispro/`). PREÇO não é escrito aqui (fonte única: a oferta
+ * publicada): a página leva à landing do produto, que lê os planos da oferta.
  */
 
 import { CONTATO_VENDAS, SITE_URL } from "@backend/lib/site";
@@ -14,13 +15,13 @@ export const LEGISPRO = {
   nome: "Legispro",
   path: "/legispro",
   /** Data da última mudança de CONTEÚDO (sitemap `lastmod`), AAAA-MM-DD. */
-  updatedAt: "2026-11-12",
+  updatedAt: "2026-11-15",
 } as const;
 
 export const LEGISPRO_SEO = {
   title: "Legispro: sistema de gestão para escritórios de advocacia",
   description:
-    "Legispro é o SaaS de gestão jurídica da LeadForge Digital, em preparação comercial: processos, prazos, agenda, clientes e financeiro. Solicite uma demonstração.",
+    "Legispro é o SaaS de gestão jurídica da LeadForge Digital: processos, prazos, agenda, clientes e financeiro. Crie sua conta e veja os planos.",
 } as const;
 
 export const LEGISPRO_BREADCRUMB = [
@@ -29,16 +30,16 @@ export const LEGISPRO_BREADCRUMB = [
 ] as const;
 
 export const LEGISPRO_HERO = {
-  selo: "Plataforma SaaS da LeadForge Digital · em preparação comercial",
+  selo: "Plataforma SaaS da LeadForge Digital",
   titulo: "Gestão do escritório de advocacia em um só sistema",
   subtitulo:
     "O Legispro organiza processos, prazos, agenda, clientes, contratos e financeiro do escritório no mesmo ambiente, com dados separados por escritório e acesso por perfil de usuário.",
   ctaPrincipal: "Criar conta no Legispro",
-  ctaSecundario: "Conhecer módulos",
+  ctaSecundario: "Ver planos e preços",
   apoio: [
-    "Plataforma em preparação comercial, apresentada em demonstração",
-    "Demonstração com a rotina do seu escritório",
-    "Sem compromisso para conhecer",
+    "Cadastro aberto, com período promocional na criação da organização",
+    "Planos e preços sempre os da oferta publicada",
+    "Prefere conversar antes? Fale com a equipe pelo WhatsApp",
   ],
 } as const;
 
@@ -48,7 +49,7 @@ export interface ModuloJuridico {
 }
 
 export const LEGISPRO_MODULOS_INTRO =
-  "Os módulos abaixo existem no sistema hoje. A liberação de cada um para novos escritórios acontece na ordem da preparação comercial.";
+  "Os módulos abaixo existem no sistema hoje. Quais entram em cada plano está na página de planos.";
 
 export const LEGISPRO_MODULOS: readonly ModuloJuridico[] = [
   {
@@ -112,12 +113,16 @@ export const LEGISPRO_SEGURANCA = [
 ] as const;
 
 export const LEGISPRO_CTA_FINAL = {
-  titulo: "Veja o Legispro com a rotina do seu escritório",
+  titulo: "Comece a usar o Legispro no seu escritório",
   texto:
-    "Conte como o escritório trabalha hoje e mostramos, na demonstração, como o sistema se encaixa.",
+    "Crie a conta e comece pelo período promocional. Se preferir conversar antes, a equipe mostra como o sistema se encaixa na rotina do escritório.",
   ctaPrincipal: "Criar conta no Legispro",
   ctaWhatsapp: "Falar pelo WhatsApp",
 } as const;
+
+/** Planos e preços do Legispro: a landing do produto lê a oferta publicada. */
+export const LEGISPRO_PLANOS_URL =
+  "https://legispro.leadforgedigital.com.br/#planos";
 
 /** Cadastro do Legispro na LeadForge (Feature-032.3): o produto vai na URL. */
 export const LEGISPRO_CADASTRO_PATH = "/cadastro?produto=erp_juridico";
@@ -131,7 +136,7 @@ export const LEGISPRO_FAQ: readonly PerguntaFrequente[] = [
   {
     pergunta: "O Legispro já está disponível para contratar?",
     resposta:
-      "Você cria a conta pelo botão desta página. Se o cadastro ainda não estiver aberto para o seu escritório, solicite uma demonstração pelo WhatsApp.",
+      "Sim. Você cria a conta pelo botão desta página e escolhe o plano na página de planos. Se preferir conversar antes, fale com a equipe pelo WhatsApp.",
   },
   {
     pergunta: "Os dados do meu escritório ficam separados dos de outros?",
@@ -141,7 +146,7 @@ export const LEGISPRO_FAQ: readonly PerguntaFrequente[] = [
 ] as const;
 
 export const LEGISPRO_WHATSAPP_MENSAGEM =
-  "Olá! Tenho interesse no Legispro (sistema de gestão para escritórios de advocacia) e quero solicitar uma demonstração.";
+  "Olá! Tenho interesse no Legispro (sistema de gestão para escritórios de advocacia) e quero conversar com a equipe.";
 
 export function legisproWhatsappUrl(): string {
   return `https://wa.me/${CONTATO_VENDAS.whatsapp}?text=${encodeURIComponent(

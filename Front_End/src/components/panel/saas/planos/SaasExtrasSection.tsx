@@ -50,6 +50,14 @@ export function SaasExtrasSection({
 }) {
   const labels = usePackageLabels();
   const [name, setName] = useState("");
+  // Feature-033.B4: a métrica do extra novo é escolha explícita. Antes o 1º item
+  // da lista (`users`) entrava calado e "Processos extra" saía como "+50 Usuários".
+  // Com uma única opção não há ambiguidade e ela já vem marcada.
+  const [newMetric, setNewMetric] = useState(
+    metrics.length === 1
+      ? `${metrics[0]!.moduleKey}|${metrics[0]!.metric}`
+      : "",
+  );
   const [error, setError] = useState<string | null>(null);
 
   const patchAddon = (key: string, change: Partial<AddonDraft>) =>
@@ -65,13 +73,20 @@ export function SaasExtrasSection({
       setError("Já existe um recurso extra com esse nome.");
       return;
     }
-    const first = metrics[0];
-    if (!first) {
+    if (metrics.length === 0) {
       setError("Esta versão não tem cota para somar.");
+      return;
+    }
+    const first = metrics.find(
+      (m) => `${m.moduleKey}|${m.metric}` === newMetric,
+    );
+    if (!first) {
+      setError("Escolha o que este recurso extra soma (usuários, processos…).");
       return;
     }
     setError(null);
     setName("");
+    setNewMetric(metrics.length === 1 ? newMetric : "");
     onChange({
       ...addons,
       [key]: {
@@ -278,6 +293,30 @@ export function SaasExtrasSection({
             placeholder="Ex.: Usuário extra"
             onChange={(e) => setName(e.target.value)}
           />
+        </div>
+        <div className="min-w-[12rem]">
+          <label
+            htmlFor="extra-metrica"
+            className="mb-1 block text-xs text-navy-100/60"
+          >
+            O que soma
+          </label>
+          <select
+            id="extra-metrica"
+            className={fieldCls}
+            value={newMetric}
+            onChange={(e) => setNewMetric(e.target.value)}
+          >
+            <option value="">Escolha…</option>
+            {metrics.map((m) => (
+              <option
+                key={`${m.moduleKey}|${m.metric}`}
+                value={`${m.moduleKey}|${m.metric}`}
+              >
+                {moduleLabel(m.moduleKey)} · {metricLabel(m.metric)}
+              </option>
+            ))}
+          </select>
         </div>
         <Button type="button" variant="outline" onClick={add}>
           Adicionar

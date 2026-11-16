@@ -1,13 +1,13 @@
-import { ArrowRight, ChevronDown, MessageCircle } from "lucide-react";
+import { ArrowRight, MessageCircle } from "lucide-react";
 import { Container } from "@website/components/ui/Container";
 import { Section } from "@website/components/ui/Section";
 import { MetaContactLink } from "@website/components/shared/MetaContactLink";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
-import { SectionLink } from "@website/components/shared/SectionLink";
 import { BrandLogo } from "@website/components/shared/BrandLogo";
 import {
   LEGISPRO_BREADCRUMB,
   LEGISPRO_CADASTRO_PATH,
+  LEGISPRO_PLANOS_URL,
   LEGISPRO_CTA_FINAL,
   LEGISPRO_HERO,
   LEGISPRO_MODULOS,
@@ -64,10 +64,10 @@ export function LegisproHero() {
               {LEGISPRO_HERO.ctaPrincipal}
               <ArrowRight aria-hidden="true" className="h-5 w-5" />
             </a>
-            <SectionLink section="modulos" className={BTN_SECUNDARIO}>
+            <a href={LEGISPRO_PLANOS_URL} className={BTN_SECUNDARIO}>
               {LEGISPRO_HERO.ctaSecundario}
-              <ChevronDown aria-hidden="true" className="h-5 w-5" />
-            </SectionLink>
+              <ArrowRight aria-hidden="true" className="h-5 w-5" />
+            </a>
           </div>
         </div>
       </Container>

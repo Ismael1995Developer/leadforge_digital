@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { parseOfferSnapshot } from "./publication";
-import { metricLabel } from "./labels";
 import { ERP_OFFER_DRAFT_V1 } from "./draft-catalog";
 import { toPublicOffer } from "./public-offer";
 
@@ -110,7 +109,7 @@ describe("toPublicOffer — recursos extras (029)", () => {
       {
         key: "usuario_extra",
         label: "Usuário extra",
-        summary: `+1 ${metricLabel("users")}`,
+        summary: "+1 Membro",
         packages: ["plus", "premium"],
         monthlyCents: 1900,
         yearlyCents: null,

@@ -60,7 +60,12 @@ function post(body: unknown, ip: string) {
   );
 }
 
+const previousAuthSecret = process.env.AUTH_SECRET;
+
 function enable() {
+  // Bug-029: o CI não tem AUTH_SECRET; sem ele o cookie assinado de cadastro
+  // pendente (033.C1) não nasce. O teste fixa um segredo fictício.
+  process.env.AUTH_SECRET = "segredo-de-teste-nao-real";
   process.env.SAAS_PUBLIC_SIGNUP = "1";
   process.env.TURNSTILE_SECRET_KEY = "segredo-de-teste";
   process.env.TRUSTED_PROXY = "cloudflare";
@@ -68,6 +73,8 @@ function enable() {
 }
 
 afterEach(async () => {
+  if (previousAuthSecret === undefined) delete process.env.AUTH_SECRET;
+  else process.env.AUTH_SECRET = previousAuthSecret;
   delete process.env.SAAS_PUBLIC_SIGNUP;
   delete process.env.TURNSTILE_SECRET_KEY;
   delete process.env.TRUSTED_PROXY;

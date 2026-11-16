@@ -326,8 +326,19 @@ describe("criação da série", () => {
       dueDate: first.dueDate,
     };
 
-    await afterInvoiceSettled(settled, PAID_AT);
-    await afterInvoiceSettled(settled, PAID_AT);
+    // Bug-029: `afterInvoiceSettled` recalcula o ciclo de vida com o relógio
+    // REAL. Com as datas fixas deste arquivo, a partir de 2026-11-16 a próxima
+    // cobrança (vencimento 23/11) entrava na janela e virava uma 2ª fatura
+    // legítima — o teste deixava de medir o replay. O relógio fica no
+    // instante do pagamento; só `Date` é falso (o Prisma segue real).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(PAID_AT);
+    try {
+      await afterInvoiceSettled(settled, PAID_AT);
+      await afterInvoiceSettled(settled, PAID_AT);
+    } finally {
+      vi.useRealTimers();
+    }
 
     const rows = await seriesOf(client.id);
     expect(rows).toHaveLength(1);

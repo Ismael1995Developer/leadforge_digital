@@ -164,8 +164,11 @@ describe("LeadDialog: validação e envio preservados", () => {
     });
     await screen.findByText("Recebemos sua solicitação!");
     // Feature-034.4: o lead vira `generate_lead` no GA4, sem dado pessoal
+    // (034.5: uma vez por envio — a chave é o eventId devolvido pelo servidor)
+    expect(trackGaLead).toHaveBeenCalledTimes(1);
     expect(trackGaLead).toHaveBeenCalledWith("lead_dialog", {
-      origin: "FlowHero",
+      dedupKey: "evt-servidor",
+      extra: { cta_origin: "FlowHero" },
     });
     // o formulário saiu da tela: o foco não pode cair no body
     const ok = document.querySelector<HTMLElement>("[data-autofocus]")!;

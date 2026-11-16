@@ -197,6 +197,8 @@ contato, em celular e desktop. Rodar `schema-check.py` contra o build e
 | 2026-11-16 | 034.4 | `docs/seo/mudancas.csv` (79 URLs) e `trackGaLead` (`Back_end/src/lib/tracking/ga.ts`) nos 4 formulários que já disparavam o "Lead" do Pixel | — | Ver desvio 4 |
 | 2026-11-16 | Validação | `make check` completo verde (1498 s, `leadforge_test`); navegador em `next start` :3101, celular e desktop | — | Commit e PR autorizados pelo dono |
 
+| 2026-11-16 | 034.5 | Especificação do GA4 enviada pelo dono: formulário com `lead_source=formulario`, `form_id`, `page_location`, um evento por envio (`dedupKey` = `eventId`); clique em WhatsApp da empresa com `lead_source=whatsapp`, `link_url`, `transport_type=beacon`, por um ouvinte único no documento (`instalarRastreioWhatsapp`, montado no `GoogleAnalytics`) | #573 | Conferido com o gtag.js real no Chromium, coleta interceptada e cancelada (nada enviado ao GA) |
+
 ### Desvios do plano
 
 1. **Produção é servida pelo Next, não pelo Astro** (`x-powered-by: Next.js`

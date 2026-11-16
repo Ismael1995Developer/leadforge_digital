@@ -55,8 +55,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // período; inerte com a cobrança desligada e em produção.
   { key: "saas-assinaturas", schedule: { every: 60 } },
   // Conciliação com o provedor (Feature-022.6): eventos pendentes, estorno,
-  // chargeback e webhook perdido.
-  { key: "saas-conciliacao", schedule: { every: 30 } },
+  // chargeback e webhook perdido. Bug-030: a cada 10 min, para o Pix pago com
+  // a tela fechada (e sem webhook) ativar a assinatura rápido.
+  { key: "saas-conciliacao", schedule: { every: 10 } },
   // Indicações e afiliados (Feature-021.6): converte quem já pagou a 1ª cobrança.
   { key: "saas-indicacao-processar", schedule: { every: 60 } },
   // Diárias.

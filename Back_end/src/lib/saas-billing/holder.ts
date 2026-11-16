@@ -28,11 +28,18 @@ const STATUS: Record<HolderErrorCode, number> = {
 export class HolderError extends Error {
   readonly code: HolderErrorCode;
   readonly status: number;
-  constructor(code: HolderErrorCode, message: string) {
+  /** Bug-030: segundos até liberar de novo (vira `Retry-After` no 429). */
+  readonly retryAfterSeconds?: number;
+  constructor(
+    code: HolderErrorCode,
+    message: string,
+    options: { retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = "HolderError";
     this.code = code;
     this.status = STATUS[code];
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
 

@@ -23,7 +23,9 @@ import { openReconciliationItem } from "./repository";
 import { SaasBillingError } from "./types";
 import type {
   ProviderCharge,
+  ResolveHooks,
   SaasBillingProvider,
+  VerifiedWebhook,
   WebhookRejection,
 } from "./provider/types";
 import { saasTransaction } from "./transaction";
@@ -98,11 +100,27 @@ export async function receiveWebhook(
   if (!verification.ok) {
     return { accepted: false, reason: verification.reason };
   }
-  const { event } = verification;
+  return recordVerifiedEvent(db, {
+    providerKey: input.provider.key,
+    event: verification.event,
+    now: input.now,
+  });
+}
+
+/**
+ * Grava um evento JÁ autenticado (pela rota do SaaS ou, no Bug-030, pela rota
+ * da agência). A chave única `(provider, eventId)` faz a mesma notificação,
+ * chegando pelas duas rotas, entrar uma vez só.
+ */
+export async function recordVerifiedEvent(
+  db: PrismaClient,
+  input: { providerKey: string; event: VerifiedWebhook; now: Date },
+): Promise<Extract<ReceiveResult, { accepted: true }>> {
+  const { event } = input;
   const created = await db.saasWebhookEvent.createMany({
     data: [
       {
-        provider: input.provider.key,
+        provider: input.providerKey,
         eventId: event.eventId,
         externalId: event.externalId,
         eventType: event.eventType,
@@ -118,14 +136,27 @@ export async function receiveWebhook(
   }
   const row = await db.saasWebhookEvent.findUnique({
     where: {
-      provider_eventId: {
-        provider: input.provider.key,
-        eventId: event.eventId,
-      },
+      provider_eventId: { provider: input.providerKey, eventId: event.eventId },
     },
     select: { id: true },
   });
   return { accepted: true, duplicate: false, eventRowId: row?.id ?? null };
+}
+
+/**
+ * Gancho de resolução com banco (Bug-030): pagamento de assinatura recorrente
+ * volta com o id da `SaasSubscription` como `external_reference`.
+ */
+export function resolveHooksFor(db: PrismaClient): ResolveHooks {
+  return {
+    async preapprovalForReference(reference) {
+      const sub = await db.saasSubscription.findUnique({
+        where: { id: reference },
+        select: { externalSubscriptionId: true },
+      });
+      return sub?.externalSubscriptionId ?? null;
+    },
+  };
 }
 
 export interface ProcessSummary {
@@ -174,13 +205,16 @@ export async function processReceivedEvents(
     let lookupId = event.externalId;
     if (provider.resolveAttemptExternalId) {
       try {
-        const resolved = await provider.resolveAttemptExternalId({
-          eventId: event.eventId,
-          externalId: event.externalId,
-          eventType: event.eventType,
-          eventTimestamp: event.eventTimestamp,
-          payloadDigest: event.payloadDigest,
-        });
+        const resolved = await provider.resolveAttemptExternalId(
+          {
+            eventId: event.eventId,
+            externalId: event.externalId,
+            eventType: event.eventType,
+            eventTimestamp: event.eventTimestamp,
+            payloadDigest: event.payloadDigest,
+          },
+          resolveHooksFor(db),
+        );
         if (resolved === null) {
           await db.saasWebhookEvent.update({
             where: { id: event.id },

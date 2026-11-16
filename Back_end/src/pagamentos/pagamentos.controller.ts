@@ -29,7 +29,16 @@ import {
   TooManyRequestsError,
   UnauthorizedError,
 } from "@backend/lib/api-errors";
-import { logCritical } from "@backend/lib/observability/logger";
+import { logCritical, logWarn } from "@backend/lib/observability/logger";
+import { prisma } from "@backend/lib/prisma";
+import { isMercadoPagoNotFound } from "@backend/lib/pagamentos/mercadopago";
+import {
+  forwardMercadoPagoNotification,
+  isSaasOnlyTopic,
+  type ForwardResult,
+} from "@backend/lib/saas-billing/agency-webhook-bridge";
+import { mercadoPagoSignatureTs } from "@backend/lib/saas-billing/provider/mercadopago";
+import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import { rateLimit } from "@backend/lib/rate-limit";
 import {
   resolveInvoiceAllowedMethods,
@@ -332,7 +341,8 @@ export class PagamentosController {
       if (
         type &&
         !String(type).includes("payment") &&
-        !String(type).includes("order")
+        !String(type).includes("order") &&
+        !isSaasOnlyTopic(String(type))
       ) {
         return { ok: true, ignored: type };
       }
@@ -351,6 +361,25 @@ export class PagamentosController {
           action: (body as Record<string, unknown>)?.action ?? null,
         });
         throw new UnauthorizedError("assinatura inválida");
+      }
+
+      // Bug-030: SaaS e agência dividem a aplicação do Mercado Pago, e o
+      // painel só tem esta URL. Antes de procurar uma order da agência, a
+      // notificação do SaaS (Pix/débito `lf[pd]_`, assinatura recorrente,
+      // contestação) vai para a mesma lógica de /api/saas/webhooks/mercadopago.
+      if (dataId && type && !String(type).includes("order")) {
+        const routed = await this.repassarAoSaas({
+          type: String(type),
+          dataId: String(dataId),
+          body,
+          xSignature,
+        });
+        if (routed === "saas") return { ok: true };
+        if (isSaasOnlyTopic(String(type))) {
+          // Tópico que só existe no SaaS, mas sem cobrança nossa: não é order.
+          await this.avisarNaoReconhecida(String(type), dataIdForLog);
+          return { ok: true };
+        }
       }
 
       if (dataId) {
@@ -375,6 +404,16 @@ export class PagamentosController {
       ) {
         throw err;
       }
+      // Bug-030: nem order da agência nem cobrança do SaaS. Não é falha
+      // técnica: aviso com o id e o tipo, sem CRITICAL e sem dado pessoal.
+      if (isMercadoPagoNotFound(err)) {
+        const tipo =
+          queryType ||
+          (body as Record<string, unknown>)?.type ||
+          (body as Record<string, unknown>)?.topic;
+        await this.avisarNaoReconhecida(String(tipo ?? ""), dataIdForLog);
+        return { ok: true };
+      }
       // Regra preservada: nunca devolve 5xx pro MP por erro nosso.
       console.error("[pagamentos/webhook] falha no processamento", {
         dataId: dataIdForLog,
@@ -397,6 +436,79 @@ export class PagamentosController {
       }
       return { ok: true };
     }
+  }
+
+  /**
+   * Bug-030: entrega a notificação já autenticada à cobrança SaaS quando ela
+   * é do SaaS. "saas" = gravada e processada (ou já recebida antes);
+   * "not_saas" = segue o fluxo da agência. Sem como classificar (MP fora) ou
+   * falha ao processar a do SaaS: 503, para o MP tentar de novo.
+   */
+  private async repassarAoSaas(input: {
+    type: string;
+    dataId: string;
+    body: Record<string, unknown>;
+    xSignature?: string;
+  }): Promise<"saas" | "not_saas"> {
+    const provider = getSaasBillingProvider();
+    if (!provider) return "not_saas";
+    const now = new Date();
+    const signature = mercadoPagoSignatureTs(input.xSignature) ?? {
+      ts: String(Math.floor(now.getTime() / 1000)),
+      at: now,
+    };
+    let routed: ForwardResult;
+    try {
+      routed = await forwardMercadoPagoNotification(prisma, {
+        provider,
+        type: input.type,
+        dataId: input.dataId,
+        body: input.body,
+        rawBody: JSON.stringify(input.body ?? {}),
+        signature,
+        now,
+      });
+    } catch (err) {
+      await logWarn({
+        scope: "pagamentos",
+        action: "mercadopago-webhook-saas-indisponivel",
+        message:
+          "Não foi possível consultar o Mercado Pago para saber se a notificação é do SaaS; o MP vai tentar de novo.",
+        error: err,
+        metadata: { type: input.type, dataId: input.dataId },
+      });
+      throw new ServiceUnavailableError("Tente novamente.");
+    }
+    if (routed.kind === "not_saas") return "not_saas";
+    if (!routed.ok) {
+      await logWarn({
+        scope: "pagamentos",
+        action: "mercadopago-webhook-saas-falhou",
+        message:
+          "Notificação do SaaS recebida pela rota da agência e não processada; o MP vai tentar de novo.",
+        metadata: { type: input.type, dataId: input.dataId },
+      });
+      throw new ServiceUnavailableError("Tente novamente.");
+    }
+    return "saas";
+  }
+
+  /** Nem order da agência nem cobrança do SaaS: aviso, nunca CRITICAL. */
+  private async avisarNaoReconhecida(
+    type: string,
+    dataId: string | null,
+  ): Promise<void> {
+    console.warn("[pagamentos/webhook] notificação sem order nem cobrança", {
+      type,
+      dataId,
+    });
+    await logWarn({
+      scope: "pagamentos",
+      action: "mercadopago-webhook-nao-reconhecida",
+      message:
+        "Notificação do Mercado Pago sem order da agência nem cobrança do SaaS.",
+      metadata: { type: type.slice(0, 60), dataId },
+    });
   }
 
   // ── GET /api/pagamentos/:id ─────────────────────────────────────────────

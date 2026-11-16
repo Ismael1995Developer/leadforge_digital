@@ -14,10 +14,8 @@ import {
 } from "@backend/lib/saas-billing/payment-method";
 import { FlowServicos } from "./FlowServicos";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
+import { nextPollDelay, parseRetryAfter } from "./poll";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
-
-const POLL_MS = 4000;
-const POLL_MAX = 8;
 
 interface PaymentView {
   method: SaasPaymentMethodCode;
@@ -101,7 +99,12 @@ async function post<T>(
   url: string,
   body: unknown,
   headers: Record<string, string> = {},
-): Promise<{ ok: boolean; status: number; data: T | null }> {
+): Promise<{
+  ok: boolean;
+  status: number;
+  data: T | null;
+  retryAfterSeconds?: number | null;
+}> {
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -112,6 +115,7 @@ async function post<T>(
       ok: res.ok,
       status: res.status,
       data: (await res.json().catch(() => null)) as T | null,
+      retryAfterSeconds: parseRetryAfter(res.headers?.get?.("Retry-After")),
     };
   } catch {
     return { ok: false, status: 0, data: null };
@@ -160,7 +164,6 @@ export function FlowContratar({
   const [refundReason, setRefundReason] = useState("");
   const [refundSent, setRefundSent] = useState(false);
   const idem = useRef(newKey());
-  const polls = useRef(0);
   const [twoFactor, setTwoFactor] = useState(true);
   const [methods, setMethods] = useState<SaasPaymentMethodCode[]>([
     "credit_card",
@@ -232,8 +235,8 @@ export function FlowContratar({
 
   // Depois de voltar do Mercado Pago (ou com pagamento pendente): o servidor
   // relê o pagamento; a página só mostra a resposta.
-  const refresh = useCallback(async () => {
-    if (!current) return;
+  const refresh = useCallback(async (): Promise<number | null> => {
+    if (!current) return null;
     const res = await post<{ subscription: SubscriptionView }>(
       "/api/saas/assinaturas/pagamento/atualizar",
       { subscriptionId: current.id },
@@ -243,22 +246,38 @@ export function FlowContratar({
         prev.map((s) => (s.id === current.id ? res.data!.subscription : s)),
       );
     }
+    return res.status === 429 ? (res.retryAfterSeconds ?? null) : null;
   }, [current]);
 
+  // Bug-030: 5 s, crescendo até 30 s, parando aos 10 min; 429 respeita o
+  // `Retry-After`. O identificador da assinatura, não o objeto, segura o
+  // ciclo (o objeto muda a cada resposta).
+  const currentId = current?.id ?? null;
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
   useEffect(() => {
-    if (!awaiting) return;
-    polls.current = 0;
-    void refresh();
-    const timer = setInterval(() => {
-      polls.current += 1;
-      if (polls.current > POLL_MAX) {
-        clearInterval(timer);
-        return;
-      }
-      void refresh();
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [awaiting, refresh]);
+    if (!awaiting || !currentId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
+    const schedule = (previousMs: number | null, retryAfter: number | null) => {
+      const delay = nextPollDelay({
+        previousMs,
+        elapsedMs: Date.now() - started,
+        retryAfterSeconds: retryAfter,
+      });
+      if (delay === null || cancelled) return;
+      timer = setTimeout(async () => {
+        const wait = await refreshRef.current();
+        schedule(delay, wait);
+      }, delay);
+    };
+    void refreshRef.current().then((wait) => schedule(null, wait));
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [awaiting, currentId]);
 
   async function askQuote(packageCode: SaasPackageCode) {
     setBusy(true);

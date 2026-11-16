@@ -51,7 +51,10 @@ import {
   changeQuoteHash,
   requestChange,
 } from "./change-service";
-import { resetSaasBillingProviderForTests } from "./provider/registry";
+import {
+  getSaasBillingProvider,
+  resetSaasBillingProviderForTests,
+} from "./provider/registry";
 import { SaasBillingError } from "./types";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
@@ -59,6 +62,8 @@ import {
   describeBillingError,
   getQuote,
   getStatus,
+  refreshCheckout,
+  REFRESH_MIN_INTERVAL_MS,
   simulatePayment,
   subscribe,
 } from "./self-service";
@@ -811,6 +816,50 @@ describe("simulação de pagamento com o provedor falso", () => {
       null,
     ]) {
       await expect(simulatePayment(userId, bad, ctx)).rejects.toThrow();
+    }
+  });
+});
+
+describe("consulta do pagamento pendente: cache curto (Bug-030)", () => {
+  it("a mesma tentativa conferida há menos de 5 s não volta ao provedor", async () => {
+    const { userId } = await holder("refresh-cache");
+    const { body } = await proposal(userId);
+    const created = await sub(userId, body);
+    const id = created.subscription.id;
+    await simulatePayment(
+      userId,
+      { subscriptionId: id, result: "pending" },
+      ctx,
+    );
+    const attempt = await prisma.saasPaymentAttempt.findFirstOrThrow({
+      where: { subscriptionId: id, status: { in: ["initiated", "pending"] } },
+      orderBy: { createdAt: "desc" },
+    });
+    const provider = getSaasBillingProvider("simulated")!;
+    const read = vi.spyOn(provider, "getCharge");
+    const create = vi.spyOn(provider, "createCharge");
+    try {
+      await prisma.saasPaymentAttempt.update({
+        where: { id: attempt.id },
+        data: { lastCheckedAt: new Date(NOW0.getTime() - 1_000) },
+      });
+      await refreshCheckout(userId, { subscriptionId: id }, ctx);
+      expect(read).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+
+      await prisma.saasPaymentAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          lastCheckedAt: new Date(
+            NOW0.getTime() - REFRESH_MIN_INTERVAL_MS - 1_000,
+          ),
+        },
+      });
+      await refreshCheckout(userId, { subscriptionId: id }, ctx);
+      expect(read.mock.calls.length + create.mock.calls.length).toBe(1);
+    } finally {
+      read.mockRestore();
+      create.mockRestore();
     }
   });
 });

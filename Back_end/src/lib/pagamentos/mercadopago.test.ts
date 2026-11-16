@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import {
+  isMercadoPagoNotFound,
   mercadoPagoExternalReference,
   mercadoPagoIdempotencyKey,
   mercadoPagoItemExternalCode,
@@ -243,5 +244,23 @@ describe("parsePhone", () => {
     expect(parsePhone("123")).toBeUndefined();
     expect(parsePhone("")).toBeUndefined();
     expect(parsePhone(undefined)).toBeUndefined();
+  });
+});
+
+describe("isMercadoPagoNotFound (Bug-030)", () => {
+  it("reconhece o 'não existe' da Orders API nas formas do SDK", () => {
+    expect(isMercadoPagoNotFound({ status: 404, message: "x" })).toBe(true);
+    expect(isMercadoPagoNotFound({ statusCode: 404 })).toBe(true);
+    expect(
+      isMercadoPagoNotFound({ cause: [{ code: "order_not_found" }] }),
+    ).toBe(true);
+    expect(isMercadoPagoNotFound({ cause: { status: 404 } })).toBe(true);
+  });
+
+  it("qualquer outra falha continua sendo falha", () => {
+    expect(isMercadoPagoNotFound(new Error("banco fora"))).toBe(false);
+    expect(isMercadoPagoNotFound({ status: 500 })).toBe(false);
+    expect(isMercadoPagoNotFound(null)).toBe(false);
+    expect(isMercadoPagoNotFound("404")).toBe(false);
   });
 });

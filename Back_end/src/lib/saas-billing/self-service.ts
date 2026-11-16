@@ -73,9 +73,17 @@ async function limit(key: string, max: number): Promise<void> {
     throw new HolderError(
       "RATE_LIMITED",
       "Muitas tentativas. Tente novamente mais tarde.",
+      { retryAfterSeconds: Math.max(1, Math.ceil(result.retryAfterSeconds)) },
     );
   }
 }
+
+/**
+ * Bug-030: a mesma tentativa conferida há menos que isto não volta ao MP a
+ * cada consulta da tela (várias abas, "Já paguei" repetido). Fica no banco
+ * (`lastCheckedAt`), então vale entre abas e instâncias.
+ */
+export const REFRESH_MIN_INTERVAL_MS = 5_000;
 
 // ---------------------------------------------------------------------------
 // Visões (nunca expõem titular, hash interno, chave de idempotência ou payload)
@@ -747,11 +755,16 @@ export async function refreshCheckout(
   }
   const provider = getSaasBillingProvider(context.mode);
   if (!provider) throw new SaasBillingError("BILLING_DISABLED", "indisponível");
+  const recheckBefore = new Date(
+    context.now.getTime() - REFRESH_MIN_INTERVAL_MS,
+  );
   const attempts = await prisma.saasPaymentAttempt.findMany({
     where: {
       subscriptionId: subscription.id,
       provider: provider.key,
       status: { in: ["initiated", "pending", "approved"] },
+      // NOT sobre coluna nula descartaria a linha: nunca conferida entra.
+      OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: recheckBefore } }],
     },
     select: { id: true },
     take: 5,

@@ -24,6 +24,17 @@ export function guardMutation(req: NextRequest): void {
   });
 }
 
+/** Bug-030: 429 diz quando tentar de novo (a tela respeita). */
+function retryAfterHeader(error: unknown): Record<string, string> {
+  const seconds =
+    error && typeof error === "object" && "retryAfterSeconds" in error
+      ? Number((error as { retryAfterSeconds?: number }).retryAfterSeconds)
+      : NaN;
+  return Number.isFinite(seconds) && seconds > 0
+    ? { "Retry-After": String(Math.ceil(seconds)) }
+    : {};
+}
+
 export function billingResponse(error: unknown): NextResponse {
   if (error instanceof RequestGuardError) {
     return NextResponse.json(
@@ -41,7 +52,7 @@ export function billingResponse(error: unknown): NextResponse {
   if (described) {
     return NextResponse.json(described.body, {
       status: described.status,
-      headers: NO_STORE,
+      headers: { ...NO_STORE, ...retryAfterHeader(error) },
     });
   }
   const status =

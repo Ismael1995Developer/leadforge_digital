@@ -10,13 +10,13 @@ const rioBranco: CidadeAtendida = {
   slug: "rio-branco",
   nome: "Rio Branco",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Rio Branco, às margens do rio Acre",
-  titulo: "Marketing digital em Rio Branco: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Rio Branco",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio e serviços de Rio Branco. Atendimento a distância a partir de Caxias do Sul (RS), considerando o fuso do Acre.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio e serviços de Rio Branco, no fuso do Acre. Atendimento personalizado em Rio Branco.",
   resumo:
     "Capital do Acre, duas horas atrás de Brasília, centro de comércio e serviços do estado.",
   intro: [
-    "A LeadForge Digital atende empresas de Rio Branco a distância, com base em Caxias do Sul (RS). Não há escritório no Acre: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio e serviços de Rio Branco, no fuso do Acre, com atendimento personalizado em Rio Branco. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Rio Branco reúne a maior parte do comércio e dos serviços do Acre. Muitos clientes vêm de outras cidades do estado, e o atendimento rápido pelo WhatsApp evita que eles desistam antes da viagem até a capital.",
   ],
   contexto: {
@@ -52,7 +52,7 @@ const rioBranco: CidadeAtendida = {
     {
       pergunta: "Como são marcadas as reuniões com a diferença de duas horas?",
       resposta:
-        "Pelo horário que funcionar para os dois lados. O Acre fica duas horas atrás de Brasília, e a equipe da LeadForge, em Caxias do Sul (RS), considera isso ao agendar as videochamadas.",
+        "Pelo horário que funcionar para os dois lados. O Acre fica duas horas atrás de Brasília, e a equipe da LeadForge considera isso ao agendar as videochamadas.",
     },
     {
       pergunta:
@@ -75,13 +75,13 @@ const acre: EstadoAtendido = {
   nome: "Acre",
   deNome: "do Acre",
   h1: "Marketing digital para empresas acreanas, de Rio Branco a Cruzeiro do Sul",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Acre",
+  titulo: "Agência de marketing digital no Acre",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Rio Branco, Cruzeiro do Sul, Sena Madureira e de todo o Acre com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Rio Branco, Cruzeiro do Sul e de todo o Acre: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Fronteira com Peru e Bolívia e duas horas de fuso: o atendimento on-line se ajusta ao ritmo acreano.",
   intro: [
-    "A LeadForge Digital atende empresas do Acre a distância, com base em Caxias do Sul (RS). As reuniões por videochamada são marcadas considerando o fuso acreano, e o dia a dia acontece pelo WhatsApp.",
+    "A LeadForge Digital atende empresas de Rio Branco, Cruzeiro do Sul e de todo o Acre com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Acre. As reuniões por videochamada são marcadas considerando o fuso acreano, e o dia a dia acontece pelo WhatsApp.",
     "Rio Branco tem página própria. Cruzeiro do Sul, Sena Madureira, Tarauacá e as demais cidades acreanas são atendidas da mesma forma.",
   ],
   contexto: {
@@ -117,12 +117,12 @@ const acre: EstadoAtendido = {
     {
       pergunta: "Vocês atendem empresas de Cruzeiro do Sul?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Acre, com campanhas pensadas para o mercado do vale do Juruá.",
+        "Sim. O atendimento vale para qualquer cidade do Acre, com campanhas pensadas para o mercado do vale do Juruá.",
     },
     {
       pergunta: "O fuso do Acre atrapalha o atendimento?",
       resposta:
-        "Não. São duas horas a menos que Brasília, e o atendimento pelo WhatsApp e as videochamadas da LeadForge, que trabalha a distância a partir de Caxias do Sul (RS), se ajustam a esse horário.",
+        "Não. São duas horas a menos que Brasília, e o atendimento pelo WhatsApp e as videochamadas da LeadForge, que faz atendimento personalizado, se ajustam a esse horário.",
     },
     {
       pergunta: "Atendem negócios que vendem para Peru e Bolívia?",
@@ -137,13 +137,13 @@ const macapa: CidadeAtendida = {
   slug: "macapa",
   nome: "Macapá",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Macapá, na linha do Equador",
-  titulo: "Marketing digital em Macapá: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Macapá",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio e serviços de Macapá e Santana. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio e serviços de Macapá e Santana. Atendimento personalizado em Macapá.",
   resumo:
     "Capital cortada pela linha do Equador, às margens do rio Amazonas, com Santana como vizinha portuária.",
   intro: [
-    "A LeadForge Digital atende empresas de Macapá a distância, com base em Caxias do Sul (RS). Não há escritório no Amapá: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio e serviços de Macapá e Santana, com atendimento personalizado em Macapá. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Para muitos negócios de Macapá, Santana, cidade vizinha onde fica o porto, faz parte do mesmo mercado. O planejamento começa por definir se as duas cidades entram juntas ou separadas.",
   ],
   contexto: {
@@ -189,7 +189,7 @@ const macapa: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge atende empresas do Amapá?",
       resposta:
-        "Toda a distância, a partir de Caxias do Sul (RS): videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega, no horário de Brasília.",
+        "Com atendimento personalizado: videochamada para planejar, WhatsApp no dia a dia e aprovação de cada entrega, no horário de Brasília.",
     },
   ],
 };
@@ -201,13 +201,13 @@ const amapa: EstadoAtendido = {
   nome: "Amapá",
   deNome: "do Amapá",
   h1: "Marketing digital para empresas amapaenses, da capital ao Oiapoque",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Amapá",
+  titulo: "Agência de marketing digital no Amapá",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Macapá, Santana, Laranjal do Jari, Oiapoque e de todo o Amapá com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Macapá, Santana, Oiapoque e de todo o Amapá: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Um estado ligado ao resto do país pelo rio e pelo ar, onde o digital encurta distâncias.",
   intro: [
-    "Do Amapá ao Rio Grande do Sul são milhares de quilômetros, mas o atendimento da LeadForge Digital não depende disso: a equipe trabalha a distância, com base em Caxias do Sul (RS), por videochamada e WhatsApp.",
+    "O atendimento da LeadForge Digital no Amapá é personalizado: a equipe trabalha por videochamada e WhatsApp, com cada entrega aprovada por você.",
     "Macapá tem página própria. Santana, Laranjal do Jari, Oiapoque e as demais cidades amapaenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -243,7 +243,7 @@ const amapa: EstadoAtendido = {
     {
       pergunta: "Vocês atendem empresas do Oiapoque e do interior?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Amapá, com campanhas ajustadas ao tamanho e ao público de cada uma.",
+        "Sim. O atendimento vale para qualquer cidade do Amapá, com campanhas ajustadas ao tamanho e ao público de cada uma.",
     },
     {
       pergunta: "O que fazer quando a procura no Google é pequena?",
@@ -251,9 +251,9 @@ const amapa: EstadoAtendido = {
         "Combinar estratégias: Meta Ads para gerar interesse, um site bem explicado e atendimento rápido no WhatsApp. A pesquisa inicial mostra qual canal faz mais sentido para o seu negócio.",
     },
     {
-      pergunta: "A LeadForge Digital atende o Amapá de onde?",
+      pergunta: "Como a LeadForge Digital atende o Amapá?",
       resposta:
-        "De Caxias do Sul, no Rio Grande do Sul, sempre a distância — por videochamada e WhatsApp.",
+        "Com atendimento personalizado, por videochamada e WhatsApp, no horário comercial.",
     },
   ],
   cidades: [macapa],
@@ -263,13 +263,13 @@ const manaus: CidadeAtendida = {
   slug: "manaus",
   nome: "Manaus",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Manaus, do Polo Industrial ao comércio",
-  titulo: "Marketing digital em Manaus: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Manaus",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para indústria, comércio, turismo e serviços de Manaus. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para indústria, comércio, turismo e serviços de Manaus. Atendimento personalizado em Manaus.",
   resumo:
     "Polo Industrial, turismo de selva e um comércio que abastece boa parte do Amazonas.",
   intro: [
-    "A LeadForge Digital atende empresas de Manaus a distância, com base em Caxias do Sul (RS). Não há escritório no Amazonas: as conversas acontecem por videochamada e WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para indústria, comércio, turismo e serviços de Manaus, com atendimento personalizado em Manaus. As conversas acontecem por videochamada e WhatsApp.",
     "Manaus concentra a maior parte da economia do estado e atende clientes de muitas cidades do interior, ligadas à capital pelos rios. Para várias empresas, o cliente de fora é tão importante quanto o da cidade.",
   ],
   contexto: {
@@ -317,7 +317,7 @@ const manaus: CidadeAtendida = {
     {
       pergunta: "Como fica o horário para reuniões com Manaus?",
       resposta:
-        "Manaus fica uma hora atrás de Brasília. As reuniões por videochamada com a equipe da LeadForge, que atende a distância a partir de Caxias do Sul (RS), são marcadas considerando essa diferença.",
+        "Manaus fica uma hora atrás de Brasília. As reuniões por videochamada com a equipe da LeadForge, que faz atendimento personalizado, são marcadas considerando essa diferença.",
     },
   ],
 };
@@ -329,13 +329,13 @@ const amazonas: EstadoAtendido = {
   nome: "Amazonas",
   deNome: "do Amazonas",
   h1: "Marketing digital para empresas amazonenses, da capital ao interior dos rios",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Amazonas",
+  titulo: "Agência de marketing digital no Amazonas",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Manaus, Parintins, Itacoatiara, Manacapuru e de todo o Amazonas com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Manaus, Parintins, Itacoatiara e de todo o Amazonas: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
-    "O maior estado do país em área, com cidades ligadas pelos rios: o atendimento a distância é o caminho natural.",
+    "O maior estado do país em área, com cidades ligadas pelos rios: atendimento personalizado por videochamada e WhatsApp.",
   intro: [
-    "A LeadForge Digital atende empresas do Amazonas a distância, com base em Caxias do Sul (RS). Em um estado onde muitas viagens são feitas de barco, videochamada e WhatsApp encurtam o caminho.",
+    "A LeadForge Digital atende empresas de Manaus, Parintins, Itacoatiara e de todo o Amazonas com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Amazonas. Em um estado onde muitas viagens são feitas de barco, videochamada e WhatsApp encurtam o caminho.",
     "Manaus tem página própria. Parintins, Itacoatiara, Manacapuru, Tefé e as demais cidades amazonenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -371,7 +371,7 @@ const amazonas: EstadoAtendido = {
     {
       pergunta: "Vocês atendem negócios de Parintins?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Amazonas; para negócios ligados ao Festival, as campanhas podem acompanhar o calendário do evento.",
+        "Sim. O atendimento vale para qualquer cidade do Amazonas; para negócios ligados ao Festival, as campanhas podem acompanhar o calendário do evento.",
     },
     {
       pergunta: "Qual é a diferença de horário para as reuniões?",
@@ -381,7 +381,7 @@ const amazonas: EstadoAtendido = {
     {
       pergunta: "A LeadForge precisa ir até a empresa para começar?",
       resposta:
-        "Não. A base é em Caxias do Sul (RS) e todo o trabalho acontece on-line, por videochamada e WhatsApp, com cada entrega aprovada por você.",
+        "Não. Todo o atendimento é personalizado e acontece on-line, por videochamada e WhatsApp, com cada entrega aprovada por você.",
     },
   ],
   cidades: [manaus],
@@ -391,13 +391,13 @@ const belem: CidadeAtendida = {
   slug: "belem",
   nome: "Belém",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Belém, do Ver-o-Peso aos serviços",
-  titulo: "Marketing digital em Belém: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Belém",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, gastronomia, turismo e serviços de Belém e da região metropolitana. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, gastronomia, turismo e serviços de Belém. Atendimento personalizado em Belém.",
   resumo:
     "Porta de entrada da Amazônia, com gastronomia própria e um comércio que atende todo o Pará.",
   intro: [
-    "A LeadForge Digital atende empresas de Belém a distância, com base em Caxias do Sul (RS). Não há escritório no Pará: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, gastronomia, turismo e serviços de Belém, com atendimento personalizado em Belém. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Em Belém, o cliente pode ser o morador da capital ou de Ananindeua, o visitante que vem conhecer a culinária e a cultura paraense ou o comprador de outras cidades do estado que resolve negócios na capital.",
   ],
   contexto: {
@@ -443,7 +443,7 @@ const belem: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge atende empresas paraenses da capital?",
       resposta:
-        "A distância, a partir de Caxias do Sul (RS): videochamada para o planejamento e WhatsApp no dia a dia, no mesmo horário de Brasília.",
+        "Com atendimento personalizado: videochamada para o planejamento e WhatsApp no dia a dia, no mesmo horário de Brasília.",
     },
   ],
 };
@@ -455,13 +455,13 @@ const para: EstadoAtendido = {
   nome: "Pará",
   deNome: "do Pará",
   h1: "Marketing digital para empresas paraenses, de Belém a Santarém e Marabá",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Pará",
+  titulo: "Agência de marketing digital no Pará",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Belém, Santarém, Marabá, Parauapebas e de todo o Pará com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Belém, Santarém, Marabá, Parauapebas e de todo o Pará: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
-    "Um estado imenso, com polos regionais ligados por rios e estradas longas: atender a distância é o natural.",
+    "Um estado imenso, com polos regionais ligados por rios e estradas longas: atendimento personalizado em todo o Pará.",
   intro: [
-    "A LeadForge Digital atende empresas do Pará a distância, com base em Caxias do Sul (RS). Em um estado tão extenso, reuniões por videochamada e conversas pelo WhatsApp já são o jeito normal de trabalhar.",
+    "A LeadForge Digital atende empresas de Belém, Santarém, Marabá, Parauapebas e de todo o Pará com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Pará. Em um estado tão extenso, reuniões por videochamada e conversas pelo WhatsApp já são o jeito normal de trabalhar.",
     "Belém tem página própria. Santarém, Marabá, Parauapebas, Castanhal e as demais cidades paraenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -497,7 +497,7 @@ const para: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Santarém e Alter do Chão?",
       resposta:
-        "Sim. Empresas de Santarém e operadoras de Alter do Chão são atendidas a distância, com campanhas próprias para o oeste do estado e para quem planeja visitar o Tapajós.",
+        "Sim. Empresas de Santarém e operadoras de Alter do Chão são atendidas com campanhas próprias para o oeste do estado e para quem planeja visitar o Tapajós.",
     },
     {
       pergunta: "Atendem empresas que prestam serviço para a mineração?",
@@ -505,9 +505,9 @@ const para: EstadoAtendido = {
         "Sim, na presença digital: site com informação técnica, conteúdo e campanhas voltadas a quem decide a compra nas empresas do setor.",
     },
     {
-      pergunta: "A distância atrapalha o trabalho com empresas do Pará?",
+      pergunta: "Como é o acompanhamento para empresas do Pará?",
       resposta:
-        "Não. A base da LeadForge é em Caxias do Sul (RS) e todo o atendimento já é feito on-line, por videochamada e WhatsApp, para qualquer estado.",
+        "Personalizado e contínuo: reuniões por videochamada, conversas pelo WhatsApp e relatórios das campanhas, com cada entrega aprovada por você.",
     },
   ],
   cidades: [belem],
@@ -517,13 +517,13 @@ const portoVelho: CidadeAtendida = {
   slug: "porto-velho",
   nome: "Porto Velho",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Porto Velho, às margens do Madeira",
-  titulo: "Marketing digital em Porto Velho: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Porto Velho",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, serviços e fornecedores de Porto Velho. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e fornecedores de Porto Velho. Atendimento personalizado em Porto Velho.",
   resumo:
     "Capital às margens do rio Madeira, com história ligada à ferrovia Madeira-Mamoré e às usinas do rio.",
   intro: [
-    "A LeadForge Digital atende empresas de Porto Velho a distância, com base em Caxias do Sul (RS). Não há escritório em Rondônia: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e fornecedores de Porto Velho, com atendimento personalizado em Porto Velho. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Porto Velho é um dos maiores municípios do país em área e serve de ligação com o Acre e o Amazonas. Muitos negócios vendem tanto para o consumidor quanto para outras empresas.",
   ],
   contexto: {
@@ -565,7 +565,7 @@ const portoVelho: CidadeAtendida = {
     {
       pergunta: "Qual a diferença de horário de Porto Velho para Brasília?",
       resposta:
-        "Uma hora: Rondônia fica uma hora atrás do horário de Brasília. As videochamadas com a LeadForge, que atende a distância a partir de Caxias do Sul (RS), são marcadas com isso em conta.",
+        "Uma hora: Rondônia fica uma hora atrás do horário de Brasília. As videochamadas com a LeadForge, que faz atendimento personalizado, são marcadas com isso em conta.",
     },
     {
       pergunta:
@@ -583,13 +583,13 @@ const rondonia: EstadoAtendido = {
   nome: "Rondônia",
   deNome: "de Rondônia",
   h1: "Marketing digital para empresas de Rondônia, ao longo da BR-364",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Rondônia",
+  titulo: "Agência de marketing digital em Rondônia",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Porto Velho, Ji-Paraná, Ariquemes, Cacoal, Vilhena e de todo o estado de Rondônia com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Porto Velho, Ji-Paraná, Cacoal e de toda Rondônia: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Cidades ao longo da BR-364 e um agronegócio forte: cada polo é um mercado regional.",
   intro: [
-    "Empresas de Rondônia são atendidas pela LeadForge Digital a distância, a partir da base em Caxias do Sul (RS): o planejamento acontece por videochamada e o acompanhamento, pelo WhatsApp, respeitando o fuso do estado.",
+    "Empresas de Rondônia são atendidas pela LeadForge Digital de forma personalizada: o planejamento acontece por videochamada e o acompanhamento, pelo WhatsApp, respeitando o fuso do estado.",
     "Porto Velho tem página própria. Ji-Paraná, Ariquemes, Cacoal, Vilhena e as demais cidades rondonienses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -625,7 +625,7 @@ const rondonia: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Ji-Paraná, Cacoal e Vilhena?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade de Rondônia, com campanhas ajustadas a cada polo regional.",
+        "Sim. O atendimento vale para qualquer cidade de Rondônia, com campanhas ajustadas a cada polo regional.",
     },
     {
       pergunta: "Dá para anunciar para pecuaristas e produtores de grãos?",
@@ -633,9 +633,9 @@ const rondonia: EstadoAtendido = {
         "Dá. As campanhas podem mirar esse público com mensagens técnicas e levar a páginas com informações de produtos e contato direto com o vendedor.",
     },
     {
-      pergunta: "Rondônia tem fuso diferente de Caxias do Sul?",
+      pergunta: "Rondônia tem fuso diferente de Brasília?",
       resposta:
-        "Sim, uma hora a menos que o horário de Brasília. A LeadForge atende a distância e marca as reuniões considerando essa diferença.",
+        "Sim, uma hora a menos que o horário de Brasília. A LeadForge marca as reuniões considerando essa diferença.",
     },
   ],
   cidades: [portoVelho],
@@ -645,13 +645,13 @@ const boaVista: CidadeAtendida = {
   slug: "boa-vista",
   nome: "Boa Vista",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Boa Vista, a capital planejada em leque",
-  titulo: "Marketing digital em Boa Vista: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Boa Vista",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio e serviços de Boa Vista. Atendimento a distância a partir de Caxias do Sul (RS), considerando o fuso de Roraima.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio e serviços de Boa Vista, no fuso de Roraima. Atendimento personalizado em Boa Vista.",
   resumo:
     "Capital mais ao norte do país, planejada em formato de leque, que concentra a economia de Roraima.",
   intro: [
-    "A LeadForge Digital atende empresas de Boa Vista a distância, com base em Caxias do Sul (RS). Não há escritório em Roraima: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio e serviços de Boa Vista, no fuso de Roraima, com atendimento personalizado em Boa Vista. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Boa Vista concentra a maior parte da população e da economia de Roraima. Para muitos negócios, o cliente de outras cidades do estado e dos países vizinhos também passa pela capital.",
   ],
   contexto: {
@@ -698,7 +698,7 @@ const boaVista: CidadeAtendida = {
     {
       pergunta: "Quem atende as empresas de Boa Vista?",
       resposta:
-        "A equipe da LeadForge Digital, a distância, a partir da base em Caxias do Sul (RS), por videochamada e WhatsApp.",
+        "A equipe da LeadForge Digital conduz cada projeto em Boa Vista por videochamada e WhatsApp, considerando o fuso de Roraima.",
     },
   ],
 };
@@ -710,13 +710,13 @@ const roraima: EstadoAtendido = {
   nome: "Roraima",
   deNome: "de Roraima",
   h1: "Marketing digital para empresas de Roraima, da capital à fronteira",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Roraima",
+  titulo: "Agência de marketing digital em Roraima",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Boa Vista, Rorainópolis, Pacaraima e de todo o estado de Roraima com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Boa Vista, Rorainópolis, Pacaraima e de todo Roraima: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Um estado de fronteira, com a economia concentrada na capital e o Monte Roraima como atrativo.",
   intro: [
-    "A LeadForge Digital atende empresas de Roraima a distância, com base em Caxias do Sul (RS). As conversas acontecem por videochamada e WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas de Boa Vista, Rorainópolis, Pacaraima e de todo Roraima com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Roraima. As conversas acontecem por videochamada e WhatsApp.",
     "Boa Vista tem página própria. Rorainópolis, Caracaraí, Pacaraima e as demais cidades roraimenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -758,12 +758,12 @@ const roraima: EstadoAtendido = {
     {
       pergunta: "Vocês atendem empresas de Pacaraima e do interior?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade de Roraima, com campanhas ajustadas ao público de cada uma.",
+        "Sim. O atendimento vale para qualquer cidade de Roraima, com campanhas ajustadas ao público de cada uma.",
     },
     {
-      pergunta: "Qual a diferença de horário entre Roraima e Caxias do Sul?",
+      pergunta: "Qual a diferença de horário entre Roraima e Brasília?",
       resposta:
-        "Uma hora: Roraima segue um fuso uma hora atrás do horário de Brasília, usado em Caxias do Sul. As reuniões a distância são marcadas considerando isso.",
+        "Uma hora: Roraima segue um fuso uma hora atrás do horário de Brasília. As reuniões são marcadas considerando isso.",
     },
   ],
   cidades: [boaVista],
@@ -773,13 +773,13 @@ const palmas: CidadeAtendida = {
   slug: "palmas",
   nome: "Palmas",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Palmas, a capital mais jovem do país",
-  titulo: "Marketing digital em Palmas: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Palmas",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, serviços e turismo de Palmas. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e turismo de Palmas. Atendimento personalizado em Palmas.",
   resumo:
     "Capital planejada criada no fim dos anos 1980, porta de entrada para o Jalapão.",
   intro: [
-    "A LeadForge Digital atende empresas de Palmas a distância, com base em Caxias do Sul (RS). Não há escritório no Tocantins: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e turismo de Palmas, com atendimento personalizado em Palmas. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Em Palmas, uma cidade planejada e organizada por quadras, os bairros e as regiões têm perfis bem definidos. O planejamento começa por saber em quais deles está o seu cliente.",
   ],
   contexto: {
@@ -826,7 +826,7 @@ const palmas: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge atende Palmas?",
       resposta:
-        "A distância, a partir de Caxias do Sul (RS): videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega, no mesmo horário de Brasília.",
+        "Com atendimento personalizado: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega, no mesmo horário de Brasília.",
     },
   ],
 };
@@ -838,13 +838,13 @@ const tocantins: EstadoAtendido = {
   nome: "Tocantins",
   deNome: "do Tocantins",
   h1: "Marketing digital para empresas tocantinenses, de Palmas a Araguaína",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Tocantins",
+  titulo: "Agência de marketing digital no Tocantins",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Palmas, Araguaína, Gurupi, Porto Nacional e de todo o Tocantins com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Palmas, Araguaína, Gurupi e de todo o Tocantins: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "O estado mais novo do país, com agronegócio forte e o Jalapão como destino de ecoturismo.",
   intro: [
-    "A LeadForge Digital atende empresas do Tocantins a distância, com base em Caxias do Sul (RS). As conversas acontecem por videochamada e WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas de Palmas, Araguaína, Gurupi e de todo o Tocantins com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Tocantins. As conversas acontecem por videochamada e WhatsApp.",
     "Palmas tem página própria. Araguaína, Gurupi, Porto Nacional, Paraíso do Tocantins e as demais cidades tocantinenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -880,7 +880,7 @@ const tocantins: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Araguaína e Gurupi?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Tocantins, com campanhas ajustadas ao mercado de cada polo.",
+        "Sim. O atendimento vale para qualquer cidade do Tocantins, com campanhas ajustadas ao mercado de cada polo.",
     },
     {
       pergunta: "Negócios do Jalapão fora de Palmas também são atendidos?",
@@ -890,7 +890,7 @@ const tocantins: EstadoAtendido = {
     {
       pergunta: "A LeadForge Digital tem escritório no Tocantins?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul, e empresas tocantinenses são atendidas a distância, no horário de Brasília.",
+        "Não. As empresas tocantinenses são atendidas de forma personalizada, no horário de Brasília.",
     },
   ],
   cidades: [palmas],

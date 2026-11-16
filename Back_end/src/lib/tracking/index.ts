@@ -15,6 +15,7 @@ export * from "../analytics";
 // Tracking client-safe (o módulo server-only de envio à Meta CAPI fica em
 // ./metaCapi — importado direto pelas rotas, nunca por este barrel).
 export { trackFbqEvent, trackMetaContact } from "./fbq";
+export { trackGaEvent, trackGaLead } from "./ga";
 
 // Atribuição de campanha (fbc/fbp/UTMs) para persistir no CRM e anexar ao
 // link de checkout.

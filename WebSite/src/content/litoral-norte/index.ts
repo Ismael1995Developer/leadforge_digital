@@ -4,8 +4,9 @@
  * `/servicos/gestor-trafego/capao-da-canoa`, ... (um arquivo por localidade).
  *
  * Regras de redação (valem para qualquer página nova):
- * - a base da empresa é Caxias do Sul e TODO o atendimento é remoto: nada de
- *   escritório, unidade ou equipe na cidade;
+ * - o atendimento é personalizado, por WhatsApp e videochamada, e a página
+ *   não cita a base em Caxias do Sul nem "remoto" (Feature-034); também não
+ *   alega escritório, unidade ou equipe na cidade;
  * - contexto local só quando verificável em fonte pública ampla; nada de
  *   estatística, cliente, depoimento, resultado, preço ou prazo inventado;
  * - cada página responde à necessidade de quem está NAQUELA localidade
@@ -64,7 +65,7 @@ export const SERVICOS_LOCAIS: Record<ServicoLocalId, ServicoLocalConfig> = {
     hub: {
       titulo: "Gestão de tráfego no Litoral Norte gaúcho",
       texto:
-        "Campanhas planejadas para a temporada de verão e para o resto do ano, com atendimento remoto a partir de Caxias do Sul.",
+        "Campanhas planejadas para a temporada de verão e para o resto do ano, com atendimento personalizado.",
     },
     rotuloOrigem: "Tráfego pago",
     serviceType: "Gestão de tráfego pago (Google Ads e Meta Ads)",
@@ -83,7 +84,7 @@ export const SERVICOS_LOCAIS: Record<ServicoLocalId, ServicoLocalConfig> = {
     hub: {
       titulo: "Criação de sites no Litoral Norte gaúcho",
       texto:
-        "Sites e landing pages pensados para quem pesquisa antes de viajar e para quem compra na cidade o ano inteiro, com atendimento remoto a partir de Caxias do Sul.",
+        "Sites e landing pages pensados para quem pesquisa antes de viajar e para quem compra na cidade o ano inteiro, com acompanhamento em cada etapa.",
     },
     rotuloOrigem: "Sites",
     serviceType: "Criação de sites e landing pages",
@@ -102,7 +103,7 @@ export const SERVICOS_LOCAIS: Record<ServicoLocalId, ServicoLocalConfig> = {
     hub: {
       titulo: "WhatsApp com IA no Litoral Norte gaúcho",
       texto:
-        "Atendimento com inteligência artificial e CRM para empresas que recebem muitas mensagens na temporada, com implantação remota a partir de Caxias do Sul.",
+        "Atendimento com inteligência artificial e CRM para empresas que recebem muitas mensagens na temporada, com implantação e suporte incluídos.",
     },
     rotuloOrigem: "WhatsApp com IA",
     serviceType: "Atendimento no WhatsApp com inteligência artificial e CRM",

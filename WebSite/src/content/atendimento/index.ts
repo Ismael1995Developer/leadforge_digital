@@ -3,8 +3,12 @@
  * um arquivo por região do país (`sul.ts`, `sudeste.ts`, ...).
  *
  * Regras de redação (valem para qualquer localidade nova):
- * - a base da empresa é Caxias do Sul e TODO o atendimento é a distância —
- *   inclusive em Caxias: o endereço não recebe clientes (ver `EMPRESA`);
+ * - cada página fala do atendimento NAQUELE local ("atendimento personalizado
+ *   em Salvador"): título, descrição, selo e corpo não citam a base em Caxias
+ *   do Sul nem "a distância" (Feature-034). Caxias aparece só na página de
+ *   Caxias e nos dados da empresa (`EMPRESA`), que guardam o endereço real;
+ * - nenhuma alegação de presença física fora da base: o endereço não recebe
+ *   clientes, e o atendimento é por WhatsApp e videochamada;
  * - contexto local só quando verificável em fonte pública ampla; nada de
  *   estatística, cliente, depoimento, resultado, preço de clique ou
  *   escritório inventado;
@@ -56,24 +60,24 @@ export const ONDE_ATENDEMOS = {
   h1: "Onde a LeadForge Digital atende",
   titulo: "Onde atendemos: sites, tráfego pago e WhatsApp com IA",
   descricao:
-    "A LeadForge Digital tem base em Caxias do Sul (RS) e atende a distância empresas de todos os estados e capitais do Brasil com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Criação de sites, tráfego pago e WhatsApp com IA para empresas de todos os estados e capitais do Brasil, com atendimento personalizado em cada região.",
   intro: [
-    "A LeadForge Digital tem base em Caxias do Sul, na Serra Gaúcha, e trabalha a distância: as conversas acontecem pelo WhatsApp e por videochamada, e cada entrega é enviada para aprovação antes de ir ao ar. Por isso o atendimento não depende de onde a sua empresa está.",
+    "A LeadForge Digital atende empresas de todo o Brasil com atendimento personalizado: as conversas acontecem pelo WhatsApp e por videochamada, e cada entrega é enviada para aprovação antes de ir ao ar. Por isso o atendimento não depende de onde a sua empresa está.",
     "As páginas abaixo, organizadas por região do país, explicam como esse atendimento funciona em cada estado e em cada capital — o que costuma fazer sentido para os negócios de lá e como começar. Se a sua cidade não aparece, a forma de trabalho é a mesma.",
   ],
   perguntas: [
     {
       pergunta: "A LeadForge Digital atende a minha cidade?",
       resposta:
-        "Sim. O atendimento é feito a distância — WhatsApp, videochamada e e-mail —, então vale para empresas de qualquer cidade do Brasil. As páginas desta seção detalham os estados e as capitais; se a sua cidade não aparece, fale com a equipe do mesmo jeito.",
+        "Sim. O atendimento é personalizado e acontece por WhatsApp, videochamada e e-mail, então vale para empresas de qualquer cidade do Brasil. As páginas desta seção detalham os estados e as capitais; se a sua cidade não aparece, fale com a equipe do mesmo jeito.",
     },
     {
-      pergunta: "Onde fica a empresa?",
+      pergunta: "Preciso ir até a LeadForge Digital para ser atendido?",
       resposta:
-        "A base da LeadForge Digital é em Caxias do Sul, no Rio Grande do Sul. O endereço é a base de operação da equipe e não recebe clientes: todo o atendimento acontece a distância, inclusive para quem é de Caxias.",
+        "Não. O endereço da empresa é a base de operação da equipe e não recebe clientes: reuniões por videochamada, conversas pelo WhatsApp e cada entrega enviada para a sua aprovação.",
     },
     {
-      pergunta: "Atender a distância muda o resultado?",
+      pergunta: "O resultado muda conforme a região?",
       resposta:
         "Não no que depende da equipe. Sites, anúncios no Google e no Instagram e o CRM no WhatsApp são criados e gerenciados on-line em qualquer caso. O que muda é a pesquisa sobre o mercado de cada região, feita no início do trabalho.",
     },

@@ -166,7 +166,7 @@ export function SobreView() {
             </p>
             <p className="text-sm text-navy-100/60">
               Base em {EMPRESA.endereco.cidade} ({EMPRESA.endereco.estado}) ·
-              atendimento a distância para todo o Brasil
+              atendimento personalizado para todo o Brasil
             </p>
           </Container>
         </Section>

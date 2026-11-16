@@ -10,9 +10,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { trackGaLead } from "@backend/lib/tracking";
 import { LeadDialog } from "./LeadDialog";
 
-vi.mock("@backend/lib/tracking", () => ({ trackFbqEvent: vi.fn() }));
+vi.mock("@backend/lib/tracking", () => ({
+  trackFbqEvent: vi.fn(),
+  trackGaLead: vi.fn(),
+}));
 
 /** Quem abre o diálogo, como no site: um botão que passa a origem. */
 function Harness({ origin = "FlowHero" }: { origin?: string }) {
@@ -159,6 +163,10 @@ describe("LeadDialog: validação e envio preservados", () => {
       website: "",
     });
     await screen.findByText("Recebemos sua solicitação!");
+    // Feature-034.4: o lead vira `generate_lead` no GA4, sem dado pessoal
+    expect(trackGaLead).toHaveBeenCalledWith("lead_dialog", {
+      origin: "FlowHero",
+    });
     // o formulário saiu da tela: o foco não pode cair no body
     const ok = document.querySelector<HTMLElement>("[data-autofocus]")!;
     expect(ok).toHaveTextContent("Fechar");

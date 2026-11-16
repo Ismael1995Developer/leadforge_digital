@@ -35,7 +35,7 @@ interface Props {
 
 const {
   title,
-  description = "Agência de marketing digital em Caxias do Sul (RS): tráfego pago, criação de sites, CRM e automação para pequenos negócios.",
+  description = "Agência de marketing digital: tráfego pago, criação de sites, CRM e automação para pequenos negócios, com atendimento personalizado.",
   canonical,
   absoluteTitle = false,
 } = Astro.props;
@@ -44,7 +44,7 @@ const pageTitle = absoluteTitle
   ? title
   : title
     ? `${title}${SUFIXO_MARCA_TITULO}`
-    : `LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios em Caxias do Sul`;
+    : `LeadForge Digital — Marketing, Automação e Sites para Pequenos Negócios`;
 
 const canonicalUrl = canonical
   ? new URL(canonical, SITE_URL).toString()

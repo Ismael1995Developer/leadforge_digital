@@ -16,7 +16,7 @@ import type {
   CheckStatus,
 } from "@backend/lib/diagnostico/types";
 import { maskPhone } from "@backend/lib/shared/masks";
-import { trackFbqEvent } from "@backend/lib/tracking";
+import { trackFbqEvent, trackGaLead } from "@backend/lib/tracking";
 import { MetaContactLink } from "@website/components/shared/MetaContactLink";
 
 const inputCls =
@@ -128,6 +128,7 @@ export function DiagnosticoClient() {
         { content_name: "diagnostico" },
         json.eventId ?? eventId,
       );
+      trackGaLead("diagnostico");
       setResult(json.result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao analisar o site.");

@@ -92,7 +92,7 @@ export const ETAPAS_CONTRATACAO = [
       "Analisamos o que já existe — site, redes, anúncios — e enviamos uma proposta com escopo, prazo e investimento.",
   },
   {
-    titulo: "Execução a distância",
+    titulo: "Execução e aprovação",
     texto:
       "Criamos e configuramos tudo on-line. Cada material passa pela sua aprovação antes de ir ao ar.",
   },
@@ -115,7 +115,7 @@ export function AtendimentoRegionalTemplate({
   aplicacoes,
   localidades,
   deLocal,
-  atendimento = `O atendimento a empresas ${deLocal} é a distância, a partir da base em ${EMPRESA.endereco.cidade}: reunião inicial por videochamada, conversas do dia a dia pelo WhatsApp e cada entrega enviada para a sua aprovação antes de ir ao ar.`,
+  atendimento = `O atendimento a empresas ${deLocal} é personalizado: reunião inicial por videochamada, conversas do dia a dia pelo WhatsApp e cada entrega enviada para a sua aprovação antes de ir ao ar.`,
   perguntas,
   schema,
 }: AtendimentoRegionalTemplateProps) {
@@ -193,8 +193,8 @@ export function AtendimentoRegionalTemplate({
               >
                 Conheça a {EMPRESA.nome}
               </Link>{" "}
-              — marketing digital, sites e automação com base em{" "}
-              {EMPRESA.endereco.cidade} ({EMPRESA.endereco.estado}).
+              — marketing digital, sites e automação com atendimento
+              personalizado em todo o Brasil.
             </p>
           </Container>
         </Section>
@@ -380,14 +380,13 @@ export function AtendimentoRegionalTemplate({
                   id="como-contratar"
                   className="text-2xl font-bold text-white sm:text-3xl"
                 >
-                  Como funciona a contratação a distância
+                  Como funciona a contratação
                 </h2>
                 <p className="leading-relaxed text-navy-100/80">
                   {atendimento}
                 </p>
                 <p className="text-sm text-navy-100/80">
-                  Base em {EMPRESA.endereco.cidade} ({EMPRESA.endereco.estado}
-                  ). Atendimento {horarioAtendimento()}, no horário de Brasília.
+                  Atendimento {horarioAtendimento()}, no horário de Brasília.
                 </p>
               </div>
               <ol className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

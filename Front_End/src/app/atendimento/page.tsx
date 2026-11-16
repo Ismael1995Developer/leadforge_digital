@@ -9,7 +9,7 @@ import {
   pathCidade,
   pathEstado,
 } from "@website/content/atendimento";
-import { EMPRESA, servicoSchema } from "@backend/lib/site";
+import { servicoSchema } from "@backend/lib/site";
 
 export const metadata: Metadata = metadataRegional({
   titulo: ONDE_ATENDEMOS.titulo,
@@ -33,7 +33,7 @@ export default function OndeAtendemosPage() {
         { nome: "Início", path: "/" },
         { nome: "Onde atendemos", path: ATENDIMENTO_PATH },
       ]}
-      badge={`Base em ${EMPRESA.endereco.cidade} · atendimento a distância`}
+      badge="Atendimento personalizado em todo o Brasil"
       h1={ONDE_ATENDEMOS.h1}
       intro={ONDE_ATENDEMOS.intro}
       ctaSource="atendimento_hero"

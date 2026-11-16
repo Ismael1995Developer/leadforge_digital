@@ -25,11 +25,9 @@ export const metadata: Metadata = {
   // Palavra-chave principal: "gestão de tráfego pago".
   // Secundárias: Google Ads, Meta Ads, anúncios no Instagram, geração de
   // leads, campanhas para pequenas empresas, Caxias do Sul.
-  title: tituloDaPagina(
-    "Gestão de Tráfego Pago em Caxias do Sul: Google Ads e Meta Ads",
-  ),
+  title: tituloDaPagina("Gestão de Tráfego Pago: Google Ads e Meta Ads"),
   description:
-    "Gestão de tráfego pago em Caxias do Sul para pequenas empresas: campanhas de Google Ads e Meta Ads criadas, monitoradas e otimizadas para gerar leads qualificados. Peça uma proposta.",
+    "Gestão de tráfego pago para pequenas empresas: campanhas de Google Ads e Meta Ads criadas, monitoradas e otimizadas para gerar leads qualificados.",
   keywords: [
     "gestão de tráfego pago",
     "gestão de Google Ads",

@@ -9,13 +9,13 @@ const brasilia: CidadeAtendida = {
   slug: "brasilia",
   nome: "Brasília",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Brasília e do Plano Piloto",
-  titulo: "Marketing digital em Brasília: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Brasília",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas de Brasília, com campanhas por região e público. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Brasília, por região e público. Atendimento personalizado em Brasília.",
   resumo:
     "Capital federal: um público com rotina própria e muitas empresas que vendem para servidores e para o governo.",
   intro: [
-    "A LeadForge Digital atende empresas de Brasília a distância, com base em Caxias do Sul (RS). O planejamento é por videochamada e o dia a dia pelo WhatsApp — não há escritório na capital federal.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Brasília, por região e público, com atendimento personalizado em Brasília. O planejamento é por videochamada e o dia a dia pelo WhatsApp.",
     "Em Brasília, o setor público marca a rotina da cidade, e muitas empresas vendem para servidores ou para outras empresas que atendem o governo. Entender esse ritmo ajuda a escolher onde e quando anunciar.",
   ],
   contexto: {
@@ -61,7 +61,7 @@ const brasilia: CidadeAtendida = {
     {
       pergunta: "Como a LeadForge atende Brasília sem escritório na cidade?",
       resposta:
-        "Pela internet: videochamada para o planejamento, WhatsApp para o dia a dia e aprovação de cada entrega antes de publicar. A base da empresa é em Caxias do Sul (RS).",
+        "Pela internet: videochamada para o planejamento, WhatsApp para o dia a dia e aprovação de cada entrega antes de publicar.",
     },
   ],
 };
@@ -73,13 +73,13 @@ const distritoFederal: EstadoAtendido = {
   nome: "Distrito Federal",
   deNome: "do Distrito Federal",
   h1: "Marketing digital para empresas do Distrito Federal e do Entorno",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Distrito Federal",
+  titulo: "Agência de marketing digital no Distrito Federal",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Brasília, das regiões administrativas e do Entorno com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Brasília e de todas as regiões do Distrito Federal: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Plano Piloto, regiões administrativas e Entorno: públicos muito diferentes em pouco espaço.",
   intro: [
-    "A LeadForge Digital atende empresas de todo o Distrito Federal a distância, com base em Caxias do Sul (RS). Não há escritório no DF: as reuniões são por videochamada e o acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital atende empresas de Brasília e de todas as regiões do Distrito Federal com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Distrito Federal. As reuniões são por videochamada e o acompanhamento pelo WhatsApp.",
     "Brasília tem página própria. Taguatinga, Ceilândia, Águas Claras, Gama, Sobradinho e as demais regiões administrativas, além das cidades goianas do Entorno, são atendidas da mesma forma.",
   ],
   contexto: {
@@ -120,12 +120,12 @@ const distritoFederal: EstadoAtendido = {
     {
       pergunta: "Vocês atendem todas as regiões administrativas?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer região do Distrito Federal. Brasília tem página própria, mas o trabalho é o mesmo para Taguatinga, Ceilândia, Samambaia ou qualquer outra.",
+        "Sim. O atendimento vale para qualquer região do Distrito Federal. Brasília tem página própria, mas o trabalho é o mesmo para Taguatinga, Ceilândia, Samambaia ou qualquer outra.",
     },
     {
       pergunta: "Quem cuida do atendimento ao Distrito Federal?",
       resposta:
-        "A equipe da LeadForge, a partir da base em Caxias do Sul (RS). Tudo acontece por videochamada e WhatsApp, no horário de Brasília.",
+        "A própria equipe da LeadForge Digital, por videochamada e WhatsApp, no horário de Brasília, do planejamento à entrega.",
     },
   ],
   cidades: [brasilia],
@@ -135,13 +135,13 @@ const goiania: CidadeAtendida = {
   slug: "goiania",
   nome: "Goiânia",
   h1: "Sites, anúncios e WhatsApp com IA para o comércio, a moda e os serviços de Goiânia",
-  titulo: "Marketing digital em Goiânia: sites, anúncios e WhatsApp com IA",
+  titulo: "Criação de sites e marketing digital em Goiânia",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, moda e serviços de Goiânia e da região metropolitana. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, moda e serviços de Goiânia. Atendimento personalizado em Goiânia.",
   resumo:
     "Comércio de moda, serviços e uma região metropolitana integrada à capital.",
   intro: [
-    "A LeadForge Digital atende empresas de Goiânia a distância, com base em Caxias do Sul (RS). Não há escritório na capital goiana: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, moda e serviços de Goiânia, com atendimento personalizado em Goiânia. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Muitos negócios goianienses vendem para outras cidades — lojistas que vêm comprar no atacado, clientes de todo o estado que procuram serviços na capital. O trabalho começa por saber de onde vem o seu cliente.",
   ],
   contexto: {
@@ -187,7 +187,7 @@ const goiania: CidadeAtendida = {
     {
       pergunta: "Como funciona a contratação a partir de Goiânia?",
       resposta:
-        "Toda a distância: conversa inicial por WhatsApp ou videochamada, proposta por escrito e execução on-line, com cada entrega aprovada por você. A base da LeadForge é em Caxias do Sul (RS).",
+        "Com atendimento personalizado: conversa inicial por WhatsApp ou videochamada, proposta por escrito e execução on-line, com cada entrega aprovada por você.",
     },
   ],
 };
@@ -199,13 +199,13 @@ const goias: EstadoAtendido = {
   nome: "Goiás",
   deNome: "de Goiás",
   h1: "Marketing digital para empresas goianas, da capital ao agronegócio do interior",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Goiás",
+  titulo: "Agência de marketing digital em Goiás",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Goiânia, Anápolis, Rio Verde e de todo o estado de Goiás com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Goiânia, Anápolis, Rio Verde e de todo o estado de Goiás: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Agronegócio, indústria e moda: mercados goianos que pedem campanhas diferentes.",
   intro: [
-    "A LeadForge Digital atende empresas de Goiás a distância, a partir da base em Caxias do Sul (RS). Videochamada para o planejamento, WhatsApp para o dia a dia e nenhum escritório no estado.",
+    "A LeadForge Digital atende empresas de Goiânia, Anápolis, Rio Verde e de todo o estado de Goiás com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Goiás. Videochamada para o planejamento, WhatsApp para o dia a dia.",
     "Goiânia tem página própria. Anápolis, Aparecida de Goiânia, Rio Verde, Catalão e as demais cidades goianas são atendidas da mesma forma, com planejamento ajustado a cada mercado.",
   ],
   contexto: {
@@ -241,7 +241,7 @@ const goias: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Anápolis e Rio Verde?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade de Goiás. Goiânia tem página própria; as demais cidades seguem o mesmo processo.",
+        "Sim. O atendimento vale para qualquer cidade de Goiás. Goiânia tem página própria; as demais cidades seguem o mesmo processo.",
     },
     {
       pergunta: "O CRM ajuda em vendas que demoram meses?",
@@ -251,7 +251,7 @@ const goias: EstadoAtendido = {
     {
       pergunta: "A LeadForge tem representante em Goiás?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul, e o atendimento a empresas goianas é feito a distância, no horário de Brasília.",
+        "Não. O atendimento a empresas goianas é feito de forma personalizada, no horário de Brasília.",
     },
   ],
   cidades: [goiania],
@@ -261,13 +261,13 @@ const cuiaba: CidadeAtendida = {
   slug: "cuiaba",
   nome: "Cuiabá",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Cuiabá e Várzea Grande",
-  titulo: "Marketing digital em Cuiabá: sites, tráfego pago e CRM",
+  titulo: "Criação de sites e marketing digital em Cuiabá",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas de Cuiabá e Várzea Grande, do comércio ao turismo do Pantanal. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e turismo de Cuiabá e Várzea Grande. Atendimento personalizado em Cuiabá.",
   resumo:
     "Capital e Várzea Grande, porta de entrada para o Pantanal e a Chapada dos Guimarães.",
   intro: [
-    "A LeadForge Digital atende empresas de Cuiabá a distância, com base em Caxias do Sul (RS). Não há escritório em Mato Grosso: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e turismo de Cuiabá e Várzea Grande, com atendimento personalizado em Cuiabá. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Para muitos negócios cuiabanos, Várzea Grande faz parte do mesmo mercado. E quem trabalha com turismo fala com um público que vem de fora em busca do Pantanal e da Chapada dos Guimarães.",
   ],
   contexto: {
@@ -313,7 +313,7 @@ const cuiaba: CidadeAtendida = {
     {
       pergunta: "Como ficam as reuniões com a diferença de uma hora?",
       resposta:
-        "São marcadas no horário que funcionar para os dois lados. Cuiabá está uma hora atrás de Brasília, e a LeadForge atende a distância a partir de Caxias do Sul (RS).",
+        "São marcadas no horário que funcionar para os dois lados. Cuiabá está uma hora atrás de Brasília, e as reuniões são marcadas nesse horário.",
     },
   ],
 };
@@ -325,13 +325,13 @@ const matoGrosso: EstadoAtendido = {
   nome: "Mato Grosso",
   deNome: "de Mato Grosso",
   h1: "Marketing digital para empresas de Mato Grosso, do agronegócio ao comércio da capital",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Mato Grosso",
+  titulo: "Agência de marketing digital em Mato Grosso",
   descricao:
-    "Empresas de Cuiabá, Várzea Grande, Rondonópolis, Sinop e de todo o estado atendidas a distância pela LeadForge Digital com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Cuiabá, Rondonópolis, Sinop e de todo o Mato Grosso: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Grandes distâncias e um agronegócio forte: atender bem sem precisar estar perto.",
   intro: [
-    "A LeadForge Digital atende empresas de Mato Grosso a distância, com base em Caxias do Sul (RS). Em um estado de grandes distâncias, videochamada e WhatsApp já fazem parte da rotina de negócios — e é assim que o trabalho acontece.",
+    "A LeadForge Digital atende empresas de Cuiabá, Rondonópolis, Sinop e de todo o Mato Grosso com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado em Mato Grosso. Em um estado de grandes distâncias, videochamada e WhatsApp já fazem parte da rotina de negócios — e é assim que o trabalho acontece.",
     "Cuiabá tem página própria. Várzea Grande, Rondonópolis, Sinop, Sorriso e as demais cidades mato-grossenses são atendidas da mesma forma.",
   ],
   contexto: {
@@ -367,7 +367,7 @@ const matoGrosso: EstadoAtendido = {
     {
       pergunta: "A diferença de fuso horário atrapalha o atendimento?",
       resposta:
-        "Não. Mato Grosso fica uma hora atrás do horário de Brasília, usado em Caxias do Sul, e as reuniões são marcadas considerando essa diferença.",
+        "Não. Mato Grosso fica uma hora atrás do horário de Brasília, e as reuniões são marcadas considerando essa diferença.",
     },
     {
       pergunta: "Dá para planejar anúncios pelo calendário da safra?",
@@ -377,7 +377,7 @@ const matoGrosso: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Sinop, Sorriso e Rondonópolis?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade de Mato Grosso; Cuiabá tem página própria, e as demais seguem o mesmo processo.",
+        "Sim. O atendimento vale para qualquer cidade de Mato Grosso; Cuiabá tem página própria, e as demais seguem o mesmo processo.",
     },
   ],
   cidades: [cuiaba],
@@ -387,13 +387,13 @@ const campoGrande: CidadeAtendida = {
   slug: "campo-grande",
   nome: "Campo Grande",
   h1: "Sites, anúncios e WhatsApp com IA para o comércio e os serviços de Campo Grande",
-  titulo: "Marketing digital em Campo Grande: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Campo Grande",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para comércio, serviços e empresas ligadas ao agronegócio de Campo Grande. Atendimento a distância a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e agronegócio de Campo Grande. Atendimento personalizado em Campo Grande.",
   resumo:
     "Capital sul-mato-grossense: comércio, serviços e ligação direta com o agronegócio do estado.",
   intro: [
-    "A LeadForge Digital atende empresas de Campo Grande a distância, com base em Caxias do Sul (RS). Não há escritório em Mato Grosso do Sul: planejamento por videochamada e acompanhamento pelo WhatsApp.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para comércio, serviços e agronegócio de Campo Grande, com atendimento personalizado em Campo Grande. Planejamento por videochamada e acompanhamento pelo WhatsApp.",
     "Campo Grande concentra comércio e serviços que atendem a capital e o interior do estado. Para muitas empresas, o cliente de outra cidade sul-mato-grossense é tão importante quanto o da capital.",
   ],
   contexto: {
@@ -433,9 +433,9 @@ const campoGrande: CidadeAtendida = {
         "Vale quando a empresa atende ou entrega no interior. As campanhas podem incluir as cidades certas, separadas da capital, para comparar o custo por contato de cada região.",
     },
     {
-      pergunta: "Como funciona o atendimento a distância para Campo Grande?",
+      pergunta: "Como funciona o atendimento para empresas de Campo Grande?",
       resposta:
-        "Videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de publicar. A base da LeadForge é em Caxias do Sul (RS), e as reuniões consideram a hora de diferença com Brasília.",
+        "Videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega antes de publicar. As reuniões consideram a hora de diferença com Brasília.",
     },
     {
       pergunta: "Preciso de site para começar?",
@@ -452,13 +452,13 @@ const matoGrossoDoSul: EstadoAtendido = {
   nome: "Mato Grosso do Sul",
   deNome: "de Mato Grosso do Sul",
   h1: "Marketing digital para empresas sul-mato-grossenses, da capital a Bonito",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Mato Grosso do Sul",
+  titulo: "Agência de marketing digital em Mato Grosso do Sul",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Campo Grande, Dourados, Três Lagoas, Bonito e de todo o Mato Grosso do Sul com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Campo Grande, Dourados e de todo o Mato Grosso do Sul: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Agronegócio, celulose e ecoturismo: mercados sul-mato-grossenses com públicos distintos.",
   intro: [
-    "Empresas de todo o Mato Grosso do Sul são atendidas a distância pela LeadForge Digital, que tem base em Caxias do Sul (RS). As reuniões são por videochamada e o acompanhamento pelo WhatsApp.",
+    "Empresas de todo o Mato Grosso do Sul são atendidas pela LeadForge Digital de forma personalizada. As reuniões são por videochamada e o acompanhamento pelo WhatsApp.",
     "Campo Grande tem página própria. Dourados, Três Lagoas, Corumbá, Bonito e as demais cidades do estado são atendidas da mesma forma.",
   ],
   contexto: {
@@ -494,7 +494,7 @@ const matoGrossoDoSul: EstadoAtendido = {
     {
       pergunta: "Vocês atendem negócios de turismo em Bonito?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do estado. Para o turismo, o foco costuma ser site, anúncios para quem planeja a viagem e resposta rápida no WhatsApp.",
+        "Sim. O atendimento vale para qualquer cidade do estado. Para o turismo, o foco costuma ser site, anúncios para quem planeja a viagem e resposta rápida no WhatsApp.",
     },
     {
       pergunta: "O fuso horário de Mato Grosso do Sul é diferente?",

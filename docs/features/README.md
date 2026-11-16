@@ -85,6 +85,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [029](Feature-029-recursos-extras-contrataveis.md) | Recursos extras contratáveis, com valores editáveis | Back_end + Front_End | 029.1–029.3 feitas; 029.4/029.5 planejadas | — |
 | [030](Feature-030-acesso-master-tres-sistemas.md) | Acesso do Master aos três sistemas e telas de entrada | Front_End + Back_end + saas/legispro | Planejada | — |
 | [033](Feature-033-legispro-compra-ponta-a-ponta.md) | Compra do LegisPro de ponta a ponta: cobrança live (crédito, débito, Pix), planos, cadastro e entrada no app | Back_end + Front_End + database + WebSite + legispro | Planejada | — |
+| [034](Feature-034-seo-paginas-locais-ctr.md) | SEO das páginas locais: atendimento na cidade, títulos pela busca e medição de lead | WebSite | Em execução | `feat/feature-034-seo-paginas-locais-ctr` |
 
 ## Antes deste padrão
 

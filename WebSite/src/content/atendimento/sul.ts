@@ -12,13 +12,13 @@ const caxiasDoSul: CidadeAtendida = {
   // "Agência de marketing digital em Caxias do Sul" é o termo da HOME: as
   // duas disputavam a mesma busca. Aqui, o mesmo padrão das outras cidades.
   h1: "Sites, anúncios e WhatsApp com IA para indústrias, comércios e serviços de Caxias do Sul",
-  titulo: "Sites, anúncios e WhatsApp com IA em Caxias do Sul",
+  titulo: "Criação de sites e marketing digital em Caxias do Sul",
   descricao:
-    "A LeadForge Digital tem base em Caxias do Sul e cria sites, sites em WordPress, campanhas de Google Ads e Meta Ads e CRM com IA no WhatsApp para empresas da cidade, com atendimento a distância.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Caxias do Sul, cidade-base da LeadForge. Atendimento personalizado.",
   resumo:
     "A cidade da nossa base: sites, anúncios e WhatsApp com IA para empresas caxienses.",
   intro: [
-    "Caxias do Sul é a cidade da base da LeadForge Digital. Mesmo aqui, o trabalho é a distância: o endereço é a base de operação e não recebe clientes, e as conversas acontecem pelo WhatsApp e por videochamada.",
+    "Caxias do Sul é a cidade-base da LeadForge Digital. O atendimento é personalizado: as conversas acontecem pelo WhatsApp e por videochamada, e o endereço é a base de operação da equipe, sem atendimento ao público.",
     "Para empresas caxienses, o trabalho costuma começar por uma pergunta simples: quando alguém procura o que você vende em Caxias do Sul, encontra a sua empresa — e consegue falar com ela na hora?",
   ],
   contexto: {
@@ -51,7 +51,7 @@ const caxiasDoSul: CidadeAtendida = {
     },
   ],
   atendimento:
-    "Mesmo estando na mesma cidade, o atendimento é a distância: reunião inicial por videochamada, conversas do dia a dia pelo WhatsApp e entregas enviadas para a sua aprovação antes de publicar.",
+    "O atendimento a empresas caxienses é personalizado: reunião inicial por videochamada, conversas do dia a dia pelo WhatsApp e entregas enviadas para a sua aprovação antes de publicar.",
   perguntas: [
     {
       pergunta: "A LeadForge Digital é de Caxias do Sul?",
@@ -76,13 +76,13 @@ const bentoGoncalves: CidadeAtendida = {
   slug: "bento-goncalves",
   nome: "Bento Gonçalves",
   h1: "Sites, anúncios e WhatsApp com IA para o turismo e a indústria de Bento Gonçalves",
-  titulo: "Marketing digital para turismo e indústria em Bento Gonçalves",
+  titulo: "Criação de sites e marketing digital em Bento Gonçalves",
   descricao:
-    "Sites, WordPress, tráfego pago e CRM com IA no WhatsApp para vinícolas, pousadas, restaurantes e indústrias de Bento Gonçalves. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para vinícolas, pousadas e indústrias da cidade. Atendimento personalizado em Bento Gonçalves.",
   resumo:
     "Turismo do vinho e indústria moveleira: presença digital para quem recebe visitantes e para quem vende para outras empresas.",
   intro: [
-    "A LeadForge Digital atende empresas de Bento Gonçalves a distância, a partir da base em Caxias do Sul, também na Serra Gaúcha. Não há escritório em Bento: as conversas acontecem pelo WhatsApp e por videochamada.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para vinícolas, pousadas e indústrias da cidade, com atendimento personalizado em Bento Gonçalves. As conversas acontecem pelo WhatsApp e por videochamada.",
     "Em Bento Gonçalves, boa parte dos clientes de um negócio pode morar em outra cidade — o turista que planeja a viagem pelo celular ou a empresa que procura um fornecedor. O trabalho começa por entender quem é o seu cliente e de onde ele vem.",
   ],
   contexto: {
@@ -115,12 +115,12 @@ const bentoGoncalves: CidadeAtendida = {
     },
   ],
   atendimento:
-    "O atendimento a Bento Gonçalves é feito a distância: reunião inicial por videochamada, acompanhamento pelo WhatsApp e cada material enviado para aprovação antes de ir ao ar.",
+    "O atendimento em Bento Gonçalves é personalizado: reunião inicial por videochamada, acompanhamento pelo WhatsApp e cada material enviado para aprovação antes de ir ao ar.",
   perguntas: [
     {
-      pergunta: "Preciso ir até Caxias do Sul para contratar?",
+      pergunta: "Preciso ir a algum escritório para contratar?",
       resposta:
-        "Não. A LeadForge não tem escritório em Bento Gonçalves e o endereço de Caxias do Sul não recebe clientes: contratação, reuniões e aprovações acontecem pelo WhatsApp e por videochamada, sem que você precise sair da vinícola, da pousada ou da fábrica.",
+        "Não. Contratação, reuniões e aprovações acontecem pelo WhatsApp e por videochamada, sem que você precise sair da vinícola, da pousada ou da fábrica.",
     },
     {
       pergunta: "Dá para anunciar para turistas de outras cidades?",
@@ -139,13 +139,13 @@ const farroupilha: CidadeAtendida = {
   slug: "farroupilha",
   nome: "Farroupilha",
   h1: "Sites, anúncios e WhatsApp com IA para malharias, lojas e serviços de Farroupilha",
-  titulo: "Sites, anúncios e WhatsApp com IA em Farroupilha",
+  titulo: "Criação de sites e marketing digital em Farroupilha",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para malharias, lojas e prestadores de serviço de Farroupilha. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para malharias, lojas e serviços de Farroupilha. Atendimento personalizado em Farroupilha.",
   resumo:
     "Malharias, comércio e serviços: vender além da vitrine e atender pedidos pelo WhatsApp.",
   intro: [
-    "A LeadForge Digital atende empresas de Farroupilha a distância, a partir da base em Caxias do Sul, cidade vizinha. Não há escritório em Farroupilha: o contato é pelo WhatsApp e por videochamada.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para malharias, lojas e serviços de Farroupilha, com atendimento personalizado em Farroupilha. O contato é pelo WhatsApp e por videochamada.",
     "Para muitas empresas farroupilhenses, o desafio é vender para quem não passa na frente da loja — o cliente de outra cidade, o lojista que compra para revender, o consumidor que pesquisa no Instagram antes de decidir.",
   ],
   contexto: {
@@ -178,12 +178,12 @@ const farroupilha: CidadeAtendida = {
     },
   ],
   atendimento:
-    "Farroupilha é atendida a distância, como as demais cidades: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada material antes de publicar.",
+    "O atendimento em Farroupilha é personalizado: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada material antes de publicar.",
   perguntas: [
     {
       pergunta: "A LeadForge Digital atende Farroupilha presencialmente?",
       resposta:
-        "Não. A base é em Caxias do Sul, cidade vizinha, e o atendimento a Farroupilha é a distância, por WhatsApp e videochamada.",
+        "Não. O atendimento a Farroupilha é feito por WhatsApp e videochamada, sem que você precise se deslocar.",
     },
     {
       pergunta: "Dá para separar clientes de varejo e de atacado nos anúncios?",
@@ -202,13 +202,13 @@ const portoAlegre: CidadeAtendida = {
   slug: "porto-alegre",
   nome: "Porto Alegre",
   h1: "Marketing digital em Porto Alegre para quem disputa clientes na capital e na Região Metropolitana",
-  titulo: "Marketing digital em Porto Alegre: sites, tráfego e WhatsApp",
+  titulo: "Criação de sites e marketing digital em Porto Alegre",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas de Porto Alegre e da Região Metropolitana. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Porto Alegre e Região Metropolitana. Atendimento personalizado em Porto Alegre.",
   resumo:
     "Capital gaúcha e Região Metropolitana: campanhas por zona da cidade e atendimento rápido no WhatsApp.",
   intro: [
-    "A LeadForge Digital atende empresas de Porto Alegre a distância, a partir da base em Caxias do Sul, na Serra Gaúcha. As reuniões são por videochamada e o dia a dia pelo WhatsApp — sem escritório na capital.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Porto Alegre e Região Metropolitana, com atendimento personalizado em Porto Alegre. As reuniões são por videochamada e o dia a dia pelo WhatsApp.",
     "Para muitos negócios porto-alegrenses, o cliente também está em Canoas, Gravataí, Viamão ou Alvorada. O planejamento começa por definir se a empresa atende só a capital, alguns bairros ou toda a Região Metropolitana.",
   ],
   contexto: {
@@ -245,12 +245,12 @@ const portoAlegre: CidadeAtendida = {
       pergunta:
         "A LeadForge atende empresas de Canoas e de outras cidades da Região Metropolitana?",
       resposta:
-        "Sim. O atendimento é a distância, então vale para a capital e para as cidades vizinhas. As campanhas podem incluir só as cidades que a sua empresa atende.",
+        "Sim. O atendimento vale para a capital e para as cidades vizinhas. As campanhas podem incluir só as cidades que a sua empresa atende.",
     },
     {
       pergunta: "Como são as reuniões para quem está em Porto Alegre?",
       resposta:
-        "Por videochamada, no horário comercial. A base da LeadForge é em Caxias do Sul e o endereço não recebe clientes, então o atendimento é sempre a distância — o que também evita deslocamento na capital.",
+        "Por videochamada, no horário comercial, e o dia a dia pelo WhatsApp — o que também evita deslocamento na capital.",
     },
     {
       pergunta: "Vale a pena anunciar no Google para um negócio de bairro?",
@@ -267,19 +267,19 @@ export const rioGrandeDoSul: EstadoAtendido = {
   nome: "Rio Grande do Sul",
   deNome: "do Rio Grande do Sul",
   h1: "Marketing digital, sites e automação no Rio Grande do Sul",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Rio Grande do Sul",
+  titulo: "Agência de marketing digital no Rio Grande do Sul",
   descricao:
-    "Com base em Caxias do Sul, a LeadForge Digital atende empresas gaúchas a distância com sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp. Veja as cidades com página própria.",
+    "Agência de marketing digital para empresas de Porto Alegre, da Serra e de todo o Rio Grande do Sul: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
-    "O estado da nossa base: atendimento a distância para empresas gaúchas, da Serra Gaúcha à capital.",
+    "Atendimento personalizado para empresas gaúchas, da Serra Gaúcha à capital.",
   intro: [
-    "A LeadForge Digital tem base em Caxias do Sul, na Serra Gaúcha. Daqui, a equipe atende empresas de todo o Rio Grande do Sul a distância, com sites, anúncios e atendimento automatizado no WhatsApp.",
+    "A LeadForge Digital atende empresas de todo o Rio Grande do Sul com sites, anúncios e atendimento automatizado no WhatsApp, com atendimento personalizado do planejamento à entrega.",
     "Porto Alegre e as cidades da Serra Gaúcha têm páginas próprias, com o que costuma fazer sentido para os negócios de cada uma. Empresas de outras cidades gaúchas são atendidas da mesma forma.",
   ],
   contexto: {
     titulo: "Como funciona a cobertura no estado",
     paragrafos: [
-      "O atendimento não depende de distância: reuniões por videochamada, conversas pelo WhatsApp e entregas enviadas para aprovação valem igualmente para Caxias do Sul, para a capital ou para o interior do estado.",
+      "O atendimento é o mesmo em qualquer cidade: reuniões por videochamada, conversas pelo WhatsApp e entregas enviadas para aprovação, seja na Serra, na capital ou no interior do estado.",
       "O que muda de uma cidade para outra é o mercado. Uma cidade turística, um polo industrial e uma cidade de comércio regional pedem campanhas e mensagens diferentes — e é isso que a pesquisa inicial define para cada empresa.",
     ],
   },
@@ -306,17 +306,17 @@ export const rioGrandeDoSul: EstadoAtendido = {
     },
   ],
   atendimento:
-    "Para todo o Rio Grande do Sul, o atendimento é a distância a partir de Caxias do Sul: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega.",
+    "Para todo o Rio Grande do Sul, o atendimento é personalizado: videochamada para o planejamento, WhatsApp no dia a dia e aprovação de cada entrega.",
   perguntas: [
     {
       pergunta: "Vocês atendem cidades gaúchas fora da Serra Gaúcha?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Rio Grande do Sul. Porto Alegre e as cidades da Serra Gaúcha, região da base da empresa, têm páginas próprias; a forma de trabalho é a mesma para as demais.",
+        "Sim. O atendimento vale para qualquer cidade do Rio Grande do Sul. Porto Alegre e as cidades da Serra Gaúcha têm páginas próprias; a forma de trabalho é a mesma para as demais.",
     },
     {
-      pergunta: "Onde fica a LeadForge Digital?",
+      pergunta: "Preciso ir até a LeadForge Digital para ser atendido?",
       resposta:
-        "Em Caxias do Sul. O endereço é a base de operação da equipe e não recebe clientes — todo o atendimento acontece por WhatsApp e videochamada.",
+        "Não. Todo o atendimento acontece por WhatsApp e videochamada, no horário comercial, sem deslocamento.",
     },
     {
       pergunta: "A minha cidade não tem página própria. Faz diferença?",
@@ -331,13 +331,13 @@ const curitiba: CidadeAtendida = {
   slug: "curitiba",
   nome: "Curitiba",
   h1: "Sites, anúncios e WhatsApp com IA para empresas de Curitiba e da Região Metropolitana",
-  titulo: "Marketing digital em Curitiba: sites, tráfego pago e CRM",
+  titulo: "Criação de sites e marketing digital em Curitiba",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para empresas de Curitiba e da Região Metropolitana. Atendimento a distância, a partir de Caxias do Sul (RS).",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Curitiba e da Região Metropolitana. Atendimento personalizado em Curitiba.",
   resumo:
     "Capital paranaense: serviços, comércio e uma Região Metropolitana industrial que compra de fornecedores.",
   intro: [
-    "A LeadForge Digital atende empresas de Curitiba a distância, com base em Caxias do Sul (RS). Planejamento por videochamada, acompanhamento pelo WhatsApp e nenhum escritório no Paraná.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para empresas de Curitiba e da Região Metropolitana, com atendimento personalizado em Curitiba. Planejamento por videochamada, acompanhamento pelo WhatsApp.",
     "Em uma capital com muitas empresas disputando os mesmos serviços, o cliente costuma comparar várias opções antes de decidir. Um site claro e uma resposta rápida no WhatsApp pesam tanto quanto o anúncio que levou a pessoa até você.",
   ],
   contexto: {
@@ -373,7 +373,7 @@ const curitiba: CidadeAtendida = {
     {
       pergunta: "Vocês atendem São José dos Pinhais, Araucária e Colombo?",
       resposta:
-        "Sim. O atendimento a distância vale para a capital e para as cidades da Região Metropolitana, e as campanhas podem incluir só as cidades que a sua empresa atende.",
+        "Sim. O atendimento personalizado vale para a capital e para as cidades da Região Metropolitana, e as campanhas podem incluir só as cidades que a sua empresa atende.",
     },
     {
       pergunta: "Preciso de site para anunciar em Curitiba?",
@@ -381,10 +381,8 @@ const curitiba: CidadeAtendida = {
         "Não é obrigatório, mas costuma aumentar a confiança de quem compara várias empresas antes de chamar. Uma landing page simples, bem feita e rápida no celular já resolve para muitos negócios no começo.",
     },
     {
-      pergunta:
-        "Como acontece o acompanhamento se a LeadForge está em Caxias do Sul?",
-      resposta:
-        "Por videochamada e WhatsApp, no horário comercial. A LeadForge não tem escritório em Curitiba: campanhas e site são gerenciados on-line, e você aprova cada entrega antes de ir ao ar.",
+      pergunta: "Como acontece o acompanhamento para quem está em Curitiba?",
+      resposta: "Por videochamada e WhatsApp, no horário comercial.",
     },
   ],
 };
@@ -396,13 +394,13 @@ const parana: EstadoAtendido = {
   nome: "Paraná",
   deNome: "do Paraná",
   h1: "Marketing digital para empresas do Paraná, da capital às cidades do interior",
-  titulo: "Sites, tráfego pago e WhatsApp com IA no Paraná",
+  titulo: "Agência de marketing digital no Paraná",
   descricao:
-    "Empresas de Curitiba e do interior paranaense atendidas a distância pela LeadForge Digital: sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp, com base em Caxias do Sul.",
+    "Agência de marketing digital para empresas de Curitiba e do interior do Paraná: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Capital, agronegócio e cidades médias fortes: campanhas para cada mercado paranaense.",
   intro: [
-    "A LeadForge Digital atende empresas do Paraná a distância, a partir da base em Caxias do Sul (RS). As conversas acontecem por videochamada e WhatsApp, sem escritório no estado.",
+    "A LeadForge Digital atende empresas de Curitiba e do interior do Paraná com criação de sites, tráfego pago e WhatsApp com IA, e atendimento personalizado no Paraná. As conversas acontecem por videochamada e WhatsApp.",
     "Curitiba tem página própria. Londrina, Maringá, Cascavel, Ponta Grossa e as demais cidades paranaenses são atendidas da mesma forma, com campanhas pensadas para o mercado de cada uma.",
   ],
   contexto: {
@@ -438,7 +436,7 @@ const parana: EstadoAtendido = {
     {
       pergunta: "Vocês atendem Londrina, Maringá e Cascavel?",
       resposta:
-        "Sim. O atendimento é a distância e vale para qualquer cidade do Paraná. Curitiba tem página própria; as demais cidades seguem o mesmo processo, com planejamento ajustado ao mercado local.",
+        "Sim. O atendimento vale para qualquer cidade do Paraná. Curitiba tem página própria; as demais cidades seguem o mesmo processo, com planejamento ajustado ao mercado local.",
     },
     {
       pergunta: "Atendem empresas do agronegócio?",
@@ -446,9 +444,9 @@ const parana: EstadoAtendido = {
         "Sim. Sites, anúncios e CRM funcionam para quem vende ao produtor rural ou para quem produz e vende a outras empresas. O planejamento considera que esse público costuma decidir com calma e comparar fornecedores.",
     },
     {
-      pergunta: "Onde fica a LeadForge Digital para quem é do Paraná?",
+      pergunta: "Como é o atendimento para empresas do Paraná?",
       resposta:
-        "A base é em Caxias do Sul, no Rio Grande do Sul, e o endereço não recebe clientes. Empresas paranaenses são atendidas por videochamada e WhatsApp, como as de qualquer outro estado.",
+        "Personalizado: empresas paranaenses são atendidas por videochamada e WhatsApp, com cada entrega enviada para aprovação antes de ir ao ar.",
     },
   ],
   cidades: [curitiba],
@@ -458,13 +456,13 @@ const florianopolis: CidadeAtendida = {
   slug: "florianopolis",
   nome: "Florianópolis",
   h1: "Sites, anúncios e WhatsApp com IA para negócios da Ilha e do continente em Florianópolis",
-  titulo: "Marketing digital em Florianópolis: sites, anúncios e CRM",
+  titulo: "Criação de sites e marketing digital em Florianópolis",
   descricao:
-    "Sites, WordPress, Google Ads, Meta Ads e CRM com IA no WhatsApp para turismo, serviços e empresas de tecnologia de Florianópolis. Atendimento a distância a partir de Caxias do Sul.",
+    "Criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, serviços e tecnologia de Florianópolis. Atendimento personalizado em Florianópolis.",
   resumo:
     "Turismo, serviços e tecnologia: campanhas que respeitam a temporada e as regiões da cidade.",
   intro: [
-    "A LeadForge Digital atende empresas de Florianópolis a distância, com base em Caxias do Sul (RS). O planejamento é feito por videochamada e o acompanhamento pelo WhatsApp, sem escritório na capital catarinense.",
+    "A LeadForge Digital faz criação de sites, Google Ads, Meta Ads e WhatsApp com IA para turismo, serviços e tecnologia de Florianópolis, com atendimento personalizado em Florianópolis. O planejamento é feito por videochamada e o acompanhamento pelo WhatsApp.",
     "Em Florianópolis, a mesma empresa pode depender de dois públicos: o morador, que compra o ano todo, e o turista, que chega na temporada. O trabalho começa por separar os dois.",
   ],
   contexto: {
@@ -503,10 +501,9 @@ const florianopolis: CidadeAtendida = {
         "Sim. O Google Ads e o Meta Ads permitem limitar os anúncios a um raio ou a áreas específicas. A escolha depende de onde estão os seus clientes e de até onde a empresa atende.",
     },
     {
-      pergunta:
-        "Como a LeadForge atende Florianópolis estando em Caxias do Sul?",
+      pergunta: "Como a LeadForge atende empresas de Florianópolis?",
       resposta:
-        "Tudo a distância: reunião inicial por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega antes de ir ao ar. A LeadForge não tem escritório em Santa Catarina.",
+        "Com atendimento personalizado: reunião inicial por videochamada, acompanhamento pelo WhatsApp e aprovação de cada entrega antes de ir ao ar.",
     },
     {
       pergunta: "A IA no WhatsApp ajuda na alta temporada?",
@@ -523,13 +520,13 @@ const santaCatarina: EstadoAtendido = {
   nome: "Santa Catarina",
   deNome: "de Santa Catarina",
   h1: "Marketing digital para empresas catarinenses, do litoral ao oeste",
-  titulo: "Sites, tráfego pago e WhatsApp com IA em Santa Catarina",
+  titulo: "Agência de marketing digital em Santa Catarina",
   descricao:
-    "A LeadForge Digital atende a distância empresas de Santa Catarina — da capital ao Vale do Itajaí, ao norte industrial e ao oeste — com sites, WordPress, tráfego pago e CRM com IA no WhatsApp.",
+    "Agência de marketing digital para empresas de Florianópolis, do Vale do Itajaí e de toda Santa Catarina: criação de sites, tráfego pago e WhatsApp com IA.",
   resumo:
     "Economia distribuída pelo estado: campanhas pensadas para cada polo regional catarinense.",
   intro: [
-    "Empresas de todo o estado de Santa Catarina são atendidas a distância pela LeadForge Digital, que tem base em Caxias do Sul, no Rio Grande do Sul. Reuniões por videochamada, acompanhamento pelo WhatsApp e nenhuma necessidade de deslocamento.",
+    "Empresas de todo o estado de Santa Catarina são atendidas pela LeadForge Digital de forma personalizada. Reuniões por videochamada, acompanhamento pelo WhatsApp e nenhuma necessidade de deslocamento.",
     "Florianópolis tem página própria. As demais cidades catarinenses são atendidas da mesma forma, com o planejamento ajustado ao mercado de cada região.",
   ],
   contexto: {
@@ -566,7 +563,7 @@ const santaCatarina: EstadoAtendido = {
       pergunta:
         "Vocês atendem o interior de Santa Catarina, além de Florianópolis?",
       resposta:
-        "Sim. O atendimento a distância vale para qualquer cidade catarinense — Joinville, Blumenau, Chapecó, Criciúma ou outra. A capital tem página própria por ter uma dinâmica particular, mas o trabalho é o mesmo.",
+        "Sim. O atendimento personalizado vale para qualquer cidade catarinense — Joinville, Blumenau, Chapecó, Criciúma ou outra. A capital tem página própria por ter uma dinâmica particular, mas o trabalho é o mesmo.",
     },
     {
       pergunta: "Dá para planejar campanhas pela temporada de verão?",
@@ -576,7 +573,7 @@ const santaCatarina: EstadoAtendido = {
     {
       pergunta: "A LeadForge tem equipe em Santa Catarina?",
       resposta:
-        "Não. A base é em Caxias do Sul, no Rio Grande do Sul, e as empresas catarinenses são atendidas a distância, por videochamada e WhatsApp, no mesmo horário comercial.",
+        "Não. As empresas catarinenses são atendidas de forma personalizada, por videochamada e WhatsApp, no mesmo horário comercial.",
     },
   ],
   cidades: [florianopolis],

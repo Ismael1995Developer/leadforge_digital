@@ -25,7 +25,7 @@ export const TRAFEGO_TORRES: PaginaServicoLocal = {
   h1: "Gestão de tráfego pago em Torres para atrair visitantes o ano todo e atender quem mora na cidade",
   hero: [
     "A LeadForge Digital cria e gerencia campanhas de Google Ads e Meta Ads para pousadas, passeios, restaurantes e comércio de Torres. A ideia é estar presente quando o visitante escolhe o destino e onde ficar, e também quando quem mora na cidade procura um serviço.",
-    "O trabalho é remoto, a partir de Caxias do Sul, com conversas pelo WhatsApp, reuniões por videochamada e acompanhamento contínuo das campanhas.",
+    "O trabalho tem atendimento personalizado, com conversas pelo WhatsApp, reuniões por videochamada e acompanhamento contínuo das campanhas.",
   ],
   contexto: {
     titulo:
@@ -137,7 +137,7 @@ export const TRAFEGO_TORRES: PaginaServicoLocal = {
     {
       pergunta: "A LeadForge tem equipe em Torres?",
       resposta:
-        "Não. A LeadForge Digital tem base em Caxias do Sul e atende empresas de Torres a distância, pelo WhatsApp e por videochamada. As campanhas são criadas e acompanhadas on-line.",
+        "Não. Pousadas, passeios e comércios de Torres são atendidos pelo WhatsApp e por videochamada, e as campanhas são criadas e acompanhadas on-line.",
     },
     {
       pergunta:
@@ -173,7 +173,7 @@ export const SITES_TORRES: PaginaServicoLocal = {
   h1: "Criação de sites em Torres para pousadas, passeios e empresas que recebem visitantes",
   hero: [
     "A LeadForge Digital cria sites para pousadas, passeios, restaurantes e empresas de Torres. O site mostra a experiência antes da chegada, com fotos, localização, o que há por perto e um caminho direto para reservar ou pedir informações pelo WhatsApp.",
-    "O projeto é feito a distância, a partir de Caxias do Sul, com videochamadas e aprovação de cada etapa pelo WhatsApp.",
+    "O projeto avança com videochamadas e aprovação de cada etapa pelo WhatsApp.",
   ],
   contexto: {
     titulo: "Um site que mostra Torres antes da viagem",
@@ -283,7 +283,7 @@ export const SITES_TORRES: PaginaServicoLocal = {
     {
       pergunta: "Preciso de reunião presencial em Torres para fazer o site?",
       resposta:
-        "Não. A LeadForge tem base em Caxias do Sul e conduz o projeto a distância, com videochamadas e aprovação de cada etapa pelo WhatsApp.",
+        "Não. A LeadForge conduz o projeto por videochamada e envia cada etapa para aprovação no WhatsApp.",
     },
     {
       pergunta: "O site substitui as plataformas de reserva?",
@@ -318,7 +318,7 @@ export const CRM_TORRES: PaginaServicoLocal = {
   h1: "WhatsApp com IA em Torres para responder reservas e dúvidas de visitantes a qualquer hora",
   hero: [
     "O CRM com WhatsApp e IA — LeadForge Digital coloca uma inteligência artificial no WhatsApp de pousadas, passeios e restaurantes de Torres. Ela responde dúvidas sobre valores, regras, o que está incluído e como chegar, inclusive à noite e nos fins de semana, e registra cada pedido de reserva no CRM.",
-    "A implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos, usando o mesmo número de WhatsApp da empresa.",
+    "A implantação fica com a LeadForge, com onboarding e suporte incluídos, usando o mesmo número de WhatsApp da empresa.",
   ],
   contexto: {
     titulo: "Visitantes que perguntam fora do horário",
@@ -428,7 +428,7 @@ export const CRM_TORRES: PaginaServicoLocal = {
     {
       pergunta: "Alguém da LeadForge vem a Torres para instalar a plataforma?",
       resposta:
-        "Não é preciso. A implantação é remota, feita a partir de Caxias do Sul, com onboarding e suporte incluídos, e a plataforma funciona pelo navegador.",
+        "Não é preciso. A implantação é on-line, com onboarding e suporte incluídos, e a plataforma funciona pelo navegador.",
     },
     {
       pergunta: "A IA pode responder sobre disponibilidade e valores?",

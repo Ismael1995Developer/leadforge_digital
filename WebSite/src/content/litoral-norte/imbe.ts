@@ -25,7 +25,7 @@ export const TRAFEGO_IMBE: PaginaServicoLocal = {
   h1: "Gestão de tráfego pago em Imbé para pequenos negócios que precisam fazer a verba render",
   hero: [
     "A LeadForge Digital planeja e acompanha campanhas de Google Ads e Meta Ads para pequenos negócios de Imbé. Com verba enxuta, cada clique conta, e por isso o trabalho começa por definir bem quem deve ver o anúncio e onde.",
-    "O atendimento é remoto, a partir de Caxias do Sul, pelo WhatsApp e por videochamada, com relatórios que mostram quanto custou cada contato.",
+    "O atendimento é personalizado, pelo WhatsApp e por videochamada, com relatórios que mostram quanto custou cada contato.",
   ],
   contexto: {
     titulo: "Imbé: área bem definida e verba que precisa render",
@@ -133,7 +133,7 @@ export const TRAFEGO_IMBE: PaginaServicoLocal = {
     {
       pergunta: "A LeadForge atende Imbé de forma presencial?",
       resposta:
-        "Não. A LeadForge Digital tem base em Caxias do Sul e atende empresas de Imbé a distância, pelo WhatsApp e por videochamada.",
+        "Não. As empresas de Imbé são atendidas pelo WhatsApp e por videochamada, no horário comercial.",
     },
     {
       pergunta: "Com pouca verba, vale a pena anunciar em Imbé?",
@@ -168,7 +168,7 @@ export const SITES_IMBE: PaginaServicoLocal = {
   h1: "Criação de sites em Imbé: uma página simples para ser encontrado e chamado no WhatsApp",
   hero: [
     "A LeadForge Digital cria sites e landing pages para pequenos negócios de Imbé que hoje dependem de indicação ou só do Instagram. Um site direto, com o que a empresa faz, onde atende e um botão de WhatsApp, já resolve o principal.",
-    "O projeto é feito a distância, a partir de Caxias do Sul, com aprovação de cada etapa pelo WhatsApp.",
+    "Você acompanha o projeto de perto, com aprovação de cada etapa pelo WhatsApp.",
   ],
   contexto: {
     titulo: "Um site do tamanho do seu negócio em Imbé",
@@ -271,7 +271,7 @@ export const SITES_IMBE: PaginaServicoLocal = {
     {
       pergunta: "Preciso ir até algum lugar em Imbé para fazer o site?",
       resposta:
-        "Não. A LeadForge tem base em Caxias do Sul e faz o site a distância, com conversas pelo WhatsApp e reuniões por videochamada quando necessário.",
+        "Não. O site é combinado pelo WhatsApp, com reuniões por videochamada quando necessário.",
     },
     {
       pergunta: "Uma página só é suficiente?",
@@ -306,7 +306,7 @@ export const CRM_IMBE: PaginaServicoLocal = {
   h1: "WhatsApp com IA em Imbé para quem atende e trabalha ao mesmo tempo",
   hero: [
     "O CRM com WhatsApp e IA — LeadForge Digital é para o pequeno negócio de Imbé em que a mesma pessoa faz o serviço e responde o WhatsApp. A inteligência artificial atende as mensagens enquanto você trabalha, tira as dúvidas comuns e deixa cada contato anotado no CRM.",
-    "A implantação é remota, feita pela LeadForge a partir de Caxias do Sul, com onboarding e suporte incluídos. Funciona pelo navegador, com o seu número de sempre.",
+    "A LeadForge cuida da implantação, com onboarding e suporte incluídos. Funciona pelo navegador, com o seu número de sempre.",
   ],
   contexto: {
     titulo: "Quando não dá para largar o serviço para responder",
@@ -414,7 +414,7 @@ export const CRM_IMBE: PaginaServicoLocal = {
       pergunta:
         "Alguém precisa vir até Imbé para configurar o CRM com WhatsApp e IA?",
       resposta:
-        "Não. Tudo é feito a distância pela LeadForge, a partir de Caxias do Sul, com onboarding e suporte incluídos. Você só precisa de um navegador.",
+        "Não. A LeadForge faz tudo on-line, com onboarding e suporte incluídos. Você só precisa de um navegador.",
     },
     {
       pergunta: "Atendo sozinho. A IA não vai parecer um robô?",

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
+import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import type { SignupProductKey } from "@backend/lib/saas-signup/products";
 
 const PRODUCT_NAME: Record<SignupProductKey, string> = {
@@ -71,7 +72,12 @@ export function ResumoContratacao({
         {planChoice ? (
           <>
             <dt className="text-muted-foreground">Plano</dt>
-            <dd>{pkg?.label ?? code}</dd>
+            {/* Sem oferta carregada, o rótulo comercial (Basic), nunca o código. */}
+            <dd>
+              {pkg?.label ??
+                SAAS_PACKAGE_LABEL[code as keyof typeof SAAS_PACKAGE_LABEL] ??
+                code}
+            </dd>
             <dt className="text-muted-foreground">Ciclo</dt>
             <dd>{cycle === "yearly" ? "Anual" : "Mensal"}</dd>
             {cents != null ? (

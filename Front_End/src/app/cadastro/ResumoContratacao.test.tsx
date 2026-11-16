@@ -50,7 +50,9 @@ describe("ResumoContratacao", () => {
       <ResumoContratacao productKey="erp_juridico" planChoice="plus.monthly" />,
     );
     expect(screen.getByText("LegisPro")).toBeInTheDocument();
-    expect(screen.getByText("plus")).toBeInTheDocument();
+    // Feature-036: rótulo comercial mesmo sem oferta carregada (nunca o código).
+    expect(screen.getByText("Plus")).toBeInTheDocument();
+    expect(screen.queryByText("plus")).not.toBeInTheDocument();
     expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
   });
 

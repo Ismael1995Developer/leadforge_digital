@@ -44,6 +44,7 @@ import {
   verifyPresentedQuote,
 } from "./quote";
 import { requestRefund } from "./refunds";
+import { assertTwoFactorUnlessFirstPurchase } from "./first-purchase";
 import { notifyRefundRequested } from "../saas-notifications/events";
 import { createSubscriptionIntent } from "./repository";
 import { SaasBillingError } from "./types";
@@ -298,7 +299,13 @@ export async function subscribe(
   assertEnabled(context.mode);
   const body = subscribeRequestSchema.parse(input.body);
   const requestKey = idempotencyKeySchema.parse(input.idempotencyKey);
-  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  // Feature-036: 2FA fora só da PRIMEIRA compra (decisão do dono).
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
+  await assertTwoFactorUnlessFirstPurchase(prisma, {
+    userId,
+    organizationId: holder.organizationId,
+    productKey: body.productKey,
+  });
   await limit(`saas-subscribe:${userId}`, 10);
 
   if (body.consent.termsVersion !== SUBSCRIPTION_TERMS_VERSION) {
@@ -603,7 +610,7 @@ export async function startCheckout(
 ) {
   assertEnabled(context.mode);
   const body = startCheckoutSchema.parse(rawBody);
-  const holder = await resolveHolder(userId, { requireTwoFactor: true });
+  const holder = await resolveHolder(userId, { requireTwoFactor: false });
   await limit(`saas-checkout:${userId}`, 10);
 
   const subscription = await prisma.saasSubscription.findFirst({
@@ -620,6 +627,13 @@ export async function startCheckout(
       "assinatura inexistente",
     );
   }
+  // Feature-036: pagar (e trocar Pix ↔ cartão) a assinatura que ainda nunca
+  // foi paga dispensa o 2FA; depois do primeiro pagamento, volta a exigir.
+  await assertTwoFactorUnlessFirstPurchase(prisma, {
+    userId,
+    organizationId: holder.organizationId,
+    productKey: subscription.product.key,
+  });
   const method: SaasPaymentMethodCode =
     body.paymentMethod ?? subscription.paymentMethod;
   if (!allowedPaymentMethods().includes(method)) {

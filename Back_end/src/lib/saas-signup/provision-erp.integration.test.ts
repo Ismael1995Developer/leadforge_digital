@@ -418,6 +418,69 @@ describe("cadastro do Legispro (032.3)", () => {
   });
 });
 
+describe("checkout do LegisPro (Feature-036)", () => {
+  it("o rascunho guarda plano e ciclo da landing (sobrevive sem o cookie)", async () => {
+    const email = `${randomUUID()}@signup-erp.test`;
+    await registerPublicSignup({
+      organizationName: `${RUN} plano`,
+      email,
+      password: "senha-forte-123456",
+      productKey: "erp_juridico",
+      planChoice: { plano: "free", ciclo: "monthly" },
+    });
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    userIds.push(user.id);
+    const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(draft).toMatchObject({
+      packageCode: "free",
+      billingCycle: "monthly",
+    });
+  });
+
+  it("provision_checkout cria a organização sem 2FA e registra o adiamento", async () => {
+    const user = await pessoa("erp_juridico");
+    await prisma.saasSignupDraft.update({
+      where: { userId: user.id },
+      data: { twoFactorDeferredAt: null },
+    });
+    // o caminho comum continua parando no 2FA
+    await expect(
+      completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date("2033-03-01T12:00:00.000Z"),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    const result = await completeFreeSignup({
+      userId: user.id,
+      action: "provision_checkout",
+      now: new Date("2033-03-01T12:00:00.000Z"),
+    });
+    expect(result).toMatchObject({ kind: "provisioned", created: true });
+    const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(draft.twoFactorDeferredAt).not.toBeNull();
+  });
+
+  it("o Flow não usa o caminho do checkout", async () => {
+    const user = await pessoa(SIGNUP_PRODUCT_KEY);
+    await prisma.saasSignupDraft.update({
+      where: { userId: user.id },
+      data: { twoFactorDeferredAt: null },
+    });
+    await expect(
+      completeFreeSignup({
+        userId: user.id,
+        action: "provision_checkout",
+        now: new Date("2033-03-01T12:00:00.000Z"),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
 describe("Adicionar Legispro a organização existente (032.3)", () => {
   it("vincula o produto à MESMA organização, com trial, sem novo tenant nem vínculo", async () => {
     bridge.notify.mockClear();

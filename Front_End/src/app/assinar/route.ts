@@ -35,6 +35,11 @@ export async function GET(req: NextRequest) {
     query.set("plano", choice.plano);
     query.set("ciclo", choice.ciclo);
   }
+  // Feature-036: o LegisPro vai para o checkout único (cadastro + pagamento
+  // numa tela, plano já marcado), com ou sem sessão. O Flow segue como antes.
+  if (product.productKey === "erp_juridico") {
+    return NextResponse.redirect(new URL(`/checkout?${query}`, origin), 307);
+  }
   const session = await auth();
   const path = session?.user?.id ? "/conta/plano" : "/cadastro";
   return NextResponse.redirect(new URL(`${path}?${query}`, origin), 307);

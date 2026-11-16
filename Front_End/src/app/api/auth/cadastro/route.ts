@@ -5,15 +5,19 @@ import {
   pendingVerifyCookieOptions,
   signPendingVerify,
 } from "@backend/lib/auth/pending-verify-cookie";
-import { trustedClientIp } from "@backend/lib/public-origin";
+import {
+  configuredAppOrigins,
+  trustedClientIp,
+} from "@backend/lib/public-origin";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
-import { verifyTurnstile } from "@backend/lib/turnstile";
+import { checkTurnstile } from "@backend/lib/turnstile";
 import {
   publicSignupEnabled,
   SIGNUP_ACK,
   SIGNUP_RATE_MESSAGE,
   SIGNUP_REFUSED_MESSAGE,
   signupTurnstileConfigured,
+  turnstileRefusal,
 } from "@backend/lib/saas-signup/access";
 import { prisma } from "@backend/lib/prisma";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
@@ -22,6 +26,7 @@ import {
   SIGNUP_PRODUCT_KEY,
 } from "@backend/lib/saas-signup/products";
 import { registerPublicSignup } from "@backend/lib/saas-signup/repository";
+import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { sendExistingAccountEmail } from "@backend/lib/saas-signup/existing-account-email";
 import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
 import { truncateIpForConsent } from "@backend/lib/saas-signup/terms";
@@ -55,14 +60,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: SIGNUP_RATE_MESSAGE }, { status: 429 });
   }
 
-  if (
-    !signupTurnstileConfigured() ||
-    !(await verifyTurnstile(parsed.data.turnstileToken, remoteIp))
-  ) {
+  if (!signupTurnstileConfigured()) {
     return NextResponse.json(
       { error: SIGNUP_REFUSED_MESSAGE },
       { status: 403 },
     );
+  }
+  // Feature-036: o motivo da recusa (vencido, inválido, fora do ar) vira
+  // mensagem específica; o hostname do token tem de ser o deste site.
+  const human = await checkTurnstile(parsed.data.turnstileToken, remoteIp, {
+    expectedHostnames: configuredAppOrigins().map((o) => new URL(o).hostname),
+  });
+  if (!human.ok) {
+    return NextResponse.json(turnstileRefusal(human.reason), { status: 403 });
   }
 
   // Produto do cadastro (Feature-032.3). O schema já recusou valor fora da
@@ -97,6 +107,12 @@ export async function POST(req: NextRequest) {
       ref: parsed.data.ref,
       contact: parsed.data.contact,
       productKey,
+      // Feature-036: escolha da landing no rascunho (lista fechada).
+      planChoice: parseSignupPlanChoice(
+        parsed.data.plano && parsed.data.ciclo
+          ? `${parsed.data.plano}.${parsed.data.ciclo}`
+          : null,
+      ),
       consent: {
         ipTruncated: truncateIpForConsent(ip),
         userAgent: req.headers.get("user-agent"),

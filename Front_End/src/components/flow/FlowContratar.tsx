@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { PublicOffer } from "@backend/lib/saas-catalog/public-offer";
 import { AvisoDuasEtapas } from "./AvisoDuasEtapas";
-import { FlowExtras, type ContractedAddon } from "./FlowExtras";
+import { FlowExtras } from "./FlowExtras";
 import { PixPagamento, type PixInfo } from "./PixPagamento";
 import {
   SAAS_PAYMENT_METHOD_LABEL,
@@ -14,113 +14,20 @@ import {
 } from "@backend/lib/saas-billing/payment-method";
 import { FlowServicos } from "./FlowServicos";
 import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
-import { nextPollDelay, parseRetryAfter } from "./poll";
+import { nextPollDelay } from "./poll";
+import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
+import {
+  PayResponse,
+  QuoteBody,
+  STATUS_TEXT,
+  StatusBody,
+  SubscriptionView,
+  brl,
+  day,
+  newKey,
+  post,
+} from "./billing-client";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
-
-interface PaymentView {
-  method: SaasPaymentMethodCode;
-  checkoutUrl: string | null;
-  pix: PixInfo | null;
-  expiresAt: string | null;
-}
-interface ChargeView {
-  id: string;
-  status: string;
-  amountCents: number;
-  periodEnd: string;
-  payment?: PaymentView | null;
-}
-interface SubscriptionView {
-  id: string;
-  productKey?: string;
-  packageCode: string;
-  billingCycle: "monthly" | "yearly";
-  paymentMethod?: SaasPaymentMethodCode;
-  status: string;
-  currentPeriodEnd: string | null;
-  openCharge: ChargeView | null;
-  lastPaidCharge: (ChargeView & { paidAt: string | null }) | null;
-  addons?: ContractedAddon[];
-}
-interface StatusBody {
-  subscriptions: SubscriptionView[];
-  /** Contratar exige 2FA (033.A5). Ausente = servidor antigo: não bloqueia a tela. */
-  twoFactorEnabled?: boolean;
-  /** Formas que o servidor aceita agora (débito atrás de flag). */
-  paymentMethods?: SaasPaymentMethodCode[];
-}
-interface PayResponse {
-  status?: string;
-  method?: SaasPaymentMethodCode;
-  checkoutUrl: string | null;
-  pix: PixInfo | null;
-  expiresAt?: string | null;
-}
-interface QuoteBody {
-  quote: {
-    packageCode: SaasPackageCode;
-    billingCycle: "monthly" | "yearly";
-    amountCents: number;
-    termsVersion: string;
-    issuedAt: string;
-  };
-  quoteHash: string;
-}
-
-const brl = (cents: number) =>
-  (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const day = (iso: string | null) =>
-  iso
-    ? new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "long",
-        timeZone: "America/Sao_Paulo",
-      }).format(new Date(iso))
-    : "—";
-
-const STATUS_TEXT: Record<string, string> = {
-  pending_payment: "Aguardando a confirmação do pagamento",
-  active: "Assinatura ativa",
-  past_due: "Pagamento em atraso",
-  read_only: "Somente consulta por falta de pagamento",
-  suspended: "Suspensa",
-  cancel_at_period_end: "Cancelamento agendado para o fim do período",
-  ended: "Encerrada",
-  refunded: "Estornada",
-  abandoned: "Pagamento não concluído",
-};
-
-function newKey(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID().replace(/-/g, "")
-    : `${Date.now()}${Math.random().toString(36).slice(2)}0000000000`;
-}
-
-async function post<T>(
-  url: string,
-  body: unknown,
-  headers: Record<string, string> = {},
-): Promise<{
-  ok: boolean;
-  status: number;
-  data: T | null;
-  retryAfterSeconds?: number | null;
-}> {
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify(body),
-    });
-    return {
-      ok: res.ok,
-      status: res.status,
-      data: (await res.json().catch(() => null)) as T | null,
-      retryAfterSeconds: parseRetryAfter(res.headers?.get?.("Retry-After")),
-    };
-  } catch {
-    return { ok: false, status: 0, data: null };
-  }
-}
 
 /**
  * Contratar o plano pago no Flow (Feature-022.8). O valor é sempre o do
@@ -144,7 +51,7 @@ export function FlowContratar({
 } = {}) {
   const PRODUCT = product;
   const [state, setState] = useState<
-    "loading" | "unavailable" | "forbidden" | "error" | "ready"
+    "loading" | "unavailable" | "forbidden" | "master" | "error" | "ready"
   >("loading");
   const [offer, setOffer] = useState<PublicOffer | null>(null);
   const planLabel = (code: string) =>
@@ -184,7 +91,13 @@ export function FlowContratar({
         return;
       }
       if (status.status === 403 || offerRes.status === 403) {
-        setState("forbidden");
+        // Feature-036: a sessão do Master tem mensagem própria (não é "outro
+        // titular"): o Master não contrata em nome do cliente.
+        const denied = status.status === 403 ? status : offerRes;
+        const body = (await denied.json().catch(() => null)) as {
+          code?: string;
+        } | null;
+        setState(body?.code === "ACCOUNT_BLOCKED" ? "master" : "forbidden");
         return;
       }
       if (!status.ok || !offerRes.ok) throw new Error("api");
@@ -410,6 +323,16 @@ export function FlowContratar({
     return (
       <p className="text-sm text-muted-foreground">
         Assinatura ainda não disponível.
+      </p>
+    );
+  }
+  if (state === "master") {
+    return (
+      <p role="alert" className="text-sm">
+        {MASTER_MESSAGE}{" "}
+        <a href="/dashboard/saas" className="font-medium underline">
+          Abrir a Gestão SaaS
+        </a>
       </p>
     );
   }

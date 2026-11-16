@@ -11,6 +11,12 @@ import {
 } from "@backend/lib/auth/pending-verify-cookie";
 import { trustedClientIp } from "@backend/lib/public-origin";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
+import { prisma } from "@backend/lib/prisma";
+import {
+  CHECKOUT_TICKET_COOKIE,
+  CHECKOUT_TICKET_TTL_MS,
+  issueCheckoutLoginTicket,
+} from "@backend/lib/auth/checkout-ticket";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +28,12 @@ const schema = z.object({
     .string()
     .trim()
     .regex(/^\d{6}$/),
+  /**
+   * Feature-036: o checkout do LegisPro pede a sessão junto. Só vale com o
+   * cookie de cadastro pendente (mesmo navegador); vira um ticket de uso
+   * único num cookie httpOnly, trocado por sessão em `signIn("checkout-ticket")`.
+   */
+  sessao: z.boolean().optional(),
 });
 
 const INVALID = "Código inválido ou expirado. Peça um novo código.";
@@ -69,7 +81,19 @@ export async function POST(req: NextRequest) {
         )
       : await consumeEmailVerificationCode(email, parsed.data.code);
     if (!ok) return NextResponse.json({ error: INVALID }, { status: 400 });
-    return NextResponse.json({ ok: true });
+    if (!pendingUserId || !parsed.data.sessao) {
+      return NextResponse.json({ ok: true, sessao: false });
+    }
+    const ticket = await issueCheckoutLoginTicket(prisma, pendingUserId);
+    const res = NextResponse.json({ ok: true, sessao: true });
+    res.cookies.set(CHECKOUT_TICKET_COOKIE, ticket, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: Math.floor(CHECKOUT_TICKET_TTL_MS / 1000),
+    });
+    return res;
   } catch {
     return NextResponse.json(
       { error: "Não foi possível confirmar o e-mail." },

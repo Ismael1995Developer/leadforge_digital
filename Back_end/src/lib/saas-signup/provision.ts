@@ -41,7 +41,7 @@ export type { SignupHome } from "./view";
  */
 export async function completeFreeSignup(input: {
   userId: string;
-  action: "defer" | "provision";
+  action: "defer" | "provision" | "provision_checkout";
   now: Date;
 }): Promise<ConcludeResult> {
   const result = await saasTransaction(prisma, (tx) =>
@@ -85,7 +85,11 @@ export async function completeFreeSignup(input: {
 
 async function concludeInTransaction(
   tx: Tx,
-  input: { userId: string; action: "defer" | "provision"; now: Date },
+  input: {
+    userId: string;
+    action: "defer" | "provision" | "provision_checkout";
+    now: Date;
+  },
 ): Promise<ConcludeResult> {
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${input.userId} FOR UPDATE`;
   const user = await tx.user.findUnique({
@@ -124,7 +128,22 @@ async function concludeInTransaction(
     return { kind: "deferred" };
   }
 
-  if (!user.twoFactorEnabled && !draft.twoFactorDeferredAt) {
+  // Feature-036: no checkout do LegisPro o 2FA não para a primeira compra
+  // (decisão do dono). O adiamento fica registrado; o convite aparece depois
+  // do pagamento. Só o rascunho do LegisPro usa este caminho.
+  if (
+    input.action === "provision_checkout" &&
+    !user.twoFactorEnabled &&
+    !draft.twoFactorDeferredAt
+  ) {
+    if (!isLegisproProduct(productKey)) {
+      throw new SignupFlowError(403, "Este cadastro não pode continuar.");
+    }
+    await tx.saasSignupDraft.update({
+      where: { userId: user.id },
+      data: { twoFactorDeferredAt: input.now },
+    });
+  } else if (!user.twoFactorEnabled && !draft.twoFactorDeferredAt) {
     throw new SignupFlowError(
       403,
       "Ative a verificação em duas etapas ou adie uma vez antes de criar a organização.",

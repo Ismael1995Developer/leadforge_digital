@@ -83,6 +83,11 @@ export interface CreateProviderChargeInput {
   };
 }
 
+export interface ResolveHooks {
+  /** Preapproval (id no provedor) da assinatura cujo id é `reference`. */
+  preapprovalForReference?(reference: string): Promise<string | null>;
+}
+
 export interface VerifiedWebhook {
   eventId: string;
   externalId: string;
@@ -135,8 +140,16 @@ export interface SaasBillingProvider {
    * (`SaasPaymentAttempt.externalId`) por releitura no provedor. Termina em
    * `:*` quando o evento vale para a assinatura toda (usa a tentativa mais
    * nova). `null` = o evento não diz respeito a cobrança.
+   *
+   * `hooks.preapprovalForReference` (Bug-030): o pagamento de uma assinatura
+   * recorrente volta com `external_reference` = id da `SaasSubscription`, sem
+   * a nossa referência avulsa. Quem tem banco informa a preapproval dessa
+   * assinatura, e o evento (pagamento, estorno, contestação) cai nela.
    */
-  resolveAttemptExternalId?(event: VerifiedWebhook): Promise<string | null>;
+  resolveAttemptExternalId?(
+    event: VerifiedWebhook,
+    hooks?: ResolveHooks,
+  ): Promise<string | null>;
   /** Opcional. Estorno total ou parcial de um pagamento aprovado. */
   refund?(input: {
     externalId: string;

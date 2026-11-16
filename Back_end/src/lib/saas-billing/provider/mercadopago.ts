@@ -21,8 +21,9 @@
  * - Débito: preferência do Checkout Pro restrita a cartão de débito
  *   (`excluded_payment_types` tira boleto e tudo o mais).
  * - `externalId` da tentativa = `ref:<referência>`, onde a referência
- *   (`lfa_<36 hex>`) é nossa e volta como `external_reference` em todo evento
- *   de pagamento: dá para resolver o evento sem consultar o nosso banco.
+ *   (`lfp_<36 hex>` no Pix, `lfd_<36 hex>` no débito) é nossa e volta como
+ *   `external_reference` em todo evento de pagamento: dá para resolver o
+ *   evento sem consultar o nosso banco.
  *
  * Segurança:
  * - A conta tem de combinar com o modo (conferido em `/users/me` na primeira
@@ -40,6 +41,7 @@ import type {
   CreateProviderChargeInput,
   ProviderCharge,
   ProviderPaymentStatus,
+  ResolveHooks,
   SaasBillingProvider,
   VerifiedWebhook,
   WebhookInput,
@@ -754,53 +756,43 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
           ? body.topic
           : "";
     if (!type) return { ok: false, reason: "malformed_body" };
-    const notificationId =
-      typeof body.id === "string" || typeof body.id === "number"
-        ? String(body.id)
-        : `${type}:${dataId}:${ts}`;
     return {
       ok: true,
-      event: {
-        eventId: notificationId.slice(0, 120),
-        externalId: `${type}:${dataId}`.slice(0, 160),
-        eventType: type.slice(0, 80),
+      event: mercadoPagoNotificationEvent({
+        body,
+        type,
+        dataId,
+        ts,
         eventTimestamp,
-        payloadDigest: sha256(input.rawBody),
-      },
+        rawBody: input.rawBody,
+      }),
     };
   }
 
   async resolveAttemptExternalId(
     event: VerifiedWebhook,
+    hooks?: ResolveHooks,
   ): Promise<string | null> {
     const cut = event.externalId.indexOf(":");
     const type = event.externalId.slice(0, cut);
     const id = event.externalId.slice(cut + 1);
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
-    if (type === "payment") {
-      // Pagamento avulso (Pix/débito): a referência da tentativa volta no
-      // pagamento. Pagamento de outra origem (ex.: débito da assinatura
-      // recorrente) não tem a nossa referência e é ignorado aqui.
-      let payment: Payment;
-      try {
-        payment = await this.call<Payment>("GET", `/v1/payments/${id}`);
-      } catch (error) {
-        // 404: pagamento que não existe para nós (ex.: notificação de teste do
-        // painel). Qualquer outra falha segue como indisponibilidade e repete.
-        if (
-          error instanceof SaasBillingError &&
-          error.message === "provedor respondeu 404"
-        ) {
-          return null;
-        }
-        throw error;
+    if (type === "payment") return this.resolvePayment(id, hooks);
+    if (CHARGEBACK_TOPICS.has(type)) {
+      // Contestação (Bug-030): o evento traz o id da contestação; os
+      // pagamentos contestados dizem a qual cobrança ela pertence.
+      const chargeback = await this.findOrNull<Chargeback>(
+        `/v1/chargebacks/${id}`,
+      );
+      for (const paymentId of chargeback?.payments ?? []) {
+        const key = String(paymentId);
+        if (!/^[A-Za-z0-9_-]{1,80}$/.test(key)) continue;
+        const resolved = await this.resolvePayment(key, hooks);
+        if (resolved) return resolved;
       }
-      const reference = payment.external_reference;
-      return typeof reference === "string" && REFERENCE_RE.test(reference)
-        ? oneOffExternalId(reference)
-        : null;
+      return null;
     }
-    if (type === "subscription_preapproval") return `${REF_PREFIX}${id}:*`;
+    if (PREAPPROVAL_TOPICS.has(type)) return `${REF_PREFIX}${id}:*`;
     if (type === "subscription_authorized_payment") {
       const debit = await this.call<AuthorizedPayment>(
         "GET",
@@ -815,6 +807,107 @@ export class MercadoPagoSaasProvider implements SaasBillingProvider {
     }
     return null;
   }
+
+  /**
+   * Pagamento avulso (Pix/débito): a referência da tentativa volta no
+   * pagamento. Pagamento da assinatura recorrente volta com o id da
+   * `SaasSubscription`; com `hooks`, cai na preapproval dela (Bug-030).
+   * Qualquer outro pagamento não é do SaaS (`null`).
+   */
+  private async resolvePayment(
+    id: string,
+    hooks?: ResolveHooks,
+  ): Promise<string | null> {
+    const payment = await this.findOrNull<Payment>(`/v1/payments/${id}`);
+    const reference = payment?.external_reference;
+    if (typeof reference !== "string" || !reference) return null;
+    if (REFERENCE_RE.test(reference)) return oneOffExternalId(reference);
+    if (!hooks?.preapprovalForReference) return null;
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(reference)) return null;
+    const preapproval = await hooks.preapprovalForReference(reference);
+    return preapproval ? `${REF_PREFIX}${preapproval}:*` : null;
+  }
+
+  /**
+   * 404: recurso que não existe para nós (ex.: notificação de teste do painel
+   * ou pagamento da agência). Qualquer outra falha segue como
+   * indisponibilidade e repete.
+   */
+  private async findOrNull<T>(path: string): Promise<T | null> {
+    try {
+      return await this.call<T>("GET", path);
+    } catch (error) {
+      if (
+        error instanceof SaasBillingError &&
+        error.message === "provedor respondeu 404"
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+}
+
+/** Tópicos de assinatura recorrente: o evento vale para a preapproval toda. */
+const PREAPPROVAL_TOPICS = new Set(["subscription_preapproval", "preapproval"]);
+/** Tópicos de contestação (o MP usa os dois nomes). */
+const CHARGEBACK_TOPICS = new Set(["chargebacks", "topic_chargebacks_wh"]);
+
+/** Tópicos que, chegando pela rota da agência, só podem ser do SaaS. */
+export const SAAS_ONLY_TOPICS: ReadonlySet<string> = new Set([
+  ...PREAPPROVAL_TOPICS,
+  "subscription_authorized_payment",
+  ...CHARGEBACK_TOPICS,
+]);
+
+interface Chargeback {
+  id?: number | string;
+  payments?: Array<number | string>;
+}
+
+/**
+ * Evento verificado a partir de uma notificação do Mercado Pago já
+ * autenticada. Usado pela rota do SaaS (depois de `verifyWebhook`) e pela
+ * rota da agência (Bug-030, depois da verificação dela): o `eventId` sai do
+ * mesmo jeito nas duas, então `@@unique(provider, eventId)` deduplica a mesma
+ * notificação chegando pelas duas rotas.
+ */
+export function mercadoPagoNotificationEvent(input: {
+  body: unknown;
+  type: string;
+  dataId: string;
+  ts: string;
+  eventTimestamp: Date;
+  rawBody: string;
+}): VerifiedWebhook {
+  const body = isRecord(input.body) ? input.body : {};
+  const notificationId =
+    typeof body.id === "string" || typeof body.id === "number"
+      ? String(body.id)
+      : `${input.type}:${input.dataId}:${input.ts}`;
+  return {
+    eventId: notificationId.slice(0, 120),
+    externalId: `${input.type}:${input.dataId}`.slice(0, 160),
+    eventType: input.type.slice(0, 80),
+    eventTimestamp: input.eventTimestamp,
+    payloadDigest: sha256(input.rawBody),
+  };
+}
+
+/** `ts` do cabeçalho `x-signature` do Mercado Pago (já verificado). */
+export function mercadoPagoSignatureTs(header: string | null | undefined): {
+  ts: string;
+  at: Date;
+} | null {
+  if (!header) return null;
+  for (const part of header.split(",")) {
+    const [name, value] = part.split("=").map((piece) => piece.trim());
+    if (name === "ts" && value && /^\d{8,16}$/.test(value)) {
+      const n = Number(value);
+      return { ts: value, at: new Date(n > 1e11 ? n : n * 1000) };
+    }
+  }
+  return null;
 }
 
 function mapPaymentStatus(payment: Payment): ProviderPaymentStatus {

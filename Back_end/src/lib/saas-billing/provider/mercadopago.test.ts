@@ -2,7 +2,10 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   MercadoPagoSaasProvider,
+  SAAS_ONLY_TOPICS,
   attemptExternalId,
+  mercadoPagoNotificationEvent,
+  mercadoPagoSignatureTs,
   parseAttemptExternalId,
 } from "./mercadopago";
 import type { CreateProviderChargeInput } from "./types";
@@ -616,6 +619,77 @@ describe("MercadoPagoSaasProvider — resolver o evento", () => {
         event("subscription_preapproval:../x"),
       ),
     ).toBeNull();
+  });
+
+  // Bug-030
+  it("pagamento da assinatura recorrente cai na preapproval pelo gancho do banco", async () => {
+    const { provider } = make({
+      "GET /v1/payments/321": { id: 321, external_reference: "subCuid123" },
+    });
+    const hooks = {
+      preapprovalForReference: async (ref: string) =>
+        ref === "subCuid123" ? "PRE777" : null,
+    };
+    expect(
+      await provider.resolveAttemptExternalId!(event("payment:321"), hooks),
+    ).toBe("pa:PRE777:*");
+    // sem o gancho (ou referência desconhecida) não é do SaaS
+    expect(
+      await provider.resolveAttemptExternalId!(event("payment:321")),
+    ).toBeNull();
+  });
+
+  it("contestação (chargeback) resolve pelo pagamento contestado", async () => {
+    const ref = `lfp_${"a".repeat(36)}`;
+    const { provider } = make({
+      "GET /v1/chargebacks/CB1": { id: "CB1", payments: [555] },
+      "GET /v1/payments/555": { id: 555, external_reference: ref },
+    });
+    expect(
+      await provider.resolveAttemptExternalId!(event("chargebacks:CB1")),
+    ).toBe(`ref:${ref}`);
+    expect(
+      await provider.resolveAttemptExternalId!(
+        event("topic_chargebacks_wh:CB1"),
+      ),
+    ).toBe(`ref:${ref}`);
+    // contestação que o MP não conhece: não é do SaaS
+    expect(
+      await provider.resolveAttemptExternalId!(event("chargebacks:CB404")),
+    ).toBeNull();
+  });
+
+  it("a rota da agência gera o mesmo eventId que a rota do SaaS", () => {
+    const at = new Date();
+    const comId = mercadoPagoNotificationEvent({
+      body: { id: 99, type: "payment", data: { id: "1" } },
+      type: "payment",
+      dataId: "1",
+      ts: "1800000000",
+      eventTimestamp: at,
+      rawBody: "{}",
+    });
+    expect(comId).toMatchObject({
+      eventId: "99",
+      externalId: "payment:1",
+      eventType: "payment",
+    });
+    expect(
+      mercadoPagoNotificationEvent({
+        body: { type: "payment" },
+        type: "payment",
+        dataId: "1",
+        ts: "1800000000",
+        eventTimestamp: at,
+        rawBody: "{}",
+      }).eventId,
+    ).toBe("payment:1:1800000000");
+    expect(
+      mercadoPagoSignatureTs(`ts=1800000000,v1=${"a".repeat(64)}`),
+    ).toEqual({ ts: "1800000000", at: new Date(1800000000 * 1000) });
+    expect(mercadoPagoSignatureTs("v1=abc")).toBeNull();
+    expect(SAAS_ONLY_TOPICS.has("subscription_preapproval")).toBe(true);
+    expect(SAAS_ONLY_TOPICS.has("payment")).toBe(false);
   });
 });
 

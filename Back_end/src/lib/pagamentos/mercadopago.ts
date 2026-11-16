@@ -471,6 +471,30 @@ export const mercadoPagoGateway: PaymentGateway = {
 };
 
 /**
+ * A Orders API respondeu "não existe" (Bug-030): a notificação não é de uma
+ * order da agência. O SDK lança objeto simples (`{ status: 404, ... }`) ou
+ * `Error` com `status`/`cause`; qualquer outro erro continua sendo falha.
+ */
+export function isMercadoPagoNotFound(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    cause?: unknown;
+  };
+  if (e.status === 404 || e.statusCode === 404) return true;
+  const causes = Array.isArray(e.cause) ? e.cause : [e.cause];
+  return causes.some(
+    (c) =>
+      !!c &&
+      typeof c === "object" &&
+      ((c as { status?: unknown }).status === 404 ||
+        (c as { code?: unknown }).code === "not_found" ||
+        (c as { code?: unknown }).code === "order_not_found"),
+  );
+}
+
+/**
  * Valida a assinatura do webhook do Mercado Pago (header `x-signature`).
  * Formato: `ts=<timestamp>,v1=<hmac>`. O manifesto assinado é
  * `id:<dataId>;request-id:<xRequestId>;ts:<ts>;` com HMAC-SHA256(secret).

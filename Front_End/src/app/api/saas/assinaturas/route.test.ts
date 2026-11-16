@@ -12,6 +12,7 @@ const subscribe = vi.fn();
 const getStatus = vi.fn();
 const getQuote = vi.fn();
 const simulatePayment = vi.fn();
+const refreshCheckout = vi.fn();
 
 vi.mock("@backend/lib/auth-guard", () => ({
   requireSessionAuth: () => requireSessionAuth(),
@@ -26,6 +27,7 @@ vi.mock("@backend/lib/saas-billing/self-service", async () => {
     getStatus: (...args: unknown[]) => getStatus(...args),
     getQuote: (...args: unknown[]) => getQuote(...args),
     simulatePayment: (...args: unknown[]) => simulatePayment(...args),
+    refreshCheckout: (...args: unknown[]) => refreshCheckout(...args),
   };
 });
 
@@ -34,6 +36,8 @@ import { SaasBillingError } from "@backend/lib/saas-billing/types";
 import { GET as quoteGet } from "./cotacao/route";
 import { GET, POST } from "./route";
 import { POST as simulatePost } from "./simulacao/route";
+import { POST as refreshPost } from "./pagamento/atualizar/route";
+import { HolderError } from "@backend/lib/saas-billing/holder";
 
 const ORIGIN = "http://localhost:3000";
 
@@ -187,5 +191,35 @@ describe("GET e simulação", () => {
       }),
     );
     expect(ok.status).toBe(200);
+  });
+});
+
+describe("consulta do pagamento pendente (Bug-030)", () => {
+  it("429 do limite diz quando tentar de novo (Retry-After)", async () => {
+    refreshCheckout.mockRejectedValue(
+      new HolderError("RATE_LIMITED", "Muitas tentativas.", {
+        retryAfterSeconds: 17,
+      }),
+    );
+    const res = await refreshPost(
+      post("/api/saas/assinaturas/pagamento/atualizar", {
+        subscriptionId: "sub-1",
+      }),
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("17");
+  });
+
+  it("outros erros não ganham Retry-After", async () => {
+    refreshCheckout.mockRejectedValue(
+      new HolderError("NOT_HOLDER", "Não é o titular."),
+    );
+    const res = await refreshPost(
+      post("/api/saas/assinaturas/pagamento/atualizar", {
+        subscriptionId: "sub-1",
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Retry-After")).toBeNull();
   });
 });

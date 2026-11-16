@@ -31,6 +31,7 @@ import { loadSaasLedger } from "../saas-metrics/ledger";
 import { MercadoPagoSaasProvider } from "./provider/mercadopago";
 import { createSubscriptionIntent } from "./repository";
 import { processReceivedEvents, receiveWebhook } from "./webhook";
+import { forwardMercadoPagoNotification } from "./agency-webhook-bridge";
 
 const KEY = "erp_juridico" as const;
 const RUN = `mp22-${Date.now()}`;
@@ -96,7 +97,10 @@ const mp = {
   payCalls: [] as Record<string, unknown>[],
   cancelledPayments: [] as number[],
   paySeq: 7000,
+  /** Contestações (Bug-030): id → pagamentos contestados. */
+  chargebacks: new Map<string, number[]>(),
   reset() {
+    this.chargebacks.clear();
     this.preapprovals.clear();
     // `seq` não volta a zero: os ids de assinatura são únicos no banco de teste.
     this.refundCalls = 0;
@@ -254,6 +258,12 @@ async function fakeFetch(url: string, init: { method: string; body?: string }) {
         return json({});
       }
     }
+  }
+  const chargeback = path.match(/^\/v1\/chargebacks\/([A-Za-z0-9]+)$/);
+  if (chargeback) {
+    const payments = mp.chargebacks.get(chargeback[1]);
+    if (!payments) return { ok: false, status: 404, json: async () => ({}) };
+    return json({ id: chargeback[1], payments });
   }
   const pay = path.match(/^\/v1\/payments\/(\d+)$/);
   if (pay) {
@@ -1470,5 +1480,163 @@ describe("Gestão SaaS: cobranças do cliente e botão Estornar (033.A7/A9)", ()
         reason: "Compra de teste interno, estorno combinado",
       }),
     ).rejects.toMatchObject({ code: "CHARGE_NOT_OPEN" });
+  });
+});
+
+// ── Bug-030: notificação do SaaS chegando pela rota da AGÊNCIA ───────────────
+//
+// SaaS e agência dividem a aplicação do MP; o painel só notifica
+// /api/pagamentos/webhook. A rota da agência autentica a notificação e chama
+// `forwardMercadoPagoNotification`, que grava e processa com a mesma lógica (e
+// a mesma chave) da rota do SaaS.
+
+/** O que a rota da agência entrega depois de verificar a assinatura. */
+const viaAgencia = (dataId: string, type: string, eventId: string) => {
+  const body = { id: eventId, type, data: { id: dataId } };
+  return forwardMercadoPagoNotification(prisma, {
+    provider,
+    type,
+    dataId,
+    body,
+    rawBody: JSON.stringify(body),
+    signature: { ts: String(NOW.getTime()), at: NOW },
+    now: NOW,
+    mode: "sandbox",
+  });
+};
+
+describe("Bug-030 — notificação do SaaS pela rota da agência", () => {
+  it("Pix do SaaS pela rota da agência ativa a assinatura", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+
+    const out = await viaAgencia(String(row.id), "payment", `ag${seq}a`);
+    expect(out).toEqual({ kind: "saas", ok: true, duplicate: false });
+    expect(await statusOf(sub.id)).toBe("active");
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("paid");
+    expect(
+      await prisma.saasWebhookEvent.count({
+        where: { provider: "mercadopago", eventId: `ag${seq}a` },
+      }),
+    ).toBe(1);
+  });
+
+  it("a mesma notificação pelas duas rotas processa uma vez", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    const eventId = `dup${seq}`;
+
+    const agencia = await viaAgencia(String(row.id), "payment", eventId);
+    expect(agencia).toMatchObject({ kind: "saas", duplicate: false });
+    // a mesma notificação (mesmo id do MP) chega também pela rota do SaaS
+    const saas = await deliverPayment(row.id, eventId);
+    expect(saas.received).toMatchObject({ accepted: true, duplicate: true });
+    // e de novo pela agência
+    expect(await viaAgencia(String(row.id), "payment", eventId)).toEqual({
+      kind: "saas",
+      ok: true,
+      duplicate: true,
+    });
+    expect(
+      await prisma.saasWebhookEvent.count({
+        where: { provider: "mercadopago", eventId },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.saasPaymentAttempt.count({
+        where: { subscriptionId: sub.id, status: "approved" },
+      }),
+    ).toBe(1);
+  });
+
+  it("estorno do SaaS pela rota da agência atualiza a cobrança", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await viaAgencia(String(row.id), "payment", `rf${seq}a`);
+    row.status = "refunded";
+    row.refunded = row.amount;
+    await viaAgencia(String(row.id), "payment", `rf${seq}b`);
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("refunded");
+  });
+
+  it("contestação (chargeback) do SaaS pela rota da agência atualiza a cobrança", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await startAs(sub.id, charge.id, "pix");
+    const [attempt] = await attemptsOf(sub.id);
+    const row = lastPaymentOf(attempt!.externalId!.slice(4));
+    row.status = "approved";
+    await viaAgencia(String(row.id), "payment", `cb${seq}a`);
+    row.status = "charged_back";
+    mp.chargebacks.set(`CB${seq}`, [row.id]);
+    const out = await viaAgencia(`CB${seq}`, "chargebacks", `cb${seq}b`);
+    expect(out).toMatchObject({ kind: "saas", ok: true });
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: charge.id } }))
+        .status,
+    ).toBe("charged_back");
+  });
+
+  it("preapproval do SaaS pela rota da agência ativa a assinatura", async () => {
+    mp.reset();
+    const { sub, charge } = await subscribe();
+    await start(sub.id, charge.id);
+    const ref = (
+      await prisma.saasSubscription.findUniqueOrThrow({ where: { id: sub.id } })
+    ).externalSubscriptionId!;
+    authorizeAndDebit(ref, charge.amountCents / 100, 8000 + seq);
+    const out = await viaAgencia(ref, "subscription_preapproval", `pre${seq}`);
+    expect(out).toMatchObject({ kind: "saas", ok: true });
+    expect(await statusOf(sub.id)).toBe("active");
+  });
+
+  it("pagamento que não é do SaaS (order da agência) segue para a agência, sem gravar evento", async () => {
+    mp.reset();
+    const before = await prisma.saasWebhookEvent.count({
+      where: { provider: "mercadopago" },
+    });
+    // id que o MP desconhece na API de Payments (é uma order da agência)
+    expect(await viaAgencia("ORD01ABCDEF", "payment", `ord${seq}`)).toEqual({
+      kind: "not_saas",
+    });
+    expect(
+      await prisma.saasWebhookEvent.count({
+        where: { provider: "mercadopago" },
+      }),
+    ).toBe(before);
+  });
+
+  it("modo desligado: nada é repassado", async () => {
+    const body = { id: "x", type: "payment", data: { id: "1" } };
+    expect(
+      await forwardMercadoPagoNotification(prisma, {
+        provider,
+        type: "payment",
+        dataId: "1",
+        body,
+        rawBody: JSON.stringify(body),
+        signature: { ts: String(NOW.getTime()), at: NOW },
+        now: NOW,
+        mode: "off",
+      }),
+    ).toEqual({ kind: "not_saas" });
   });
 });

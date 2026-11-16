@@ -33,7 +33,9 @@ sempre `off`.
    `POST /api/saas/webhooks/mercadopago` responde 404.
 3. No painel do Mercado Pago, cadastrar a URL do webhook
    (`https://<domínio>/api/saas/webhooks/mercadopago`) com eventos de
-   assinaturas e pagamentos, usando o mesmo segredo.
+   assinaturas e pagamentos, usando o mesmo segredo. **Com a aplicação dividida
+   com a agência (situação atual), a URL é a da agência** — ver "Aplicação do
+   Mercado Pago dividida com a agência".
 4. Definir as variáveis e **`SAAS_BILLING_MODE=live`**; reiniciar o app.
 5. Primeira compra real com o plano interno de teste (R$ 5,00), pelo cartão do
    dono; depois por Pix; estornar e conferir cobrança e direito.
@@ -58,6 +60,44 @@ os tópicos **`payment`** (Pix e débito) e **`subscription_preapproval`** /
 **`subscription_authorized_payment`** (cartão recorrente). A URL e o segredo são os
 do passo 3 acima. Pagamento que não é nosso é ignorado; pagamento aprovado numa
 tentativa já encerrada vira pendência de conciliação (nunca é ignorado em silêncio).
+
+### Aplicação do Mercado Pago dividida com a agência (Bug-030)
+
+Hoje o SaaS usa **a mesma aplicação** do Mercado Pago que os pagamentos da agência
+(`SAAS_MERCADOPAGO_ACCESS_TOKEN` = `MERCADOPAGO_ACCESS_TOKEN`). O painel do MP tem
+**uma URL só** de webhook por aplicação. Enquanto for assim:
+
+- A URL cadastrada no painel é **`https://<domínio>/api/pagamentos/webhook`** (a da
+  agência). Eventos: **Pagamentos**, **Planos e assinaturas**, **Contestações** e
+  **Reembolsos**.
+- A rota da agência autentica a notificação e, **antes** de procurar uma order,
+  descobre se ela é do SaaS (Pix/débito com referência `lfp_`/`lfd_`, pagamento de
+  assinatura recorrente, preapproval, contestação). Se for, grava em
+  `SaasWebhookEvent` e processa pela **mesma lógica** de
+  `/api/saas/webhooks/mercadopago`, com a mesma chave: a mesma notificação
+  chegando pelas duas rotas processa uma vez só. Falha ao processar a do SaaS
+  responde **503** (o MP tenta de novo).
+- Notificação que não é order da agência nem cobrança do SaaS vira **aviso
+  (WARN)** com o id e o tipo — nunca "Falha crítica" no sino.
+- `SAAS_MERCADOPAGO_WEBHOOK_SECRET` tem de ser **igual** a
+  `MERCADOPAGO_WEBHOOK_SECRET` (é um segredo por aplicação). A rota do SaaS
+  continua de pé para quando houver aplicação própria; aí ela passa a ser a URL do
+  painel daquela aplicação.
+
+### Pix pago com a tela fechada (conciliação)
+
+Sem webhook, a assinatura ativa pela conciliação: `POST /api/cron/saas-conciliacao`
+(protegida por `x-cron-secret`) relê no MP cada tentativa aberta, inclusive Pix
+pago com a tela fechada. Ela roda **a cada 10 min** pelo agendador interno do
+LeadForge (`Back_end/src/lib/agendador/jobs.ts`, chave `saas-conciliacao`), que só
+liga com **`INTERNAL_SCHEDULER=on`** e **`CRON_SECRET`** definidos no `.env` da
+VPS. O LeadForge **não** usa `/etc/cron.d` (o `/etc/cron.d/legispro-crons` é do
+LegisPro). Para agendar fora do app, o equivalente seria uma linha
+`*/10 * * * *` chamando a rota com o cabeçalho `x-cron-secret`.
+
+A tela de pagamento consulta o Mercado Pago em ritmo crescente (5 s até 30 s,
+parando aos 10 min) e respeita o `Retry-After` do 429; a mesma tentativa
+conferida há menos de 5 s não volta ao provedor (vale entre abas).
 
 Trocar a forma de pagamento vale **na hora**: saindo do cartão, a assinatura do
 Mercado Pago é cancelada antes de qualquer gravação (se falhar, nada muda); o Pix

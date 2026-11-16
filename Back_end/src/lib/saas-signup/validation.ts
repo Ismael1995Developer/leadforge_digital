@@ -91,6 +91,13 @@ export const signupBodySchema = z
       .max(40)
       .refine((value) => resolveSignupProduct(value).ok, "Produto inválido.")
       .optional(),
+    /**
+     * Plano e ciclo escolhidos na landing (Feature-036), como em `/assinar`:
+     * `plano=basic|plus|premium` e `ciclo=monthly|yearly`. Só pré-selecionam;
+     * combinação fora da lista é ignorada (nunca vira outro plano).
+     */
+    plano: z.string().max(20).optional(),
+    ciclo: z.string().max(20).optional(),
     /** Dados cadastrais do titular (Feature-026.2). */
     contact: signupContactSchema,
     /**
@@ -114,6 +121,10 @@ export type SignupBody = z.infer<typeof signupBodySchema>;
 
 export const concludeBodySchema = z
   .object({
-    action: z.enum(["defer", "provision"]),
+    /**
+     * `provision_checkout` (Feature-036): checkout do LegisPro — cria a
+     * organização sem parar no 2FA (convite depois do pagamento).
+     */
+    action: z.enum(["defer", "provision", "provision_checkout"]),
   })
   .strict();

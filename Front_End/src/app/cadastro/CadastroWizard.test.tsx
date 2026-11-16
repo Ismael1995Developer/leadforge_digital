@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import {
   cleanup,
@@ -17,18 +17,6 @@ vi.mock("@frontend/components/TurnstileWidget", () => ({
     </button>
   ),
 }));
-
-const fetchAddressByCep = vi.fn();
-vi.mock("@backend/lib/cep", async () => {
-  const actual =
-    await vi.importActual<typeof import("@backend/lib/cep")>(
-      "@backend/lib/cep",
-    );
-  return {
-    ...actual,
-    fetchAddressByCep: (cep: string) => fetchAddressByCep(cep),
-  };
-});
 
 import { CadastroWizard } from "./CadastroWizard";
 
@@ -49,10 +37,6 @@ function stubFetch(
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
-
-beforeEach(() => {
-  fetchAddressByCep.mockReset();
-});
 
 afterEach(() => {
   cleanup();
@@ -92,12 +76,19 @@ describe("CadastroWizard", () => {
   });
 
   it("preenche o endereço pelo CEP e a UF é uma lista", async () => {
-    stubFetch({ "/api/turnstile": () => json({ siteKey: "k" }) });
-    fetchAddressByCep.mockResolvedValue({
-      address: "Rua dos Andradas",
-      neighborhood: "Centro Histórico",
-      city: "Porto Alegre",
-      state: "RS",
+    // Feature-036: o CEP vem da rota do servidor (ViaCEP → BrasilAPI).
+    stubFetch({
+      "/api/turnstile": () => json({ siteKey: "k" }),
+      "/api/public/cep/90010000": () =>
+        json({
+          status: "ok",
+          address: {
+            address: "Rua dos Andradas",
+            neighborhood: "Centro Histórico",
+            city: "Porto Alegre",
+            state: "RS",
+          },
+        }),
     });
     render(<CadastroWizard />);
     await screen.findByLabelText("Nome da organização");
@@ -119,8 +110,10 @@ describe("CadastroWizard", () => {
   });
 
   it("CEP não encontrado não bloqueia: aviso e preenchimento manual", async () => {
-    stubFetch({ "/api/turnstile": () => json({ siteKey: "k" }) });
-    fetchAddressByCep.mockResolvedValue(null);
+    stubFetch({
+      "/api/turnstile": () => json({ siteKey: "k" }),
+      "/api/public/cep/99999999": () => json({ status: "not_found" }, 404),
+    });
     render(<CadastroWizard />);
     await screen.findByLabelText("Nome da organização");
     type("Nome da organização", "Escritório Teste");
@@ -131,6 +124,27 @@ describe("CadastroWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     type("CEP", "99999999");
     expect(await screen.findByText(/CEP não encontrado/)).toBeInTheDocument();
+    type("Rua", "Rua Manual");
+    expect(screen.getByLabelText("Rua")).toHaveValue("Rua Manual");
+  });
+
+  it("busca de CEP fora do ar é diferente de CEP inexistente e não bloqueia", async () => {
+    stubFetch({
+      "/api/turnstile": () => json({ siteKey: "k" }),
+      "/api/public/cep/95080330": () => json({ status: "unavailable" }, 503),
+    });
+    render(<CadastroWizard />);
+    await screen.findByLabelText("Nome da organização");
+    type("Nome da organização", "Escritório Teste");
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    type("Nome completo", "Maria da Silva");
+    type("CPF", "52998224725");
+    type(/Telefone/, "51999990000");
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    type("CEP", "95080330");
+    expect(
+      await screen.findByText(/Não deu para buscar o CEP agora/),
+    ).toBeInTheDocument();
     type("Rua", "Rua Manual");
     expect(screen.getByLabelText("Rua")).toHaveValue("Rua Manual");
   });

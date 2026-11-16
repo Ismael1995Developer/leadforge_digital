@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { cepDigits, fetchAddressByCep } from "@backend/lib/cep";
+import { cepDigits, type CepAddress } from "@backend/lib/cep";
 import { BR_STATES } from "@backend/lib/prospect/scrape/br-locations";
 import { maskCpfCnpj, maskEmail, maskPhone } from "@backend/lib/shared/masks";
 import {
@@ -98,9 +98,9 @@ export function CadastroWizard({
   >("loading");
   const [turnstileSlow, setTurnstileSlow] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [cepStatus, setCepStatus] = useState<"idle" | "searching" | "notfound">(
-    "idle",
-  );
+  const [cepStatus, setCepStatus] = useState<
+    "idle" | "searching" | "notfound" | "unavailable"
+  >("idle");
   const lastCep = useRef("");
   const [turnstileToken, setTurnstileToken] = useState("");
   // Código de indicação da URL (`/cadastro?ref=CODIGO`); o servidor valida.
@@ -150,10 +150,25 @@ export function CadastroWizard({
     if (digits.length !== 8 || lastCep.current === digits) return;
     lastCep.current = digits;
     setCepStatus("searching");
-    const found = await fetchAddressByCep(digits);
+    // Feature-036: pelo servidor (ViaCEP → BrasilAPI), sem depender de CORS
+    // no navegador; "não encontrado" e "falha de rede" são estados distintos.
+    let found: CepAddress | null = null;
+    let notFound = false;
+    try {
+      const res = await fetch(`/api/public/cep/${digits}`);
+      notFound = res.status === 404;
+      const body = res.ok
+        ? ((await res.json().catch(() => null)) as {
+            address?: CepAddress;
+          } | null)
+        : null;
+      found = body?.address ?? null;
+    } catch {
+      found = null;
+    }
     if (lastCep.current !== digits) return;
     if (!found) {
-      setCepStatus("notfound");
+      setCepStatus(notFound ? "notfound" : "unavailable");
       return;
     }
     setCepStatus("idle");
@@ -194,11 +209,24 @@ export function CadastroWizard({
           ...(turnstileToken ? { turnstileToken } : {}),
           ...(ref ? { ref } : {}),
           ...(produto !== SIGNUP_PRODUCT_KEY ? { produto } : {}),
+          // Feature-036: plano/ciclo também no rascunho (outro aparelho).
+          ...(planChoice
+            ? {
+                plano: planChoice.split(".")[0],
+                ciclo: planChoice.split(".")[1],
+              }
+            : {}),
         }),
       });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+      };
       if (!res.ok) {
-        setTurnstileReset((value) => value + 1);
+        // Feature-036: 400 (validação) e 429 são recusados ANTES de o
+        // servidor gastar o token; só nos outros casos o desafio é refeito.
+        if (res.status !== 400 && res.status !== 429) {
+          setTurnstileReset((value) => value + 1);
+        }
         setError(json.error ?? "Não foi possível concluir o cadastro.");
         return;
       }
@@ -453,8 +481,10 @@ export function CadastroWizard({
                     {cepStatus === "searching"
                       ? "Buscando o endereço…"
                       : cepStatus === "notfound"
-                        ? "CEP não encontrado. Preencha o endereço manualmente."
-                        : "Digite o CEP para preencher o endereço."}
+                        ? "CEP não encontrado. Confira os números ou preencha o endereço manualmente."
+                        : cepStatus === "unavailable"
+                          ? "Não deu para buscar o CEP agora. Preencha o endereço manualmente."
+                          : "Digite o CEP para preencher o endereço."}
                   </p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-3">

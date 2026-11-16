@@ -82,7 +82,12 @@ function lines(ctx: BillingMailContext): string[] {
     case "payment_confirmed":
       return [
         `Recebemos o pagamento de ${amount} do plano ${ctx.packageLabel} do ${brand}. Obrigado!`,
-        "Seu acesso está em dia.",
+        // Feature-036: o pagamento garante o acesso. O LegisPro manda o acesso
+        // (com a senha temporária) quando o escritório é criado; aqui só
+        // lembramos como entrar — a senha nunca é reenviada nem citada.
+        ctx.productKey === "erp_juridico"
+          ? "Seu acesso está em dia. Para entrar no LegisPro, use o link de acesso que enviamos para este e-mail (assunto “Seu escritório no Legispro está pronto”) ou o botão Abrir LegisPro na sua assinatura."
+          : "Seu acesso está em dia.",
       ];
     case "payment_failed":
       return [

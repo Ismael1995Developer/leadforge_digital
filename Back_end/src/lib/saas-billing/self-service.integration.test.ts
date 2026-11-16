@@ -64,7 +64,9 @@ import {
   getStatus,
   refreshCheckout,
   REFRESH_MIN_INTERVAL_MS,
+  requestRefundAsHolder,
   simulatePayment,
+  startCheckout,
   subscribe,
 } from "./self-service";
 
@@ -393,7 +395,7 @@ describe("autenticação e titularidade", () => {
     }
   });
 
-  it("e-mail não verificado não consulta; sem 2FA consulta mas não contrata nem simula", async () => {
+  it("e-mail não verificado não consulta; sem 2FA a primeira compra contrata (Feature-036), mas não simula", async () => {
     const unverified = await holder("sem-email", { emailVerified: false });
     await expect(
       getQuote(unverified.userId, request(), ctx),
@@ -402,12 +404,12 @@ describe("autenticação e titularidade", () => {
       code: "EMAIL_NOT_VERIFIED",
     });
 
+    // Feature-036 (decisão do dono): o 2FA sai do caminho da PRIMEIRA compra.
     const noTwoFactor = await holder("sem-2fa", { twoFactor: false });
     const { body } = await proposal(noTwoFactor.userId);
-    await expect(sub(noTwoFactor.userId, body)).rejects.toMatchObject({
-      code: "TWO_FACTOR_REQUIRED",
-      status: 403,
-    });
+    const created = await sub(noTwoFactor.userId, body);
+    expect(created.subscription.status).toBe("pending_payment");
+    // a simulação de pagamento (só fora de produção) continua exigindo 2FA
     await expect(
       simulatePayment(
         noTwoFactor.userId,
@@ -415,11 +417,43 @@ describe("autenticação e titularidade", () => {
         ctx,
       ),
     ).rejects.toMatchObject({ code: "TWO_FACTOR_REQUIRED" });
-    expect(
-      await prisma.saasSubscription.count({
-        where: { organizationId: noTwoFactor.organizationId },
-      }),
-    ).toBe(0);
+  });
+
+  it("Feature-036: depois do primeiro pagamento, pagar/trocar a forma e pedir estorno voltam a exigir 2FA", async () => {
+    const h = await holder("pos-pago-2fa", { twoFactor: true });
+    const { body } = await proposal(h.userId);
+    const created = await sub(h.userId, body);
+    const id = created.subscription.id;
+    await simulatePayment(
+      h.userId,
+      { subscriptionId: id, result: "approved" },
+      ctx,
+    );
+    const paid = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: id, status: "paid" },
+    });
+    await prisma.user.update({
+      where: { id: h.userId },
+      data: { twoFactorEnabled: false },
+    });
+    await expect(
+      startCheckout(
+        h.userId,
+        { subscriptionId: id, paymentMethod: "pix" },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: "TWO_FACTOR_REQUIRED", status: 403 });
+    await expect(
+      requestRefundAsHolder(
+        h.userId,
+        {
+          chargeId: paid.id,
+          reason: "Teste: estorno sem 2FA deve ser recusado",
+          idempotencyKey: `idem-${id}`,
+        },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: "TWO_FACTOR_REQUIRED" });
   });
 });
 

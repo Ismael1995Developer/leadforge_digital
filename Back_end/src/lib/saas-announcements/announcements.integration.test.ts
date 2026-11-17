@@ -48,7 +48,6 @@ import {
   listAnnouncements,
   listBridgeCommunications,
   listPublicAnnouncements,
-  recordAnnouncementEvent,
   setAnnouncementImage,
   updateAnnouncement,
 } from "./repository";

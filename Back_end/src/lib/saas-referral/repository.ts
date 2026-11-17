@@ -19,7 +19,7 @@ import { adminGrantAddon } from "@backend/lib/saas-catalog/admin-grants";
 import { ANNOUNCEMENT_OWNER } from "@backend/lib/saas-announcements/owner";
 import {
   provisionIdempotencyKey,
-  SIGNUP_PRODUCT_KEY,
+  SIGNUP_PRODUCT_KEYS,
 } from "@backend/lib/saas-signup/key";
 import { cleanText } from "@backend/lib/saas-help/validation";
 import type { AdminReferralDTO, FlowReferralDTO } from "./status";
@@ -231,13 +231,16 @@ export async function processConversions(
   let converted = 0;
   for (const attribution of pending) {
     try {
-      const provision = await db.saasProvision.findUnique({
+      // Bug-034: a provisão nasce com o produto do cadastro (Flow ou LegisPro).
+      const provision = await db.saasProvision.findFirst({
         where: {
-          idempotencyKey: provisionIdempotencyKey(
-            attribution.referredUserId,
-            SIGNUP_PRODUCT_KEY,
-          ),
+          idempotencyKey: {
+            in: SIGNUP_PRODUCT_KEYS.map((productKey) =>
+              provisionIdempotencyKey(attribution.referredUserId, productKey),
+            ),
+          },
         },
+        orderBy: { createdAt: "asc" },
         select: { organizationId: true },
       });
       if (!provision) continue;

@@ -11,16 +11,22 @@
 import type { Prisma, PrismaClient, SaasAnnouncement } from "@prisma/client";
 import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
-import { loadFlowSegment } from "@backend/lib/saas-quota/account";
+import type { SaasProductKey } from "@backend/lib/saas-catalog/types";
+import {
+  loadFlowSegment,
+  loadProductSegment,
+} from "@backend/lib/saas-quota/account";
 
 import { ANNOUNCEMENT_OWNER } from "./owner";
 import {
+  rankAnnouncements,
   selectAnnouncements,
   selectNews,
   type AnnouncementRow,
 } from "./select";
 import type {
   AdminAnnouncementDTO,
+  BridgeCommunicationsDTO,
   FlowAnnouncementDTO,
   FlowNewsDTO,
 } from "./types";
@@ -288,4 +294,51 @@ export async function markNewsRead(
     skipDuplicates: true,
   });
   return result.count;
+}
+
+/** Teto da lista que a ponte devolve; a tela do LegisPro mostra um por formato. */
+const BRIDGE_ANNOUNCEMENT_LIMIT = 30;
+
+/**
+ * Avisos e novidades de uma organização num produto, para a ponte do LegisPro
+ * (Bug-033). A organização e o produto vêm da rota de máquina (slug conferido
+ * e vínculo com o produto); o pacote é o DAQUELE produto. Mesma regra de
+ * elegibilidade do `/flow` (status, janela, pacote, produto). Sem dispensa nem
+ * leitura: o usuário do LegisPro não existe no LeadForge, então o LegisPro
+ * guarda as duas coisas e filtra do lado dele.
+ */
+export async function listBridgeCommunications(
+  db: PrismaClient,
+  input: { organizationId: string; productKey: SaasProductKey; now?: Date },
+): Promise<BridgeCommunicationsDTO> {
+  const now = input.now ?? new Date();
+  const segment = await loadProductSegment(
+    input.organizationId,
+    input.productKey,
+    now,
+  );
+  const rows = (await db.saasAnnouncement.findMany({
+    where: { ...ACTIVE_OWNER, status: "ACTIVE" },
+    take: 200,
+  })) as AnnouncementRow[];
+  if (rows.length === 0) return { announcements: [], news: [] };
+  const ctx = {
+    now,
+    packageCode: segment.packageCode,
+    productKey: segment.productKey,
+  };
+  return {
+    announcements: rankAnnouncements(rows, {
+      ...ctx,
+      dismissedIds: new Set(),
+    }).slice(0, BRIDGE_ANNOUNCEMENT_LIMIT),
+    news: selectNews(rows, { ...ctx, readIds: new Set() }).map((item) => ({
+      id: item.id,
+      title: item.title,
+      body: item.body,
+      linkLabel: item.linkLabel,
+      linkUrl: item.linkUrl,
+      publishedAt: item.publishedAt,
+    })),
+  };
 }

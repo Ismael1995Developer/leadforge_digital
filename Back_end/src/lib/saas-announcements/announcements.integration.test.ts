@@ -39,6 +39,8 @@ import type { CatalogModule } from "@backend/lib/saas-catalog/types";
 import { GET } from "../../../../Front_End/src/app/api/flow/anuncios/route";
 import { POST } from "../../../../Front_End/src/app/api/flow/anuncios/[id]/dispensar/route";
 import { GET as NEWS } from "../../../../Front_End/src/app/api/flow/novidades/route";
+import { GET as LEGISPRO_COMUNICACAO } from "../../../../Front_End/src/app/api/platform/legispro/comunicacao/route";
+import { listBridgeCommunications } from "./repository";
 import { POST as MARK_READ } from "../../../../Front_End/src/app/api/flow/novidades/lidas/route";
 
 const RUN = `an${Date.now()}`;
@@ -49,6 +51,8 @@ const orgIds: string[] = [];
 const announcementIds: string[] = [];
 /** Pacote pago por organização (a ausência = Basic/free). */
 const paidByOrg = new Map<string, "plus" | "premium">();
+/** Pacote pago num produto só (`<orgId>:<produto>`), para o LegisPro (Bug-033). */
+const paidByOrgProduct = new Map<string, "plus" | "premium">();
 
 const crm: CatalogModule = {
   key: "flow.crm",
@@ -65,7 +69,9 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.mocked(loadEffectiveRights).mockImplementation(
     async (_db, scope, productKey, opts) => {
-      const paid = paidByOrg.get(scope.organizationId);
+      const paid =
+        paidByOrgProduct.get(`${scope.organizationId}:${productKey}`) ??
+        paidByOrg.get(scope.organizationId);
       return resolveEffectiveRights({
         organizationId: scope.organizationId,
         productKey,
@@ -487,5 +493,104 @@ describe("central de novidades no /flow (020.5)", () => {
     ).toBe(0);
     vi.mocked(auth).mockResolvedValue(null as never);
     expect((await NEWS()).status).toBe(401);
+  });
+});
+
+describe("ponte do Legispro (Bug-033)", () => {
+  const SECRET = "segredo-de-teste-da-ponte-legispro-0123456789";
+
+  async function orgIdDe(tenantId: string) {
+    const org = await prisma.saasOrganization.findUniqueOrThrow({
+      where: { tenantId },
+      select: { id: true },
+    });
+    return org.id;
+  }
+
+  function chamar(slug: string | null, secret: string | null) {
+    const url = new URL("http://localhost/api/platform/legispro/comunicacao");
+    if (slug) url.searchParams.set("tenantSlug", slug);
+    const headers = new Headers();
+    if (secret) headers.set("x-platform-secret", secret);
+    return LEGISPRO_COMUNICACAO(new NextRequest(url, { headers }));
+  }
+
+  it("anúncio só do Legispro chega pelo plano DO LEGISPRO; o /flow não muda", async () => {
+    // Flow no Basic, Legispro no Plus: o pacote certo é o do produto pedido.
+    const t = await organizacao("legis");
+    const orgId = await orgIdDe(t);
+    paidByOrgProduct.set(`${orgId}:erp_juridico`, "plus");
+    const u = await pessoa(t);
+
+    const soLegisPlus = await anuncio("legis-plus", {
+      products: ["erp_juridico"],
+      packages: ["plus"],
+      format: "CORNER",
+      priority: 40,
+    });
+    const soFlow = await anuncio("so-flow", {
+      products: ["leadforge_flow"],
+      packages: ["plus"],
+      format: "CORNER",
+      priority: 41,
+    });
+    const legisBasic = await anuncio("legis-basic", {
+      products: ["erp_juridico"],
+      packages: ["free"],
+      format: "STRIP",
+    });
+    const baixa = await anuncio("legis-baixa", {
+      products: ["erp_juridico"],
+      format: "MODAL",
+      priority: 70,
+    });
+    const alta = await anuncio("legis-alta", {
+      products: ["erp_juridico"],
+      format: "MODAL",
+      priority: 71,
+    });
+    const novidade = await anuncio("legis-novidade", {
+      kind: "NEWS",
+      products: ["erp_juridico"],
+    });
+
+    const out = await listBridgeCommunications(prisma, {
+      organizationId: orgId,
+      productKey: "erp_juridico",
+    });
+    const recebidos = out.announcements.map((a) => a.id);
+    expect(recebidos).toContain(soLegisPlus);
+    expect(recebidos).not.toContain(soFlow);
+    expect(recebidos).not.toContain(legisBasic);
+    expect(recebidos).not.toContain(novidade);
+    // Mesma ordem do /flow: por formato e, dentro dele, maior prioridade antes.
+    expect(recebidos.indexOf(alta)).toBeLessThan(recebidos.indexOf(baixa));
+    expect(recebidos.indexOf(soLegisPlus)).toBeLessThan(
+      recebidos.indexOf(alta),
+    );
+    expect(out.news.map((n) => n.id)).toContain(novidade);
+    expect(JSON.stringify(out)).not.toMatch(
+      /packages|products|createdById|priority|tenantId|deletedAt|"read"/,
+    );
+
+    // O /flow da mesma organização segue com o produto e o pacote do Flow.
+    const noFlow = ids((await ver(u)).items);
+    expect(noFlow).not.toContain(soLegisPlus);
+    expect(noFlow).not.toContain(alta);
+  });
+
+  it("rota de máquina: sem segredo 401; slug inválido ou sem Legispro 404", async () => {
+    vi.stubEnv("LEGISPRO_PLATFORM_SECRET", SECRET);
+    try {
+      const t = await organizacao("sem-legis");
+      const slug = `org-${await orgIdDe(t)}`;
+      expect((await chamar(slug, null)).status).toBe(401);
+      expect((await chamar(slug, "errado")).status).toBe(401);
+      expect((await chamar("nao-e-slug", SECRET)).status).toBe(404);
+      // Organização existe, mas não tem o Legispro: não recebe nada.
+      expect((await chamar(slug, SECRET)).status).toBe(404);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

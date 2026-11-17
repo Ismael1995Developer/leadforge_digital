@@ -143,6 +143,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [030](Bug-030-webhook-mp-saas-na-rota-da-agencia.md) | Pagamento do SaaS chega pela rota de webhook da agência e vira "Falha crítica"; poll da tela estoura 429 | S2 | Corrigido no código | `fix/bug-030-webhook-mp-repasse-saas` |
 | [031](Bug-031-estorno-esconde-motivo-da-recusa.md) | Pedido de estorno recusado mostra só "Não foi possível enviar o pedido agora" (esconde o 2FA) | S3 | Corrigido no código | `feat/feature-036-checkout-legispro` |
 | [032](Bug-032-abrir-legispro-endereco-local.md) | "Abrir LegisPro" pode levar a endereço local em produção | S2 | Corrigido no código | `feat/feature-036-checkout-legispro` |
+| [033](Bug-033-anuncios-nao-chegam-ao-legispro.md) | Anúncios da Gestão SaaS nunca chegam ao LegisPro (só existem no `/flow`; segmento fixo no Flow) | S3 | Corrigido no código | `fix/bug-033-anuncios-legispro` + legispro `fix/anuncios-leadforge` |
 
 ## Antes deste padrão
 

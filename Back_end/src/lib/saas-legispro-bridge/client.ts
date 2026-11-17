@@ -5,6 +5,8 @@
  * e repetir depois (a rota do Legispro é idempotente).
  */
 
+import type { WelcomePlan } from "./welcome-plan";
+
 export interface BridgeConfig {
   baseUrl: string;
   secret: string;
@@ -49,6 +51,11 @@ export interface ProvisionPayload {
   name: string;
   modules: string[];
   owner: { name: string; email: string };
+  /**
+   * Plano contratado e oferta de upgrade para o e-mail de boas-vindas
+   * (Feature-037). Opcional: Legispro antigo ignora; `null` = sem bloco.
+   */
+  plan?: WelcomePlan | null;
 }
 
 export type BridgeResult =

@@ -105,3 +105,52 @@ describe("ponte do LegisPro → aviso à equipe (Feature-035)", () => {
     );
   });
 });
+
+describe("boas-vindas com plano e oferta (Feature-037)", () => {
+  it("manda o plano calculado no LeadForge junto do provision", async () => {
+    const plan = {
+      label: "Basic",
+      upgrade: {
+        title: "Conheça o plano Plus",
+        priceLabel: "R$ 119,90/mês, a partir da próxima renovação.",
+        highlights: ["Usuários: até 5"],
+        url: "https://leadforgedigital.com.br/conta/plano?produto=erp_juridico&plano=plus&ciclo=monthly",
+        cta: "Quero o Plus",
+      },
+    };
+    const push = vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: true,
+      ownerEmailSent: true,
+    }));
+    await syncOrganizationToLegispro("org-1", {
+      config: config as never,
+      now: NOW,
+      push: push as never,
+      welcomePlan: async () => plan,
+    });
+    const payload = (
+      push.mock.calls[0] as unknown as [unknown, string, { plan: unknown }]
+    )[2];
+    expect(payload.plan).toEqual(plan);
+  });
+
+  it("sem plano (falha ou sem oferta), o provision segue igual", async () => {
+    const push = vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+    const out = await syncOrganizationToLegispro("org-1", {
+      config: config as never,
+      now: NOW,
+      push: push as never,
+      welcomePlan: async () => null,
+    });
+    expect(out.kind).toBe("synced");
+    const payload = (
+      push.mock.calls[0] as unknown as [unknown, string, { plan: unknown }]
+    )[2];
+    expect(payload.plan).toBeNull();
+  });
+});

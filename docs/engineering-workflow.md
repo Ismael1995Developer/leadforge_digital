@@ -127,9 +127,11 @@ vira anotação para depois, não linha no diff desta etapa.
 Segue **`docs/politica-de-validacao.md`** — fonte única de quando e quanto
 validar. Em resumo: testes focados e `git diff` a cada correção; validação
 intermediária quando a mudança toca contrato, tipo, Prisma, autenticação ou
-dependência; `make check` (ou `make ship`) **uma vez** antes de commit
-relevante, push ou deploy; mudança só de documentação dispensa o gate, com
-justificativa. Pré-requisitos de ambiente, falhas repetidas e a trava de SMTP
+dependência; gate em 3 etapas (`make check-rapido` a cada etapa do plano,
+`make check-feature` ao fechar uma feature, `make check` ou `make ship`
+**uma vez**, com o plano terminado, antes de push/PR); o CI roda no push da
+branch, o merge é `make merge PR=N` e a `main` só faz o deploy; mudança só de
+documentação dispensa o gate, com justificativa. Pré-requisitos de ambiente, falhas repetidas e a trava de SMTP
 estão lá.
 
 ### 5. Segurança

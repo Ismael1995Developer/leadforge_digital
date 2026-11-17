@@ -122,3 +122,8 @@ mão com árvore diferente).
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-17 | Plano | Plano aprovado e documentado | — | — |
+| 2026-11-17 | 040.1 | `check-rapido` e `check-feature` no `ship.sh`/Makefile; caches de prettier e eslint (`tsc` já era incremental); workers dos unitários configuráveis; `scripts/arquivos-alterados.sh` | — | Medido: `check-rapido` 34 s com diff pequeno; `check-feature` 5 min (unitários 173 s com 4 workers, integração afetada 12 s). Desvios: usa `vitest --changed` (não `related`); 8 workers reprovaram 2 testes de arquitetura por tempo, padrão local ficou em 4; `make check` passa a reaproveitar o selo; `GATE_BASE_REF` troca a base |
+| 2026-11-17 | 040.2 | `ci.yml` no push da branch (sem a `main`), cache de dependências e de ferramentas, atalho para só documentação; `cache-npm.yml` aquece o cache da `main` | — | `actionlint` limpo (sem shellcheck). Cache de branch nova só enxerga o da `main`, por isso o `cache-npm.yml` |
+| 2026-11-17 | 040.3 | Portão `ci-verde` por PR mesclado + árvore igual (ou CI manual na `main`); coleta em Node (`gh-coleta.mjs`); `main.yml` por push na `main`, ignorando só documentação | — | Sem `jq` na máquina local, por isso a coleta é em Node. Testado contra o GitHub real (bloqueia como esperado) |
+| 2026-11-17 | 040.4 | `make merge PR=N` (`merge-seguro.mjs/.sh`), com `--match-head-commit` | — | Testado com PR já mesclado (recusa) |
+| 2026-11-17 | 040.5 | Política, `CLAUDE.md`, infra, workflow, skill `.claude/skills/validacao-e-envio` | — | Memória atualizada ao fechar |

@@ -16,7 +16,12 @@ import { scriptParaBash } from "./bash-script-path";
 
 const SCRIPT = scriptParaBash(join(__dirname, "arquivos-alterados.sh"));
 const raiz = mkdtempSync(join(tmpdir(), "alterados-"));
-const env = { ...process.env, GIT_INDEX_FILE: undefined };
+// GATE_BASE_REF de quem roda o teste não pode mudar a base do repositório de teste.
+const env = {
+  ...process.env,
+  GIT_INDEX_FILE: undefined,
+  GATE_BASE_REF: undefined,
+};
 
 function git(...args: string[]) {
   const r = spawnSync(

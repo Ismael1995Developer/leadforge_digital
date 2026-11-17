@@ -23,4 +23,6 @@ Ficam **na raiz** de propósito:
   `docker start`/`docker stop`.
 - `.github/` — o GitHub só lê workflows ali.
 
-Deploy é manual e separado: `main.yml` (`workflow_dispatch`).
+O CI roda no push da branch (`ci.yml`). O deploy (`main.yml`) roda sozinho a
+cada merge na `main`, e também por `workflow_dispatch`; o portão `ci-verde` só
+libera código cuja árvore passou no CI do PR (Feature-040).

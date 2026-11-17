@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := ship
 
-.PHONY: ship check check-rapido check-feature check-fast check-full check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
+.PHONY: ship merge check check-rapido check-feature check-fast check-full check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
 
 ## ship: roda format, typecheck, lint, test e build; se tudo passar, pede a
 ## mensagem de commit e envia pro GitHub. Se algo falhar, grava o relatório
@@ -32,6 +32,13 @@ check-feature:
 ## desde o check-feature/check-fast. Para na primeira fase que falhar.
 check:
 	@bash scripts/ship.sh --check
+
+## merge: mescla o PR so com o CI da branch verde (Feature-040). O GitHub Free
+## nao tem protecao de branch; esta e a trava. Recusa PR atras da main, em
+## rascunho, de fork ou com CI vermelho/pendente. Uso: make merge PR=591
+## (SIMULAR=1 decide e explica, sem mesclar).
+merge:
+	@bash scripts/merge-seguro.sh "$(PR)" $(if $(SIMULAR),--simular,)
 
 ## check-fast: prisma generate, prettier --write, typecheck, lint, trava de SMTP
 ## e testes unitários. Sem banco, Docker ou build. Grava o selo da revisão.

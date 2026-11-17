@@ -154,7 +154,7 @@ describe("GET e simulação", () => {
     expect(getQuote).not.toHaveBeenCalled();
   });
 
-  it("a cotação repassa só os três parâmetros", async () => {
+  it("a cotação repassa só os três parâmetros e o cupom (null se ausente ou inválido)", async () => {
     getQuote.mockResolvedValueOnce({ quote: {}, quoteHash: "h" });
     const res = await quoteGet(
       new NextRequest(
@@ -170,6 +170,26 @@ describe("GET e simulação", () => {
         billingCycle: "monthly",
       },
       expect.anything(),
+      null,
+    );
+  });
+
+  it("a cotação repassa o cupom de formato válido e descarta o inválido", async () => {
+    getQuote.mockResolvedValue({ quote: {}, quoteHash: "h" });
+    const base = `${ORIGIN}/api/saas/assinaturas/cotacao?productKey=leadforge_flow&packageCode=plus&billingCycle=monthly`;
+    await quoteGet(new NextRequest(`${base}&cupom=BF2026`));
+    expect(getQuote).toHaveBeenLastCalledWith(
+      "user-1",
+      expect.anything(),
+      expect.anything(),
+      "BF2026",
+    );
+    await quoteGet(new NextRequest(`${base}&cupom=a%20b%3B--`));
+    expect(getQuote).toHaveBeenLastCalledWith(
+      "user-1",
+      expect.anything(),
+      expect.anything(),
+      null,
     );
   });
 

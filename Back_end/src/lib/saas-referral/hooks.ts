@@ -12,6 +12,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { getProgram } from "./growth";
+import { reverseApprovedReward } from "./rewards";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -44,7 +45,7 @@ export async function onChargePaid(
 
 export async function onChargeReversed(
   tx: Prisma.TransactionClient,
-  input: { organizationId: string; chargeId: string },
+  input: { organizationId: string; chargeId: string; now?: Date },
 ): Promise<{ canceled: boolean; alreadyApproved: boolean }> {
   const canceled = await tx.saasReferralAttribution.updateMany({
     where: {
@@ -55,12 +56,18 @@ export async function onChargeReversed(
     data: { status: "CANCELED" },
   });
   if (canceled.count > 0) return { canceled: true, alreadyApproved: false };
-  const approved = await tx.saasReferralAttribution.count({
+  // Feature-038.2: indicação já aprovada → desfaz o benefício (crédito até o
+  // saldo que resta, comissão marcada como estornada).
+  const approved = await tx.saasReferralAttribution.findMany({
     where: {
       organizationId: input.organizationId,
       chargeId: input.chargeId,
       status: { in: ["APPROVED", "CONVERTED"] },
     },
+    select: { id: true },
   });
-  return { canceled: false, alreadyApproved: approved > 0 };
+  for (const row of approved) {
+    await reverseApprovedReward(tx, row.id, input.now ?? new Date());
+  }
+  return { canceled: false, alreadyApproved: approved.length > 0 };
 }

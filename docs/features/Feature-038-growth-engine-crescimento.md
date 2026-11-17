@@ -149,3 +149,11 @@ Todas as regras ficam no servidor:
 - **Um código por organização, não por organização × produto.** Soltar o índice único `organizationId` mexeria em dados gravados. O link leva o produto (`/assinar?produto=…&ref=CÓDIGO`) e a atribuição guarda o `productKey` do cadastro; é ele que escolhe o programa.
 - **Reversão depois da aprovação** fica para a 038.2: o gancho só devolve `alreadyApproved` e não desfaz nada.
 - **Painel do cliente** (`FlowIndicacoes`) ainda mostra só indicados e aprovados; os estados novos entram junto com o saldo de crédito na 038.2.
+| 2026-11-17 | 038.2 | Carteira de crédito (`SaasCreditWallet`/`SaasCreditLedgerEntry`, padrão da carteira de IA: razão idempotente, linha travada, saldo nunca negativo no banco); `rewards.ts`: aprovação depois da carência (cobrança ainda paga, teto por quem indica), crédito fixo/percentual, assentos via `adminGrantAddon` (só Flow), comissão de afiliado (`SaasAffiliateCommission`) com pagamento manual (`POST /comissoes/:id/pagar`); reversão no estorno (crédito até o saldo que resta, comissão `REVERSED`, `needsRecovery` se já paga); cron `saas-indicacao-processar` agora cura dados antigos e aprova; painel do cliente com saldo e carência; aba Crescimento com comissões | — | Migration `20261203120000`. Sem programa configurado: carência 0 e 2 assentos do Flow (comportamento anterior) |
+
+### Decisões da 038.2 (e por quê)
+
+- **Desconto na mensalidade** vira crédito de X% do valor pago pela indicada (consumido nas cobranças da 038.3). Um desconto recorrente por N meses exigiria um segundo mecanismo; o crédito entrega o mesmo efeito com o razão que já existe.
+- **Crédito vale no produto da indicada** (ex.: indicada no LegisPro → crédito no LegisPro). Um cliente do Flow que indica alguém do LegisPro só aproveita o crédito se tiver LegisPro.
+- **Assentos só no Flow** (única métrica de assento no catálogo). O programa do LegisPro recusa `SEATS`.
+- **Estorno de assento já concedido** não revoga o complemento: fica para revisão manual.

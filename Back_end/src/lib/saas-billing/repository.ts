@@ -433,6 +433,7 @@ export async function applySubscriptionEvent(
         await onChargeReversed(tx, {
           organizationId: sub.organizationId,
           chargeId,
+          now: input.now,
         });
       }
       await openReconciliationItem(tx, {
@@ -605,6 +606,7 @@ export async function applySubscriptionEvent(
       await onChargeReversed(tx, {
         organizationId: sub.organizationId,
         chargeId: charge.id,
+        now: input.now,
       });
     }
   }

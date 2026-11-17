@@ -26,11 +26,19 @@ import {
   upsertProgram,
 } from "@backend/lib/saas-referral/growth";
 import {
+  listCommissions,
+  markCommissionPaid,
+} from "@backend/lib/saas-referral/rewards";
+import {
   affiliateCreateSchema,
   createAffiliate,
   listAdminReferrals,
   setCodeActive,
 } from "@backend/lib/saas-referral/repository";
+
+const paySchema = z
+  .object({ note: z.string().trim().max(200).nullable().optional() })
+  .strict();
 
 const activeSchema = z.object({ active: z.boolean() }).strict();
 
@@ -69,6 +77,33 @@ export class SaasReferralController {
       metadata: { productKey: produto, actorId: admin.id },
     });
     return program;
+  }
+
+  /** Comissões de afiliado (Feature-038.2): o pagamento é manual, só se registra. */
+  @Get("comissoes")
+  async comissoes() {
+    await requireMasterAdmin();
+    return { items: await listCommissions(prisma) };
+  }
+
+  @Post("comissoes/:id/pagar")
+  @HttpCode(200)
+  async pagarComissao(@Param("id") id: string, @Body() body: unknown) {
+    const admin = await requireMasterAdmin();
+    if (id.length < 5 || id.length > 40) {
+      throw new NotFoundError("comissão inexistente");
+    }
+    const parsed = paySchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    await markCommissionPaid(prisma, id, admin.id, parsed.data.note ?? null);
+    await logCommercialEvent({
+      tenantId: ANNOUNCEMENT_OWNER.tenantId,
+      space: ANNOUNCEMENT_OWNER.space,
+      type: "saas.affiliate_commission_paid",
+      message: "Comissão de afiliado marcada como paga.",
+      metadata: { commissionId: id, actorId: admin.id },
+    });
+    return { ok: true };
   }
 
   @Post("afiliados")

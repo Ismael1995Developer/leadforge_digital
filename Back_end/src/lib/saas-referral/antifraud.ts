@@ -10,6 +10,7 @@ export const REJECT_REASONS = [
   "CODE_INACTIVE",
   "PROGRAM_INACTIVE",
   "RATE_LIMITED",
+  "REFERRER_LIMIT",
 ] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 

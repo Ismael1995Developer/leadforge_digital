@@ -1257,7 +1257,7 @@ describe("indicação no ciclo de cobrança (Feature-038.1)", () => {
     }
   });
 
-  it("chargeback depois da aprovação não desfaz a aprovação (a reversão é da 038.2)", async () => {
+  it("chargeback depois da aprovação desfaz o benefício (038.2)", async () => {
     const referrer = await organization("ref-e", false);
     const org = await organization("ref-f");
     const created = await subscribe(org);
@@ -1282,7 +1282,7 @@ describe("indicação no ciclo de cobrança (Feature-038.1)", () => {
             where: { id: attribution.id },
           })
         ).status,
-      ).toBe("APPROVED");
+      ).toBe("CANCELED");
     } finally {
       await cleanup(code.id);
     }

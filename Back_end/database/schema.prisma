@@ -6985,6 +6985,7 @@ model SaasOrganization {
   products           SaasOrganizationProduct[]
   promotions         SaasPromotionGrant[]
   packageAssignments SaasPackageAssignment[]
+  creditWallets      SaasCreditWallet[]
   addonGrants        SaasAddonGrant[]
   events             SaasGrantEvent[]
   provisions         SaasProvision[]
@@ -8149,6 +8150,75 @@ model SaasGrowthProgram {
   updatedAt              DateTime             @updatedAt
 }
 
+/// Carteira de crédito de plano por organização e produto (Feature-038.2).
+/// Só muda por lançamento no razão, em transação, com a linha travada; saldo
+/// nunca negativo (restrição no banco). O crédito abate cobranças futuras
+/// (038.3). Padrão de `SaasAiWallet`, em tabelas próprias: o crédito de IA é
+/// outro dinheiro.
+model SaasCreditWallet {
+  id             String   @id @default(cuid())
+  organizationId String
+  productKey     String
+  balanceCents   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization SaasOrganization        @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  entries      SaasCreditLedgerEntry[]
+
+  @@unique([organizationId, productKey])
+}
+
+/// Razão do crédito: só entra linha nova. `idempotencyKey` única.
+model SaasCreditLedgerEntry {
+  id                String   @id @default(cuid())
+  walletId          String
+  kind              String
+  amountCents       Int
+  balanceAfterCents Int
+  idempotencyKey    String   @unique
+  refType           String?
+  refId             String?
+  reason            String?
+  actorUserId       String?
+  createdAt         DateTime @default(now())
+
+  wallet SaasCreditWallet @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([walletId, createdAt])
+  @@index([refType, refId])
+}
+
+enum SaasCommissionStatus {
+  ACCRUED
+  AVAILABLE
+  PAID
+  REVERSED
+}
+
+/// Comissão de afiliado (Feature-038.2): nasce na aprovação da indicação, uma
+/// por atribuição. O pagamento é manual e fora do sistema; aqui só se registra.
+/// `REVERSED` com `paidAt` preenchido = estorno depois de paga (recuperar fora).
+model SaasAffiliateCommission {
+  id            String               @id @default(cuid())
+  attributionId String               @unique
+  codeId        String
+  amountCents   Int
+  status        SaasCommissionStatus @default(AVAILABLE)
+  availableAt   DateTime
+  paidAt        DateTime?
+  paidById      String?
+  paymentNote   String?
+  reversedAt    DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  attribution SaasReferralAttribution @relation(fields: [attributionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([status, availableAt])
+  @@index([codeId])
+}
+
 /// Acessos por código e dia (Feature-038): só contagem, sem dado pessoal.
 model SaasReferralClick {
   id     String   @id @default(cuid())
@@ -8202,8 +8272,13 @@ model SaasReferralAttribution {
   validationEndsAt DateTime?
   /// Motivo da recusa (`REJECTED`): código fixo, nunca texto livre.
   rejectReason     String?
+  /// Feature-038.2: quando virou `APPROVED` e quando a recompensa foi estornada.
+  approvedAt       DateTime?
+  reversedAt       DateTime?
 
   code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  commission SaasAffiliateCommission?
 
   @@index([codeId, status])
   @@index([status, createdAt])

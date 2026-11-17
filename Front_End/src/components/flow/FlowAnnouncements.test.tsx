@@ -27,6 +27,7 @@ const strip: FlowAnnouncementDTO = {
   body: "20% no Plus até domingo.",
   linkLabel: "Ver oferta",
   linkUrl: "https://exemplo.com/oferta",
+  frameHtml: null,
 };
 const corner: FlowAnnouncementDTO = {
   id: "corner1",
@@ -36,6 +37,7 @@ const corner: FlowAnnouncementDTO = {
   body: "Convide sua equipe.",
   linkLabel: null,
   linkUrl: null,
+  frameHtml: null,
 };
 const modal: FlowAnnouncementDTO = {
   id: "modal1",
@@ -45,6 +47,7 @@ const modal: FlowAnnouncementDTO = {
   body: "Conheça os novos recursos.",
   linkLabel: null,
   linkUrl: null,
+  frameHtml: null,
 };
 
 const posts: string[] = [];
@@ -84,6 +87,23 @@ describe("FlowAnnouncements", () => {
     expect(
       screen.getByRole("button", { name: "Dispensar novidade" }),
     ).toBeInTheDocument();
+  });
+
+  it("anúncio em HTML vai num iframe isolado, sem scripts nem mesma origem (Feature-039)", async () => {
+    const doc = "<!doctype html><html><body><b>Colorido</b></body></html>";
+    stub([{ ...strip, frameHtml: doc }]);
+    const { container } = render(<FlowAnnouncements />);
+    const frame = await waitFor(() => {
+      const el = container.querySelector("iframe");
+      expect(el).not.toBeNull();
+      return el as HTMLIFrameElement;
+    });
+    const sandbox = frame.getAttribute("sandbox") ?? "";
+    expect(sandbox).not.toContain("allow-scripts");
+    expect(sandbox).not.toContain("allow-same-origin");
+    expect(frame).toHaveAttribute("srcdoc", doc);
+    // o HTML nunca entra no DOM da página
+    expect(container.querySelector("b")).toBeNull();
   });
 
   it("o link abre só https em nova aba e sem opener", async () => {

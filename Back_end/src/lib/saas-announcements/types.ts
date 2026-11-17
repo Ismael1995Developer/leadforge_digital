@@ -21,6 +21,11 @@ export interface FlowAnnouncementDTO {
   body: string;
   linkLabel: string | null;
   linkUrl: string | null;
+  /**
+   * Feature-039: documento HTML pronto para `iframe srcdoc` (com CSP), ou null
+   * quando o anúncio é só texto. Nunca vai para o DOM da página.
+   */
+  frameHtml: string | null;
 }
 
 /** Uma novidade na central do cliente (Feature-020.5). */
@@ -48,6 +53,8 @@ export interface BridgeCommunicationsDTO {
 
 /** O que a equipe da agência vê e edita. */
 export interface AdminAnnouncementDTO extends FlowAnnouncementDTO {
+  /** HTML como o admin escreveu (o cliente recebe só `frameHtml`). */
+  bodyHtml: string | null;
   status: AnnouncementStatus;
   packages: string[];
   products: string[];

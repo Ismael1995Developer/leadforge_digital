@@ -7,7 +7,15 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
+import { SandboxedHtmlFrame } from "@frontend/components/ui/SandboxedHtmlFrame";
 import { toIso, toLocalInput } from "../dates";
+import {
+  ANNOUNCEMENT_FRAME_HEIGHT,
+  ANNOUNCEMENT_HTML_MAX,
+  ANNOUNCEMENT_HTML_TEMPLATES,
+  buildAnnouncementFrame,
+  validateAnnouncementHtml,
+} from "@backend/lib/saas-announcements/html";
 import type {
   AdminAnnouncementDTO,
   AnnouncementFormat,
@@ -46,6 +54,8 @@ interface FormState {
   format: AnnouncementFormat;
   title: string;
   body: string;
+  /** Feature-039: HTML opcional (CSS, sem JavaScript). Vazio = só texto. */
+  bodyHtml: string;
   linkLabel: string;
   linkUrl: string;
   packages: string[];
@@ -61,6 +71,7 @@ const EMPTY: FormState = {
   format: "STRIP",
   title: "",
   body: "",
+  bodyHtml: "",
   linkLabel: "",
   linkUrl: "",
   packages: [],
@@ -77,6 +88,7 @@ function fromRow(row: AdminAnnouncementDTO): FormState {
     format: row.format,
     title: row.title,
     body: row.body,
+    bodyHtml: row.bodyHtml ?? "",
     linkLabel: row.linkLabel ?? "",
     linkUrl: row.linkUrl ?? "",
     packages: row.packages,
@@ -96,6 +108,11 @@ function toBody(form: FormState) {
     status: form.status,
     title: form.title.trim(),
     body: form.body.trim(),
+    // Novidade não tem formato visual: o HTML só vale para anúncio.
+    bodyHtml:
+      form.kind === "PROMO" && form.bodyHtml.trim()
+        ? form.bodyHtml.trim()
+        : null,
     linkLabel: form.linkUrl.trim() ? form.linkLabel.trim() || null : null,
     linkUrl: form.linkUrl.trim() || null,
     packages: form.packages,
@@ -127,6 +144,8 @@ function Preview({ form }: { form: FormState }) {
   const body = form.body.trim() || "Texto do anúncio.";
   const link =
     form.linkUrl.trim() && form.linkLabel.trim() ? form.linkLabel.trim() : null;
+  const html = form.kind === "PROMO" ? form.bodyHtml.trim() : "";
+  const htmlOk = html !== "" && validateAnnouncementHtml(html).length === 0;
   return (
     <div
       aria-label="Pré-visualização"
@@ -134,8 +153,31 @@ function Preview({ form }: { form: FormState }) {
     >
       <p className="mb-2 text-xs text-slate-500">
         Pré-visualização: {FORMAT_LABEL[form.format]}
+        {html ? " (HTML, isolado como no cliente)" : ""}
       </p>
-      {form.format === "STRIP" ? (
+      {html ? (
+        htmlOk ? (
+          <div
+            className={
+              form.format === "CORNER"
+                ? "ml-auto max-w-xs overflow-hidden rounded-lg border border-slate-300 shadow"
+                : form.format === "MODAL"
+                  ? "mx-auto max-w-sm overflow-hidden rounded-2xl border border-slate-300 shadow-lg"
+                  : "overflow-hidden rounded"
+            }
+          >
+            <SandboxedHtmlFrame
+              title="Pré-visualização do anúncio em HTML"
+              doc={buildAnnouncementFrame(html)}
+              height={ANNOUNCEMENT_FRAME_HEIGHT[form.format]}
+            />
+          </div>
+        ) : (
+          <p className="text-red-600">
+            Corrija o HTML para ver a pré-visualização.
+          </p>
+        )
+      ) : form.format === "STRIP" ? (
         <p className="rounded bg-slate-100 px-3 py-2">
           <strong>{title}</strong>{" "}
           <span className="whitespace-pre-line">{body}</span>{" "}
@@ -154,6 +196,87 @@ function Preview({ form }: { form: FormState }) {
           {link ? <span className="font-medium underline">{link}</span> : null}
         </div>
       )}
+    </div>
+  );
+}
+
+function HtmlField({
+  value,
+  format,
+  onChange,
+}: {
+  value: string;
+  format: AnnouncementFormat;
+  onChange: (value: string) => void;
+}) {
+  const issues = value.trim() ? validateAnnouncementHtml(value.trim()) : [];
+  const height = ANNOUNCEMENT_FRAME_HEIGHT[format];
+  return (
+    <div className="space-y-2 rounded-lg border border-white/10 p-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <label
+            htmlFor="an-html"
+            className="block text-xs font-medium text-navy-100/80"
+          >
+            HTML do anúncio (opcional)
+          </label>
+          <p className="text-xs text-navy-100/60">
+            Cor, gradiente e movimento por CSS. Sem JavaScript, formulário ou
+            recurso externo; links só https. Altura fixa de {height}px neste
+            formato. Com HTML, o título e o texto acima ficam como alternativa
+            de leitura.
+          </p>
+        </div>
+        <select
+          aria-label="Modelo de HTML"
+          className={`${fieldCls} !w-auto`}
+          value=""
+          onChange={(e) => {
+            const model = ANNOUNCEMENT_HTML_TEMPLATES.find(
+              (t) => t.id === e.target.value,
+            );
+            if (model) onChange(model.html);
+          }}
+        >
+          <option value="">Usar um modelo…</option>
+          {ANNOUNCEMENT_HTML_TEMPLATES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <textarea
+        id="an-html"
+        className={`${fieldCls} font-mono text-xs`}
+        rows={8}
+        spellCheck={false}
+        maxLength={ANNOUNCEMENT_HTML_MAX}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <div className="flex items-center justify-between text-xs text-navy-100/60">
+        <span>
+          {value.length}/{ANNOUNCEMENT_HTML_MAX}
+        </span>
+        {value ? (
+          <button
+            type="button"
+            className="underline"
+            onClick={() => onChange("")}
+          >
+            Remover HTML (voltar ao texto)
+          </button>
+        ) : null}
+      </div>
+      {issues.length ? (
+        <ul role="alert" className="list-disc pl-5 text-xs text-red-300">
+          {issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -454,7 +577,14 @@ export function SaasComunicacaoView() {
               </Button>
               <Button
                 type="button"
-                disabled={saving || !form.title.trim() || !form.body.trim()}
+                disabled={
+                  saving ||
+                  !form.title.trim() ||
+                  !form.body.trim() ||
+                  (form.kind === "PROMO" &&
+                    form.bodyHtml.trim() !== "" &&
+                    validateAnnouncementHtml(form.bodyHtml.trim()).length > 0)
+                }
                 onClick={save}
               >
                 {saving ? "Salvando…" : "Salvar"}
@@ -566,6 +696,13 @@ export function SaasComunicacaoView() {
                 onChange={(e) => set("body", e.target.value)}
               />
             </div>
+            {form.kind === "PROMO" ? (
+              <HtmlField
+                value={form.bodyHtml}
+                format={form.format}
+                onChange={(v) => set("bodyHtml", v)}
+              />
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label

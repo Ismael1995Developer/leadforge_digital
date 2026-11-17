@@ -17,6 +17,7 @@ import {
   loadProductSegment,
 } from "@backend/lib/saas-quota/account";
 
+import { buildAnnouncementFrame } from "./html";
 import { ANNOUNCEMENT_OWNER } from "./owner";
 import {
   rankAnnouncements,
@@ -52,6 +53,8 @@ function toAdminDTO(row: SaasAnnouncement): AdminAnnouncementDTO {
     status: row.status,
     title: row.title,
     body: row.body,
+    bodyHtml: row.bodyHtml,
+    frameHtml: row.bodyHtml ? buildAnnouncementFrame(row.bodyHtml) : null,
     linkLabel: row.linkLabel,
     linkUrl: row.linkUrl,
     packages: row.packages,
@@ -112,6 +115,7 @@ export async function createAnnouncement(
       status: input.status,
       title: input.title,
       body: input.body,
+      bodyHtml: input.bodyHtml ?? null,
       linkLabel: input.linkLabel ?? null,
       linkUrl: input.linkUrl ?? null,
       packages: input.packages,
@@ -149,6 +153,7 @@ export async function updateAnnouncement(
     status: patch.status ?? current.status,
     title: patch.title ?? current.title,
     body: patch.body ?? current.body,
+    bodyHtml: patch.bodyHtml === undefined ? current.bodyHtml : patch.bodyHtml,
     linkLabel:
       patch.linkLabel === undefined ? current.linkLabel : patch.linkLabel,
     linkUrl: patch.linkUrl === undefined ? current.linkUrl : patch.linkUrl,
@@ -174,6 +179,7 @@ export async function updateAnnouncement(
       status: input.status,
       title: input.title,
       body: input.body,
+      bodyHtml: input.bodyHtml ?? null,
       linkLabel: input.linkLabel ?? null,
       linkUrl: input.linkUrl ?? null,
       packages: input.packages,

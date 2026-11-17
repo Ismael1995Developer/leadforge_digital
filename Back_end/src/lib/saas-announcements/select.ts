@@ -11,6 +11,7 @@
  *    o de maior prioridade e, no empate, o mais novo.
  */
 
+import { buildAnnouncementFrame } from "./html";
 import type {
   AnnouncementFormat,
   AnnouncementKind,
@@ -26,6 +27,7 @@ export interface AnnouncementRow {
   status: AnnouncementStatus;
   title: string;
   body: string;
+  bodyHtml?: string | null;
   linkLabel: string | null;
   linkUrl: string | null;
   packages: readonly string[];
@@ -107,6 +109,7 @@ function toFlowDTO(row: AnnouncementRow): FlowAnnouncementDTO {
     body: row.body,
     linkLabel: row.linkLabel,
     linkUrl: row.linkUrl,
+    frameHtml: row.bodyHtml ? buildAnnouncementFrame(row.bodyHtml) : null,
   };
 }
 

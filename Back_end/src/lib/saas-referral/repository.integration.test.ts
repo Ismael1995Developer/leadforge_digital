@@ -63,7 +63,11 @@ async function user() {
 }
 
 /** Provisão mínima: liga o usuário indicado à organização dele. */
-async function provision(userId: string, organizationId: string) {
+async function provision(
+  userId: string,
+  organizationId: string,
+  signupProductKey: string = SIGNUP_PRODUCT_KEY,
+) {
   // Produto e versão próprios: o banco do CI não traz o catálogo semeado.
   const product = await prisma.saasProduct.upsert({
     where: { key: `${RUN}-produto` },
@@ -84,7 +88,7 @@ async function provision(userId: string, organizationId: string) {
   });
   await prisma.saasProvision.create({
     data: {
-      idempotencyKey: provisionIdempotencyKey(userId, SIGNUP_PRODUCT_KEY),
+      idempotencyKey: provisionIdempotencyKey(userId, signupProductKey),
       organizationId,
       productId: product.id,
       offerVersionId: version.id,
@@ -223,5 +227,21 @@ describe("indicações e afiliados (021.6)", () => {
     expect(row.status).toBe("CONVERTED");
     expect(row.commissionCents).toBe(990);
     expect(row.rewardGrantId).toBeNull();
+  });
+
+  it("Bug-034: cadastro do LegisPro também converte (a provisão usa o produto do rascunho)", async () => {
+    const referrer = await org();
+    const referred = await org();
+    const code = await getOrCreateOrganizationCode(prisma, referrer);
+    const u = await user();
+    await provision(u, referred, "erp_juridico");
+    await prisma.$transaction((tx) => attributeSignup(tx, { code, userId: u }));
+
+    const out = await processConversions(prisma, new Date(), async () => 5990);
+    expect(out.converted).toBeGreaterThanOrEqual(1);
+    const row = await prisma.saasReferralAttribution.findUniqueOrThrow({
+      where: { referredUserId: u },
+    });
+    expect(row.status).toBe("CONVERTED");
   });
 });

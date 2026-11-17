@@ -7882,6 +7882,9 @@ model SaasAnnouncement {
   status      SaasAnnouncementStatus @default(DRAFT)
   title       String
   body        String
+  /// Feature-039: versão em HTML (CSS, sem JavaScript), validada em
+  /// lib/saas-announcements/html.ts e exibida em iframe isolado. null = texto.
+  bodyHtml    String?
   linkLabel   String?
   linkUrl     String?
   /// free | plus | premium. Vazio = todos os pacotes.

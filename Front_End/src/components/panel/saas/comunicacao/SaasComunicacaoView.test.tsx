@@ -22,6 +22,8 @@ const row: AdminAnnouncementDTO = {
   format: "CORNER",
   status: "ACTIVE",
   title: "Black Friday",
+  bodyHtml: null,
+  frameHtml: null,
   body: "20% no Plus",
   linkLabel: null,
   linkUrl: null,

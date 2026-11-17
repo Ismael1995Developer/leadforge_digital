@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { validateAnnouncementHtml } from "./html";
 import {
   ANNOUNCEMENT_FORMATS,
   ANNOUNCEMENT_KINDS,
@@ -39,6 +40,17 @@ const httpsUrl = z
     { message: "o link precisa ser https" },
   );
 
+/** HTML do anúncio (Feature-039): recusa por lista de permissão, ver html.ts. */
+const htmlBody = z
+  .string()
+  .trim()
+  .min(1)
+  .superRefine((value, ctx) => {
+    for (const message of validateAnnouncementHtml(value)) {
+      ctx.addIssue({ code: "custom", message });
+    }
+  });
+
 const isoDate = z.string().datetime({ offset: true });
 
 /** Campos sem padrão: a edição parcial nunca preenche o que não veio. */
@@ -48,6 +60,7 @@ const rawShape = {
   status: z.enum(ANNOUNCEMENT_STATUSES),
   title: plain(80),
   body: plain(280, true),
+  bodyHtml: htmlBody.nullable(),
   linkLabel: plain(30).nullable(),
   linkUrl: httpsUrl.nullable(),
   packages: z.array(z.enum(["free", "plus", "premium"])).max(3),
@@ -93,6 +106,7 @@ export const announcementCreateSchema = z
     status: rawShape.status.default("DRAFT"),
     title: rawShape.title,
     body: rawShape.body,
+    bodyHtml: rawShape.bodyHtml.optional(),
     linkLabel: rawShape.linkLabel.optional(),
     linkUrl: rawShape.linkUrl.optional(),
     packages: rawShape.packages.default([]),
@@ -115,6 +129,7 @@ export const announcementUpdateSchema = z
     status: rawShape.status.optional(),
     title: rawShape.title.optional(),
     body: rawShape.body.optional(),
+    bodyHtml: rawShape.bodyHtml.optional(),
     linkLabel: rawShape.linkLabel.optional(),
     linkUrl: rawShape.linkUrl.optional(),
     packages: rawShape.packages.optional(),

@@ -24,6 +24,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/Dialog";
+import { SandboxedHtmlFrame } from "@/components/ui/SandboxedHtmlFrame";
+import { ANNOUNCEMENT_FRAME_HEIGHT } from "@backend/lib/saas-announcements/html";
 import { flowFetch, jsonInit } from "./api";
 import type { FlowAnnouncementDTO } from "@backend/lib/saas-announcements/types";
 
@@ -99,11 +101,20 @@ export function FlowAnnouncements() {
       {strip ? (
         <section aria-label="Aviso" className="border-b border-border bg-muted">
           <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2 text-sm">
-            <p className="min-w-0">
-              <strong className="font-semibold">{strip.title}</strong>{" "}
-              <span className="whitespace-pre-line">{strip.body}</span>{" "}
-              <AnnouncementLink item={strip} />
-            </p>
+            {strip.frameHtml ? (
+              <SandboxedHtmlFrame
+                title={strip.title}
+                doc={strip.frameHtml}
+                height={ANNOUNCEMENT_FRAME_HEIGHT.STRIP}
+                className="min-w-0 flex-1 overflow-hidden rounded-md"
+              />
+            ) : (
+              <p className="min-w-0">
+                <strong className="font-semibold">{strip.title}</strong>{" "}
+                <span className="whitespace-pre-line">{strip.body}</span>{" "}
+                <AnnouncementLink item={strip} />
+              </p>
+            )}
             <CloseButton
               onClick={() => dismiss(strip.id)}
               label="Dispensar aviso"
@@ -118,11 +129,20 @@ export function FlowAnnouncements() {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background p-3 shadow-lg sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-80 sm:rounded-lg sm:border"
         >
           <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 text-sm">
-              <strong className="block font-semibold">{corner.title}</strong>
-              <span className="block whitespace-pre-line">{corner.body}</span>
-              <AnnouncementLink item={corner} />
-            </p>
+            {corner.frameHtml ? (
+              <SandboxedHtmlFrame
+                title={corner.title}
+                doc={corner.frameHtml}
+                height={ANNOUNCEMENT_FRAME_HEIGHT.CORNER}
+                className="min-w-0 flex-1 overflow-hidden rounded-md"
+              />
+            ) : (
+              <p className="min-w-0 text-sm">
+                <strong className="block font-semibold">{corner.title}</strong>
+                <span className="block whitespace-pre-line">{corner.body}</span>
+                <AnnouncementLink item={corner} />
+              </p>
+            )}
             <CloseButton
               onClick={() => dismiss(corner.id)}
               label="Dispensar novidade"
@@ -140,12 +160,23 @@ export function FlowAnnouncements() {
         >
           <DialogContent>
             <DialogTitle>{modal.title}</DialogTitle>
-            <DialogDescription className="whitespace-pre-line">
-              {modal.body}
-            </DialogDescription>
-            <div className="mt-4">
-              <AnnouncementLink item={modal} />
-            </div>
+            {modal.frameHtml ? (
+              <SandboxedHtmlFrame
+                title={modal.title}
+                doc={modal.frameHtml}
+                height={ANNOUNCEMENT_FRAME_HEIGHT.MODAL}
+                className="mt-3 overflow-hidden rounded-lg"
+              />
+            ) : (
+              <>
+                <DialogDescription className="whitespace-pre-line">
+                  {modal.body}
+                </DialogDescription>
+                <div className="mt-4">
+                  <AnnouncementLink item={modal} />
+                </div>
+              </>
+            )}
           </DialogContent>
         </Dialog>
       ) : null}

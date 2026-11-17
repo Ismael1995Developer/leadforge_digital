@@ -128,6 +128,7 @@ describe("selectAnnouncements", () => {
     expect(Object.keys(item).sort()).toEqual([
       "body",
       "format",
+      "frameHtml",
       "id",
       "kind",
       "linkLabel",

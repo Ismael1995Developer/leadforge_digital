@@ -40,7 +40,12 @@ import { GET } from "../../../../Front_End/src/app/api/flow/anuncios/route";
 import { POST } from "../../../../Front_End/src/app/api/flow/anuncios/[id]/dispensar/route";
 import { GET as NEWS } from "../../../../Front_End/src/app/api/flow/novidades/route";
 import { GET as LEGISPRO_COMUNICACAO } from "../../../../Front_End/src/app/api/platform/legispro/comunicacao/route";
-import { listBridgeCommunications } from "./repository";
+import {
+  createAnnouncement,
+  listAnnouncements,
+  listBridgeCommunications,
+  updateAnnouncement,
+} from "./repository";
 import { POST as MARK_READ } from "../../../../Front_End/src/app/api/flow/novidades/lidas/route";
 
 const RUN = `an${Date.now()}`;
@@ -386,6 +391,61 @@ describe("anúncios no /flow (019.6)", () => {
 
     vi.mocked(auth).mockResolvedValue(null as never);
     expect((await GET()).status).toBe(401);
+  });
+});
+
+describe("anúncio em HTML (Feature-039)", () => {
+  const HTML = '<div style="color:#fff;background:#0f2a5a">Oferta</div>';
+
+  it("o /flow recebe só o documento isolado com CSP; o HTML cru e o autor não vazam", async () => {
+    const t = await organizacao("html");
+    const u = await pessoa(t);
+    await anuncio("html", {
+      bodyHtml: HTML,
+      format: "CORNER",
+      priority: 100,
+    });
+    como(u);
+    const json = (await (await GET()).json()) as {
+      items: { frameHtml: string | null }[];
+    };
+    const frame = json.items.find((i) => i.frameHtml)?.frameHtml ?? "";
+    expect(frame).toContain("Content-Security-Policy");
+    expect(frame).toContain("Oferta");
+    expect(JSON.stringify(json)).not.toContain("bodyHtml");
+  });
+
+  it("criar, editar e voltar ao texto pelo repositório; HTML perigoso é recusado", async () => {
+    const created = await createAnnouncement(prisma, "admin-teste", {
+      kind: "PROMO",
+      format: "STRIP",
+      status: "DRAFT",
+      title: `${RUN} html-crud`,
+      body: "Texto",
+      bodyHtml: HTML,
+      packages: [],
+      products: [],
+      priority: 0,
+    });
+    announcementIds.push(created.id);
+    expect(created.bodyHtml).toBe(HTML);
+    expect(created.frameHtml).toContain("Oferta");
+
+    await expect(
+      updateAnnouncement(prisma, "admin-teste", created.id, {
+        bodyHtml: "<script>alert(1)</script>",
+      }),
+    ).rejects.toThrow();
+    const unchanged = (await listAnnouncements(prisma)).find(
+      (x) => x.id === created.id,
+    );
+    expect(unchanged?.bodyHtml).toBe(HTML);
+
+    const back = await updateAnnouncement(prisma, "admin-teste", created.id, {
+      bodyHtml: null,
+    });
+    expect(back.bodyHtml).toBeNull();
+    expect(back.frameHtml).toBeNull();
   });
 });
 

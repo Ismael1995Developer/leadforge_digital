@@ -20,42 +20,42 @@ const ABAS = [
   {
     href: "/dashboard/saas/visao-geral",
     label: "Visão geral",
-    icon: LayoutGrid,
+    icon: <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/organizacoes",
     label: "Organizações",
-    icon: Building2,
+    icon: <Building2 className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/planos",
     label: "Planos",
-    icon: Tags,
+    icon: <Tags className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/financeiro",
     label: "Financeiro",
-    icon: Coins,
+    icon: <Coins className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/comunicacao",
     label: "Comunicação",
-    icon: Megaphone,
+    icon: <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento",
     label: "Crescimento",
-    icon: TrendingUp,
+    icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/ia",
     label: "IA",
-    icon: Bot,
+    icon: <Bot className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/suporte",
     label: "Suporte",
-    icon: LifeBuoy,
+    icon: <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />,
   },
 ];
 

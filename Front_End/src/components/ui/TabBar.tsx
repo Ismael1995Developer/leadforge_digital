@@ -1,6 +1,6 @@
 "use client";
 
-import type { ElementType } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/utils/utils";
@@ -8,7 +8,12 @@ import { cn } from "@/utils/utils";
 export interface TabBarItem {
   href: string;
   label: string;
-  icon?: ElementType;
+  /**
+   * Ícone JÁ renderizado (`<Users className="h-3.5 w-3.5" aria-hidden="true" />`),
+   * nunca o componente: quem monta as abas costuma ser componente de servidor,
+   * e componente não atravessa a fronteira servidor → cliente (Bug-035).
+   */
+  icon?: ReactNode;
 }
 
 /**
@@ -38,7 +43,7 @@ export function TabBar({
   return (
     <nav aria-label={ariaLabel} className={className}>
       <ul className="flex gap-1 overflow-x-auto rounded-lg border border-white/10 p-1">
-        {items.map(({ href, label, icon: Icon }) => {
+        {items.map(({ href, label, icon }) => {
           const current = href === active;
           return (
             <li key={href} className="shrink-0">
@@ -52,9 +57,7 @@ export function TabBar({
                     : "text-navy-100/60 hover:text-white",
                 )}
               >
-                {Icon ? (
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : null}
+                {icon ?? null}
                 {label}
               </Link>
             </li>

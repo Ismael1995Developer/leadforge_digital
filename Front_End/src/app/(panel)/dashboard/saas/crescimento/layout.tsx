@@ -13,36 +13,39 @@ import { TabBar } from "@frontend/components/ui/TabBar";
  * Crescimento: indicações e afiliados, promoções (cupons), anúncios e ideias,
  * cada um numa rota própria (Feature-038). Guard e espaço: `saas/layout.tsx`.
  */
+/** Ícones já renderizados: o `TabBar` é de cliente (Bug-035). */
+const ICONE = "h-3.5 w-3.5";
+
 const ABAS = [
   {
     href: "/dashboard/saas/crescimento",
     label: "Visão geral",
-    icon: LayoutGrid,
+    icon: <LayoutGrid className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento/indicacoes",
     label: "Indicações",
-    icon: Users,
+    icon: <Users className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento/promocoes",
     label: "Promoções",
-    icon: Tag,
+    icon: <Tag className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento/anuncios",
     label: "Anúncios",
-    icon: Megaphone,
+    icon: <Megaphone className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento/resultados",
     label: "Resultados",
-    icon: BarChart3,
+    icon: <BarChart3 className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento/ideias",
     label: "Ideias",
-    icon: Lightbulb,
+    icon: <Lightbulb className={ICONE} aria-hidden="true" />,
   },
 ];
 

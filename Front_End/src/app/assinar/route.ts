@@ -4,6 +4,11 @@ import { auth } from "@/auth";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import { resolveSignupProduct } from "@backend/lib/saas-signup/products";
 import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
+import { trackReferralClick } from "@backend/lib/saas-referral/click";
+import {
+  REFERRAL_COOKIE,
+  referralCookieOptions,
+} from "@backend/lib/saas-referral/cookie";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +35,20 @@ export async function GET(req: NextRequest) {
     `${params.get("plano") ?? ""}.${params.get("ciclo") ?? ""}`,
   );
 
+  // Feature-038.1: `?ref=` válido e ativo vira cookie de 30 dias (definido
+  // aqui, no servidor) e conta um acesso. Código desconhecido é ignorado.
+  const ref = await trackReferralClick(params.get("ref"));
+  const withReferral = (response: NextResponse) => {
+    if (ref) {
+      response.cookies.set(
+        REFERRAL_COOKIE,
+        ref,
+        referralCookieOptions(origin.startsWith("https://")),
+      );
+    }
+    return response;
+  };
+
   const query = new URLSearchParams({ produto: product.productKey });
   if (choice) {
     query.set("plano", choice.plano);
@@ -38,9 +57,13 @@ export async function GET(req: NextRequest) {
   // Feature-036: o LegisPro vai para o checkout único (cadastro + pagamento
   // numa tela, plano já marcado), com ou sem sessão. O Flow segue como antes.
   if (product.productKey === "erp_juridico") {
-    return NextResponse.redirect(new URL(`/checkout?${query}`, origin), 307);
+    return withReferral(
+      NextResponse.redirect(new URL(`/checkout?${query}`, origin), 307),
+    );
   }
   const session = await auth();
   const path = session?.user?.id ? "/conta/plano" : "/cadastro";
-  return NextResponse.redirect(new URL(`${path}?${query}`, origin), 307);
+  return withReferral(
+    NextResponse.redirect(new URL(`${path}?${query}`, origin), 307),
+  );
 }

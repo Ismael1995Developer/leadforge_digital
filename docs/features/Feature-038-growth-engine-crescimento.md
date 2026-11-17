@@ -142,3 +142,10 @@ Todas as regras ficam no servidor:
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-16 | — | Plano aprovado pelo dono (decisões: benefício dinâmico por produto, comissão manual, 30 dias, piso, anúncios em Crescimento) | — | — |
 | 2026-11-16 | 038.0 | Plano registrado; Bug-034 corrigido com teste que reproduz | — | — |
+| 2026-11-17 | 038.1 | Programa por produto (`SaasGrowthProgram`, API Master `GET/PUT /api/painel/saas/indicacoes/programas`); estados novos (`ELIGIBLE`, `APPROVED`, `CANCELED`, `REJECTED`); antifraude no servidor (`antifraud.ts`: autoindicação por e-mail canônico, código/programa inativo, limite de 25 por código em 24 h, mesma organização); cookie `lf_ref` de 30 dias definido por `/assinar` e lido no cadastro; contagem de acessos por dia sem dado pessoal; ganchos ELIGIBLE/CANCELED em `applySubscriptionEvent`; tela de regras e contadores na aba Crescimento | — | Nenhum crédito, assento novo ou comissão é emitido aqui (038.2). A rotina legada continua convertendo quem está `PENDING` ou `ELIGIBLE` |
+
+### Desvios do plano na 038.1 (e por quê)
+
+- **Um código por organização, não por organização × produto.** Soltar o índice único `organizationId` mexeria em dados gravados. O link leva o produto (`/assinar?produto=…&ref=CÓDIGO`) e a atribuição guarda o `productKey` do cadastro; é ele que escolhe o programa.
+- **Reversão depois da aprovação** fica para a 038.2: o gancho só devolve `alreadyApproved` e não desfaz nada.
+- **Painel do cliente** (`FlowIndicacoes`) ainda mostra só indicados e aprovados; os estados novos entram junto com o saldo de crédito na 038.2.

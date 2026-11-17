@@ -25,6 +25,10 @@ import {
   resolveSignupProduct,
   SIGNUP_PRODUCT_KEY,
 } from "@backend/lib/saas-signup/products";
+import {
+  REFERRAL_COOKIE,
+  resolveSignupRef,
+} from "@backend/lib/saas-referral/cookie";
 import { registerPublicSignup } from "@backend/lib/saas-signup/repository";
 import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { sendExistingAccountEmail } from "@backend/lib/saas-signup/existing-account-email";
@@ -104,7 +108,12 @@ export async function POST(req: NextRequest) {
       organizationName: parsed.data.organizationName,
       email: parsed.data.email,
       password: parsed.data.password,
-      ref: parsed.data.ref,
+      // Feature-038.1: o link do corpo vale mais; sem ele, o cookie de 30 dias.
+      ref:
+        resolveSignupRef(
+          parsed.data.ref,
+          req.cookies.get(REFERRAL_COOKIE)?.value,
+        ) ?? undefined,
       contact: parsed.data.contact,
       productKey,
       // Feature-036: escolha da landing no rascunho (lista fechada).

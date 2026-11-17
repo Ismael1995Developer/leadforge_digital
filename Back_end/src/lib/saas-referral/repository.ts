@@ -23,9 +23,17 @@ import {
 } from "@backend/lib/saas-signup/key";
 import { cleanText } from "@backend/lib/saas-help/validation";
 import type { AdminReferralDTO, FlowReferralDTO } from "./status";
+import { evaluateAttribution } from "./antifraud";
+import { getProgram } from "./growth";
 import { commissionOf, generateReferralCode, REFERRAL_REWARD } from "./code";
 
 type Db = PrismaClient | Prisma.TransactionClient;
+
+/** `CONVERTED` é o legado e vale como `APPROVED` (Feature-038). */
+const APPROVED_STATES = ["CONVERTED", "APPROVED"] as const;
+const OPEN_STATES = ["PENDING", "ELIGIBLE"] as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const affiliateCreateSchema = z
   .object({
@@ -84,9 +92,11 @@ export async function getFlowReferral(
     select: { id: true },
   });
   const [referred, converted] = await Promise.all([
-    db.saasReferralAttribution.count({ where: { codeId: row.id } }),
     db.saasReferralAttribution.count({
-      where: { codeId: row.id, status: "CONVERTED" },
+      where: { codeId: row.id, status: { not: "REJECTED" } },
+    }),
+    db.saasReferralAttribution.count({
+      where: { codeId: row.id, status: { in: [...APPROVED_STATES] } },
     }),
   ]);
   return {
@@ -104,17 +114,125 @@ export async function getFlowReferral(
  */
 export async function attributeSignup(
   tx: Prisma.TransactionClient,
-  input: { code: string | null; userId: string },
+  input: {
+    code: string | null;
+    userId: string;
+    /** E-mail e produto do cadastro (Feature-038.1: antifraude e programa). */
+    email: string;
+    productKey: string;
+    now?: Date;
+  },
 ): Promise<void> {
   if (!input.code) return;
-  const code = await tx.saasReferralCode.findFirst({
-    where: { code: input.code, active: true },
-    select: { id: true },
+  const code = await tx.saasReferralCode.findUnique({
+    where: { code: input.code },
+    select: {
+      id: true,
+      active: true,
+      affiliateEmail: true,
+      organization: { select: { tenantId: true } },
+    },
   });
   if (!code) return;
-  await tx.saasReferralAttribution.create({
-    data: { codeId: code.id, referredUserId: input.userId },
+  const now = input.now ?? new Date();
+  const tenantId = code.organization?.tenantId ?? null;
+  const [program, recentForCode, members] = await Promise.all([
+    getProgram(tx, input.productKey),
+    tx.saasReferralAttribution.count({
+      where: {
+        codeId: code.id,
+        createdAt: { gte: new Date(now.getTime() - DAY_MS) },
+      },
+    }),
+    tenantId
+      ? tx.tenantMembership.findMany({
+          where: { tenantId },
+          select: { user: { select: { email: true } } },
+        })
+      : Promise.resolve([]),
+  ]);
+  const rejectReason = evaluateAttribution({
+    codeActive: code.active,
+    programActive: program.active,
+    referrerEmails: members.map((m) => m.user.email),
+    affiliateEmail: code.affiliateEmail,
+    referredEmail: input.email,
+    recentForCode,
   });
+  await tx.saasReferralAttribution.create({
+    data: {
+      codeId: code.id,
+      referredUserId: input.userId,
+      productKey: input.productKey,
+      status: rejectReason ? "REJECTED" : "PENDING",
+      rejectReason,
+    },
+  });
+}
+
+/**
+ * Conta um acesso ao link do código (Feature-038.1): só o número por dia, sem
+ * IP nem identificação. Código desconhecido ou inativo não conta e devolve
+ * `false` (o cookie não deve ser gravado). Nunca lança.
+ */
+export async function registerReferralClick(
+  db: Db,
+  code: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  try {
+    const row = await db.saasReferralCode.findFirst({
+      where: { code, active: true },
+      select: { id: true },
+    });
+    if (!row) return false;
+    const day = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    await db.saasReferralClick.upsert({
+      where: { codeId_day: { codeId: row.id, day } },
+      create: { codeId: row.id, day, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Liga a atribuição à organização criada na provisão (Feature-038.1), para o
+ * pagamento achar a indicação. Idempotente; também recusa quando a organização
+ * indicada é a de quem indica. Nunca lança.
+ */
+export async function linkAttributionToOrganization(
+  db: Db,
+  input: { userId: string; organizationId: string },
+): Promise<void> {
+  try {
+    const attribution = await db.saasReferralAttribution.findUnique({
+      where: { referredUserId: input.userId },
+      select: {
+        id: true,
+        organizationId: true,
+        code: { select: { organizationId: true } },
+      },
+    });
+    if (!attribution || attribution.organizationId) return;
+    const same = attribution.code.organizationId === input.organizationId;
+    await db.saasReferralAttribution.updateMany({
+      where: { id: attribution.id, organizationId: null },
+      data: same
+        ? {
+            organizationId: input.organizationId,
+            status: "REJECTED",
+            rejectReason: "SAME_ORGANIZATION",
+          }
+        : { organizationId: input.organizationId },
+    });
+  } catch {
+    // A conversão por rotina ainda acha a organização pela provisão.
+  }
 }
 
 export async function createAffiliate(
@@ -141,6 +259,10 @@ export async function createAffiliate(
         active: true,
         referred: 0,
         converted: 0,
+        eligible: 0,
+        canceled: 0,
+        rejected: 0,
+        clicks30d: 0,
         commissionPayableCents: 0,
       };
     } catch (e) {
@@ -174,6 +296,10 @@ export async function listAdminReferrals(db: Db): Promise<AdminReferralDTO[]> {
     include: {
       organization: { select: { name: true } },
       attributions: { select: { status: true, commissionCents: true } },
+      clicks: {
+        where: { day: { gte: new Date(Date.now() - 30 * DAY_MS) } },
+        select: { count: true },
+      },
     },
   });
   return codes.map((c) => ({
@@ -187,7 +313,13 @@ export async function listAdminReferrals(db: Db): Promise<AdminReferralDTO[]> {
     commissionBps: c.commissionBps,
     active: c.active,
     referred: c.attributions.length,
-    converted: c.attributions.filter((a) => a.status === "CONVERTED").length,
+    converted: c.attributions.filter((a) =>
+      (APPROVED_STATES as readonly string[]).includes(a.status),
+    ).length,
+    eligible: c.attributions.filter((a) => a.status === "ELIGIBLE").length,
+    canceled: c.attributions.filter((a) => a.status === "CANCELED").length,
+    rejected: c.attributions.filter((a) => a.status === "REJECTED").length,
+    clicks30d: c.clicks.reduce((sum, k) => sum + k.count, 0),
     commissionPayableCents: c.attributions.reduce(
       (sum, a) => sum + (a.commissionCents ?? 0),
       0,
@@ -223,7 +355,7 @@ export async function processConversions(
   ) => Promise<number | null> = firstPaidAmountCents,
 ): Promise<{ checked: number; converted: number }> {
   const pending = await db.saasReferralAttribution.findMany({
-    where: { status: "PENDING" },
+    where: { status: { in: [...OPEN_STATES] } },
     orderBy: { createdAt: "asc" },
     take: 200,
     include: { code: true },
@@ -277,7 +409,7 @@ export async function processConversions(
       }
 
       const flipped = await db.saasReferralAttribution.updateMany({
-        where: { id: attribution.id, status: "PENDING" },
+        where: { id: attribution.id, status: { in: [...OPEN_STATES] } },
         data: {
           status: "CONVERTED",
           convertedAt: now,

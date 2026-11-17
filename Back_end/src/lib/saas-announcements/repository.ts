@@ -18,18 +18,34 @@ import {
 } from "@backend/lib/saas-quota/account";
 
 import { buildAnnouncementFrame } from "./html";
+import {
+  ANNOUNCEMENT_IMAGE_DIR,
+  ANNOUNCEMENT_IMAGE_MAX_BYTES,
+  announcementImageUrl,
+  IMAGE_MIME_BY_EXT,
+  type AnnouncementEvent,
+  type PublicPosition,
+} from "./media";
+import { deleteUpload, saveUpload } from "@backend/lib/uploads/storage";
+import {
+  detectLogoFormat,
+  LOGO_FORMATS_LABEL,
+} from "@backend/lib/uploads/logo-image";
 import { ANNOUNCEMENT_OWNER } from "./owner";
 import {
   rankAnnouncements,
   selectAnnouncements,
   selectNews,
+  selectPublic,
   type AnnouncementRow,
 } from "./select";
 import type {
   AdminAnnouncementDTO,
   BridgeCommunicationsDTO,
+  AnnouncementPlacement,
   FlowAnnouncementDTO,
   FlowNewsDTO,
+  PublicAnnouncementDTO,
 } from "./types";
 import {
   announcementCreateSchema,
@@ -55,6 +71,9 @@ function toAdminDTO(row: SaasAnnouncement): AdminAnnouncementDTO {
     body: row.body,
     bodyHtml: row.bodyHtml,
     frameHtml: row.bodyHtml ? buildAnnouncementFrame(row.bodyHtml) : null,
+    placements: row.placements as AnnouncementPlacement[],
+    imageUrl: row.imagePath ? announcementImageUrl(row.id) : null,
+    couponCode: row.couponCode,
     linkLabel: row.linkLabel,
     linkUrl: row.linkUrl,
     packages: row.packages,
@@ -80,7 +99,7 @@ export async function listAnnouncements(
 
 async function audit(
   actorId: string,
-  action: "created" | "updated" | "deleted",
+  action: "created" | "updated" | "deleted" | "image_set" | "image_cleared",
   row: Pick<SaasAnnouncement, "id" | "format" | "status" | "kind">,
 ) {
   // Depois do commit; nunca lança. Só ids e enums, sem o texto do anúncio.
@@ -107,6 +126,7 @@ export async function createAnnouncement(
   actorId: string,
   input: AnnouncementCreate,
 ): Promise<AdminAnnouncementDTO> {
+  await assertCouponExists(db, input.couponCode);
   const row = await db.saasAnnouncement.create({
     data: {
       ...ANNOUNCEMENT_OWNER,
@@ -116,6 +136,8 @@ export async function createAnnouncement(
       title: input.title,
       body: input.body,
       bodyHtml: input.bodyHtml ?? null,
+      placements: input.placements,
+      couponCode: input.couponCode ?? null,
       linkLabel: input.linkLabel ?? null,
       linkUrl: input.linkUrl ?? null,
       packages: input.packages,
@@ -154,6 +176,9 @@ export async function updateAnnouncement(
     title: patch.title ?? current.title,
     body: patch.body ?? current.body,
     bodyHtml: patch.bodyHtml === undefined ? current.bodyHtml : patch.bodyHtml,
+    placements: patch.placements ?? current.placements,
+    couponCode:
+      patch.couponCode === undefined ? current.couponCode : patch.couponCode,
     linkLabel:
       patch.linkLabel === undefined ? current.linkLabel : patch.linkLabel,
     linkUrl: patch.linkUrl === undefined ? current.linkUrl : patch.linkUrl,
@@ -171,6 +196,7 @@ export async function updateAnnouncement(
   });
   if (!merged.success) throw new BadRequestError("dados inválidos");
   const input = merged.data;
+  await assertCouponExists(db, input.couponCode);
   const row = await db.saasAnnouncement.update({
     where: { id },
     data: {
@@ -180,6 +206,8 @@ export async function updateAnnouncement(
       title: input.title,
       body: input.body,
       bodyHtml: input.bodyHtml ?? null,
+      placements: input.placements,
+      couponCode: input.couponCode ?? null,
       linkLabel: input.linkLabel ?? null,
       linkUrl: input.linkUrl ?? null,
       packages: input.packages,
@@ -347,4 +375,187 @@ export async function listBridgeCommunications(
       publishedAt: item.publishedAt,
     })),
   };
+}
+
+/* ------------------------- Feature-038.4: mídia, público e métricas ------------------------- */
+
+/** O cupom promovido precisa existir (e não estar apagado) ao salvar o anúncio. */
+async function assertCouponExists(db: Db, code: string | null | undefined) {
+  if (!code) return;
+  const coupon = await db.saasCoupon.findFirst({
+    where: { code, deletedAt: null },
+    select: { id: true },
+  });
+  if (!coupon) throw new BadRequestError("cupom inexistente");
+}
+
+/**
+ * Grava a imagem do anúncio. O formato vem dos BYTES (só PNG, JPG ou WebP; SVG
+ * é recusado), o tamanho é limitado e a extensão gravada é a do formato real.
+ * Troca apaga o arquivo anterior.
+ */
+export async function setAnnouncementImage(
+  db: Db,
+  actorId: string,
+  id: string,
+  file: File,
+): Promise<AdminAnnouncementDTO> {
+  const current = await ownedOr404(db, id);
+  if (file.size > ANNOUNCEMENT_IMAGE_MAX_BYTES) {
+    throw new BadRequestError("Imagem muito grande (máx. 2MB).");
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const format = detectLogoFormat(bytes);
+  if (!format) {
+    throw new BadRequestError(`Envie uma imagem ${LOGO_FORMATS_LABEL}.`);
+  }
+  const saved = await saveUpload(
+    new File([bytes], `anuncio${format.ext}`, { type: format.mime }),
+    ANNOUNCEMENT_IMAGE_DIR,
+  );
+  const row = await db.saasAnnouncement.update({
+    where: { id },
+    data: { imagePath: saved.filePath, updatedById: actorId },
+  });
+  if (current.imagePath) await deleteUpload(current.imagePath);
+  await audit(actorId, "image_set", row);
+  return toAdminDTO(row);
+}
+
+export async function clearAnnouncementImage(
+  db: Db,
+  actorId: string,
+  id: string,
+): Promise<AdminAnnouncementDTO> {
+  const current = await ownedOr404(db, id);
+  const row = await db.saasAnnouncement.update({
+    where: { id },
+    data: { imagePath: null, updatedById: actorId },
+  });
+  if (current.imagePath) await deleteUpload(current.imagePath);
+  await audit(actorId, "image_cleared", row);
+  return toAdminDTO(row);
+}
+
+/**
+ * Caminho e tipo da imagem de um anúncio NO AR (rota pública). Rascunho,
+ * pausado ou apagado não vaza a imagem.
+ */
+export async function getPublicAnnouncementImage(
+  db: Db,
+  id: string,
+  now: Date = new Date(),
+): Promise<{ path: string; mime: string } | null> {
+  const row = await db.saasAnnouncement.findFirst({
+    where: { id, ...ACTIVE_OWNER, status: "ACTIVE", imagePath: { not: null } },
+    select: { imagePath: true, startsAt: true, endsAt: true },
+  });
+  if (!row?.imagePath) return null;
+  if (row.startsAt && row.startsAt > now) return null;
+  if (row.endsAt && row.endsAt <= now) return null;
+  const ext = row.imagePath.slice(row.imagePath.lastIndexOf(".")).toLowerCase();
+  const mime = IMAGE_MIME_BY_EXT[ext];
+  return mime ? { path: row.imagePath, mime } : null;
+}
+
+/** Anúncios públicos de um produto e posição (LANDING, PLANS, UPGRADE). */
+export async function listPublicAnnouncements(
+  db: Db,
+  input: { productKey: SaasProductKey; position: PublicPosition; now?: Date },
+): Promise<PublicAnnouncementDTO[]> {
+  const rows = await db.saasAnnouncement.findMany({
+    where: { ...ACTIVE_OWNER, status: "ACTIVE", kind: "PROMO" },
+    take: 200,
+  });
+  return selectPublic(rows as AnnouncementRow[], {
+    now: input.now ?? new Date(),
+    productKey: input.productKey,
+    position: input.position,
+  });
+}
+
+const dayOf = (now: Date) =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+/**
+ * Conta uma impressão ou um clique do anúncio no dia. Só o número: sem IP, sem
+ * usuário, sem organização. Anúncio que não está no ar não conta (devolve
+ * `false`). Nunca lança.
+ */
+export async function recordAnnouncementEvent(
+  db: Db,
+  id: string,
+  event: AnnouncementEvent,
+  now: Date = new Date(),
+): Promise<boolean> {
+  try {
+    const row = await db.saasAnnouncement.findFirst({
+      where: { id, ...ACTIVE_OWNER, status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (!row) return false;
+    const day = dayOf(now);
+    await db.saasAnnouncementStat.upsert({
+      where: { announcementId_day: { announcementId: row.id, day } },
+      create: {
+        announcementId: row.id,
+        day,
+        impressions: event === "impression" ? 1 : 0,
+        clicks: event === "click" ? 1 : 0,
+      },
+      update:
+        event === "impression"
+          ? { impressions: { increment: 1 } }
+          : { clicks: { increment: 1 } },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface AnnouncementStatRow {
+  id: string;
+  title: string;
+  status: string;
+  placements: string[];
+  couponCode: string | null;
+  impressions: number;
+  clicks: number;
+  /** Cliques sobre impressões (0 quando não houve impressão). */
+  ctr: number;
+}
+
+/** Métricas dos últimos `days` dias, por anúncio (inclui os sem movimento). */
+export async function announcementStats(
+  db: Db,
+  days = 30,
+  now: Date = new Date(),
+): Promise<AnnouncementStatRow[]> {
+  const since = dayOf(new Date(now.getTime() - (days - 1) * 86_400_000));
+  const rows = await db.saasAnnouncement.findMany({
+    where: { ...ACTIVE_OWNER, kind: "PROMO" },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    include: {
+      stats: {
+        where: { day: { gte: since } },
+        select: { impressions: true, clicks: true },
+      },
+    },
+  });
+  return rows.map((row) => {
+    const impressions = row.stats.reduce((n, x) => n + x.impressions, 0);
+    const clicks = row.stats.reduce((n, x) => n + x.clicks, 0);
+    return {
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      placements: row.placements,
+      couponCode: row.couponCode,
+      impressions,
+      clicks,
+      ctr: impressions > 0 ? clicks / impressions : 0,
+    };
+  });
 }

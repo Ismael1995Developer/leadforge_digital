@@ -4,6 +4,8 @@ import {
   rankAnnouncements,
   selectAnnouncements,
   selectNews,
+  selectPublic,
+  effectivePlacements,
   type AnnouncementRow,
   type SelectionContext,
 } from "./select";
@@ -127,9 +129,11 @@ describe("selectAnnouncements", () => {
     );
     expect(Object.keys(item).sort()).toEqual([
       "body",
+      "couponCode",
       "format",
       "frameHtml",
       "id",
+      "imageUrl",
       "kind",
       "linkLabel",
       "linkUrl",
@@ -231,5 +235,87 @@ describe("rankAnnouncements (ponte do Legispro, Bug-033)", () => {
       "canto",
       "popup",
     ]);
+  });
+});
+
+describe("posições do anúncio (Feature-038.4)", () => {
+  it("sem posições marcadas vale só o painel (comportamento anterior)", () => {
+    expect(effectivePlacements(row())).toEqual(["DASHBOARD"]);
+    expect(isEligible(row(), ctx())).toBe(true);
+    expect(isEligible(row(), ctx({ placement: "LANDING" }))).toBe(false);
+  });
+
+  it("anúncio só da landing não aparece no painel; o que marca as duas aparece nas duas", () => {
+    const landing = row({ placements: ["LANDING"] });
+    expect(isEligible(landing, ctx())).toBe(false);
+    expect(isEligible(landing, ctx({ placement: "LANDING" }))).toBe(true);
+    const both = row({ placements: ["DASHBOARD", "PLANS"] });
+    expect(isEligible(both, ctx())).toBe(true);
+    expect(isEligible(both, ctx({ placement: "PLANS" }))).toBe(true);
+    expect(isEligible(both, ctx({ placement: "UPGRADE" }))).toBe(false);
+  });
+});
+
+describe("selectPublic", () => {
+  const input = { now: NOW, productKey: "erp_juridico", position: "LANDING" };
+
+  it("só os no ar, da posição, do produto e SEM segmentação por pacote", () => {
+    const out = selectPublic(
+      [
+        row({ id: "ok", placements: ["LANDING"], products: ["erp_juridico"] }),
+        row({ id: "todos", placements: ["LANDING"] }),
+        row({
+          id: "outro-produto",
+          placements: ["LANDING"],
+          products: ["leadforge_flow"],
+        }),
+        row({ id: "outra-posicao", placements: ["PLANS"] }),
+        row({ id: "sem-posicao" }),
+        row({ id: "so-plus", placements: ["LANDING"], packages: ["plus"] }),
+        row({ id: "rascunho", placements: ["LANDING"], status: "DRAFT" }),
+        row({ id: "novidade", placements: ["LANDING"], kind: "NEWS" }),
+      ],
+      input,
+    );
+    expect(out.map((r) => r.id).sort()).toEqual(["ok", "todos"]);
+  });
+
+  it("ordena por prioridade e devolve só o DTO público, no máximo 5", () => {
+    const rows = Array.from({ length: 7 }, (_, i) =>
+      row({ id: `p${i}`, placements: ["LANDING"], priority: i }),
+    );
+    const out = selectPublic(rows, input);
+    expect(out).toHaveLength(5);
+    expect(out[0].id).toBe("p6");
+    expect(Object.keys(out[0]).sort()).toEqual([
+      "body",
+      "couponCode",
+      "format",
+      "frameHtml",
+      "id",
+      "imageUrl",
+      "linkLabel",
+      "linkUrl",
+      "title",
+    ]);
+  });
+
+  it("a imagem sai pela rota pública e o HTML só como documento isolado", () => {
+    const [item] = selectPublic(
+      [
+        row({
+          id: "img1",
+          placements: ["LANDING"],
+          imagePath: "saas/anuncios/x-anuncio.png",
+          couponCode: "BF10",
+          bodyHtml: "<b>oi</b>",
+        }),
+      ],
+      input,
+    );
+    expect(item.imageUrl).toBe("/api/public/saas/anuncio-imagem/img1");
+    expect(item.couponCode).toBe("BF10");
+    expect(item.frameHtml).toContain("Content-Security-Policy");
+    expect(JSON.stringify(item)).not.toContain("anuncios/x-anuncio");
   });
 });

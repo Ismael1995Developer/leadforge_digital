@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { validateAnnouncementHtml } from "./html";
 import {
+  ANNOUNCEMENT_PLACEMENTS,
   ANNOUNCEMENT_FORMATS,
   ANNOUNCEMENT_KINDS,
   ANNOUNCEMENT_STATUSES,
@@ -61,6 +62,13 @@ const rawShape = {
   title: plain(80),
   body: plain(280, true),
   bodyHtml: htmlBody.nullable(),
+  placements: z.array(z.enum(ANNOUNCEMENT_PLACEMENTS)).max(4),
+  couponCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9_-]{3,40}$/)
+    .nullable(),
   linkLabel: plain(30).nullable(),
   linkUrl: httpsUrl.nullable(),
   packages: z.array(z.enum(["free", "plus", "premium"])).max(3),
@@ -107,6 +115,8 @@ export const announcementCreateSchema = z
     title: rawShape.title,
     body: rawShape.body,
     bodyHtml: rawShape.bodyHtml.optional(),
+    placements: rawShape.placements.default([]),
+    couponCode: rawShape.couponCode.optional(),
     linkLabel: rawShape.linkLabel.optional(),
     linkUrl: rawShape.linkUrl.optional(),
     packages: rawShape.packages.default([]),
@@ -130,6 +140,8 @@ export const announcementUpdateSchema = z
     title: rawShape.title.optional(),
     body: rawShape.body.optional(),
     bodyHtml: rawShape.bodyHtml.optional(),
+    placements: rawShape.placements.optional(),
+    couponCode: rawShape.couponCode.optional(),
     linkLabel: rawShape.linkLabel.optional(),
     linkUrl: rawShape.linkUrl.optional(),
     packages: rawShape.packages.optional(),

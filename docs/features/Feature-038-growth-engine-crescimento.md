@@ -165,3 +165,10 @@ Todas as regras ficam no servidor:
 - **Validade e limite de usos do cupom** valem no momento do resgate; nas renovações vale só o número de ciclos (`durationCycles`).
 - **Estorno de cobrança paga** não devolve o crédito usado (o dinheiro volta ao cliente; o crédito foi consumido). Cobrança fechada sem pagamento devolve.
 - **Pagamento por cartão recorrente:** o valor da cobrança já nasce abatido; o ajuste da assinatura no Mercado Pago para renovações com abatimento depende do modo live e fica registrado como risco (`amount_mismatch` se o débito sair antes de a cobrança abatida ser iniciada).
+| 2026-11-17 | 038.4 | Anúncios em Crescimento: campos `imagePath`, `placements` (DASHBOARD, LANDING, PLANS, UPGRADE; vazio = só painel, como antes) e `couponCode` (cupom promovido, validado ao salvar); `SaasAnnouncementStat` (impressões e cliques por dia, sem dado pessoal); imagem só raster pelos BYTES (PNG/JPG/WebP, até 2 MB, SVG recusado) enviada por `api/painel/anuncios-saas/[id]/imagem` (Master) e servida pela rota pública `api/public/saas/anuncio-imagem/[id]` (só anúncio no ar, `nosniff`, CSP restrita); rota pública `api/public/saas/anuncios/[produto]?posicao=` (só no ar, sem segmentação, DTO público, limite por IP, cache); `anuncio-evento/[id]` conta impressão e clique; Flow mostra a imagem e conta; abas de Crescimento por rota (Indicações, Promoções, Anúncios, Ideias); Comunicação fica só com Novidades; cupons saem de Planos para Promoções | — | Migration `20261205120000`. LegisPro: o DTO da ponte já leva `imageUrl` e `couponCode` (consumo no legispro em PR próprio) |
+
+### Decisões da 038.4 (e por quê)
+
+- **Frequência:** continua "dispensar" por usuário (já existente) e um anúncio por formato. Um limite de exibições por usuário exigiria rastrear pessoa por anúncio, o contrário de "métricas sem dado pessoal"; não foi feito.
+- **Posições `PLANS` e `UPGRADE`** são entregues pela rota pública; mostrá-las dentro de cada tela (landing do LegisPro, página de planos) é consumo nos repositórios dessas telas.
+- **Conversões** (resgates de cupom e indicações aprovadas) vêm das tabelas próprias; o contador de anúncio só tem impressões e cliques.

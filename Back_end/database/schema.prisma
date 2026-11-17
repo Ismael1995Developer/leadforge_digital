@@ -7887,6 +7887,12 @@ model SaasAnnouncement {
   /// Feature-039: versão em HTML (CSS, sem JavaScript), validada em
   /// lib/saas-announcements/html.ts e exibida em iframe isolado. null = texto.
   bodyHtml    String?
+  /// Feature-038.4: imagem do anúncio (caminho no volume de uploads; só raster).
+  imagePath   String?
+  /// DASHBOARD | LANDING | PLANS | UPGRADE. Vazio = só DASHBOARD (como antes).
+  placements  String[]
+  /// Cupom promovido pelo anúncio (código); o link do anúncio leva o cupom.
+  couponCode  String?
   linkLabel   String?
   linkUrl     String?
   /// free | plus | premium. Vazio = todos os pacotes.
@@ -7903,8 +7909,24 @@ model SaasAnnouncement {
   deletedAt   DateTime?
 
   dismissals SaasAnnouncementDismissal[]
+  stats      SaasAnnouncementStat[]
 
   @@index([tenantId, space, status, deletedAt])
+}
+
+/// Impressões e cliques por anúncio e dia (Feature-038.4): só contagem, sem IP,
+/// sem usuário, sem organização. As conversões vêm dos resgates de cupom e das
+/// indicações, nunca daqui.
+model SaasAnnouncementStat {
+  id             String   @id @default(cuid())
+  announcementId String
+  day            DateTime @db.Date
+  impressions    Int      @default(0)
+  clicks         Int      @default(0)
+
+  announcement SaasAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([announcementId, day])
 }
 
 model SaasAnnouncementDismissal {

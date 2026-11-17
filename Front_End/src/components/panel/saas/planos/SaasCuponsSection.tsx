@@ -150,8 +150,8 @@ function Check({
 /**
  * Cupons e descontos de plano (Feature-020.4), na aba Planos. Cadastra, edita,
  * pausa e apaga; a simulação usa o preço da oferta publicada, calculado no
- * servidor. Por ora o cupom NÃO é aplicado em cobrança: isso espera o billing
- * ser ligado, e a tela diz isso.
+ * servidor. O cupom é aplicado na cobrança pelo servidor
+ * (Feature-038.3); a tela explica como o cliente o usa.
  */
 export function SaasCuponsSection() {
   const packageLabels = usePackageLabels();
@@ -314,9 +314,12 @@ export function SaasCuponsSection() {
             Cupons e descontos
           </h2>
           <p className="max-w-3xl text-sm text-navy-100/70">
-            Cadastre cupons de desconto por plano e produto. Por enquanto eles
-            só são cadastrados e simulados: o desconto passa a valer na cobrança
-            quando a cobrança do SaaS for ligada.
+            Cadastre cupons de desconto por plano e produto. O cliente digita o
+            código ao contratar, ou entra por um link{" "}
+            <code>/assinar?produto=…&amp;cupom=CÓDIGO</code>. O desconto é
+            calculado e aplicado no servidor na primeira cobrança e nas
+            renovações (pelos ciclos do cupom), e nunca deixa a cobrança abaixo
+            de R$ 1,00.
           </p>
         </div>
         <Button

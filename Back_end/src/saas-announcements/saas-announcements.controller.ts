@@ -18,6 +18,7 @@ import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
 import {
+  announcementStats,
   createAnnouncement,
   deleteAnnouncement,
   listAnnouncements,
@@ -41,6 +42,13 @@ export class SaasAnnouncementsController {
   async listar() {
     await requireMasterAdmin();
     return { items: await listAnnouncements(prisma) };
+  }
+
+  /** Impressões e cliques dos últimos 30 dias, por anúncio (Feature-038.4). */
+  @Get("metricas")
+  async metricas() {
+    await requireMasterAdmin();
+    return { items: await announcementStats(prisma) };
   }
 
   @Post()

@@ -67,7 +67,7 @@ describe("SaasCuponsSection", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Usos: 4 de 50/)).toBeInTheDocument();
     expect(
-      screen.getByText(/só são cadastrados e simulados/),
+      screen.getByText(/calculado e aplicado no servidor/),
     ).toBeInTheDocument();
   });
 

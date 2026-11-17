@@ -20,6 +20,7 @@ import type {
   AdminAnnouncementDTO,
   AnnouncementFormat,
   AnnouncementKind,
+  AnnouncementPlacement,
   AnnouncementStatus,
 } from "@backend/lib/saas-announcements/types";
 
@@ -32,6 +33,12 @@ const FORMAT_LABEL: Record<AnnouncementFormat, string> = {
   STRIP: "Faixa (abaixo do topo)",
   CORNER: "Cartão de canto",
   MODAL: "Popup (só na Início)",
+};
+const PLACEMENT_LABEL: Record<AnnouncementPlacement, string> = {
+  DASHBOARD: "Painel do cliente",
+  LANDING: "Landing",
+  PLANS: "Página de planos",
+  UPGRADE: "Oferta de upgrade",
 };
 const STATUS_LABEL: Record<AnnouncementStatus, string> = {
   DRAFT: "Rascunho",
@@ -56,6 +63,9 @@ interface FormState {
   body: string;
   /** Feature-039: HTML opcional (CSS, sem JavaScript). Vazio = só texto. */
   bodyHtml: string;
+  /** Feature-038.4: onde aparece e o cupom promovido. */
+  placements: AnnouncementPlacement[];
+  couponCode: string;
   linkLabel: string;
   linkUrl: string;
   packages: string[];
@@ -72,6 +82,8 @@ const EMPTY: FormState = {
   title: "",
   body: "",
   bodyHtml: "",
+  placements: [],
+  couponCode: "",
   linkLabel: "",
   linkUrl: "",
   packages: [],
@@ -89,6 +101,8 @@ function fromRow(row: AdminAnnouncementDTO): FormState {
     title: row.title,
     body: row.body,
     bodyHtml: row.bodyHtml ?? "",
+    placements: row.placements ?? [],
+    couponCode: row.couponCode ?? "",
     linkLabel: row.linkLabel ?? "",
     linkUrl: row.linkUrl ?? "",
     packages: row.packages,
@@ -112,6 +126,12 @@ function toBody(form: FormState) {
     bodyHtml:
       form.kind === "PROMO" && form.bodyHtml.trim()
         ? form.bodyHtml.trim()
+        : null,
+    // Posições e cupom só valem para anúncio (novidade vai para a central).
+    placements: form.kind === "PROMO" ? form.placements : [],
+    couponCode:
+      form.kind === "PROMO" && form.couponCode.trim()
+        ? form.couponCode.trim().toUpperCase()
         : null,
     linkLabel: form.linkUrl.trim() ? form.linkLabel.trim() || null : null,
     linkUrl: form.linkUrl.trim() || null,
@@ -281,6 +301,164 @@ function HtmlField({
   );
 }
 
+/**
+ * Posições, cupom promovido e imagem do anúncio (Feature-038.4). A imagem só
+ * pode ser enviada depois de salvar (precisa do id); o servidor confere o
+ * formato pelos bytes (PNG, JPG ou WebP) e o tamanho.
+ */
+function PromoFields({
+  form,
+  editingId,
+  imageUrl,
+  set,
+  onImageChanged,
+}: {
+  form: FormState;
+  editingId: string | null;
+  imageUrl: string | null;
+  set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
+  onImageChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function upload(file: File) {
+    if (!editingId) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const data = new FormData();
+      data.set("file", file);
+      const res = await fetch(`/api/painel/anuncios-saas/${editingId}/imagem`, {
+        method: "POST",
+        body: data,
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(body?.error ?? "Não foi possível enviar a imagem.");
+      }
+      setMsg("Imagem enviada.");
+      onImageChanged();
+    } catch (error) {
+      setMsg((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!editingId) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/painel/anuncios-saas/${editingId}/imagem`, {
+        method: "DELETE",
+      });
+      setMsg("Imagem removida.");
+      onImageChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border border-white/10 p-3">
+      <fieldset className="space-y-2">
+        <legend className="text-xs text-navy-100/60">
+          Onde aparece (sem nenhuma marcada, só no painel do cliente)
+        </legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {(Object.keys(PLACEMENT_LABEL) as AnnouncementPlacement[]).map(
+            (p) => (
+              <Check
+                key={p}
+                id={`an-pos-${p}`}
+                label={PLACEMENT_LABEL[p]}
+                checked={form.placements.includes(p)}
+                onChange={(on) =>
+                  set(
+                    "placements",
+                    toggle(form.placements, p, on) as AnnouncementPlacement[],
+                  )
+                }
+              />
+            ),
+          )}
+        </div>
+      </fieldset>
+      <div>
+        <label
+          htmlFor="an-cupom"
+          className="mb-1 block text-xs text-navy-100/60"
+        >
+          Cupom promovido (opcional, código já cadastrado)
+        </label>
+        <input
+          id="an-cupom"
+          className={fieldCls}
+          maxLength={40}
+          value={form.couponCode}
+          onChange={(e) => set("couponCode", e.target.value.toUpperCase())}
+        />
+        <p className="mt-1 text-xs text-navy-100/60">
+          Na landing e nas páginas de contratar, o botão do anúncio leva o cupom
+          em <code>/assinar?produto=…&amp;cupom=CÓDIGO</code>.
+        </p>
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs text-navy-100/60">
+          Imagem (PNG, JPG ou WebP, até 2MB)
+        </p>
+        {editingId ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- imagem pública servida pela API
+              <img
+                src={imageUrl}
+                alt=""
+                className="max-h-20 rounded-md border border-white/10"
+              />
+            ) : null}
+            <label className="text-sm">
+              <span className="sr-only">Enviar imagem</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={busy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void upload(file);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {imageUrl ? (
+              <button
+                type="button"
+                className="text-xs underline"
+                disabled={busy}
+                onClick={() => void remove()}
+              >
+                Remover imagem
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-xs text-navy-100/60">
+            Salve o anúncio primeiro; depois edite para enviar a imagem.
+          </p>
+        )}
+        {msg ? (
+          <p role="status" className="text-xs">
+            {msg}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function Check({
   id,
   label,
@@ -315,7 +493,15 @@ function toggle(list: string[], value: string, on: boolean): string[] {
  * segmentados por plano. Cria, edita, coloca no ar, pausa e apaga (soft
  * delete). A regra de quem vê o quê é do servidor.
  */
-export function SaasComunicacaoView() {
+export function SaasComunicacaoView({
+  scope = "todos",
+}: {
+  /**
+   * `anuncios` (Crescimento › Anúncios): só promoções. `novidades`
+   * (Comunicação): só a central de novidades. `todos`: os dois (padrão).
+   */
+  scope?: "anuncios" | "novidades" | "todos";
+} = {}) {
   const packageLabels = usePackageLabels();
   const [items, setItems] = useState<AdminAnnouncementDTO[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -426,6 +612,15 @@ export function SaasComunicacaoView() {
   }
 
   const form = editing?.form;
+  const visible = items?.filter(
+    (row) =>
+      scope === "todos" ||
+      (scope === "novidades" ? row.kind === "NEWS" : row.kind === "PROMO"),
+  );
+  const newForm = (): FormState => ({
+    ...EMPTY,
+    kind: scope === "novidades" ? "NEWS" : "PROMO",
+  });
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setEditing((e) => (e ? { ...e, form: { ...e.form, [key]: value } } : e));
 
@@ -433,18 +628,18 @@ export function SaasComunicacaoView() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-navy-100/70">
-          Anúncios mostrados aos clientes dentro do sistema, por plano. O
-          cliente sempre pode dispensar, e vê no máximo um por formato. As
-          novidades vão para a central de novidades do sistema.
+          {scope === "novidades"
+            ? "Novidades da central do sistema: o cliente vê a lista no ícone de novidades e marca como lida. Os anúncios (faixa, cartão, popup) ficam em Crescimento › Anúncios."
+            : "Anúncios mostrados aos clientes dentro do sistema e nas páginas de contratar, por plano e posição. O cliente sempre pode dispensar, e vê no máximo um por formato."}
         </p>
         <Button
           type="button"
           onClick={() => {
             setDone(null);
-            setEditing({ id: null, form: EMPTY });
+            setEditing({ id: null, form: newForm() });
           }}
         >
-          Novo anúncio
+          {scope === "novidades" ? "Nova novidade" : "Novo anúncio"}
         </Button>
       </div>
 
@@ -482,16 +677,16 @@ export function SaasComunicacaoView() {
         </div>
       ) : null}
 
-      {!loading && !error && items && items.length === 0 ? (
+      {!loading && !error && visible && visible.length === 0 ? (
         <p role="status" className="text-sm text-navy-100/70">
           Nenhum anúncio ainda. Crie o primeiro para falar com os clientes
           dentro do sistema.
         </p>
       ) : null}
 
-      {!loading && !error && items && items.length > 0 ? (
+      {!loading && !error && visible && visible.length > 0 ? (
         <ul className="space-y-3">
-          {items.map((row) => (
+          {visible.map((row) => (
             <li key={row.id}>
               <Card className="border-white/10 bg-white/5">
                 <CardContent className="space-y-2 p-4">
@@ -515,7 +710,19 @@ export function SaasComunicacaoView() {
                   </p>
                   <p className="text-xs text-navy-100/60">
                     {audience(row, packageLabels)}
+                    {row.kind === "PROMO"
+                      ? ` · ${(row.placements.length ? row.placements : ["DASHBOARD"]).map((p) => PLACEMENT_LABEL[p as AnnouncementPlacement]).join(", ")}`
+                      : ""}
+                    {row.couponCode ? ` · cupom ${row.couponCode}` : ""}
                   </p>
+                  {row.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- imagem pública servida pela API, tamanho livre
+                    <img
+                      src={row.imageUrl}
+                      alt=""
+                      className="max-h-24 rounded-md border border-white/10"
+                    />
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     {row.status === "ACTIVE" ? (
                       <Button
@@ -594,7 +801,7 @@ export function SaasComunicacaoView() {
         >
           <div className="space-y-4 text-sm">
             <div className="grid gap-3 sm:grid-cols-3">
-              <div>
+              <div className={scope === "todos" ? undefined : "hidden"}>
                 <label
                   htmlFor="an-tipo"
                   className="mb-1 block text-xs text-navy-100/60"
@@ -696,6 +903,17 @@ export function SaasComunicacaoView() {
                 onChange={(e) => set("body", e.target.value)}
               />
             </div>
+            {form.kind === "PROMO" ? (
+              <PromoFields
+                form={form}
+                editingId={editing?.id ?? null}
+                imageUrl={
+                  items?.find((row) => row.id === editing?.id)?.imageUrl ?? null
+                }
+                set={set}
+                onImageChanged={() => setReload((n) => n + 1)}
+              />
+            ) : null}
             {form.kind === "PROMO" ? (
               <HtmlField
                 value={form.bodyHtml}

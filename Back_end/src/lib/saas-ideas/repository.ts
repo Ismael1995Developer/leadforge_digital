@@ -193,6 +193,7 @@ export async function moderateIdea(
         body: idea.description.slice(0, 280),
         linkLabel: null,
         linkUrl: null,
+        placements: [],
         packages: [],
         products: [],
         startsAt: null,

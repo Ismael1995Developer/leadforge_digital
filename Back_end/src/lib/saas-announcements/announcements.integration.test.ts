@@ -41,11 +41,23 @@ import { POST } from "../../../../Front_End/src/app/api/flow/anuncios/[id]/dispe
 import { GET as NEWS } from "../../../../Front_End/src/app/api/flow/novidades/route";
 import { GET as LEGISPRO_COMUNICACAO } from "../../../../Front_End/src/app/api/platform/legispro/comunicacao/route";
 import {
+  announcementStats,
+  clearAnnouncementImage,
   createAnnouncement,
+  getPublicAnnouncementImage,
   listAnnouncements,
   listBridgeCommunications,
+  listPublicAnnouncements,
+  recordAnnouncementEvent,
+  setAnnouncementImage,
   updateAnnouncement,
 } from "./repository";
+import { GET as PUBLIC_LIST } from "../../../../Front_End/src/app/api/public/saas/anuncios/[produto]/route";
+import { GET as PUBLIC_IMAGE } from "../../../../Front_End/src/app/api/public/saas/anuncio-imagem/[id]/route";
+import { POST as PUBLIC_EVENT } from "../../../../Front_End/src/app/api/public/saas/anuncio-evento/[id]/route";
+import { promises as fsp } from "fs";
+import os from "os";
+import path from "path";
 import { POST as MARK_READ } from "../../../../Front_End/src/app/api/flow/novidades/lidas/route";
 
 const RUN = `an${Date.now()}`;
@@ -423,6 +435,7 @@ describe("anúncio em HTML (Feature-039)", () => {
       title: `${RUN} html-crud`,
       body: "Texto",
       bodyHtml: HTML,
+      placements: [],
       packages: [],
       products: [],
       priority: 0,
@@ -652,5 +665,263 @@ describe("ponte do Legispro (Bug-033)", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("anúncios com imagem, posições, cupom e métricas (Feature-038.4)", () => {
+  // PNG mínimo válido (assinatura + IHDR) e um SVG que NUNCA pode ser aceito.
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48,
+    0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89,
+  ]);
+  const SVG = new TextEncoder().encode(
+    '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+  );
+  const uploadDir = path.join(os.tmpdir(), `${RUN}-uploads`);
+  const previousUploadDir = process.env.UPLOAD_DIR;
+  const couponCodes: string[] = [];
+
+  beforeAll(() => {
+    process.env.UPLOAD_DIR = uploadDir;
+  });
+  afterAll(async () => {
+    if (previousUploadDir === undefined) delete process.env.UPLOAD_DIR;
+    else process.env.UPLOAD_DIR = previousUploadDir;
+    await fsp.rm(uploadDir, { recursive: true, force: true });
+    await prisma.saasCoupon.deleteMany({
+      where: { code: { in: couponCodes } },
+    });
+  });
+
+  const png = () => new File([PNG], "qualquer.jpg", { type: "image/jpeg" });
+  const publicReq = (
+    url: string,
+    init?: ConstructorParameters<typeof NextRequest>[1],
+  ) => new NextRequest(`http://localhost${url}`, init);
+
+  it("a lista pública entrega só o que está no ar, na posição e sem segmentação; sem vazar dado interno", async () => {
+    const noAr = await anuncio("pub-ok", {
+      products: ["erp_juridico"],
+      placements: ["LANDING"],
+      priority: 50,
+      createdById: "autor-interno",
+      couponCode: "BF2026",
+    });
+    await anuncio("pub-rascunho", { placements: ["LANDING"], status: "DRAFT" });
+    await anuncio("pub-so-painel", { products: ["erp_juridico"] });
+    await anuncio("pub-segmentado", {
+      placements: ["LANDING"],
+      packages: ["plus"],
+    });
+    const apagado = await anuncio("pub-apagado", {
+      placements: ["LANDING"],
+      deletedAt: new Date(),
+    });
+
+    const res = await PUBLIC_LIST(
+      publicReq("/api/public/saas/anuncios/erp_juridico?posicao=LANDING"),
+      { params: Promise.resolve({ produto: "erp_juridico" }) },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: { id: string }[] };
+    const ids = body.items.map((i) => i.id);
+    expect(ids).toContain(noAr);
+    expect(ids).not.toContain(apagado);
+    expect(
+      body.items
+        .filter((i) => i.id.length > 0)
+        .every((i) => !("packages" in i)),
+    ).toBe(true);
+    expect(JSON.stringify(body)).not.toMatch(
+      /createdById|autor-interno|packages|products|priority|startsAt|endsAt|tenantId|deletedAt|status|bodyHtml/,
+    );
+    // posição ou produto fora da lista fechada: 404, nunca lista vazia "inocente".
+    for (const [produto, posicao] of [
+      ["erp_juridico", "DASHBOARD"],
+      ["erp_juridico", "x"],
+      ["outro_produto", "LANDING"],
+    ]) {
+      const bad = await PUBLIC_LIST(
+        publicReq(`/api/public/saas/anuncios/${produto}?posicao=${posicao}`),
+        { params: Promise.resolve({ produto }) },
+      );
+      expect(bad.status).toBe(404);
+    }
+  });
+
+  it("o painel do cliente não recebe anúncio marcado só para a landing", async () => {
+    const t = await organizacao("so-landing");
+    const u = await pessoa(t);
+    const so = await anuncio("so-landing", {
+      placements: ["LANDING"],
+      priority: 900,
+      format: "MODAL",
+    });
+    const painel = await anuncio("painel-e-landing", {
+      placements: ["DASHBOARD", "LANDING"],
+      priority: 800,
+      format: "CORNER",
+    });
+    const { items } = await ver(u);
+    const ids = items.map((i) => i.id);
+    expect(ids).not.toContain(so);
+    expect(ids).toContain(painel);
+  });
+
+  it("imagem: só raster pelos bytes, tamanho limitado, rascunho não vaza e a rota pública serve com nosniff", async () => {
+    const id = await anuncio("img", {
+      placements: ["LANDING"],
+      status: "DRAFT",
+    });
+    // SVG com extensão e tipo de imagem: recusado pelos bytes.
+    await expect(
+      setAnnouncementImage(
+        prisma,
+        "admin",
+        id,
+        new File([SVG], "a.png", { type: "image/png" }),
+      ),
+    ).rejects.toThrow(/PNG, JPG ou WebP/);
+    await expect(
+      setAnnouncementImage(
+        prisma,
+        "admin",
+        id,
+        new File([new Uint8Array(3 * 1024 * 1024)], "a.png"),
+      ),
+    ).rejects.toThrow(/muito grande/);
+
+    const saved = await setAnnouncementImage(prisma, "admin", id, png());
+    expect(saved.imageUrl).toBe(`/api/public/saas/anuncio-imagem/${id}`);
+    const row = await prisma.saasAnnouncement.findUniqueOrThrow({
+      where: { id },
+    });
+    // A extensão gravada é a do formato REAL (png), não a do nome enviado.
+    expect(row.imagePath).toMatch(/\.png$/);
+
+    // Rascunho: a imagem não vaza.
+    expect(await getPublicAnnouncementImage(prisma, id)).toBeNull();
+    const draftRes = await PUBLIC_IMAGE(
+      publicReq(`/api/public/saas/anuncio-imagem/${id}`),
+      {
+        params: Promise.resolve({ id }),
+      },
+    );
+    expect(draftRes.status).toBe(404);
+
+    await prisma.saasAnnouncement.update({
+      where: { id },
+      data: { status: "ACTIVE" },
+    });
+    const res = await PUBLIC_IMAGE(
+      publicReq(`/api/public/saas/anuncio-imagem/${id}`),
+      {
+        params: Promise.resolve({ id }),
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-security-policy")).toContain(
+      "default-src 'none'",
+    );
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
+
+    // Remover apaga o arquivo e a imagem some.
+    const stored = path.join(uploadDir, row.imagePath!);
+    await expect(fsp.stat(stored)).resolves.toBeTruthy();
+    await clearAnnouncementImage(prisma, "admin", id);
+    await expect(fsp.stat(stored)).rejects.toThrow();
+    expect(await getPublicAnnouncementImage(prisma, id)).toBeNull();
+  });
+
+  it("métricas: conta impressão e clique por dia, sem dado pessoal; fora do ar não conta", async () => {
+    const id = await anuncio("metrica", { placements: ["LANDING"] });
+    const rascunho = await anuncio("metrica-rascunho", { status: "DRAFT" });
+    const evento = (anuncio: string, type: string) =>
+      PUBLIC_EVENT(
+        publicReq(`/api/public/saas/anuncio-evento/${anuncio}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ type }),
+        }),
+        { params: Promise.resolve({ id: anuncio }) },
+      );
+    for (let i = 0; i < 4; i++)
+      expect((await evento(id, "impression")).status).toBe(204);
+    expect((await evento(id, "click")).status).toBe(204);
+    // Anúncio fora do ar: mesma resposta (não revela o que existe), sem contar.
+    expect((await evento(rascunho, "impression")).status).toBe(204);
+    expect((await evento(id, "bobagem")).status).toBe(400);
+
+    const rows = await announcementStats(prisma);
+    const mine = rows.find((r) => r.id === id)!;
+    expect(mine).toMatchObject({ impressions: 4, clicks: 1, ctr: 0.25 });
+    // O rascunho aparece na lista do admin, mas sem nenhum movimento.
+    expect(rows.find((r) => r.id === rascunho)).toMatchObject({
+      impressions: 0,
+      clicks: 0,
+    });
+  });
+
+  it("o cupom promovido precisa existir; o DTO do cliente e o público levam o código", async () => {
+    const code = `T${RUN.replace(/[^A-Za-z0-9]/g, "").slice(-8)}`.toUpperCase();
+    await expect(
+      createAnnouncement(prisma, "admin", {
+        kind: "PROMO",
+        format: "STRIP",
+        status: "ACTIVE",
+        title: `${RUN} cupom-x`,
+        body: "Texto",
+        placements: ["LANDING"],
+        couponCode: code,
+        packages: [],
+        products: [],
+        priority: 0,
+      }),
+    ).rejects.toThrow(/cupom inexistente/);
+    await prisma.saasCoupon.create({
+      data: {
+        code,
+        discountType: "PERCENT",
+        discountValue: 10,
+        durationCycles: 1,
+        packages: [],
+        products: [],
+      },
+    });
+    couponCodes.push(code);
+    const created = await createAnnouncement(prisma, "admin", {
+      kind: "PROMO",
+      format: "STRIP",
+      status: "ACTIVE",
+      title: `${RUN} cupom-ok`,
+      body: "Texto",
+      placements: ["LANDING"],
+      couponCode: code,
+      packages: [],
+      products: ["erp_juridico"],
+      priority: 5,
+    });
+    announcementIds.push(created.id);
+    expect(created).toMatchObject({
+      couponCode: code,
+      placements: ["LANDING"],
+    });
+    const pub = await listPublicAnnouncements(prisma, {
+      productKey: "erp_juridico",
+      position: "LANDING",
+    });
+    expect(pub.find((p) => p.id === created.id)?.couponCode).toBe(code);
+    // Trocar o link do cupom por um que não existe é recusado e nada muda.
+    await expect(
+      updateAnnouncement(prisma, "admin", created.id, {
+        couponCode: "NAOEXISTE9",
+      }),
+    ).rejects.toThrow(/cupom inexistente/);
+    const back = await updateAnnouncement(prisma, "admin", created.id, {
+      couponCode: null,
+    });
+    expect(back.couponCode).toBeNull();
   });
 });

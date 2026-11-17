@@ -28,6 +28,8 @@ const strip: FlowAnnouncementDTO = {
   linkLabel: "Ver oferta",
   linkUrl: "https://exemplo.com/oferta",
   frameHtml: null,
+  imageUrl: null,
+  couponCode: null,
 };
 const corner: FlowAnnouncementDTO = {
   id: "corner1",
@@ -38,6 +40,8 @@ const corner: FlowAnnouncementDTO = {
   linkLabel: null,
   linkUrl: null,
   frameHtml: null,
+  imageUrl: null,
+  couponCode: null,
 };
 const modal: FlowAnnouncementDTO = {
   id: "modal1",
@@ -48,17 +52,26 @@ const modal: FlowAnnouncementDTO = {
   linkLabel: null,
   linkUrl: null,
   frameHtml: null,
+  imageUrl: null,
+  couponCode: null,
 };
 
 const posts: string[] = [];
+const events: { url: string; body: { type: string } }[] = [];
 
 function stub(items: FlowAnnouncementDTO[] | "erro") {
   posts.length = 0;
+  events.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        posts.push(url);
+        // Métricas (Feature-038.4) ficam separadas da dispensa.
+        if (url.includes("/anuncio-evento/")) {
+          events.push({ url, body: JSON.parse(String(init.body)) });
+        } else {
+          posts.push(url);
+        }
         return { ok: true, status: 200, json: async () => ({ ok: true }) };
       }
       if (items === "erro") throw new Error("rede");
@@ -167,5 +180,45 @@ describe("FlowAnnouncements", () => {
     const b = render(<FlowAnnouncements />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(b.container).toBeEmptyDOMElement();
+  });
+
+  // Feature-038.4: imagem e métricas sem dado pessoal.
+  it("mostra a imagem do anúncio e conta uma impressão por anúncio exibido", async () => {
+    stub([
+      { ...strip, imageUrl: "/api/public/saas/anuncio-imagem/strip1" },
+      corner,
+    ]);
+    const { container } = render(<FlowAnnouncements />);
+    await screen.findByText("Black Friday");
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute(
+      "src",
+      "/api/public/saas/anuncio-imagem/strip1",
+    );
+    expect(img).toHaveAttribute("alt", "");
+    await waitFor(() => expect(events).toHaveLength(2));
+    expect(events.map((e) => e.url).sort()).toEqual([
+      "/api/public/saas/anuncio-evento/corner1",
+      "/api/public/saas/anuncio-evento/strip1",
+    ]);
+    expect(events.every((e) => e.body.type === "impression")).toBe(true);
+  });
+
+  it("o clique no link conta um clique; o corpo só leva o tipo (nada pessoal)", async () => {
+    stub([strip]);
+    render(<FlowAnnouncements />);
+    fireEvent.click(await screen.findByRole("link", { name: "Ver oferta" }));
+    await waitFor(() =>
+      expect(events.some((e) => e.body.type === "click")).toBe(true),
+    );
+    for (const e of events) expect(Object.keys(e.body)).toEqual(["type"]);
+  });
+
+  it("o popup fora da Início não conta impressão", async () => {
+    pathname = "/flow/contatos";
+    stub([modal]);
+    render(<FlowAnnouncements />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toHaveLength(0);
   });
 });

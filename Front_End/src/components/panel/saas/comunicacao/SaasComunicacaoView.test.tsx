@@ -24,6 +24,9 @@ const row: AdminAnnouncementDTO = {
   title: "Black Friday",
   bodyHtml: null,
   frameHtml: null,
+  imageUrl: null,
+  couponCode: null,
+  placements: [],
   body: "20% no Plus",
   linkLabel: null,
   linkUrl: null,
@@ -199,5 +202,106 @@ describe("SaasComunicacaoView", () => {
     render(<SaasComunicacaoView />);
     expect(await screen.findByText("Novidade")).toBeInTheDocument();
     expect(screen.queryByText("Cartão de canto")).not.toBeInTheDocument();
+  });
+});
+
+describe("SaasComunicacaoView: escopo, posições, cupom e imagem (Feature-038.4)", () => {
+  const news: AdminAnnouncementDTO = {
+    ...row,
+    id: "cm" + "b".repeat(23),
+    kind: "NEWS",
+    title: "Agenda nova",
+  };
+
+  it("escopo 'anuncios' mostra só promoções; 'novidades' só novidades", async () => {
+    stub([row, news]);
+    const a = render(<SaasComunicacaoView scope="anuncios" />);
+    expect(await screen.findByText("Black Friday")).toBeInTheDocument();
+    expect(screen.queryByText("Agenda nova")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Novo anúncio" }),
+    ).toBeInTheDocument();
+    a.unmount();
+    stub([row, news]);
+    render(<SaasComunicacaoView scope="novidades" />);
+    expect(await screen.findByText("Agenda nova")).toBeInTheDocument();
+    expect(screen.queryByText("Black Friday")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Nova novidade" }),
+    ).toBeInTheDocument();
+  });
+
+  it("o anúncio novo vai com posições e cupom; novidade nunca leva posição nem cupom", async () => {
+    const m = stub([]);
+    render(<SaasComunicacaoView scope="anuncios" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Novo anúncio" }),
+    );
+    fireEvent.change(screen.getByLabelText(/Título/), {
+      target: { value: "Oferta" },
+    });
+    fireEvent.change(screen.getByLabelText(/Texto \(até 280/), {
+      target: { value: "Texto" },
+    });
+    fireEvent.click(screen.getByLabelText("Landing"));
+    fireEvent.click(screen.getByLabelText("Página de planos"));
+    fireEvent.change(screen.getByLabelText(/Cupom promovido/), {
+      target: { value: "bf2026" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(writes(m)).toHaveLength(1));
+    const body = JSON.parse(String(writes(m)[0][1]?.body));
+    expect(body).toMatchObject({
+      kind: "PROMO",
+      placements: ["LANDING", "PLANS"],
+      couponCode: "BF2026",
+    });
+  });
+
+  it("imagem só depois de salvar; envia pelo formulário e mostra a recusa do servidor", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && String(url).includes("/imagem")) {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ error: "Envie uma imagem PNG, JPG ou WebP." }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ items: [row] }) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SaasComunicacaoView scope="anuncios" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const input = (await screen.findByLabelText(
+      "Enviar imagem",
+    )) as HTMLInputElement;
+    expect(input).toHaveAttribute("accept", "image/png,image/jpeg,image/webp");
+    const file = new File([new Uint8Array([1, 2, 3])], "x.svg", {
+      type: "image/svg+xml",
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url) === `/api/painel/anuncios-saas/${row.id}/imagem` &&
+            init?.method === "POST" &&
+            init.body instanceof FormData,
+        ),
+      ).toBe(true),
+    );
+    expect(
+      await screen.findByText("Envie uma imagem PNG, JPG ou WebP."),
+    ).toBeInTheDocument();
+  });
+
+  it("antes de salvar o anúncio novo, a imagem pede para salvar primeiro", async () => {
+    stub([]);
+    render(<SaasComunicacaoView scope="anuncios" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Novo anúncio" }),
+    );
+    expect(screen.getByText(/Salve o anúncio primeiro/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Enviar imagem")).not.toBeInTheDocument();
   });
 });

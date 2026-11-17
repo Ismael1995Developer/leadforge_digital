@@ -1,16 +1,6 @@
-import { SaasIndicacoesAdmin } from "@frontend/components/panel/saas/SaasIndicacoesAdmin";
-import { SaasComissoesAfiliados } from "@frontend/components/panel/saas/SaasComissoesAfiliados";
-import { SaasProgramasIndicacao } from "@frontend/components/panel/saas/SaasProgramasIndicacao";
-import { SaasIdeiasModeracao } from "@frontend/components/panel/saas/SaasIdeiasModeracao";
+import { redirect } from "next/navigation";
 
-/** Guard e espaço: `saas/layout.tsx` (Master + 2FA + `showSaasAdmin`). */
+/** A raiz de Crescimento abre a primeira seção. */
 export default function SaasGrowthPage() {
-  return (
-    <div className="space-y-10">
-      <SaasProgramasIndicacao />
-      <SaasIndicacoesAdmin />
-      <SaasComissoesAfiliados />
-      <SaasIdeiasModeracao />
-    </div>
-  );
+  redirect("/dashboard/saas/crescimento/indicacoes");
 }

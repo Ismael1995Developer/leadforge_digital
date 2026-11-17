@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Aprovada (038.0 em execução) |
+| Status       | Entregue (038.0 a 038.5; falta publicar e ver as telas no navegador) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-038-growth-engine` |
 | Criado em    | 2026-11-16 |

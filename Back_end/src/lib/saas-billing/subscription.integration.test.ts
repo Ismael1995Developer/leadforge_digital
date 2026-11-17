@@ -1171,3 +1171,120 @@ describe("Basic pago (028.2)", () => {
     expect(moduleByKey(view, "erp.processos")?.limits.openCases).toBe(10);
   });
 });
+
+describe("indicação no ciclo de cobrança (Feature-038.1)", () => {
+  /** Indicação pendente da organização `referred`, vinda do código de `referrer`. */
+  async function referral(referrerId: string, referredId: string) {
+    const code = await prisma.saasReferralCode.create({
+      data: {
+        code: `R${RUN.replace(/\D/g, "").slice(-7)}`.padEnd(8, "2").slice(0, 8),
+        kind: "REFERRAL",
+        organizationId: referrerId,
+      },
+    });
+    const attribution = await prisma.saasReferralAttribution.create({
+      data: {
+        codeId: code.id,
+        referredUserId: `${RUN}-u-${referredId}`,
+        organizationId: referredId,
+        productKey: KEY,
+      },
+    });
+    return { code, attribution };
+  }
+
+  async function cleanup(codeId: string) {
+    await prisma.saasReferralAttribution.deleteMany({ where: { codeId } });
+    await prisma.saasReferralCode.delete({ where: { id: codeId } });
+  }
+
+  it("pagamento confirmado pelo ciclo real deixa a indicação elegível e o replay não muda nada", async () => {
+    const referrer = await organization("ref-a", false);
+    const org = await organization("ref-b");
+    const created = await subscribe(org);
+    if (!created.charge) throw new Error("cobrança inicial ausente");
+    const { code, attribution } = await referral(referrer.id, org.id);
+    try {
+      await pay(created.subscription.id, created.charge.id, NOW0);
+      const paid = await prisma.saasReferralAttribution.findUniqueOrThrow({
+        where: { id: attribution.id },
+      });
+      expect(paid).toMatchObject({
+        status: "ELIGIBLE",
+        chargeId: created.charge.id,
+      });
+      expect(paid.eligibleAt?.toISOString()).toBe(NOW0.toISOString());
+
+      // Replay do mesmo evento (outra chave de dedup): nada muda.
+      await pay(
+        created.subscription.id,
+        created.charge.id,
+        new Date(NOW0.getTime() + DAY),
+      );
+      const again = await prisma.saasReferralAttribution.findUniqueOrThrow({
+        where: { id: attribution.id },
+      });
+      expect(again.eligibleAt?.toISOString()).toBe(NOW0.toISOString());
+    } finally {
+      await cleanup(code.id);
+    }
+  });
+
+  it("estorno da cobrança que tornou a indicação elegível a cancela", async () => {
+    const referrer = await organization("ref-c", false);
+    const org = await organization("ref-d");
+    const created = await subscribe(org);
+    if (!created.charge) throw new Error("cobrança inicial ausente");
+    const { code, attribution } = await referral(referrer.id, org.id);
+    try {
+      await pay(created.subscription.id, created.charge.id, NOW0);
+      await apply(
+        created.subscription.id,
+        { type: "REFUND_CONFIRMED", chargeId: created.charge.id },
+        new Date(NOW0.getTime() + DAY),
+        undefined,
+        "admin",
+      );
+      expect(
+        (
+          await prisma.saasReferralAttribution.findUniqueOrThrow({
+            where: { id: attribution.id },
+          })
+        ).status,
+      ).toBe("CANCELED");
+    } finally {
+      await cleanup(code.id);
+    }
+  });
+
+  it("chargeback depois da aprovação não desfaz a aprovação (a reversão é da 038.2)", async () => {
+    const referrer = await organization("ref-e", false);
+    const org = await organization("ref-f");
+    const created = await subscribe(org);
+    if (!created.charge) throw new Error("cobrança inicial ausente");
+    const { code, attribution } = await referral(referrer.id, org.id);
+    try {
+      await pay(created.subscription.id, created.charge.id, NOW0);
+      await prisma.saasReferralAttribution.update({
+        where: { id: attribution.id },
+        data: { status: "APPROVED" },
+      });
+      await apply(
+        created.subscription.id,
+        { type: "CHARGEBACK", chargeId: created.charge.id },
+        new Date(NOW0.getTime() + DAY),
+        undefined,
+        "admin",
+      );
+      expect(
+        (
+          await prisma.saasReferralAttribution.findUniqueOrThrow({
+            where: { id: attribution.id },
+          })
+        ).status,
+      ).toBe("APPROVED");
+    } finally {
+      await cleanup(code.id);
+    }
+  });
+});

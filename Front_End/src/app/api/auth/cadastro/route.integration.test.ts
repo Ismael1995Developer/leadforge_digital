@@ -15,6 +15,7 @@ vi.mock("@backend/lib/email/sender", () => ({
 
 import { prisma } from "@backend/lib/prisma";
 import { sendEmail } from "@backend/lib/email/sender";
+import { generateReferralCode } from "@backend/lib/saas-referral/code";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import {
   SIGNUP_PRIVACY_VERSION,
@@ -26,6 +27,7 @@ import { POST } from "./route";
 requireTestDatabaseUrl();
 
 const ids: string[] = [];
+const referralCodeIds: string[] = [];
 
 const aceite = {
   acceptTerms: true,
@@ -46,7 +48,7 @@ const contact = {
   state: "RS",
 };
 
-function post(body: unknown, ip: string) {
+function post(body: unknown, ip: string, cookie?: string) {
   return POST(
     new NextRequest("http://localhost/api/auth/cadastro", {
       method: "POST",
@@ -54,6 +56,7 @@ function post(body: unknown, ip: string) {
         "cf-connecting-ip": ip,
         "x-forwarded-for": "198.51.100.99",
         "content-type": "application/json",
+        ...(cookie ? { cookie } : {}),
       },
       body: JSON.stringify(body),
     }),
@@ -85,7 +88,15 @@ afterEach(async () => {
     where: { userId: { in: ids } },
   });
   await prisma.saasSignupDraft.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.saasReferralAttribution.deleteMany({
+    where: { referredUserId: { in: ids } },
+  });
   await prisma.user.deleteMany({ where: { id: { in: ids.splice(0) } } });
+  if (referralCodeIds.length) {
+    await prisma.saasReferralCode.deleteMany({
+      where: { id: { in: referralCodeIds.splice(0) } },
+    });
+  }
 });
 
 describe("POST /api/auth/cadastro", () => {
@@ -367,5 +378,87 @@ describe("POST /api/auth/cadastro", () => {
     );
     expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  // Feature-038.1: a indicação chega pelo cookie de 30 dias do `/assinar`.
+  it("sem ref no corpo, o cookie lf_ref vira atribuição; o ref do corpo vale mais", async () => {
+    enable();
+    const mkCode = async (code: string) => {
+      const row = await prisma.saasReferralCode.create({
+        data: {
+          code,
+          kind: "AFFILIATE",
+          affiliateName: "Afiliado Teste",
+          affiliateEmail: `${randomUUID()}@afiliado.test`,
+          commissionBps: 1000,
+        },
+      });
+      referralCodeIds.push(row.id);
+      return row;
+    };
+    const fromCookie = await mkCode(generateReferralCode());
+    const fromBody = await mkCode(generateReferralCode());
+    const base = {
+      organizationName: "Oficina Sul",
+      contact,
+      ...aceite,
+      password: "senha-longa",
+    };
+
+    const e1 = `${randomUUID()}@cadastro.test`;
+    expect(
+      (
+        await post(
+          { ...base, email: e1 },
+          "203.0.113.31",
+          `lf_ref=${fromCookie.code}`,
+        )
+      ).status,
+    ).toBe(200);
+    const u1 = await prisma.user.findFirstOrThrow({ where: { email: e1 } });
+    ids.push(u1.id);
+    expect(
+      await prisma.saasReferralAttribution.findUniqueOrThrow({
+        where: { referredUserId: u1.id },
+      }),
+    ).toMatchObject({
+      codeId: fromCookie.id,
+      status: "PENDING",
+      productKey: "leadforge_flow",
+    });
+
+    const e2 = `${randomUUID()}@cadastro.test`;
+    expect(
+      (
+        await post(
+          { ...base, email: e2, ref: fromBody.code },
+          "203.0.113.32",
+          `lf_ref=${fromCookie.code}`,
+        )
+      ).status,
+    ).toBe(200);
+    const u2 = await prisma.user.findFirstOrThrow({ where: { email: e2 } });
+    ids.push(u2.id);
+    expect(
+      (
+        await prisma.saasReferralAttribution.findUniqueOrThrow({
+          where: { referredUserId: u2.id },
+        })
+      ).codeId,
+    ).toBe(fromBody.id);
+
+    // Cookie com lixo é ignorado: o cadastro segue sem atribuição.
+    const e3 = `${randomUUID()}@cadastro.test`;
+    expect(
+      (await post({ ...base, email: e3 }, "203.0.113.33", "lf_ref=lixo!!"))
+        .status,
+    ).toBe(200);
+    const u3 = await prisma.user.findFirstOrThrow({ where: { email: e3 } });
+    ids.push(u3.id);
+    expect(
+      await prisma.saasReferralAttribution.count({
+        where: { referredUserId: u3.id },
+      }),
+    ).toBe(0);
   });
 });

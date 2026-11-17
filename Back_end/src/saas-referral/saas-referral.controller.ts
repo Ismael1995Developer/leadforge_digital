@@ -11,11 +11,20 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from "@nestjs/common";
 import { z } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
+import { logCommercialEvent } from "@backend/lib/comercial/eventos";
+import { ANNOUNCEMENT_OWNER } from "@backend/lib/saas-announcements/owner";
+import {
+  GROWTH_PRODUCTS,
+  listPrograms,
+  programUpdateSchema,
+  upsertProgram,
+} from "@backend/lib/saas-referral/growth";
 import {
   affiliateCreateSchema,
   createAffiliate,
@@ -31,6 +40,35 @@ export class SaasReferralController {
   async listar() {
     await requireMasterAdmin();
     return { items: await listAdminReferrals(prisma) };
+  }
+
+  /** Regras de indicação por produto (Feature-038.1). */
+  @Get("programas")
+  async programas() {
+    await requireMasterAdmin();
+    return { items: await listPrograms(prisma) };
+  }
+
+  @Put("programas/:produto")
+  async salvarPrograma(
+    @Param("produto") produto: string,
+    @Body() body: unknown,
+  ) {
+    const admin = await requireMasterAdmin();
+    if (!(GROWTH_PRODUCTS as readonly string[]).includes(produto)) {
+      throw new NotFoundError("produto inexistente");
+    }
+    const parsed = programUpdateSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const program = await upsertProgram(prisma, produto, parsed.data);
+    await logCommercialEvent({
+      tenantId: ANNOUNCEMENT_OWNER.tenantId,
+      space: ANNOUNCEMENT_OWNER.space,
+      type: "saas.growth_program_updated",
+      message: "Regras de indicação alteradas.",
+      metadata: { productKey: produto, actorId: admin.id },
+    });
+    return program;
   }
 
   @Post("afiliados")

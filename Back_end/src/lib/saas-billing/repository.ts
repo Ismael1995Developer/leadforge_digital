@@ -15,6 +15,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
 import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
 import type { SaasProductKey } from "../saas-catalog/types";
+import { onChargePaid, onChargeReversed } from "../saas-referral/hooks";
 import { lockSubscription } from "./locks";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
@@ -428,6 +429,11 @@ export async function applySubscriptionEvent(
               request.type === "REFUND_CONFIRMED" ? "refunded" : "charged_back",
           },
         });
+        // Feature-038.1: a indicação ligada a esta cobrança não vale mais.
+        await onChargeReversed(tx, {
+          organizationId: sub.organizationId,
+          chargeId,
+        });
       }
       await openReconciliationItem(tx, {
         kind: "non_current_reversal_review",
@@ -594,6 +600,13 @@ export async function applySubscriptionEvent(
         data: { status: "charged_back" },
       });
     }
+    if (event.type === "REFUND_CONFIRMED" || event.type === "CHARGEBACK") {
+      // Feature-038.1: cancela a indicação ainda não aprovada (nunca lança).
+      await onChargeReversed(tx, {
+        organizationId: sub.organizationId,
+        chargeId: charge.id,
+      });
+    }
   }
   // O pacote agendado foi zerado sem passar pelo pedido de mudança (ex.:
   // cancelamento da assinatura): o registro do agendamento é fechado.
@@ -630,6 +643,12 @@ export async function applySubscriptionEvent(
         lines: charge.lines,
       },
       packageChanged: result.effects.includes("package_changed"),
+      now: input.now,
+    });
+    // Feature-038.1: a indicação da organização vira elegível (replay seguro).
+    await onChargePaid(tx, {
+      organizationId: sub.organizationId,
+      chargeId: charge.id,
       now: input.now,
     });
     // D32: pagamento antecipado só rola o período financeiro. A versão troca

@@ -4,6 +4,11 @@ import { NextRequest } from "next/server";
 const authMock = vi.fn();
 vi.mock("@/auth", () => ({ auth: () => authMock() }));
 
+const countClick = vi.fn();
+vi.mock("@backend/lib/saas-referral/click", () => ({
+  trackReferralClick: (...args: unknown[]) => countClick(...args),
+}));
+
 import { GET } from "./route";
 
 function call(query: string) {
@@ -16,6 +21,7 @@ function call(query: string) {
 
 beforeEach(() => {
   authMock.mockReset();
+  countClick.mockReset();
 });
 
 describe("GET /assinar", () => {
@@ -80,5 +86,36 @@ describe("GET /assinar", () => {
   it("produto desconhecido é 404", async () => {
     const res = await call("produto=outro");
     expect(res.status).toBe(404);
+  });
+
+  // Feature-038.1: cookie de indicação definido pelo servidor, 30 dias.
+  it("ref válido e ativo vira cookie lf_ref de 30 dias, HttpOnly, e conta um acesso", async () => {
+    authMock.mockResolvedValue(null);
+    countClick.mockResolvedValue("ABCDEFGH");
+    const res = await call("produto=erp_juridico&ref=abcdefgh");
+    expect(countClick).toHaveBeenCalledTimes(1);
+    expect(countClick.mock.calls[0][0]).toBe("abcdefgh");
+    const cookie = String(res.headers.get("set-cookie"));
+    expect(cookie).toContain("lf_ref=ABCDEFGH");
+    expect(cookie).toContain("Max-Age=2592000");
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=lax/i);
+    // O código nunca vai para a URL de destino.
+    expect(String(res.headers.get("location"))).not.toContain("ABCDEFGH");
+  });
+
+  it("ref desconhecido ou fora do formato não grava cookie", async () => {
+    authMock.mockResolvedValue(null);
+    countClick.mockResolvedValue(null);
+    const unknown = await call("produto=erp_juridico&ref=ZZZZZZZZ");
+    expect(unknown.headers.get("set-cookie")).toBeNull();
+    const malformed = await call("produto=erp_juridico&ref=x");
+    expect(malformed.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("sem ref, nada é gravado nem contado", async () => {
+    authMock.mockResolvedValue(null);
+    const res = await call("produto=erp_juridico");
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 });

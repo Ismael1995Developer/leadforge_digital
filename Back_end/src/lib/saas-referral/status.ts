@@ -17,5 +17,11 @@ export interface AdminReferralDTO {
   active: boolean;
   referred: number;
   converted: number;
+  /** Feature-038.1: pagas e em carência / estornadas antes de aprovar / recusadas. */
+  eligible: number;
+  canceled: number;
+  rejected: number;
+  /** Acessos ao link nos últimos 30 dias (só contagem). */
+  clicks30d: number;
   commissionPayableCents: number;
 }

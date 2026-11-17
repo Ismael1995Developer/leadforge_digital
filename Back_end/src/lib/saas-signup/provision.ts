@@ -15,6 +15,7 @@ import {
   type SignupProductKey,
 } from "./key";
 import { syncOrganizationDealSafe } from "@backend/lib/saas-crm/sync";
+import { linkAttributionToOrganization } from "@backend/lib/saas-referral/repository";
 import { notifyLegisproAfterProvision } from "@backend/lib/saas-legispro-bridge/after-provision";
 import { notifySignupCompleted } from "@backend/lib/saas-notifications/events";
 import type { SignupHome } from "./view";
@@ -64,6 +65,11 @@ export async function completeFreeSignup(input: {
       select: { organizationId: true },
     });
     if (provision) {
+      // Feature-038.1: a indicação passa a saber a organização (nunca lança).
+      await linkAttributionToOrganization(prisma, {
+        userId: input.userId,
+        organizationId: provision.organizationId,
+      });
       await syncOrganizationDealSafe(provision.organizationId);
       // Feature-035: cliente novo no sino da equipe (uma vez; nunca lança).
       if (result.created) {

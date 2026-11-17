@@ -1,0 +1,66 @@
+/**
+ * Ganchos da indicação no ciclo de cobrança (Feature-038.1). Chamados DENTRO
+ * da transação de `applySubscriptionEvent`, depois do estado da cobrança:
+ *
+ * - pagamento confirmado → a indicação da organização vira `ELIGIBLE` (uma vez,
+ *   guardada pelo estado) e guarda a cobrança e o fim da carência;
+ * - estorno ou chargeback → vira `CANCELED` se ainda não foi aprovada. Se já foi
+ *   aprovada, a reversão é da 038.2 (aqui só deixa registrado na trilha).
+ *
+ * Idempotentes: repetir o evento não muda nada. NÃO emitem recompensa.
+ */
+
+import type { Prisma } from "@prisma/client";
+import { getProgram } from "./growth";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export async function onChargePaid(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; chargeId: string; now: Date },
+): Promise<void> {
+  const attribution = await tx.saasReferralAttribution.findFirst({
+    where: {
+      organizationId: input.organizationId,
+      status: "PENDING",
+    },
+    select: { id: true, productKey: true },
+  });
+  if (!attribution) return;
+  const program = await getProgram(tx, attribution.productKey ?? "");
+  await tx.saasReferralAttribution.updateMany({
+    // A guarda de estado torna o replay do webhook inofensivo.
+    where: { id: attribution.id, status: "PENDING" },
+    data: {
+      status: "ELIGIBLE",
+      eligibleAt: input.now,
+      chargeId: input.chargeId,
+      validationEndsAt: new Date(
+        input.now.getTime() + program.validationDays * DAY_MS,
+      ),
+    },
+  });
+}
+
+export async function onChargeReversed(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; chargeId: string },
+): Promise<{ canceled: boolean; alreadyApproved: boolean }> {
+  const canceled = await tx.saasReferralAttribution.updateMany({
+    where: {
+      organizationId: input.organizationId,
+      chargeId: input.chargeId,
+      status: { in: ["PENDING", "ELIGIBLE"] },
+    },
+    data: { status: "CANCELED" },
+  });
+  if (canceled.count > 0) return { canceled: true, alreadyApproved: false };
+  const approved = await tx.saasReferralAttribution.count({
+    where: {
+      organizationId: input.organizationId,
+      chargeId: input.chargeId,
+      status: { in: ["APPROVED", "CONVERTED"] },
+    },
+  });
+  return { canceled: false, alreadyApproved: approved > 0 };
+}

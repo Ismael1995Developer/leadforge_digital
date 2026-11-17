@@ -114,6 +114,8 @@ export async function registerPublicSignup(input: {
       await attributeSignup(tx, {
         code: normalizeReferralCode(input.ref),
         userId: user.id,
+        email,
+        productKey: input.productKey ?? SIGNUP_PRODUCT_KEY,
       });
       return user;
     });

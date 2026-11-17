@@ -171,8 +171,11 @@ export function SaasIndicacoesAdmin() {
                   )}
                 </p>
                 <p className="text-xs text-navy-100/60">
-                  Código {i.code} · {i.referred} indicado(s) · {i.converted}{" "}
-                  pagaram
+                  Código {i.code} · {i.clicks30d} acesso(s) em 30 dias ·{" "}
+                  {i.referred} indicado(s) · {i.eligible} em carência ·{" "}
+                  {i.converted} aprovado(s)
+                  {i.canceled > 0 ? ` · ${i.canceled} cancelado(s)` : ""}
+                  {i.rejected > 0 ? ` · ${i.rejected} recusado(s)` : ""}
                   {i.kind === "AFFILIATE" && i.commissionBps
                     ? ` · ${(i.commissionBps / 100).toFixed(2)}% · a pagar ${brl(i.commissionPayableCents)}`
                     : ""}

@@ -91,7 +91,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [037](Feature-037-emails-legispro-marca-upgrade.md) | E-mails do LegisPro com logo, visual novo e oferta de upgrade (cobrança, cadastro, boas-vindas) | Back_end + legispro | Em execução | `feat/feature-037-emails-legispro-marca-upgrade` |
 | [038](Feature-038-growth-engine-crescimento.md) | Growth Engine: indicações, afiliados, promoções e anúncios em Gestão SaaS > Crescimento, para LegisPro e Flow | Back_end + Front_End + database + legispro | Entregue (falta publicar) | `feat/feature-038-growth-engine` |
 | [039](Feature-039-comunicacao-html.md) | Comunicação em HTML (cor e movimento) nos anúncios, isolada em iframe sem JavaScript | Back_end + Front_End + database + legispro | Entregue | `feat/feature-039-comunicacao-html` |
-| [040](Feature-040-gate-ci-deploy.md) | Gate local em 3 etapas, CI na branch e deploy automático na `main` | infra + docs + `.claude` | Em execução | `feat/feature-040-gate-ci-deploy` |
+| [040](Feature-040-gate-ci-deploy.md) | Gate local em 3 etapas, CI na branch e deploy automático na `main` | infra + docs + `.claude` | Entregue | `feat/feature-040-gate-ci-deploy` |
 
 ## Antes deste padrão
 

@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                       |
 | ------------ | ------------------------------------------------------------------------------------------- |
-| Status       | Em execução                                                                                 |
+| Status       | Entregue                                                                                    |
 | Área         | infra (Makefile, `scripts/`, `.github/workflows/`) + docs + `.claude`                       |
 | Branch       | `feat/feature-040-gate-ci-deploy`                                                           |
 | Criado em    | 2026-11-17                                                                                  |
@@ -127,3 +127,4 @@ mão com árvore diferente).
 | 2026-11-17 | 040.3 | Portão `ci-verde` por PR mesclado + árvore igual (ou CI manual na `main`); coleta em Node (`gh-coleta.mjs`); `main.yml` por push na `main`, ignorando só documentação | — | Sem `jq` na máquina local, por isso a coleta é em Node. Testado contra o GitHub real (bloqueia como esperado) |
 | 2026-11-17 | 040.4 | `make merge PR=N` (`merge-seguro.mjs/.sh`), com `--match-head-commit` | — | Testado com PR já mesclado (recusa) |
 | 2026-11-17 | 040.5 | Política, `CLAUDE.md`, infra, workflow, skill `.claude/skills/validacao-e-envio` | — | Memória atualizada ao fechar |
+| 2026-11-17 | Entrega | PR #592 mesclado (`c6441ec8`) com `make merge` | #592 | CI da branch verde (~20 min, sem cache); primeiro deploy automático da `main` e `cache-npm.yml` concluídos com sucesso; portão liberou pela árvore do PR |

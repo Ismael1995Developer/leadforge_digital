@@ -19,6 +19,10 @@ export async function GET(req: NextRequest) {
         billingCycle: params.get("billingCycle"),
       },
       { now: new Date() },
+      // Feature-038.3: cupom só para a prévia; formato validado no servidor.
+      /^[A-Za-z0-9_-]{3,40}$/.test(params.get("cupom") ?? "")
+        ? params.get("cupom")
+        : null,
     );
     return ok(result);
   } catch (error) {

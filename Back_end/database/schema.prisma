@@ -7480,6 +7480,7 @@ model SaasSubscription {
   product             SaasProduct              @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   offerVersion        SaasOfferVersion         @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   charges             SaasCharge[]
+  couponRedemptions   SaasCouponRedemption[]
   events              SaasBillingEvent[]
   attempts            SaasPaymentAttempt[]
   reconciliationItems SaasReconciliationItem[]
@@ -8001,7 +8002,30 @@ model SaasCoupon {
   updatedAt      DateTime         @updatedAt
   deletedAt      DateTime?
 
+  redemptions SaasCouponRedemption[]
+
   @@index([status, deletedAt])
+}
+
+/// Cupom usado por uma assinatura (Feature-038.3): um por cupom e assinatura.
+/// `cyclesUsed` conta as cobranças que já receberam o desconto; o cupom vale
+/// enquanto `cyclesUsed < durationCycles`. O desconto entra na cobrança como
+/// linha negativa `discount.<id>` (o gatilho do banco confere).
+model SaasCouponRedemption {
+  id             String   @id @default(cuid())
+  couponId       String
+  subscriptionId String
+  organizationId String
+  productKey     String
+  cyclesUsed     Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  coupon       SaasCoupon       @relation(fields: [couponId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  subscription SaasSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([couponId, subscriptionId])
+  @@index([subscriptionId])
+  @@index([organizationId])
 }
 
 /// Convite de membro da equipe do cliente SaaS (Feature-021.1). Token de uso

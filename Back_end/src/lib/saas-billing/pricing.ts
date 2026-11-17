@@ -6,6 +6,7 @@ import {
   type SaasBillingCycle,
   type SaasPricedPackageCode,
 } from "./types";
+import { CHARGE_FLOOR_CENTS, isAdjustmentLine } from "./adjustments";
 
 const PACKAGE_LABEL: Record<SaasPricedPackageCode, string> = {
   free: "Basic",
@@ -58,14 +59,19 @@ export function priceCharge(
 /** Confere a invariante que o banco também exige: soma das linhas = total. */
 export function assertChargeConsistent(charge: PricedCharge): void {
   const sum = charge.lines.reduce((acc, line) => acc + line.amountCents, 0);
+  // Feature-038.3: só as linhas de abatimento (`discount.*`, `credit.*`) podem
+  // ser negativas; com abatimento, o total respeita o piso.
+  const adjusted = charge.lines.some((line) => isAdjustmentLine(line.code));
   if (
     charge.lines.length === 0 ||
-    charge.lines.some(
-      (line) =>
-        !Number.isSafeInteger(line.amountCents) || line.amountCents <= 0,
+    charge.lines.some((line) =>
+      isAdjustmentLine(line.code)
+        ? !Number.isSafeInteger(line.amountCents) || line.amountCents >= 0
+        : !Number.isSafeInteger(line.amountCents) || line.amountCents <= 0,
     ) ||
     sum !== charge.amountCents ||
-    charge.amountCents <= 0
+    charge.amountCents <= 0 ||
+    (adjusted && charge.amountCents < CHARGE_FLOOR_CENTS)
   ) {
     throw new SaasBillingError("AMOUNT_INVALID", "linhas não fecham o total");
   }

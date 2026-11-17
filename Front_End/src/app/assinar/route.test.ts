@@ -113,6 +113,17 @@ describe("GET /assinar", () => {
     expect(malformed.headers.get("set-cookie")).toBeNull();
   });
 
+  // Feature-038.3: o cupom segue para a tela de contratar.
+  it("cupom válido segue na URL de destino em maiúsculas; formato ruim é descartado", async () => {
+    authMock.mockResolvedValue(null);
+    const ok = await call("produto=erp_juridico&cupom=black-friday");
+    expect(ok.headers.get("location")).toBe(
+      "http://localhost:3000/checkout?produto=erp_juridico&cupom=BLACK-FRIDAY",
+    );
+    const ruim = await call("produto=erp_juridico&cupom=a%20b%3Cscript%3E");
+    expect(String(ruim.headers.get("location"))).not.toContain("cupom");
+  });
+
   it("sem ref, nada é gravado nem contado", async () => {
     authMock.mockResolvedValue(null);
     const res = await call("produto=erp_juridico");

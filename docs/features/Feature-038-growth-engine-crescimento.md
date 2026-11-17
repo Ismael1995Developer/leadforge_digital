@@ -157,3 +157,11 @@ Todas as regras ficam no servidor:
 - **Crédito vale no produto da indicada** (ex.: indicada no LegisPro → crédito no LegisPro). Um cliente do Flow que indica alguém do LegisPro só aproveita o crédito se tiver LegisPro.
 - **Assentos só no Flow** (única métrica de assento no catálogo). O programa do LegisPro recusa `SEATS`.
 - **Estorno de assento já concedido** não revoga o complemento: fica para revisão manual.
+| 2026-11-17 | 038.3 | Cupom e crédito aplicados na cobrança: `SaasCouponRedemption` (um por cupom e assinatura, com ciclos consumidos); gatilho `saas_charge_insert_guard` aceita linhas NEGATIVAS `discount.<resgate>` e `credit.<lançamento>` (no máximo uma de cada, ligadas a registro existente, preço-base + complementos − abatimentos = total, piso de R$ 1,00); `adjustments.ts` (pura `planAdjustments` + aplicação sob trava do cupom e da carteira); aplicado na 1ª cobrança (cupom informado, validado e RECUSADO se inválido) e nas renovações (ciclos que sobram e crédito do momento); crédito e ciclo voltam quando a cobrança é fechada sem pagamento; prévia na cotação; campo de cupom no checkout do LegisPro e na contratação do Flow; `/assinar?cupom=` carrega o cupom | — | Migration `20261204120000`. Cotação e `quoteHash` seguem o preço de lista: o abatimento é só do servidor |
+
+### Decisões da 038.3 (e por quê)
+
+- **Um cupom por assinatura** (sem acumular cupons); cupom + crédito acumulam, na ordem desconto → crédito, e param no piso. O que sobra de crédito fica para o ciclo seguinte.
+- **Validade e limite de usos do cupom** valem no momento do resgate; nas renovações vale só o número de ciclos (`durationCycles`).
+- **Estorno de cobrança paga** não devolve o crédito usado (o dinheiro volta ao cliente; o crédito foi consumido). Cobrança fechada sem pagamento devolve.
+- **Pagamento por cartão recorrente:** o valor da cobrança já nasce abatido; o ajuste da assinatura no Mercado Pago para renovações com abatimento depende do modo live e fica registrado como risco (`amount_mismatch` se o débito sair antes de a cobrança abatida ser iniciada).

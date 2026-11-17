@@ -43,6 +43,7 @@ import {
   type SubscriptionView,
 } from "@frontend/components/flow/billing-client";
 import { checkoutErrorMessage, type ApiFailure } from "./checkout-messages";
+import { CouponField, couponFromLocation } from "./CouponField";
 
 const PRODUCT = "erp_juridico" as const;
 
@@ -690,16 +691,37 @@ function PagamentoFase({
     else setError(checkoutErrorMessage(failureOf(res)));
   }, []);
 
+  // Feature-038.3: cupom (da URL ou digitado). O servidor valida e calcula.
+  const [couponInput, setCouponInput] = useState("");
+  const [couponApplied, setCouponApplied] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  useEffect(() => {
+    const fromUrl = couponFromLocation();
+    if (fromUrl) {
+      setCouponInput(fromUrl);
+      setCouponApplied(fromUrl);
+    }
+  }, []);
+
   const loadQuote = useCallback(async () => {
     const qs = new URLSearchParams({
       productKey: PRODUCT,
       packageCode: plan.plano,
       billingCycle: plan.ciclo,
     });
+    if (couponApplied) qs.set("cupom", couponApplied);
     const res = await getJson<QuoteBody>(`/api/saas/assinaturas/cotacao?${qs}`);
-    if (res.ok && res.data) setQuote(res.data);
-    else setError(checkoutErrorMessage(failureOf(res)));
-  }, [plan.plano, plan.ciclo]);
+    if (res.ok && res.data) {
+      setQuote(res.data);
+      setCouponError(null);
+    } else if (res.data?.code === "COUPON_INVALID") {
+      // Cupom recusado: mostra o motivo e segue sem ele.
+      setCouponError(res.data.error ?? "Cupom inválido.");
+      setCouponApplied(null);
+    } else {
+      setError(checkoutErrorMessage(failureOf(res)));
+    }
+  }, [plan.plano, plan.ciclo, couponApplied]);
 
   useEffect(() => {
     void loadStatus();
@@ -796,11 +818,18 @@ function PagamentoFase({
         billingCycle: plan.ciclo,
         quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
         consent: { accepted: true, termsVersion: quote.quote.termsVersion },
+        ...(couponApplied ? { cupom: couponApplied } : {}),
       },
       { "Idempotency-Key": idem.current },
     );
     if (!res.ok || !res.data) {
       setBusy(false);
+      if (failureOf(res).code === "COUPON_INVALID") {
+        setCouponError(failureOf(res).error ?? "Cupom inválido.");
+        setCouponApplied(null);
+        idem.current = newKey();
+        return;
+      }
       setError(checkoutErrorMessage(failureOf(res)));
       if (res.status === 409) {
         idem.current = newKey();
@@ -864,12 +893,32 @@ function PagamentoFase({
     <Section title="Pagamento" step={2}>
       {quote ? (
         <p className="text-sm text-zinc-700">
-          Total desta cobrança: <strong>{brl(quote.quote.amountCents)}</strong>{" "}
+          Total desta cobrança:{" "}
+          <strong>
+            {brl(quote.adjustments?.totalCents ?? quote.quote.amountCents)}
+          </strong>{" "}
           ({quote.quote.billingCycle === "yearly" ? "anual" : "mensal"})
         </p>
       ) : (
         <p className="text-sm text-zinc-500">Calculando o valor…</p>
       )}
+      <CouponField
+        value={couponInput}
+        applied={couponApplied}
+        error={couponError}
+        busy={busy}
+        adjustments={quote?.adjustments ?? null}
+        onChange={setCouponInput}
+        onApply={() => {
+          setCouponError(null);
+          setCouponApplied(couponInput.trim().toUpperCase());
+        }}
+        onRemove={() => {
+          setCouponApplied(null);
+          setCouponInput("");
+          setCouponError(null);
+        }}
+      />
       <fieldset className="space-y-2">
         <legend className={labelClass}>Forma de pagamento</legend>
         {methods.map((m) => (

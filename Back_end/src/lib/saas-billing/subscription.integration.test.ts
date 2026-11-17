@@ -9,6 +9,8 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { previewChargeAdjustments } from "./adjustments";
+import { applyCreditEntryInTx, getCreditBalance } from "../saas-credits/wallet";
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { schedulePlanChange } from "./changes";
@@ -1286,5 +1288,427 @@ describe("indicação no ciclo de cobrança (Feature-038.1)", () => {
     } finally {
       await cleanup(code.id);
     }
+  });
+});
+
+describe("promoções na cobrança: cupom e crédito (Feature-038.3)", () => {
+  const couponIds: string[] = [];
+
+  afterAll(async () => {
+    // Antes do `purge` do arquivo: resgates e razão apontam para assinaturas
+    // e organizações que ele apaga.
+    await prisma.saasCouponRedemption.deleteMany({
+      where: { couponId: { in: couponIds } },
+    });
+    await prisma.saasCreditLedgerEntry.deleteMany({
+      where: { wallet: { organizationId: { in: organizationIds } } },
+    });
+    await prisma.saasCreditWallet.deleteMany({
+      where: { organizationId: { in: organizationIds } },
+    });
+    await prisma.saasCoupon.deleteMany({ where: { id: { in: couponIds } } });
+  });
+
+  async function coupon(
+    over: Partial<{
+      discountType: "PERCENT" | "FIXED";
+      discountValue: number;
+      durationCycles: number;
+      usageLimit: number | null;
+      status: "ACTIVE" | "PAUSED";
+      packages: string[];
+    }> = {},
+  ) {
+    const row = await prisma.saasCoupon.create({
+      data: {
+        code: `P${RUN.replace(/[^A-Za-z0-9]/g, "").slice(-6)}${(seq += 1)}`.toUpperCase(),
+        discountType: "PERCENT",
+        discountValue: 20,
+        durationCycles: 1,
+        usageLimit: null,
+        status: "ACTIVE",
+        packages: [],
+        products: [KEY],
+        ...over,
+      },
+    });
+    couponIds.push(row.id);
+    return row;
+  }
+
+  async function giveCredit(organizationId: string, amountCents: number) {
+    await prisma.$transaction((tx) =>
+      applyCreditEntryInTx(tx, {
+        organizationId,
+        productKey: KEY,
+        kind: "referral_reward",
+        amountCents,
+        idempotencyKey: nextKey("cred"),
+      }),
+    );
+  }
+
+  const linesOf = (charge: { lines: unknown }) =>
+    charge.lines as { code: string; amountCents: number }[];
+
+  const subscribeWith = (
+    org: Awaited<ReturnType<typeof organization>>,
+    couponCode: string | null,
+  ) =>
+    prisma.$transaction((tx) =>
+      createSubscriptionIntent(tx, {
+        scope: org.scope,
+        holderUserId: "user-titular-1",
+        request: {
+          productKey: KEY,
+          packageCode: "premium",
+          billingCycle: "monthly",
+        },
+        requestKey: nextKey("req"),
+        couponCode,
+        now: NOW0,
+      }),
+    );
+
+  it("cupom percentual vira linha negativa; o preço de lista não muda e o pagamento confirma o valor abatido", async () => {
+    const c = await coupon({ discountValue: 20 });
+    const org = await organization("cupom-1");
+    const created = await subscribeWith(org, c.code.toLowerCase());
+    expect(created.charge).toMatchObject({ amountCents: 2400 });
+    const [base, discount] = linesOf(created.charge!);
+    expect(base).toMatchObject({ code: "premium.monthly", amountCents: 3000 });
+    expect(discount.amountCents).toBe(-600);
+    expect(discount.code).toMatch(/^discount\./);
+
+    const redemption = await prisma.saasCouponRedemption.findFirstOrThrow({
+      where: { subscriptionId: created.subscription.id },
+    });
+    expect(redemption.cyclesUsed).toBe(1);
+    expect(
+      (await prisma.saasCoupon.findUniqueOrThrow({ where: { id: c.id } }))
+        .usageCount,
+    ).toBe(1);
+
+    // Pagar o valor abatido ativa a assinatura.
+    await pay(created.subscription.id, created.charge!.id, NOW0);
+    expect(
+      (
+        await prisma.saasSubscription.findUniqueOrThrow({
+          where: { id: created.subscription.id },
+        })
+      ).status,
+    ).toBe("active");
+  });
+
+  it("cupom inválido recusa e não cria assinatura nem cobrança nem uso", async () => {
+    const paused = await coupon({ status: "PAUSED" });
+    const org = await organization("cupom-2");
+    for (const code of ["NAOEXISTE1", paused.code]) {
+      await expect(subscribeWith(org, code)).rejects.toMatchObject({
+        code: "COUPON_INVALID",
+      });
+    }
+    expect(
+      await prisma.saasSubscription.count({
+        where: { organizationId: org.id },
+      }),
+    ).toBe(0);
+    expect(
+      (await prisma.saasCoupon.findUniqueOrThrow({ where: { id: paused.id } }))
+        .usageCount,
+    ).toBe(0);
+  });
+
+  it("limite de usos vale mesmo com resgates simultâneos", async () => {
+    const c = await coupon({ usageLimit: 1 });
+    const [a, b] = await Promise.all([
+      organization("cupom-3a"),
+      organization("cupom-3b"),
+    ]);
+    const results = await Promise.allSettled([
+      subscribeWith(a, c.code),
+      subscribeWith(b, c.code),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find(
+      (r) => r.status === "rejected",
+    ) as PromiseRejectedResult;
+    expect(rejected.reason).toMatchObject({ code: "COUPON_INVALID" });
+    expect(
+      (await prisma.saasCoupon.findUniqueOrThrow({ where: { id: c.id } }))
+        .usageCount,
+    ).toBe(1);
+  });
+
+  it("crédito abate a cobrança, sai do saldo e o que sobra fica para o ciclo seguinte", async () => {
+    const org = await organization("cred-1");
+    await giveCredit(org.id, 1000);
+    const created = await subscribeWith(org, null);
+    expect(created.charge).toMatchObject({ amountCents: 2000 });
+    const credit = linesOf(created.charge!).find((l) =>
+      l.code.startsWith("credit."),
+    );
+    expect(credit?.amountCents).toBe(-1000);
+    expect(await getCreditBalance(prisma, org.id, KEY)).toBe(0);
+    const entry = await prisma.saasCreditLedgerEntry.findFirstOrThrow({
+      where: { refType: "charge", refId: created.charge!.id },
+    });
+    expect(entry).toMatchObject({ kind: "charge_applied", amountCents: -1000 });
+  });
+
+  it("piso: desconto e crédito nunca levam a cobrança abaixo de R$ 1,00", async () => {
+    const c = await coupon({
+      discountType: "FIXED",
+      discountValue: 2000,
+      packages: [],
+    });
+    const org = await organization("piso-1");
+    await giveCredit(org.id, 5000);
+    const created = await subscribeWith(org, c.code);
+    expect(created.charge!.amountCents).toBe(100);
+    const [, discount, credit] = linesOf(created.charge!);
+    expect(discount.amountCents).toBe(-2000);
+    expect(credit.amountCents).toBe(-900);
+    // O crédito não usado fica na carteira.
+    expect(await getCreditBalance(prisma, org.id, KEY)).toBe(4100);
+  });
+
+  it("cupom de vários ciclos abate também a renovação, e só pelos ciclos que tem", async () => {
+    const c = await coupon({ discountValue: 10, durationCycles: 2 });
+    const org = await organization("cupom-renova");
+    const created = await subscribeWith(org, c.code);
+    await pay(created.subscription.id, created.charge!.id, NOW0);
+    await job([created.subscription.id], new Date("2032-02-03T03:00:00Z"));
+    const charges = await prisma.saasCharge.findMany({
+      where: { subscriptionId: created.subscription.id },
+      orderBy: { periodStart: "asc" },
+    });
+    expect(charges).toHaveLength(2);
+    expect(charges[1].amountCents).toBe(2700);
+    expect(
+      linesOf(charges[1]).some((l) => l.code.startsWith("discount.")),
+    ).toBe(true);
+    expect(
+      (
+        await prisma.saasCouponRedemption.findFirstOrThrow({
+          where: { subscriptionId: created.subscription.id },
+        })
+      ).cyclesUsed,
+    ).toBe(2);
+  });
+
+  it("renovação usa o crédito que a carteira ganhou depois", async () => {
+    const { org, sub } = await activeSubscription("cred-renova");
+    await giveCredit(org.id, 800);
+    await job([sub.id], new Date("2032-02-03T03:00:00Z"));
+    const charges = await prisma.saasCharge.findMany({
+      where: { subscriptionId: sub.id },
+      orderBy: { periodStart: "asc" },
+    });
+    expect(charges[1].amountCents).toBe(2200);
+    expect(await getCreditBalance(prisma, org.id, KEY)).toBe(0);
+  });
+
+  it("cobrança fechada sem pagamento devolve o crédito (uma vez) e o ciclo do cupom", async () => {
+    const c = await coupon({ discountValue: 10, durationCycles: 3 });
+    const org = await organization("restaura");
+    await giveCredit(org.id, 500);
+    const created = await subscribeWith(org, c.code);
+    expect(await getCreditBalance(prisma, org.id, KEY)).toBe(0);
+    await apply(
+      created.subscription.id,
+      { type: "CHARGE_EXPIRED" },
+      new Date("2032-03-01T12:00:00Z"),
+    );
+    expect(
+      (
+        await prisma.saasCharge.findUniqueOrThrow({
+          where: { id: created.charge!.id },
+        })
+      ).status,
+    ).toBe("expired");
+    expect(await getCreditBalance(prisma, org.id, KEY)).toBe(500);
+    expect(
+      (
+        await prisma.saasCouponRedemption.findFirstOrThrow({
+          where: { subscriptionId: created.subscription.id },
+        })
+      ).cyclesUsed,
+    ).toBe(0);
+    expect(
+      await prisma.saasCreditLedgerEntry.count({
+        where: { refId: created.charge!.id, kind: "charge_restored" },
+      }),
+    ).toBe(1);
+  });
+
+  it("a prévia mostra cupom e crédito sem gastar nada; cupom inválido recusa", async () => {
+    const c = await coupon({ discountValue: 10, usageLimit: 1 });
+    const org = await organization("previa");
+    await giveCredit(org.id, 400);
+    const preview = await previewChargeAdjustments(prisma, {
+      organizationId: org.id,
+      productKey: KEY,
+      packageCode: "premium",
+      baseCents: 3000,
+      couponCode: c.code.toLowerCase(),
+      now: NOW0,
+    });
+    expect(preview).toEqual({
+      baseCents: 3000,
+      discountCents: 300,
+      creditCents: 400,
+      totalCents: 2300,
+      couponCode: c.code,
+    });
+    // Só leitura: nada foi consumido.
+    expect(await getCreditBalance(prisma, org.id, KEY)).toBe(400);
+    expect(
+      (await prisma.saasCoupon.findUniqueOrThrow({ where: { id: c.id } }))
+        .usageCount,
+    ).toBe(0);
+    await expect(
+      previewChargeAdjustments(prisma, {
+        organizationId: org.id,
+        productKey: KEY,
+        packageCode: "premium",
+        baseCents: 3000,
+        couponCode: "NAOEXISTE1",
+        now: NOW0,
+      }),
+    ).rejects.toMatchObject({ code: "COUPON_INVALID" });
+  });
+
+  describe("o banco recusa abatimento forjado", () => {
+    async function forge(lines: unknown[], amountCents: number) {
+      const org = await organization(`forja-${(seq += 1)}`);
+      const sub = await subscribe(org);
+      // Sem cobrança paga: usa a assinatura criada e tenta uma 2ª cobrança de outro período.
+      return prisma.saasCharge.create({
+        data: {
+          subscriptionId: sub.subscription.id,
+          offerVersionId: versionId,
+          organizationId: org.id,
+          packageCode: "premium",
+          billingCycle: "monthly",
+          periodStart: new Date("2032-02-10T15:00:00Z"),
+          periodEnd: new Date("2032-03-10T15:00:00Z"),
+          dueAt: new Date("2032-02-10T15:00:00Z"),
+          amountCents,
+          currency: "BRL",
+          lines: lines as never,
+        },
+      });
+    }
+
+    it("linha negativa sem registro, ou com código fora do padrão", async () => {
+      await expect(
+        forge(
+          [
+            { code: "premium.monthly", description: "x", amountCents: 3000 },
+            {
+              code: "discount.registroquenaoexiste",
+              description: "x",
+              amountCents: -500,
+            },
+          ],
+          2500,
+        ),
+      ).rejects.toThrow(/saas_charge_adjustment_invalid/);
+      await expect(
+        forge(
+          [
+            { code: "premium.monthly", description: "x", amountCents: 3000 },
+            { code: "bonus.livre", description: "x", amountCents: -500 },
+          ],
+          2500,
+        ),
+      ).rejects.toThrow(/saas_charge_lines_invalid/);
+    });
+
+    it("crédito de outra cobrança ou de valor diferente", async () => {
+      const org = await organization("forja-cred");
+      await giveCredit(org.id, 1000);
+      const entry = await prisma.$transaction((tx) =>
+        applyCreditEntryInTx(tx, {
+          organizationId: org.id,
+          productKey: KEY,
+          kind: "charge_applied",
+          amountCents: -500,
+          idempotencyKey: nextKey("forja"),
+          refType: "charge",
+          refId: "cobranca-de-outra",
+        }),
+      );
+      const sub = await subscribe(org);
+      await expect(
+        prisma.saasCharge.create({
+          data: {
+            subscriptionId: sub.subscription.id,
+            offerVersionId: versionId,
+            organizationId: org.id,
+            packageCode: "premium",
+            billingCycle: "monthly",
+            periodStart: new Date("2032-02-10T15:00:00Z"),
+            periodEnd: new Date("2032-03-10T15:00:00Z"),
+            dueAt: new Date("2032-02-10T15:00:00Z"),
+            amountCents: 2500,
+            currency: "BRL",
+            lines: [
+              { code: "premium.monthly", description: "x", amountCents: 3000 },
+              {
+                code: `credit.${entry.entryId}`,
+                description: "x",
+                amountCents: -500,
+              },
+            ],
+          },
+        }),
+      ).rejects.toThrow(/saas_charge_adjustment_invalid/);
+    });
+
+    it("abaixo do piso e total que não fecha", async () => {
+      const c = await coupon({ discountType: "FIXED", discountValue: 2950 });
+      const org = await organization("forja-piso");
+      const sub = await subscribe(org);
+      const redemption = await prisma.saasCouponRedemption.create({
+        data: {
+          couponId: c.id,
+          subscriptionId: sub.subscription.id,
+          organizationId: org.id,
+          productKey: KEY,
+        },
+      });
+      const base = {
+        subscriptionId: sub.subscription.id,
+        offerVersionId: versionId,
+        organizationId: org.id,
+        packageCode: "premium" as const,
+        billingCycle: "monthly" as const,
+        periodStart: new Date("2032-02-10T15:00:00Z"),
+        periodEnd: new Date("2032-03-10T15:00:00Z"),
+        dueAt: new Date("2032-02-10T15:00:00Z"),
+        currency: "BRL" as const,
+      };
+      const lines = [
+        { code: "premium.monthly", description: "x", amountCents: 3000 },
+        {
+          code: `discount.${redemption.id}`,
+          description: "x",
+          amountCents: -2950,
+        },
+      ];
+      await expect(
+        prisma.saasCharge.create({ data: { ...base, amountCents: 50, lines } }),
+      ).rejects.toThrow(/saas_charge_below_floor/);
+      await expect(
+        prisma.saasCharge.create({
+          data: { ...base, amountCents: 100, lines },
+        }),
+      ).rejects.toThrow(/saas_charge_total_mismatch/);
+      await prisma.saasCouponRedemption.delete({
+        where: { id: redemption.id },
+      });
+    });
   });
 });

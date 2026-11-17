@@ -12,12 +12,14 @@
  */
 
 import { buildAnnouncementFrame } from "./html";
+import { announcementImageUrl } from "./media";
 import type {
   AnnouncementFormat,
   AnnouncementKind,
   AnnouncementStatus,
   FlowAnnouncementDTO,
   FlowNewsDTO,
+  PublicAnnouncementDTO,
 } from "./types";
 
 export interface AnnouncementRow {
@@ -28,6 +30,9 @@ export interface AnnouncementRow {
   title: string;
   body: string;
   bodyHtml?: string | null;
+  imagePath?: string | null;
+  placements?: readonly string[];
+  couponCode?: string | null;
   linkLabel: string | null;
   linkUrl: string | null;
   packages: readonly string[];
@@ -46,6 +51,8 @@ export interface SelectionContext {
   dismissedIds: ReadonlySet<string>;
   /** Padrão: só promoções. As novidades têm a própria tela (Feature-020). */
   kind?: AnnouncementKind;
+  /** Posição (Feature-038.4); padrão `DASHBOARD`, o painel do cliente. */
+  placement?: string;
 }
 
 const FORMAT_ORDER: AnnouncementFormat[] = ["STRIP", "CORNER", "MODAL"];
@@ -62,6 +69,10 @@ export function isEligible(
     return false;
   }
   if (row.products.length > 0 && !row.products.includes(ctx.productKey)) {
+    return false;
+  }
+  // Feature-038.4: posição. Sem `placement` no contexto vale o painel.
+  if (!effectivePlacements(row).includes(ctx.placement ?? "DASHBOARD")) {
     return false;
   }
   return !ctx.dismissedIds.has(row.id);
@@ -110,7 +121,58 @@ function toFlowDTO(row: AnnouncementRow): FlowAnnouncementDTO {
     linkLabel: row.linkLabel,
     linkUrl: row.linkUrl,
     frameHtml: row.bodyHtml ? buildAnnouncementFrame(row.bodyHtml) : null,
+    imageUrl: row.imagePath ? announcementImageUrl(row.id) : null,
+    couponCode: row.couponCode ?? null,
   };
+}
+
+/** Posições efetivas: vazio = só o painel (o comportamento anterior). */
+export function effectivePlacements(
+  row: Pick<AnnouncementRow, "placements">,
+): readonly string[] {
+  return row.placements && row.placements.length > 0
+    ? row.placements
+    : ["DASHBOARD"];
+}
+
+/** Anúncios PÚBLICOS de uma posição: só os sem segmentação por pacote. */
+export function selectPublic(
+  rows: readonly AnnouncementRow[],
+  input: { now: Date; productKey: string; position: string },
+): PublicAnnouncementDTO[] {
+  return rows
+    .filter(
+      (row) =>
+        isEligible(row, {
+          now: input.now,
+          packageCode: "",
+          productKey: input.productKey,
+          dismissedIds: new Set(),
+          placement: input.position,
+        }) &&
+        // Público não conhece o plano do visitante: segmentado por pacote fica de fora.
+        row.packages.length === 0,
+    )
+    .sort(
+      (a, b) =>
+        b.priority - a.priority ||
+        b.createdAt.getTime() - a.createdAt.getTime(),
+    )
+    .slice(0, 5)
+    .map((row) => {
+      const dto = toFlowDTO(row);
+      return {
+        id: dto.id,
+        format: dto.format,
+        title: dto.title,
+        body: dto.body,
+        linkLabel: dto.linkLabel,
+        linkUrl: dto.linkUrl,
+        frameHtml: dto.frameHtml,
+        imageUrl: dto.imageUrl,
+        couponCode: dto.couponCode,
+      };
+    });
 }
 
 /**

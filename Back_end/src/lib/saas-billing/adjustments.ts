@@ -1,0 +1,398 @@
+/**
+ * Abatimentos da cobrança (Feature-038.3): desconto de cupom e crédito de
+ * indicação. O valor SEMPRE sai do servidor: o cupom pela regra de
+ * `saas-coupons/evaluate`, o crédito pelo saldo travado da carteira. O preço
+ * de lista continua o do snapshot; o abatimento entra como linhas NEGATIVAS
+ * `discount.<resgate>` e `credit.<lançamento>`, e o gatilho do banco confere
+ * cada uma (existência, valor, uma de cada) e o piso.
+ *
+ * Ordem: desconto primeiro, depois o crédito; os dois param no piso por
+ * cobrança (decisão do dono). O que sobrar de crédito fica para o ciclo
+ * seguinte. A parte pura (`planAdjustments`) é testada sem banco.
+ */
+
+import { randomBytes } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import {
+  evaluateCoupon,
+  normalizeCouponCode,
+  COUPON_REFUSAL_MESSAGE,
+  type CouponRule,
+} from "../saas-coupons/evaluate";
+import { applyCreditEntryInTx } from "../saas-credits/wallet";
+import { SaasBillingError, type ChargeLine, type PricedCharge } from "./types";
+
+/** Piso por cobrança, em centavos: desconto + crédito nunca passam daqui. */
+export const CHARGE_FLOOR_CENTS = 100;
+
+export const DISCOUNT_LINE_PREFIX = "discount.";
+export const CREDIT_LINE_PREFIX = "credit.";
+
+export function isAdjustmentLine(code: string): boolean {
+  return (
+    code.startsWith(DISCOUNT_LINE_PREFIX) || code.startsWith(CREDIT_LINE_PREFIX)
+  );
+}
+
+export interface AdjustmentPlan {
+  discountCents: number;
+  creditCents: number;
+  totalCents: number;
+}
+
+/**
+ * PURA. `baseCents` é o total de lista (pacote + complementos). O desconto
+ * pedido e o crédito disponível são limitados para sobrar ao menos o piso;
+ * se o próprio total de lista já é menor que o piso, nada é abatido.
+ */
+export function planAdjustments(input: {
+  baseCents: number;
+  couponDiscountCents: number;
+  creditAvailableCents: number;
+  floorCents?: number;
+}): AdjustmentPlan {
+  const floor = input.floorCents ?? CHARGE_FLOOR_CENTS;
+  const clamp = (n: number) =>
+    Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  const room = Math.max(0, input.baseCents - floor);
+  const discountCents = Math.min(clamp(input.couponDiscountCents), room);
+  const creditCents = Math.min(
+    clamp(input.creditAvailableCents),
+    room - discountCents,
+  );
+  return {
+    discountCents,
+    creditCents,
+    totalCents: input.baseCents - discountCents - creditCents,
+  };
+}
+
+/** Id de cobrança escolhido antes do insert (o lançamento do crédito aponta para ele). */
+export function newChargeId(): string {
+  return `c${randomBytes(12).toString("hex")}`;
+}
+
+export interface AppliedAdjustments {
+  priced: PricedCharge;
+  discountCents: number;
+  creditCents: number;
+  redemptionId: string | null;
+}
+
+/**
+ * Aplica cupom e crédito a uma cobrança que está para ser criada. Chamar
+ * DENTRO da transação da criação, com `chargeId` já escolhido (`newChargeId`).
+ *
+ * - Cupom informado e ainda não resgatado nesta assinatura: valida (cupom
+ *   ativo, pacote/produto, validade, limite sob trava) e registra o resgate.
+ *   Cupom inválido RECUSA (o cliente pediu um desconto que não vale): nunca
+ *   é ignorado em silêncio.
+ * - Resgate existente com ciclos sobrando: aplica de novo (renovação).
+ * - Crédito: usa o saldo da carteira do produto, sob trava.
+ */
+export async function applyChargeAdjustments(
+  tx: Prisma.TransactionClient,
+  input: {
+    subscriptionId: string;
+    organizationId: string;
+    productKey: string;
+    packageCode: string;
+    priced: PricedCharge;
+    chargeId: string;
+    couponCode?: string | null;
+    now: Date;
+  },
+): Promise<AppliedAdjustments> {
+  const base = input.priced.amountCents;
+  let couponDiscountCents = 0;
+  let redemptionId: string | null = null;
+
+  let redemption = await tx.saasCouponRedemption.findFirst({
+    where: { subscriptionId: input.subscriptionId },
+    include: { coupon: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+  if (!redemption && input.couponCode) {
+    const code = normalizeCouponCode(input.couponCode);
+    const found = await tx.saasCoupon.findFirst({
+      where: { code, deletedAt: null },
+      select: { id: true },
+    });
+    if (!found) {
+      throw new SaasBillingError(
+        "COUPON_INVALID",
+        COUPON_REFUSAL_MESSAGE.NOT_FOUND,
+      );
+    }
+    // Trava a linha do cupom: dois resgates ao mesmo tempo não passam do limite.
+    await tx.$queryRaw`SELECT id FROM "SaasCoupon" WHERE id = ${found.id} FOR UPDATE`;
+    const coupon = await tx.saasCoupon.findUniqueOrThrow({
+      where: { id: found.id },
+    });
+    const verdict = evaluateCoupon(toRule(coupon), {
+      now: input.now,
+      packageCode: input.packageCode,
+      productKey: input.productKey,
+      baseAmountCents: base,
+    });
+    if (!verdict.ok) {
+      throw new SaasBillingError(
+        "COUPON_INVALID",
+        COUPON_REFUSAL_MESSAGE[verdict.reason],
+      );
+    }
+    const created = await tx.saasCouponRedemption.create({
+      data: {
+        couponId: coupon.id,
+        subscriptionId: input.subscriptionId,
+        organizationId: input.organizationId,
+        productKey: input.productKey,
+      },
+      include: { coupon: true },
+    });
+    await tx.saasCoupon.update({
+      where: { id: coupon.id },
+      data: { usageCount: { increment: 1 } },
+    });
+    redemption = created;
+  }
+
+  if (redemption && redemption.cyclesUsed < redemption.coupon.durationCycles) {
+    // Nos ciclos seguintes o cupom já foi aceito: validade e limite de usos
+    // valem no momento do resgate, não a cada renovação.
+    const verdict = evaluateCoupon(
+      {
+        ...toRule(redemption.coupon),
+        validFrom: null,
+        validUntil: null,
+        usageLimit: null,
+      },
+      {
+        now: input.now,
+        packageCode: input.packageCode,
+        productKey: input.productKey,
+        baseAmountCents: base,
+      },
+    );
+    if (verdict.ok) {
+      couponDiscountCents = verdict.discountCents;
+      redemptionId = redemption.id;
+    }
+  }
+
+  // Crédito: lê o saldo com a carteira travada.
+  let creditAvailable = 0;
+  const wallet = await tx.saasCreditWallet.findUnique({
+    where: {
+      organizationId_productKey: {
+        organizationId: input.organizationId,
+        productKey: input.productKey,
+      },
+    },
+    select: { id: true },
+  });
+  if (wallet) {
+    const [locked] = await tx.$queryRaw<{ balanceCents: number }[]>`
+      SELECT "balanceCents" FROM "SaasCreditWallet"
+      WHERE "id" = ${wallet.id} FOR UPDATE`;
+    creditAvailable = locked?.balanceCents ?? 0;
+  }
+
+  const plan = planAdjustments({
+    baseCents: base,
+    couponDiscountCents,
+    creditAvailableCents: creditAvailable,
+  });
+
+  const lines: ChargeLine[] = [...input.priced.lines];
+  if (plan.discountCents > 0 && redemption && redemptionId) {
+    await tx.saasCouponRedemption.update({
+      where: { id: redemption.id },
+      data: { cyclesUsed: { increment: 1 } },
+    });
+    lines.push({
+      code: `${DISCOUNT_LINE_PREFIX}${redemption.id}`,
+      description: `Cupom ${redemption.coupon.code}`,
+      amountCents: -plan.discountCents,
+    });
+  } else {
+    redemptionId = null;
+  }
+  if (plan.creditCents > 0) {
+    const entry = await applyCreditEntryInTx(tx, {
+      organizationId: input.organizationId,
+      productKey: input.productKey,
+      kind: "charge_applied",
+      amountCents: -plan.creditCents,
+      idempotencyKey: `credit-charge:${input.chargeId}`,
+      refType: "charge",
+      refId: input.chargeId,
+      reason: "Crédito aplicado na cobrança",
+    });
+    lines.push({
+      code: `${CREDIT_LINE_PREFIX}${entry.entryId}`,
+      description: "Crédito de indicação",
+      amountCents: -plan.creditCents,
+    });
+  }
+
+  return {
+    priced: {
+      currency: input.priced.currency,
+      amountCents: plan.totalCents,
+      lines,
+    },
+    discountCents: plan.discountCents,
+    creditCents: plan.creditCents,
+    redemptionId,
+  };
+}
+
+export interface AdjustmentPreview {
+  baseCents: number;
+  discountCents: number;
+  creditCents: number;
+  totalCents: number;
+  couponCode: string | null;
+}
+
+/**
+ * Prévia SÓ DE LEITURA do que a primeira cobrança vai abater (nada é gravado,
+ * nenhum uso de cupom é consumido): o cupom digitado e o saldo de crédito. Cupom
+ * que não vale RECUSA com a mensagem para o cliente. O valor real é recalculado
+ * na criação da cobrança.
+ */
+export async function previewChargeAdjustments(
+  db: Prisma.TransactionClient | import("@prisma/client").PrismaClient,
+  input: {
+    organizationId: string;
+    productKey: string;
+    packageCode: string;
+    baseCents: number;
+    couponCode?: string | null;
+    now: Date;
+  },
+): Promise<AdjustmentPreview> {
+  let couponDiscountCents = 0;
+  let couponCode: string | null = null;
+  if (input.couponCode) {
+    const code = normalizeCouponCode(input.couponCode);
+    const coupon = await db.saasCoupon.findFirst({
+      where: { code, deletedAt: null },
+    });
+    const verdict = evaluateCoupon(coupon ? toRule(coupon) : null, {
+      now: input.now,
+      packageCode: input.packageCode,
+      productKey: input.productKey,
+      baseAmountCents: input.baseCents,
+    });
+    if (!verdict.ok) {
+      throw new SaasBillingError(
+        "COUPON_INVALID",
+        COUPON_REFUSAL_MESSAGE[verdict.reason],
+      );
+    }
+    couponDiscountCents = verdict.discountCents;
+    couponCode = code;
+  }
+  const wallet = await db.saasCreditWallet.findUnique({
+    where: {
+      organizationId_productKey: {
+        organizationId: input.organizationId,
+        productKey: input.productKey,
+      },
+    },
+    select: { balanceCents: true },
+  });
+  const plan = planAdjustments({
+    baseCents: input.baseCents,
+    couponDiscountCents,
+    creditAvailableCents: wallet?.balanceCents ?? 0,
+  });
+  return {
+    baseCents: input.baseCents,
+    discountCents: plan.discountCents,
+    creditCents: plan.creditCents,
+    totalCents: plan.totalCents,
+    couponCode,
+  };
+}
+
+/**
+ * Devolve os abatimentos de cobranças que foram fechadas SEM pagamento
+ * (assinatura encerrada, cobrança vencida): o crédito volta à carteira (uma
+ * vez, pela chave) e o ciclo do cupom é devolvido. Chamar com os ids que
+ * acabaram de sair de `open` (a guarda de estado impede repetir).
+ */
+export async function restoreChargeAdjustments(
+  tx: Prisma.TransactionClient,
+  chargeIds: readonly string[],
+): Promise<void> {
+  for (const chargeId of chargeIds) {
+    const charge = await tx.saasCharge.findUnique({
+      where: { id: chargeId },
+      select: { organizationId: true, lines: true },
+    });
+    if (!charge) continue;
+    const lines = Array.isArray(charge.lines)
+      ? (charge.lines as unknown as ChargeLine[])
+      : [];
+    for (const line of lines) {
+      if (line.amountCents >= 0) continue;
+      if (line.code.startsWith(CREDIT_LINE_PREFIX)) {
+        const entry = await tx.saasCreditLedgerEntry.findUnique({
+          where: { id: line.code.slice(CREDIT_LINE_PREFIX.length) },
+          include: { wallet: true },
+        });
+        if (!entry) continue;
+        await applyCreditEntryInTx(tx, {
+          organizationId: entry.wallet.organizationId,
+          productKey: entry.wallet.productKey,
+          kind: "charge_restored",
+          amountCents: -line.amountCents,
+          idempotencyKey: `credit-restore:${entry.id}`,
+          refType: "charge",
+          refId: chargeId,
+          reason: "Cobrança encerrada sem pagamento",
+        });
+      } else if (line.code.startsWith(DISCOUNT_LINE_PREFIX)) {
+        await tx.saasCouponRedemption.updateMany({
+          where: {
+            id: line.code.slice(DISCOUNT_LINE_PREFIX.length),
+            cyclesUsed: { gt: 0 },
+          },
+          data: { cyclesUsed: { decrement: 1 } },
+        });
+      }
+    }
+  }
+}
+
+function toRule(coupon: {
+  discountType: "PERCENT" | "FIXED";
+  discountValue: number;
+  packages: string[];
+  products: string[];
+  durationCycles: number;
+  validFrom: Date | null;
+  validUntil: Date | null;
+  usageLimit: number | null;
+  usageCount: number;
+  status: "ACTIVE" | "PAUSED";
+  deletedAt: Date | null;
+}): CouponRule {
+  return {
+    type: coupon.discountType,
+    value: coupon.discountValue,
+    packages: coupon.packages,
+    products: coupon.products,
+    durationCycles: coupon.durationCycles,
+    validFrom: coupon.validFrom,
+    validUntil: coupon.validUntil,
+    usageLimit: coupon.usageLimit,
+    usageCount: coupon.usageCount,
+    status: coupon.status,
+    deletedAt: coupon.deletedAt,
+  };
+}

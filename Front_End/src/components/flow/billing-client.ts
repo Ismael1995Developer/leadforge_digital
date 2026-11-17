@@ -59,6 +59,14 @@ export interface QuoteBody {
     issuedAt: string;
   };
   quoteHash: string;
+  /** Prévia do abatimento (cupom + crédito), calculada no servidor. */
+  adjustments?: {
+    baseCents: number;
+    discountCents: number;
+    creditCents: number;
+    totalCents: number;
+    couponCode: string | null;
+  };
 }
 
 export const brl = (cents: number) =>

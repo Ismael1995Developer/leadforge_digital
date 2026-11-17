@@ -47,6 +47,7 @@ import { requestRefund } from "./refunds";
 import { assertTwoFactorUnlessFirstPurchase } from "./first-purchase";
 import { notifyRefundRequested } from "../saas-notifications/events";
 import { createSubscriptionIntent } from "./repository";
+import { previewChargeAdjustments } from "./adjustments";
 import { SaasBillingError } from "./types";
 import {
   holderRefundRequestSchema,
@@ -261,6 +262,8 @@ export async function getQuote(
   userId: string,
   rawRequest: unknown,
   context: Context,
+  /** Cupom digitado (Feature-038.3): só para a prévia; o valor é recalculado ao contratar. */
+  couponCode?: string | null,
 ) {
   assertEnabled(context.mode);
   const request = subscribeInputSchema.parse(rawRequest);
@@ -284,6 +287,15 @@ export async function getQuote(
       expiresAt: quote.expiresAt,
     },
     quoteHash: hash,
+    // Prévia do abatimento (cupom + crédito). A cotação em si segue o preço de lista.
+    adjustments: await previewChargeAdjustments(prisma, {
+      organizationId: holder.organizationId,
+      productKey: quote.productKey,
+      packageCode: quote.packageCode,
+      baseCents: quote.amountCents,
+      couponCode: couponCode ? couponCode.trim().toUpperCase() : null,
+      now: context.now,
+    }),
   };
 }
 
@@ -335,6 +347,7 @@ export async function subscribe(
         request,
         requestKey,
         consentQuoteHash: body.quote.hash,
+        couponCode: body.cupom ?? null,
         consentMeta: {
           termsVersion: body.consent.termsVersion,
           quoteIssuedAt: body.quote.issuedAt,
@@ -965,6 +978,7 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   TRANSITION_CHARGE_ISSUED: 409,
   PAYMENT_NOT_APPLIED: 502,
   QUOTE_MISMATCH: 409,
+  COUPON_INVALID: 400,
   QUOTE_EXPIRED: 410,
   TERMS_NOT_ACCEPTED: 400,
   PROVIDER_ERROR: 502,

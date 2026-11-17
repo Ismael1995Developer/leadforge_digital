@@ -9,6 +9,20 @@ export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number];
 export const ANNOUNCEMENT_FORMATS = ["STRIP", "CORNER", "MODAL"] as const;
 export type AnnouncementFormat = (typeof ANNOUNCEMENT_FORMATS)[number];
 
+/**
+ * Onde o anúncio aparece (Feature-038.4). `DASHBOARD` é o painel do cliente
+ * (faixa, cartão e popup, como sempre); os demais são entregues pela rota
+ * pública às páginas de contratar: landing, planos e oferta de upgrade.
+ * Sem posições marcadas, vale só `DASHBOARD` (o comportamento anterior).
+ */
+export const ANNOUNCEMENT_PLACEMENTS = [
+  "DASHBOARD",
+  "LANDING",
+  "PLANS",
+  "UPGRADE",
+] as const;
+export type AnnouncementPlacement = (typeof ANNOUNCEMENT_PLACEMENTS)[number];
+
 export const ANNOUNCEMENT_STATUSES = ["DRAFT", "ACTIVE", "PAUSED"] as const;
 export type AnnouncementStatus = (typeof ANNOUNCEMENT_STATUSES)[number];
 
@@ -26,6 +40,23 @@ export interface FlowAnnouncementDTO {
    * quando o anúncio é só texto. Nunca vai para o DOM da página.
    */
   frameHtml: string | null;
+  /** Imagem (rota pública, só raster) ou null. */
+  imageUrl: string | null;
+  /** Cupom promovido pelo anúncio (o link de contratar leva `?cupom=`). */
+  couponCode: string | null;
+}
+
+/** O que a rota PÚBLICA entrega: sem segmentação, autor, datas nem status. */
+export interface PublicAnnouncementDTO {
+  id: string;
+  format: AnnouncementFormat;
+  title: string;
+  body: string;
+  linkLabel: string | null;
+  linkUrl: string | null;
+  frameHtml: string | null;
+  imageUrl: string | null;
+  couponCode: string | null;
 }
 
 /** Uma novidade na central do cliente (Feature-020.5). */
@@ -55,6 +86,7 @@ export interface BridgeCommunicationsDTO {
 export interface AdminAnnouncementDTO extends FlowAnnouncementDTO {
   /** HTML como o admin escreveu (o cliente recebe só `frameHtml`). */
   bodyHtml: string | null;
+  placements: AnnouncementPlacement[];
   status: AnnouncementStatus;
   packages: string[];
   products: string[];

@@ -41,6 +41,16 @@ const ATTR = (userId: string, productKey = "leadforge_flow") => ({
   productKey,
 });
 
+/** Dependências injetadas: o livro financeiro não se monta em fixture. */
+const PAID = (amountCents: number) => ({
+  paidLookup: async () => ({
+    chargeId: "ch-injetada",
+    amountCents,
+    paidAt: null,
+  }),
+  chargeLookup: async () => ({ status: "paid", amountCents }),
+});
+
 const RUN = `rf${Date.now()}`;
 const tenantIds: string[] = [];
 const orgIds: string[] = [];
@@ -108,6 +118,15 @@ async function provision(
 }
 
 afterAll(async () => {
+  await prisma.saasAffiliateCommission.deleteMany({
+    where: { attribution: { referredUserId: { in: userIds } } },
+  });
+  await prisma.saasCreditLedgerEntry.deleteMany({
+    where: { wallet: { organizationId: { in: orgIds } } },
+  });
+  await prisma.saasCreditWallet.deleteMany({
+    where: { organizationId: { in: orgIds } },
+  });
   await prisma.saasReferralAttribution.deleteMany({
     where: { referredUserId: { in: userIds } },
   });
@@ -200,11 +219,13 @@ describe("indicações e afiliados (021.6)", () => {
     );
 
     const now = new Date("2026-11-11T12:00:00Z");
-    const semPagar = await processConversions(prisma, now, async () => null);
+    const semPagar = await processConversions(prisma, now, {
+      paidLookup: async () => null,
+    });
     expect(semPagar.converted).toBe(0);
     expect(adminGrantAddon).not.toHaveBeenCalled();
 
-    const pagou = async () => 9900;
+    const pagou = PAID(9900);
     await Promise.all([
       processConversions(prisma, now, pagou),
       processConversions(prisma, now, pagou),
@@ -212,7 +233,7 @@ describe("indicações e afiliados (021.6)", () => {
     const row = await prisma.saasReferralAttribution.findUniqueOrThrow({
       where: { referredUserId: u },
     });
-    expect(row.status).toBe("CONVERTED");
+    expect(row.status).toBe("APPROVED");
     expect(row.rewardGrantId).toBe("grant-1");
     expect(adminGrantAddon).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -241,11 +262,11 @@ describe("indicações e afiliados (021.6)", () => {
     await prisma.$transaction((tx) =>
       attributeSignup(tx, { code: aff.code, userId: u, ...ATTR(u) }),
     );
-    await processConversions(prisma, new Date(), async () => 9900);
+    await processConversions(prisma, new Date(), PAID(9900));
     const row = await prisma.saasReferralAttribution.findUniqueOrThrow({
       where: { referredUserId: u },
     });
-    expect(row.status).toBe("CONVERTED");
+    expect(row.status).toBe("APPROVED");
     expect(row.commissionCents).toBe(990);
     expect(row.rewardGrantId).toBeNull();
   });
@@ -260,12 +281,12 @@ describe("indicações e afiliados (021.6)", () => {
       attributeSignup(tx, { code, userId: u, ...ATTR(u) }),
     );
 
-    const out = await processConversions(prisma, new Date(), async () => 5990);
+    const out = await processConversions(prisma, new Date(), PAID(5990));
     expect(out.converted).toBeGreaterThanOrEqual(1);
     const row = await prisma.saasReferralAttribution.findUniqueOrThrow({
       where: { referredUserId: u },
     });
-    expect(row.status).toBe("CONVERTED");
+    expect(row.status).toBe("APPROVED");
   });
 });
 
@@ -482,7 +503,7 @@ describe("Feature-038.1: antifraude, cliques, ligação e ganchos", () => {
     }
   });
 
-  it("estorno antes da aprovação cancela; depois da aprovação não mexe e avisa", async () => {
+  it("estorno antes da aprovação cancela; depois da aprovação desfaz o benefício", async () => {
     const referrer = await org();
     const code = await getOrCreateOrganizationCode(prisma, referrer);
     const mk = async (chargeId: string) => {
@@ -521,8 +542,10 @@ describe("Feature-038.1: antifraude, cliques, ligação e ganchos", () => {
     const r3 = await prisma.$transaction((tx) =>
       onChargeReversed(tx, { organizationId: b.referred, chargeId: "ch-b" }),
     );
+    // Feature-038.2: aprovada e estornada → o benefício é desfeito.
     expect(r3).toEqual({ canceled: false, alreadyApproved: true });
-    expect((await attribution(b.u)).status).toBe("APPROVED");
+    expect(await attribution(b.u)).toMatchObject({ status: "CANCELED" });
+    expect((await attribution(b.u)).reversedAt).not.toBeNull();
   });
 
   it("estorno de outra cobrança não cancela a indicação", async () => {
@@ -565,11 +588,11 @@ describe("Feature-038.1: antifraude, cliques, ligação e ganchos", () => {
     );
     await prisma.saasReferralAttribution.update({
       where: { referredUserId: u },
-      data: { status: "ELIGIBLE", eligibleAt: NOW },
+      data: { status: "ELIGIBLE", eligibleAt: NOW, chargeId: "ch-legado" },
     });
-    const out = await processConversions(prisma, NOW, async () => 5000);
+    const out = await processConversions(prisma, NOW, PAID(5000));
     expect(out.converted).toBeGreaterThanOrEqual(1);
-    expect((await attribution(u)).status).toBe("CONVERTED");
+    expect((await attribution(u)).status).toBe("APPROVED");
     expect(await getFlowReferral(prisma, referrer)).toMatchObject({
       converted: 1,
     });

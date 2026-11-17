@@ -15,7 +15,7 @@
  *   silêncio.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import {
@@ -32,6 +32,23 @@ import type { FlowAnnouncementDTO } from "@backend/lib/saas-announcements/types"
 const linkCls =
   "font-medium underline underline-offset-2 focus-visible:outline focus-visible:outline-2";
 
+/**
+ * Métrica do anúncio (Feature-038.4): só um contador do dia, sem dado pessoal.
+ * Fire-and-forget: falha nunca interrompe o cliente.
+ */
+function track(id: string, type: "impression" | "click") {
+  try {
+    void fetch(`/api/public/saas/anuncio-evento/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type }),
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // sem rede: segue
+  }
+}
+
 function AnnouncementLink({ item }: { item: FlowAnnouncementDTO }) {
   if (!item.linkUrl || !item.linkLabel) return null;
   return (
@@ -40,9 +57,25 @@ function AnnouncementLink({ item }: { item: FlowAnnouncementDTO }) {
       target="_blank"
       rel="noopener noreferrer"
       className={linkCls}
+      onClick={() => track(item.id, "click")}
     >
       {item.linkLabel}
     </a>
+  );
+}
+
+/** Imagem do anúncio (rota pública, só raster); decorativa, o texto já diz tudo. */
+function AnnouncementImage({
+  item,
+  className,
+}: {
+  item: FlowAnnouncementDTO;
+  className: string;
+}) {
+  if (!item.imageUrl) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- imagem pública da API, tamanho livre
+    <img src={item.imageUrl} alt="" loading="lazy" className={className} />
   );
 }
 
@@ -96,6 +129,22 @@ export function FlowAnnouncements() {
   const corner = visible.find((i) => i.format === "CORNER");
   const modal = visible.find((i) => i.format === "MODAL");
 
+  // Uma impressão por anúncio exibido (o popup só conta na Início).
+  const counted = useRef<Set<string>>(new Set());
+  const shownIds = [
+    strip?.id,
+    corner?.id,
+    modal && pathname === "/flow" ? modal.id : undefined,
+  ].filter((id): id is string => Boolean(id));
+  const shownKey = shownIds.join(",");
+  useEffect(() => {
+    for (const id of shownKey ? shownKey.split(",") : []) {
+      if (counted.current.has(id)) continue;
+      counted.current.add(id);
+      track(id, "impression");
+    }
+  }, [shownKey]);
+
   return (
     <>
       {strip ? (
@@ -109,10 +158,16 @@ export function FlowAnnouncements() {
                 className="min-w-0 flex-1 overflow-hidden rounded-md"
               />
             ) : (
-              <p className="min-w-0">
-                <strong className="font-semibold">{strip.title}</strong>{" "}
-                <span className="whitespace-pre-line">{strip.body}</span>{" "}
-                <AnnouncementLink item={strip} />
+              <p className="flex min-w-0 items-center gap-2">
+                <AnnouncementImage
+                  item={strip}
+                  className="h-8 w-auto shrink-0 rounded"
+                />
+                <span className="min-w-0">
+                  <strong className="font-semibold">{strip.title}</strong>{" "}
+                  <span className="whitespace-pre-line">{strip.body}</span>{" "}
+                  <AnnouncementLink item={strip} />
+                </span>
               </p>
             )}
             <CloseButton
@@ -138,6 +193,10 @@ export function FlowAnnouncements() {
               />
             ) : (
               <p className="min-w-0 text-sm">
+                <AnnouncementImage
+                  item={corner}
+                  className="mb-2 max-h-28 w-full rounded object-cover"
+                />
                 <strong className="block font-semibold">{corner.title}</strong>
                 <span className="block whitespace-pre-line">{corner.body}</span>
                 <AnnouncementLink item={corner} />
@@ -160,6 +219,12 @@ export function FlowAnnouncements() {
         >
           <DialogContent>
             <DialogTitle>{modal.title}</DialogTitle>
+            {!modal.frameHtml ? (
+              <AnnouncementImage
+                item={modal}
+                className="mt-3 max-h-48 w-full rounded-lg object-cover"
+              />
+            ) : null}
             {modal.frameHtml ? (
               <SandboxedHtmlFrame
                 title={modal.title}

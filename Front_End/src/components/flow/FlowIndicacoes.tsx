@@ -10,7 +10,10 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
-import type { FlowReferralDTO } from "@backend/lib/saas-referral/status";
+import {
+  describeReward,
+  type FlowReferralDTO,
+} from "@backend/lib/saas-referral/status";
 import { useFlowResource } from "./api";
 import { ErrorBlock, LoadingBlock } from "./FlowStates";
 
@@ -25,7 +28,7 @@ export function FlowIndicacoes() {
     return <ErrorBlock error={value.error} onRetry={reload} />;
   }
   const r = value.data;
-  const link = `${window.location.origin}/cadastro?ref=${r.code}`;
+  const link = `${window.location.origin}/assinar?produto=leadforge_flow&ref=${r.code}`;
 
   const copiar = async () => {
     try {
@@ -41,9 +44,7 @@ export function FlowIndicacoes() {
       <div>
         <h1 className="text-2xl font-semibold">Indicações</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Quando uma organização que você indicou fizer o primeiro pagamento,
-          sua conta ganha {r.rewardSeats} assentos extras por {r.rewardMonths}{" "}
-          meses.
+          {describeReward(r)}
         </p>
       </div>
 
@@ -75,7 +76,7 @@ export function FlowIndicacoes() {
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="p-4">
             <p className="text-3xl font-semibold">{r.referred}</p>
@@ -84,10 +85,29 @@ export function FlowIndicacoes() {
         </Card>
         <Card>
           <CardContent className="p-4">
+            <p className="text-3xl font-semibold">{r.eligible}</p>
+            <p className="text-sm text-muted-foreground">
+              Pagaram e estão em carência
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
             <p className="text-3xl font-semibold">{r.converted}</p>
             <p className="text-sm text-muted-foreground">
-              Já fizeram o primeiro pagamento
+              Aprovadas (benefício liberado)
             </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-3xl font-semibold">
+              {new Intl.NumberFormat("pt-BR", {
+                style: "currency",
+                currency: "BRL",
+              }).format(r.creditBalanceCents / 100)}
+            </p>
+            <p className="text-sm text-muted-foreground">Crédito disponível</p>
           </CardContent>
         </Card>
       </div>

@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Aprovada (038.0 em execução) |
+| Status       | Entregue (038.0 a 038.5; falta publicar e ver as telas no navegador) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-038-growth-engine` |
 | Criado em    | 2026-11-16 |
@@ -149,3 +149,34 @@ Todas as regras ficam no servidor:
 - **Um código por organização, não por organização × produto.** Soltar o índice único `organizationId` mexeria em dados gravados. O link leva o produto (`/assinar?produto=…&ref=CÓDIGO`) e a atribuição guarda o `productKey` do cadastro; é ele que escolhe o programa.
 - **Reversão depois da aprovação** fica para a 038.2: o gancho só devolve `alreadyApproved` e não desfaz nada.
 - **Painel do cliente** (`FlowIndicacoes`) ainda mostra só indicados e aprovados; os estados novos entram junto com o saldo de crédito na 038.2.
+| 2026-11-17 | 038.2 | Carteira de crédito (`SaasCreditWallet`/`SaasCreditLedgerEntry`, padrão da carteira de IA: razão idempotente, linha travada, saldo nunca negativo no banco); `rewards.ts`: aprovação depois da carência (cobrança ainda paga, teto por quem indica), crédito fixo/percentual, assentos via `adminGrantAddon` (só Flow), comissão de afiliado (`SaasAffiliateCommission`) com pagamento manual (`POST /comissoes/:id/pagar`); reversão no estorno (crédito até o saldo que resta, comissão `REVERSED`, `needsRecovery` se já paga); cron `saas-indicacao-processar` agora cura dados antigos e aprova; painel do cliente com saldo e carência; aba Crescimento com comissões | — | Migration `20261203120000`. Sem programa configurado: carência 0 e 2 assentos do Flow (comportamento anterior) |
+
+### Decisões da 038.2 (e por quê)
+
+- **Desconto na mensalidade** vira crédito de X% do valor pago pela indicada (consumido nas cobranças da 038.3). Um desconto recorrente por N meses exigiria um segundo mecanismo; o crédito entrega o mesmo efeito com o razão que já existe.
+- **Crédito vale no produto da indicada** (ex.: indicada no LegisPro → crédito no LegisPro). Um cliente do Flow que indica alguém do LegisPro só aproveita o crédito se tiver LegisPro.
+- **Assentos só no Flow** (única métrica de assento no catálogo). O programa do LegisPro recusa `SEATS`.
+- **Estorno de assento já concedido** não revoga o complemento: fica para revisão manual.
+| 2026-11-17 | 038.3 | Cupom e crédito aplicados na cobrança: `SaasCouponRedemption` (um por cupom e assinatura, com ciclos consumidos); gatilho `saas_charge_insert_guard` aceita linhas NEGATIVAS `discount.<resgate>` e `credit.<lançamento>` (no máximo uma de cada, ligadas a registro existente, preço-base + complementos − abatimentos = total, piso de R$ 1,00); `adjustments.ts` (pura `planAdjustments` + aplicação sob trava do cupom e da carteira); aplicado na 1ª cobrança (cupom informado, validado e RECUSADO se inválido) e nas renovações (ciclos que sobram e crédito do momento); crédito e ciclo voltam quando a cobrança é fechada sem pagamento; prévia na cotação; campo de cupom no checkout do LegisPro e na contratação do Flow; `/assinar?cupom=` carrega o cupom | — | Migration `20261204120000`. Cotação e `quoteHash` seguem o preço de lista: o abatimento é só do servidor |
+
+### Decisões da 038.3 (e por quê)
+
+- **Um cupom por assinatura** (sem acumular cupons); cupom + crédito acumulam, na ordem desconto → crédito, e param no piso. O que sobra de crédito fica para o ciclo seguinte.
+- **Validade e limite de usos do cupom** valem no momento do resgate; nas renovações vale só o número de ciclos (`durationCycles`).
+- **Estorno de cobrança paga** não devolve o crédito usado (o dinheiro volta ao cliente; o crédito foi consumido). Cobrança fechada sem pagamento devolve.
+- **Pagamento por cartão recorrente:** o valor da cobrança já nasce abatido; o ajuste da assinatura no Mercado Pago para renovações com abatimento depende do modo live e fica registrado como risco (`amount_mismatch` se o débito sair antes de a cobrança abatida ser iniciada).
+| 2026-11-17 | 038.4 | Anúncios em Crescimento: campos `imagePath`, `placements` (DASHBOARD, LANDING, PLANS, UPGRADE; vazio = só painel, como antes) e `couponCode` (cupom promovido, validado ao salvar); `SaasAnnouncementStat` (impressões e cliques por dia, sem dado pessoal); imagem só raster pelos BYTES (PNG/JPG/WebP, até 2 MB, SVG recusado) enviada por `api/painel/anuncios-saas/[id]/imagem` (Master) e servida pela rota pública `api/public/saas/anuncio-imagem/[id]` (só anúncio no ar, `nosniff`, CSP restrita); rota pública `api/public/saas/anuncios/[produto]?posicao=` (só no ar, sem segmentação, DTO público, limite por IP, cache); `anuncio-evento/[id]` conta impressão e clique; Flow mostra a imagem e conta; abas de Crescimento por rota (Indicações, Promoções, Anúncios, Ideias); Comunicação fica só com Novidades; cupons saem de Planos para Promoções | — | Migration `20261205120000`. LegisPro: o DTO da ponte já leva `imageUrl` e `couponCode` (consumo no legispro em PR próprio) |
+
+### Decisões da 038.4 (e por quê)
+
+- **Frequência:** continua "dispensar" por usuário (já existente) e um anúncio por formato. Um limite de exibições por usuário exigiria rastrear pessoa por anúncio, o contrário de "métricas sem dado pessoal"; não foi feito.
+- **Posições `PLANS` e `UPGRADE`** são entregues pela rota pública; mostrá-las dentro de cada tela (landing do LegisPro, página de planos) é consumo nos repositórios dessas telas.
+- **Conversões** (resgates de cupom e indicações aprovadas) vêm das tabelas próprias; o contador de anúncio só tem impressões e cliques.
+| 2026-11-17 | 038.5 | Visão geral e Resultados em Crescimento (`results.ts`, `GET /api/painel/saas/indicacoes/resultados?dias=`): funil acessos → cadastros → pagaram → aprovadas por produto, onde se perde (cancelada/recusada por motivo), custo (crédito emitido, devolvido e em aberto; comissões a pagar, pagas e estornadas), melhores códigos, cupons mais usados e anúncios (impressões, cliques, CTR); revisão de segurança (SEC-018 e SEC-019) e `architecture.md` | — | Sem funil "por campanha": a campanha por código foi descartada na 038.1 (um código por organização); o recorte é por produto e por código |
+
+### Revisão final (038.5)
+
+- **Rotas:** admin (programas, indicações, comissões, resultados, anúncios, imagem) só Master com 2FA; públicas só as de leitura de anúncio, imagem e contagem, com limite por IP, produto/posição de lista fechada e DTO público.
+- **Dinheiro:** crédito e comissão só nascem na aprovação (carência vencida e cobrança ainda paga), uma vez, sob trava; reversão no estorno; desconto e crédito calculados só no servidor e conferidos pelo banco; piso de R$ 1,00.
+- **Testado:** unitários (antifraude, cookie, programa, abatimento com piso, seleção pública), integração serial (concorrência de aprovação, de cupom e de débito, replay de webhook, reversão, forja de linhas, imagem e rotas públicas) e componentes. O `make check` completo roda uma vez antes do envio.
+- **Visto no navegador:** só o `iframe` isolado da 039 e o LegisPro (aviso e Configurações). As telas de Crescimento ainda não foram vistas em navegador — pendência registrada.

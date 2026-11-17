@@ -17,6 +17,10 @@ import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import { nextPollDelay } from "./poll";
 import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
 import {
+  CouponField,
+  couponFromLocation,
+} from "@frontend/components/checkout/CouponField";
+import {
   PayResponse,
   QuoteBody,
   STATUS_TEXT,
@@ -65,6 +69,17 @@ export function FlowContratar({
   const preselected = useRef(false);
   const [quote, setQuote] = useState<QuoteBody | null>(null);
   const [accepted, setAccepted] = useState(false);
+  // Feature-038.3: cupom (da URL ou digitado); o servidor valida e calcula.
+  const [couponInput, setCouponInput] = useState("");
+  const [couponApplied, setCouponApplied] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  useEffect(() => {
+    const fromUrl = couponFromLocation();
+    if (fromUrl) {
+      setCouponInput(fromUrl);
+      setCouponApplied(fromUrl);
+    }
+  }, []);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [refunding, setRefunding] = useState(false);
@@ -194,15 +209,29 @@ export function FlowContratar({
     };
   }, [awaiting, currentId]);
 
-  async function askQuote(packageCode: SaasPackageCode) {
+  async function askQuote(
+    packageCode: SaasPackageCode,
+    coupon: string | null = couponApplied,
+  ) {
     setBusy(true);
     setMessage(null);
     setAccepted(false);
     try {
       const res = await fetch(
-        `/api/saas/assinaturas/cotacao?productKey=${PRODUCT}&packageCode=${packageCode}&billingCycle=${cycle}`,
+        `/api/saas/assinaturas/cotacao?productKey=${PRODUCT}&packageCode=${packageCode}&billingCycle=${cycle}${coupon ? `&cupom=${encodeURIComponent(coupon)}` : ""}`,
       );
+      if (res.status === 400 && coupon) {
+        // Cupom recusado: mostra o motivo e cota sem ele.
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setCouponError(body?.error ?? "Cupom inválido.");
+        setCouponApplied(null);
+        await askQuote(packageCode, null);
+        return;
+      }
       if (!res.ok) throw new Error("quote");
+      setCouponError(null);
       setQuote((await res.json()) as QuoteBody);
     } catch {
       setMessage("Não foi possível calcular o valor agora. Tente de novo.");
@@ -234,6 +263,7 @@ export function FlowContratar({
         billingCycle: quote.quote.billingCycle,
         quote: { hash: quote.quoteHash, issuedAt: quote.quote.issuedAt },
         consent: { accepted: true, termsVersion: quote.quote.termsVersion },
+        ...(couponApplied ? { cupom: couponApplied } : {}),
       },
       { "Idempotency-Key": idem.current },
     );
@@ -592,7 +622,9 @@ export function FlowContratar({
             <p>
               Você vai assinar o plano{" "}
               <strong>{planLabel(quote.quote.packageCode)}</strong> por{" "}
-              <strong>{brl(quote.quote.amountCents)}</strong>{" "}
+              <strong>
+                {brl(quote.adjustments?.totalCents ?? quote.quote.amountCents)}
+              </strong>{" "}
               {quote.quote.billingCycle === "yearly" ? "por ano" : "por mês"},
               {method === "credit_card"
                 ? "com cobrança recorrente no cartão de crédito. O cartão é informado no Mercado Pago; a LeadForge não o recebe."
@@ -602,6 +634,26 @@ export function FlowContratar({
               Você pode cancelar quando quiser e, no primeiro pagamento, pedir
               estorno em até 7 dias.
             </p>
+            <CouponField
+              value={couponInput}
+              applied={couponApplied}
+              error={couponError}
+              busy={busy}
+              adjustments={quote.adjustments ?? null}
+              onChange={setCouponInput}
+              onApply={() => {
+                const code = couponInput.trim().toUpperCase();
+                setCouponError(null);
+                setCouponApplied(code);
+                void askQuote(quote.quote.packageCode, code);
+              }}
+              onRemove={() => {
+                setCouponApplied(null);
+                setCouponInput("");
+                setCouponError(null);
+                void askQuote(quote.quote.packageCode, null);
+              }}
+            />
             <fieldset className="space-y-1">
               <legend className="text-sm font-medium">
                 Forma de pagamento

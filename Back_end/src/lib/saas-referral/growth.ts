@@ -113,6 +113,10 @@ export async function upsertProgram(
 ): Promise<GrowthProgramDTO> {
   if (!isKnownProduct(productKey))
     throw new BadRequestError("produto inválido");
+  // Só o Flow tem assento hoje; no LegisPro o benefício é crédito ou desconto.
+  if (input.rewardType === "SEATS" && productKey !== "leadforge_flow") {
+    throw new BadRequestError("assentos só existem no LeadForge Flow");
+  }
   await db.saasGrowthProgram.upsert({
     where: { productKey },
     create: { productKey, ...input },

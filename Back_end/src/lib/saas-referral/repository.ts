@@ -15,7 +15,6 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { BadRequestError } from "@backend/lib/api-errors";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
-import { adminGrantAddon } from "@backend/lib/saas-catalog/admin-grants";
 import { ANNOUNCEMENT_OWNER } from "@backend/lib/saas-announcements/owner";
 import {
   provisionIdempotencyKey,
@@ -25,13 +24,13 @@ import { cleanText } from "@backend/lib/saas-help/validation";
 import type { AdminReferralDTO, FlowReferralDTO } from "./status";
 import { evaluateAttribution } from "./antifraud";
 import { getProgram } from "./growth";
-import { commissionOf, generateReferralCode, REFERRAL_REWARD } from "./code";
+import { generateReferralCode } from "./code";
+import { approveAttribution, type ChargeLookup } from "./rewards";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** `CONVERTED` é o legado e vale como `APPROVED` (Feature-038). */
 const APPROVED_STATES = ["CONVERTED", "APPROVED"] as const;
-const OPEN_STATES = ["PENDING", "ELIGIBLE"] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -91,20 +90,33 @@ export async function getFlowReferral(
     where: { code },
     select: { id: true },
   });
-  const [referred, converted] = await Promise.all([
+  const [referred, converted, eligible, credit, program] = await Promise.all([
     db.saasReferralAttribution.count({
       where: { codeId: row.id, status: { not: "REJECTED" } },
     }),
     db.saasReferralAttribution.count({
       where: { codeId: row.id, status: { in: [...APPROVED_STATES] } },
     }),
+    db.saasReferralAttribution.count({
+      where: { codeId: row.id, status: "ELIGIBLE" },
+    }),
+    db.saasCreditWallet.aggregate({
+      where: { organizationId },
+      _sum: { balanceCents: true },
+    }),
+    // Benefício vigente do produto do cliente (Flow é a tela de hoje).
+    getProgram(db, "leadforge_flow"),
   ]);
   return {
     code,
     referred,
     converted,
-    rewardSeats: REFERRAL_REWARD.amount,
-    rewardMonths: REFERRAL_REWARD.months,
+    eligible,
+    creditBalanceCents: credit._sum.balanceCents ?? 0,
+    rewardType: program.rewardType,
+    rewardAmount: program.rewardAmount,
+    rewardMonths: program.rewardMonths,
+    validationDays: program.validationDays,
   };
 }
 
@@ -340,98 +352,150 @@ export async function firstPaidAmountCents(
   return charge ? charge.amountCents : null;
 }
 
+/** Primeira cobrança paga da organização (para atribuições antigas). */
+export interface PaidFacts {
+  chargeId: string;
+  amountCents: number;
+  paidAt: Date | null;
+}
+
+export async function firstPaidCharge(
+  db: Db,
+  organizationId: string,
+): Promise<PaidFacts | null> {
+  const charge = await db.saasCharge.findFirst({
+    where: { organizationId, status: "paid" },
+    orderBy: { paidAt: "asc" },
+    select: { id: true, amountCents: true, paidAt: true },
+  });
+  return charge
+    ? {
+        chargeId: charge.id,
+        amountCents: charge.amountCents,
+        paidAt: charge.paidAt,
+      }
+    : null;
+}
+
 /**
- * Rotina: converte as atribuições cuja organização já pagou a primeira
- * cobrança. Idempotente e segura de repetir: a recompensa tem chave própria e a
- * virada de estado só vale uma vez (`PENDING` → `CONVERTED` com guarda).
+ * Rotina da indicação (cron). Idempotente e segura de repetir:
+ *
+ * 1. Cura de dados antigos: `PENDING` sem a organização ligada é ligada pela
+ *    provisão, e quem já tem cobrança paga vira `ELIGIBLE` (o gancho do
+ *    pagamento só cobre o que nasceu depois da 038.1).
+ * 2. Aprova as `ELIGIBLE` cuja carência venceu (`approveAttribution`): emite o
+ *    benefício uma vez (assentos, crédito ou comissão) ou cancela/recusa.
+ *
+ * Sem programa configurado a carência é 0 e o benefício é o legado (2 assentos
+ * do Flow): o comportamento anterior continua valendo.
  */
 export async function processConversions(
   db: PrismaClient,
   now: Date = new Date(),
-  /** Injetável só para teste: o livro financeiro não se monta em fixture. */
-  paidLookup: (
-    db: Db,
-    organizationId: string,
-  ) => Promise<number | null> = firstPaidAmountCents,
-): Promise<{ checked: number; converted: number }> {
+  /** Injetáveis só para teste: o livro financeiro não se monta em fixture. */
+  deps: {
+    paidLookup?: (db: Db, organizationId: string) => Promise<PaidFacts | null>;
+    chargeLookup?: ChargeLookup;
+  } = {},
+): Promise<{
+  checked: number;
+  converted: number;
+  approved: number;
+  canceled: number;
+  rejected: number;
+}> {
+  const paidLookup = deps.paidLookup ?? firstPaidCharge;
   const pending = await db.saasReferralAttribution.findMany({
-    where: { status: { in: [...OPEN_STATES] } },
+    where: { status: "PENDING" },
     orderBy: { createdAt: "asc" },
     take: 200,
-    include: { code: true },
   });
-  let converted = 0;
   for (const attribution of pending) {
     try {
-      // Bug-034: a provisão nasce com o produto do cadastro (Flow ou LegisPro).
-      const provision = await db.saasProvision.findFirst({
-        where: {
-          idempotencyKey: {
-            in: SIGNUP_PRODUCT_KEYS.map((productKey) =>
-              provisionIdempotencyKey(attribution.referredUserId, productKey),
-            ),
+      let organizationId = attribution.organizationId;
+      if (!organizationId) {
+        // Bug-034: a provisão nasce com o produto do cadastro (Flow ou LegisPro).
+        const provision = await db.saasProvision.findFirst({
+          where: {
+            idempotencyKey: {
+              in: SIGNUP_PRODUCT_KEYS.map((productKey) =>
+                provisionIdempotencyKey(attribution.referredUserId, productKey),
+              ),
+            },
           },
-        },
-        orderBy: { createdAt: "asc" },
-        select: { organizationId: true },
-      });
-      if (!provision) continue;
-      const firstPaid = await paidLookup(db, provision.organizationId);
-      if (firstPaid === null) continue;
-
-      let rewardGrantId: string | null = null;
-      let commissionCents: number | null = null;
-      if (
-        attribution.code.kind === "REFERRAL" &&
-        attribution.code.organizationId
-      ) {
-        const periodEndsAt = new Date(now);
-        periodEndsAt.setUTCMonth(
-          periodEndsAt.getUTCMonth() + REFERRAL_REWARD.months,
-        );
-        const grant = await adminGrantAddon({
-          organizationId: attribution.code.organizationId,
-          actorId: "system:referral",
-          productKey: REFERRAL_REWARD.productKey,
-          moduleKey: REFERRAL_REWARD.moduleKey,
-          stack: "add",
-          metric: REFERRAL_REWARD.metric,
-          amount: REFERRAL_REWARD.amount,
-          periodEndsAt,
-          idempotencyKey: `referral:${attribution.id}`,
+          orderBy: { createdAt: "asc" },
+          select: { organizationId: true },
         });
-        rewardGrantId = grant.id;
-      } else if (attribution.code.commissionBps) {
-        commissionCents = commissionOf(
-          firstPaid,
-          attribution.code.commissionBps,
-        );
+        if (!provision) continue;
+        organizationId = provision.organizationId;
+        await linkAttributionToOrganization(db, {
+          userId: attribution.referredUserId,
+          organizationId,
+        });
       }
-
-      const flipped = await db.saasReferralAttribution.updateMany({
-        where: { id: attribution.id, status: { in: [...OPEN_STATES] } },
+      const paid = await paidLookup(db, organizationId);
+      if (!paid) continue;
+      const program = await getProgram(db, attribution.productKey ?? "");
+      const eligibleAt = paid.paidAt ?? now;
+      await db.saasReferralAttribution.updateMany({
+        where: { id: attribution.id, status: "PENDING" },
         data: {
-          status: "CONVERTED",
-          convertedAt: now,
-          rewardGrantId,
-          commissionCents,
+          status: "ELIGIBLE",
+          eligibleAt,
+          chargeId: paid.chargeId,
+          validationEndsAt: new Date(
+            eligibleAt.getTime() + program.validationDays * DAY_MS,
+          ),
         },
       });
-      if (flipped.count === 1) converted += 1;
     } catch (error) {
-      // Uma indicação com problema não trava as demais: fica PENDING e a
-      // próxima rodada tenta de novo; a trilha guarda só o tipo do erro.
-      await logCommercialEvent({
-        tenantId: ANNOUNCEMENT_OWNER.tenantId,
-        space: ANNOUNCEMENT_OWNER.space,
-        type: "saas.referral_conversion_failed",
-        message: "Falha ao converter uma indicação.",
-        metadata: {
-          attributionId: attribution.id,
-          reason: error instanceof Error ? error.name : "erro",
-        },
-      });
+      await logConversionFailure(attribution.id, error);
     }
   }
-  return { checked: pending.length, converted };
+
+  const due = await db.saasReferralAttribution.findMany({
+    where: {
+      status: "ELIGIBLE",
+      OR: [{ validationEndsAt: null }, { validationEndsAt: { lte: now } }],
+    },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+    select: { id: true },
+  });
+  const counts = { approved: 0, canceled: 0, rejected: 0 };
+  for (const row of due) {
+    try {
+      const outcome = await approveAttribution(
+        db,
+        row.id,
+        now,
+        deps.chargeLookup,
+      );
+      if (outcome === "approved") counts.approved += 1;
+      else if (outcome === "canceled") counts.canceled += 1;
+      else if (outcome === "rejected") counts.rejected += 1;
+    } catch (error) {
+      // Uma indicação com problema não trava as demais: fica ELIGIBLE e a
+      // próxima rodada tenta de novo; a trilha guarda só o tipo do erro.
+      await logConversionFailure(row.id, error);
+    }
+  }
+  return {
+    checked: pending.length + due.length,
+    converted: counts.approved,
+    ...counts,
+  };
+}
+
+async function logConversionFailure(attributionId: string, error: unknown) {
+  await logCommercialEvent({
+    tenantId: ANNOUNCEMENT_OWNER.tenantId,
+    space: ANNOUNCEMENT_OWNER.space,
+    type: "saas.referral_conversion_failed",
+    message: "Falha ao converter uma indicação.",
+    metadata: {
+      attributionId,
+      reason: error instanceof Error ? error.name : "erro",
+    },
+  });
 }

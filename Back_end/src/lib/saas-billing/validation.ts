@@ -27,6 +27,13 @@ const hash = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** Contratar: pacote e ciclo, a prova da cotação e o aceite. Nada de valor. */
 export const subscribeRequestSchema = subscribeInputSchema.extend({
+  /** Cupom digitado (Feature-038.3). Só o código: o desconto é do servidor. */
+  cupom: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9_-]{3,40}$/)
+    .optional(),
   quote: z
     .object({
       hash,

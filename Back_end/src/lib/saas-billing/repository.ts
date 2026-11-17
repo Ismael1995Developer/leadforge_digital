@@ -16,6 +16,11 @@ import { parseOfferSnapshot } from "../saas-catalog/publication";
 import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
 import type { SaasProductKey } from "../saas-catalog/types";
 import { onChargePaid, onChargeReversed } from "../saas-referral/hooks";
+import {
+  applyChargeAdjustments,
+  newChargeId,
+  restoreChargeAdjustments,
+} from "./adjustments";
 import { lockSubscription } from "./locks";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
@@ -101,6 +106,8 @@ export interface CreateIntentInput {
    * contra o preço do servidor). Ausente: o hash é calculado aqui.
    */
   consentQuoteHash?: string;
+  /** Cupom digitado pelo cliente (Feature-038.3); o servidor valida e aplica. */
+  couponCode?: string | null;
   /** Dados curtos do aceite (versão dos termos, emissão) para a trilha. */
   consentMeta?: Record<string, string>;
   now: Date;
@@ -208,8 +215,22 @@ export async function createSubscriptionIntent(
       idempotencyKey,
     },
   });
+  // Feature-038.3: cupom e crédito entram como linhas negativas, só no servidor.
+  const chargeId = newChargeId();
+  const adjusted = await applyChargeAdjustments(tx, {
+    subscriptionId: subscription.id,
+    organizationId,
+    productKey,
+    packageCode: input.request.packageCode,
+    priced,
+    chargeId,
+    couponCode: input.couponCode,
+    now: input.now,
+  });
+  assertChargeConsistent(adjusted.priced);
   const charge = await tx.saasCharge.create({
     data: {
+      id: chargeId,
       subscriptionId: subscription.id,
       offerVersionId: version.id,
       organizationId,
@@ -218,9 +239,9 @@ export async function createSubscriptionIntent(
       periodStart: period.start,
       periodEnd: period.end,
       dueAt,
-      amountCents: priced.amountCents,
-      currency: priced.currency,
-      lines: priced.lines.map((line) => ({ ...line })),
+      amountCents: adjusted.priced.amountCents,
+      currency: adjusted.priced.currency,
+      lines: adjusted.priced.lines.map((line) => ({ ...line })),
     },
   });
   await tx.saasBillingEvent.create({
@@ -433,6 +454,7 @@ export async function applySubscriptionEvent(
         await onChargeReversed(tx, {
           organizationId: sub.organizationId,
           chargeId,
+          now: input.now,
         });
       }
       await openReconciliationItem(tx, {
@@ -605,6 +627,7 @@ export async function applySubscriptionEvent(
       await onChargeReversed(tx, {
         organizationId: sub.organizationId,
         chargeId: charge.id,
+        now: input.now,
       });
     }
   }
@@ -624,10 +647,20 @@ export async function applySubscriptionEvent(
   // Fim da assinatura: o que ainda estava aberto não pode ser pago depois,
   // e nada fica agendado nem ativo (o histórico permanece).
   if (isTerminal(next.status)) {
+    // Feature-038.3: o que estava aberto não foi pago; o crédito e o ciclo de
+    // cupom usados nessas cobranças voltam (uma vez: só quem saiu de `open`).
+    const closing = await tx.saasCharge.findMany({
+      where: { subscriptionId: sub.id, status: "open" },
+      select: { id: true },
+    });
     await tx.saasCharge.updateMany({
       where: { subscriptionId: sub.id, status: "open" },
       data: { status: event.type === "CHARGE_EXPIRED" ? "expired" : "void" },
     });
+    await restoreChargeAdjustments(
+      tx,
+      closing.map((row) => row.id),
+    );
     await closeChangesOnTerminal(tx, {
       subscriptionId: sub.id,
       now: input.now,
@@ -733,7 +766,7 @@ async function createRenewalCharge(
 ): Promise<"created" | "exists"> {
   const sub = await tx.saasSubscription.findUniqueOrThrow({
     where: { id: subscriptionId },
-    include: { offerVersion: true },
+    include: { offerVersion: true, product: { select: { key: true } } },
   });
   if (!sub.currentPeriodStart) return "exists";
   const first = await tx.saasCharge.findFirst({
@@ -845,8 +878,21 @@ async function createRenewalCharge(
     addonKeys,
   );
   assertChargeConsistent(priced);
+  // Feature-038.3: o cupom em andamento e o crédito disponível abatem a renovação.
+  const renewalChargeId = newChargeId();
+  const adjusted = await applyChargeAdjustments(tx, {
+    subscriptionId,
+    organizationId: sub.organizationId,
+    productKey: sub.product.key,
+    packageCode,
+    priced,
+    chargeId: renewalChargeId,
+    now,
+  });
+  assertChargeConsistent(adjusted.priced);
   const charge = await tx.saasCharge.create({
     data: {
+      id: renewalChargeId,
       subscriptionId,
       offerVersionId: sub.offerVersionId,
       organizationId: sub.organizationId,
@@ -855,9 +901,9 @@ async function createRenewalCharge(
       periodStart: period.start,
       periodEnd: period.end,
       dueAt: period.start,
-      amountCents: priced.amountCents,
-      currency: priced.currency,
-      lines: priced.lines.map((line) => ({ ...line })),
+      amountCents: adjusted.priced.amountCents,
+      currency: adjusted.priced.currency,
+      lines: adjusted.priced.lines.map((line) => ({ ...line })),
     },
   });
   await tx.saasBillingEvent.create({
@@ -869,7 +915,7 @@ async function createRenewalCharge(
       type: "renewal_charge_created",
       safeFields: {
         packageCode,
-        amountCents: priced.amountCents,
+        amountCents: adjusted.priced.amountCents,
         periodStart: period.start.toISOString(),
       },
     },

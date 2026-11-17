@@ -50,6 +50,12 @@ export async function GET(req: NextRequest) {
   };
 
   const query = new URLSearchParams({ produto: product.productKey });
+  // Feature-038.3: `?cupom=` segue para a tela de contratar (que mostra a
+  // prévia); o servidor revalida ao contratar. Só o formato é aceito aqui.
+  const cupom = params.get("cupom");
+  if (cupom && /^[A-Za-z0-9_-]{3,40}$/.test(cupom)) {
+    query.set("cupom", cupom.toUpperCase());
+  }
   if (choice) {
     query.set("plano", choice.plano);
     query.set("ciclo", choice.ciclo);

@@ -6985,6 +6985,7 @@ model SaasOrganization {
   products           SaasOrganizationProduct[]
   promotions         SaasPromotionGrant[]
   packageAssignments SaasPackageAssignment[]
+  creditWallets      SaasCreditWallet[]
   addonGrants        SaasAddonGrant[]
   events             SaasGrantEvent[]
   provisions         SaasProvision[]
@@ -7479,6 +7480,7 @@ model SaasSubscription {
   product             SaasProduct              @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   offerVersion        SaasOfferVersion         @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   charges             SaasCharge[]
+  couponRedemptions   SaasCouponRedemption[]
   events              SaasBillingEvent[]
   attempts            SaasPaymentAttempt[]
   reconciliationItems SaasReconciliationItem[]
@@ -7885,6 +7887,12 @@ model SaasAnnouncement {
   /// Feature-039: versão em HTML (CSS, sem JavaScript), validada em
   /// lib/saas-announcements/html.ts e exibida em iframe isolado. null = texto.
   bodyHtml    String?
+  /// Feature-038.4: imagem do anúncio (caminho no volume de uploads; só raster).
+  imagePath   String?
+  /// DASHBOARD | LANDING | PLANS | UPGRADE. Vazio = só DASHBOARD (como antes).
+  placements  String[]
+  /// Cupom promovido pelo anúncio (código); o link do anúncio leva o cupom.
+  couponCode  String?
   linkLabel   String?
   linkUrl     String?
   /// free | plus | premium. Vazio = todos os pacotes.
@@ -7901,8 +7909,24 @@ model SaasAnnouncement {
   deletedAt   DateTime?
 
   dismissals SaasAnnouncementDismissal[]
+  stats      SaasAnnouncementStat[]
 
   @@index([tenantId, space, status, deletedAt])
+}
+
+/// Impressões e cliques por anúncio e dia (Feature-038.4): só contagem, sem IP,
+/// sem usuário, sem organização. As conversões vêm dos resgates de cupom e das
+/// indicações, nunca daqui.
+model SaasAnnouncementStat {
+  id             String   @id @default(cuid())
+  announcementId String
+  day            DateTime @db.Date
+  impressions    Int      @default(0)
+  clicks         Int      @default(0)
+
+  announcement SaasAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([announcementId, day])
 }
 
 model SaasAnnouncementDismissal {
@@ -8000,7 +8024,30 @@ model SaasCoupon {
   updatedAt      DateTime         @updatedAt
   deletedAt      DateTime?
 
+  redemptions SaasCouponRedemption[]
+
   @@index([status, deletedAt])
+}
+
+/// Cupom usado por uma assinatura (Feature-038.3): um por cupom e assinatura.
+/// `cyclesUsed` conta as cobranças que já receberam o desconto; o cupom vale
+/// enquanto `cyclesUsed < durationCycles`. O desconto entra na cobrança como
+/// linha negativa `discount.<id>` (o gatilho do banco confere).
+model SaasCouponRedemption {
+  id             String   @id @default(cuid())
+  couponId       String
+  subscriptionId String
+  organizationId String
+  productKey     String
+  cyclesUsed     Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  coupon       SaasCoupon       @relation(fields: [couponId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  subscription SaasSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([couponId, subscriptionId])
+  @@index([subscriptionId])
+  @@index([organizationId])
 }
 
 /// Convite de membro da equipe do cliente SaaS (Feature-021.1). Token de uso
@@ -8149,6 +8196,75 @@ model SaasGrowthProgram {
   updatedAt              DateTime             @updatedAt
 }
 
+/// Carteira de crédito de plano por organização e produto (Feature-038.2).
+/// Só muda por lançamento no razão, em transação, com a linha travada; saldo
+/// nunca negativo (restrição no banco). O crédito abate cobranças futuras
+/// (038.3). Padrão de `SaasAiWallet`, em tabelas próprias: o crédito de IA é
+/// outro dinheiro.
+model SaasCreditWallet {
+  id             String   @id @default(cuid())
+  organizationId String
+  productKey     String
+  balanceCents   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization SaasOrganization        @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  entries      SaasCreditLedgerEntry[]
+
+  @@unique([organizationId, productKey])
+}
+
+/// Razão do crédito: só entra linha nova. `idempotencyKey` única.
+model SaasCreditLedgerEntry {
+  id                String   @id @default(cuid())
+  walletId          String
+  kind              String
+  amountCents       Int
+  balanceAfterCents Int
+  idempotencyKey    String   @unique
+  refType           String?
+  refId             String?
+  reason            String?
+  actorUserId       String?
+  createdAt         DateTime @default(now())
+
+  wallet SaasCreditWallet @relation(fields: [walletId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([walletId, createdAt])
+  @@index([refType, refId])
+}
+
+enum SaasCommissionStatus {
+  ACCRUED
+  AVAILABLE
+  PAID
+  REVERSED
+}
+
+/// Comissão de afiliado (Feature-038.2): nasce na aprovação da indicação, uma
+/// por atribuição. O pagamento é manual e fora do sistema; aqui só se registra.
+/// `REVERSED` com `paidAt` preenchido = estorno depois de paga (recuperar fora).
+model SaasAffiliateCommission {
+  id            String               @id @default(cuid())
+  attributionId String               @unique
+  codeId        String
+  amountCents   Int
+  status        SaasCommissionStatus @default(AVAILABLE)
+  availableAt   DateTime
+  paidAt        DateTime?
+  paidById      String?
+  paymentNote   String?
+  reversedAt    DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  attribution SaasReferralAttribution @relation(fields: [attributionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([status, availableAt])
+  @@index([codeId])
+}
+
 /// Acessos por código e dia (Feature-038): só contagem, sem dado pessoal.
 model SaasReferralClick {
   id     String   @id @default(cuid())
@@ -8202,8 +8318,13 @@ model SaasReferralAttribution {
   validationEndsAt DateTime?
   /// Motivo da recusa (`REJECTED`): código fixo, nunca texto livre.
   rejectReason     String?
+  /// Feature-038.2: quando virou `APPROVED` e quando a recompensa foi estornada.
+  approvedAt       DateTime?
+  reversedAt       DateTime?
 
   code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  commission SaasAffiliateCommission?
 
   @@index([codeId, status])
   @@index([status, createdAt])

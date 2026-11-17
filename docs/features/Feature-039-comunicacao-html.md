@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                              |
 | ------------ | ---------------------------------------------------------------------------------- |
-| Status       | Em execução                                                                        |
+| Status       | Entregue                                                                        |
 | Área         | Back_end (`lib/saas-announcements`) + Front_End + database + legispro              |
 | Branch       | `feat/feature-039-comunicacao-html` (LeadForge) e `feat/anuncios-html` (legispro)  |
 | Criado em    | 2026-11-17                                                                         |

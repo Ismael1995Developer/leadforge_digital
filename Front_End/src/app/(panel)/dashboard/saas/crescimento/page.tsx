@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
+import { SaasCrescimentoResultados } from "@frontend/components/panel/saas/SaasCrescimentoResultados";
 
-/** A raiz de Crescimento abre a primeira seção. */
+/** Visão geral de Crescimento (Feature-038.5). */
 export default function SaasGrowthPage() {
-  redirect("/dashboard/saas/crescimento/indicacoes");
+  return <SaasCrescimentoResultados variant="geral" />;
 }

@@ -12,6 +12,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from "@nestjs/common";
 import { z } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
@@ -25,6 +26,10 @@ import {
   programUpdateSchema,
   upsertProgram,
 } from "@backend/lib/saas-referral/growth";
+import {
+  growthResults,
+  parseWindowDays,
+} from "@backend/lib/saas-referral/results";
 import {
   listCommissions,
   markCommissionPaid,
@@ -77,6 +82,13 @@ export class SaasReferralController {
       metadata: { productKey: produto, actorId: admin.id },
     });
     return program;
+  }
+
+  /** Funil, custo e resultados do Crescimento na janela (Feature-038.5). */
+  @Get("resultados")
+  async resultados(@Query("dias") dias?: string) {
+    await requireMasterAdmin();
+    return growthResults(prisma, parseWindowDays(dias));
   }
 
   /** Comissões de afiliado (Feature-038.2): o pagamento é manual, só se registra. */

@@ -1,4 +1,12 @@
-import { TrendingUp, Tag, Megaphone, Lightbulb, Users } from "lucide-react";
+import {
+  BarChart3,
+  LayoutGrid,
+  Lightbulb,
+  Megaphone,
+  Tag,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { TabBar } from "@frontend/components/ui/TabBar";
 
 /**
@@ -6,6 +14,11 @@ import { TabBar } from "@frontend/components/ui/TabBar";
  * cada um numa rota própria (Feature-038). Guard e espaço: `saas/layout.tsx`.
  */
 const ABAS = [
+  {
+    href: "/dashboard/saas/crescimento",
+    label: "Visão geral",
+    icon: LayoutGrid,
+  },
   {
     href: "/dashboard/saas/crescimento/indicacoes",
     label: "Indicações",
@@ -20,6 +33,11 @@ const ABAS = [
     href: "/dashboard/saas/crescimento/anuncios",
     label: "Anúncios",
     icon: Megaphone,
+  },
+  {
+    href: "/dashboard/saas/crescimento/resultados",
+    label: "Resultados",
+    icon: BarChart3,
   },
   {
     href: "/dashboard/saas/crescimento/ideias",

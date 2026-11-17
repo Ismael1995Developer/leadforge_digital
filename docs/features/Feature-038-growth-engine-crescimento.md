@@ -172,3 +172,11 @@ Todas as regras ficam no servidor:
 - **Frequência:** continua "dispensar" por usuário (já existente) e um anúncio por formato. Um limite de exibições por usuário exigiria rastrear pessoa por anúncio, o contrário de "métricas sem dado pessoal"; não foi feito.
 - **Posições `PLANS` e `UPGRADE`** são entregues pela rota pública; mostrá-las dentro de cada tela (landing do LegisPro, página de planos) é consumo nos repositórios dessas telas.
 - **Conversões** (resgates de cupom e indicações aprovadas) vêm das tabelas próprias; o contador de anúncio só tem impressões e cliques.
+| 2026-11-17 | 038.5 | Visão geral e Resultados em Crescimento (`results.ts`, `GET /api/painel/saas/indicacoes/resultados?dias=`): funil acessos → cadastros → pagaram → aprovadas por produto, onde se perde (cancelada/recusada por motivo), custo (crédito emitido, devolvido e em aberto; comissões a pagar, pagas e estornadas), melhores códigos, cupons mais usados e anúncios (impressões, cliques, CTR); revisão de segurança (SEC-018 e SEC-019) e `architecture.md` | — | Sem funil "por campanha": a campanha por código foi descartada na 038.1 (um código por organização); o recorte é por produto e por código |
+
+### Revisão final (038.5)
+
+- **Rotas:** admin (programas, indicações, comissões, resultados, anúncios, imagem) só Master com 2FA; públicas só as de leitura de anúncio, imagem e contagem, com limite por IP, produto/posição de lista fechada e DTO público.
+- **Dinheiro:** crédito e comissão só nascem na aprovação (carência vencida e cobrança ainda paga), uma vez, sob trava; reversão no estorno; desconto e crédito calculados só no servidor e conferidos pelo banco; piso de R$ 1,00.
+- **Testado:** unitários (antifraude, cookie, programa, abatimento com piso, seleção pública), integração serial (concorrência de aprovação, de cupom e de débito, replay de webhook, reversão, forja de linhas, imagem e rotas públicas) e componentes. O `make check` completo roda uma vez antes do envio.
+- **Visto no navegador:** só o `iframe` isolado da 039 e o LegisPro (aviso e Configurações). As telas de Crescimento ainda não foram vistas em navegador — pendência registrada.

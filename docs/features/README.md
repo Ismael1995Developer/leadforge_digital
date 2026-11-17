@@ -88,6 +88,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [034](Feature-034-seo-paginas-locais-ctr.md) | SEO das páginas locais: atendimento na cidade, títulos pela busca e medição de lead | WebSite | Em execução | `feat/feature-034-seo-paginas-locais-ctr` |
 | [035](Feature-035-notificacoes-saas.md) | Notificações de negócio do SaaS (cadastro, pagamento, Pix, estorno, encerramento, ponte LegisPro) no painel da agência | Back_end + Front_End | Em execução | `feat/feature-035-notificacoes-saas` |
 | [036](Feature-036-checkout-legispro.md) | Checkout único do LegisPro: plano da landing pré-selecionado, conta + código + pagamento numa tela, 2FA fora da primeira compra, CEP e Turnstile | Front_End + Back_end + database | Em execução | `feat/feature-036-checkout-legispro` |
+| [037](Feature-037-emails-legispro-marca-upgrade.md) | E-mails do LegisPro com logo, visual novo e oferta de upgrade (cobrança, cadastro, boas-vindas) | Back_end + legispro | Em execução | `feat/feature-037-emails-legispro-marca-upgrade` |
 
 ## Antes deste padrão
 

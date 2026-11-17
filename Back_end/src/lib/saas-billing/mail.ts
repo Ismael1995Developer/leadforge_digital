@@ -18,14 +18,31 @@
 import { billingBrand, brl } from "./format";
 import { runSaasBusinessNotices } from "../saas-notifications/events";
 import type { PrismaClient } from "@prisma/client";
+import {
+  brandedButton,
+  brandedEmailShell,
+  brandedHighlight,
+  brandedParagraph,
+  brandedSummary,
+  type EmailTheme,
+} from "@backend/lib/email/layout/branded-shell";
 import { sendEmail } from "@backend/lib/email/sender";
 import { authorizedEmailOrigin } from "@backend/lib/public-origin";
+import { escapeHtml } from "@backend/lib/shared/html";
 import { loadPackageLabels } from "../saas-catalog/package-labels";
+import { getPublicOffer, type PublicOffer } from "../saas-catalog/public-offer";
+import type {
+  SaasBillingCycle,
+  SaasPackageCode,
+  SaasProductKey,
+} from "../saas-catalog/types";
+import { LEGISPRO_PRODUCT_KEY, productEmailTheme } from "./email-theme";
 import { isMercadoPagoMode, resolveSaasBillingMode } from "./mode";
 import {
   SAAS_PAYMENT_METHOD_LABEL,
   type SaasPaymentMethodCode,
 } from "./payment-method";
+import { pickUpgrade, type UpgradeOffer } from "./upgrade-offer";
 
 export type BillingMailKind =
   | "charge_created"
@@ -42,7 +59,26 @@ export interface BillingMailContext {
   dueAt: Date;
   method: SaasPaymentMethodCode;
   link: string;
+  /** Ciclo da cobrança (Feature-037: aparece no resumo do e-mail com marca). */
+  cycle?: SaasBillingCycle;
+  /**
+   * Origem pública (`authorizedEmailOrigin`): logo e link absoluto da oferta.
+   * Sem ela, o e-mail sai no layout simples.
+   */
+  base?: string;
+  /** Próximo plano (Feature-037); só nos tipos de `UPGRADE_KINDS`. */
+  upgrade?: UpgradeOffer | null;
 }
+
+/**
+ * Onde entra a oferta de upgrade (Feature-037, D1): só nos e-mails positivos.
+ * Falha de pagamento e "vence hoje" ficam sem oferta.
+ */
+export const UPGRADE_KINDS: ReadonlySet<BillingMailKind> = new Set([
+  "payment_confirmed",
+  "charge_created",
+  "renewal_reminder",
+]);
 
 const day = (date: Date) =>
   date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -107,25 +143,191 @@ function lines(ctx: BillingMailContext): string[] {
   }
 }
 
+/**
+ * Rodapé: "se você já pagou" só faz sentido em aviso de cobrança — no
+ * "Pagamento confirmado" e na falha ele confundia (Feature-037).
+ */
+function footerNote(kind: BillingMailKind): string {
+  return kind === "payment_confirmed" || kind === "payment_failed"
+    ? "Esta mensagem é automática."
+    : "Esta mensagem é automática. Se você já pagou, desconsidere.";
+}
+
+const CYCLE_LABEL: Record<SaasBillingCycle, string> = {
+  monthly: "mensal",
+  yearly: "anual",
+};
+const PER_CYCLE: Record<SaasBillingCycle, string> = {
+  monthly: "mês",
+  yearly: "ano",
+};
+
+/** Oferta visível neste e-mail, com o link absoluto; `null` se não entra. */
+function visibleUpgrade(
+  ctx: BillingMailContext,
+): (UpgradeOffer & { url: string }) | null {
+  if (!ctx.upgrade || !ctx.base || !UPGRADE_KINDS.has(ctx.kind)) return null;
+  return { ...ctx.upgrade, url: `${ctx.base}${ctx.upgrade.path}` };
+}
+
+function upgradeTextLine(up: UpgradeOffer & { url: string }): string {
+  return up.kind === "yearly"
+    ? `Passe o ${up.targetLabel} para o anual e economize ${brl(up.savingsCents ?? 0)} (${brl(up.priceCents)}/ano, a partir da próxima renovação): ${up.url}`
+    : `Conheça o plano ${up.targetLabel}: ${brl(up.priceCents)}/${PER_CYCLE[up.cycle]}, a partir da próxima renovação: ${up.url}`;
+}
+
 export function billingEmailText(ctx: BillingMailContext): string {
   const withLink =
     ctx.kind !== "payment_confirmed" && ctx.method !== "credit_card";
+  const up = visibleUpgrade(ctx);
   return [
     ...lines(ctx),
     "",
     withLink || ctx.kind === "payment_failed"
       ? `Pagar ou ver a assinatura: ${ctx.link}`
       : `Ver a assinatura: ${ctx.link}`,
+    ...(up ? ["", upgradeTextLine(up)] : []),
     "",
-    "Esta mensagem é automática. Se você já pagou, desconsidere.",
+    footerNote(ctx.kind),
   ].join("\n");
 }
 
 export function billingEmailHtml(ctx: BillingMailContext): string {
+  const theme = ctx.base ? productEmailTheme(ctx.productKey, ctx.base) : null;
+  if (theme) return brandedBillingHtml(ctx, theme);
   const paragraphs = lines(ctx)
     .map((line) => `<p>${line}</p>`)
     .join("");
-  return `${paragraphs}<p><a href="${ctx.link}">Abrir minha assinatura</a></p><p>Se o botão não abrir, copie este endereço no navegador:<br/>${ctx.link}</p><p style="color:#666;font-size:12px">Esta mensagem é automática. Se você já pagou, desconsidere.</p>`;
+  return `${paragraphs}<p><a href="${ctx.link}">Abrir minha assinatura</a></p><p>Se o botão não abrir, copie este endereço no navegador:<br/>${ctx.link}</p><p style="color:#666;font-size:12px">${footerNote(ctx.kind)}</p>`;
+}
+
+// ---------------------------------------------------------------------------
+// Layout com a marca do produto (Feature-037)
+// ---------------------------------------------------------------------------
+
+const PREHEADER: Record<BillingMailKind, string> = {
+  charge_created: "A cobrança da sua renovação está disponível.",
+  payment_confirmed: "Recebemos o seu pagamento. Obrigado!",
+  payment_failed: "Tente de novo pelo link, com qualquer forma de pagamento.",
+  renewal_reminder: "Sua renovação está chegando.",
+  due_today: "A cobrança da sua assinatura vence hoje.",
+};
+
+function brandedIntro(ctx: BillingMailContext, brand: string): string[] {
+  const how =
+    ctx.method === "credit_card"
+      ? "O valor é debitado automaticamente no seu cartão de crédito."
+      : `Pague por ${SAAS_PAYMENT_METHOD_LABEL[ctx.method]} pelo botão abaixo.`;
+  switch (ctx.kind) {
+    case "charge_created":
+      return ["Geramos a cobrança da renovação da sua assinatura.", how];
+    case "payment_confirmed":
+      return [
+        `Recebemos o seu pagamento. Obrigado por confiar no ${brand}!`,
+        ctx.productKey === LEGISPRO_PRODUCT_KEY
+          ? "Seu acesso está em dia. Para entrar no LegisPro, use o link de acesso que enviamos para este e-mail (assunto “Seu escritório no Legispro está pronto”) ou o botão Abrir LegisPro na sua assinatura."
+          : "Seu acesso está em dia.",
+      ];
+    case "payment_failed":
+      return [
+        "Não conseguimos confirmar o pagamento da sua assinatura.",
+        "O pagamento pode ter sido recusado ou o código Pix expirou. Você pode tentar de novo, por qualquer forma de pagamento, pelo botão abaixo.",
+      ];
+    case "renewal_reminder":
+      return [`Sua renovação vence em ${day(ctx.dueAt)}.`, how];
+    case "due_today":
+      return ["A cobrança da sua assinatura vence hoje.", how];
+  }
+}
+
+const BUTTON: Record<BillingMailKind, string> = {
+  charge_created: "Ver a cobrança",
+  payment_confirmed: "Abrir minha assinatura",
+  payment_failed: "Tentar de novo",
+  renewal_reminder: "Ver a cobrança",
+  due_today: "Pagar agora",
+};
+
+function brandedBillingHtml(
+  ctx: BillingMailContext,
+  theme: EmailTheme,
+): string {
+  const brand = billingBrand(ctx.productKey);
+  const plan = ctx.cycle
+    ? `${ctx.packageLabel} · ${CYCLE_LABEL[ctx.cycle]}`
+    : ctx.packageLabel;
+  const rows: [string, string][] = [
+    ["Plano", escapeHtml(plan)],
+    [
+      ctx.kind === "payment_confirmed" ? "Valor pago" : "Valor",
+      escapeHtml(brl(ctx.amountCents)),
+    ],
+  ];
+  if (ctx.kind !== "payment_confirmed" && ctx.kind !== "payment_failed") {
+    rows.push(["Vencimento", escapeHtml(day(ctx.dueAt))]);
+  }
+  rows.push([
+    "Forma de pagamento",
+    escapeHtml(SAAS_PAYMENT_METHOD_LABEL[ctx.method]),
+  ]);
+
+  const [intro, ...rest] = brandedIntro(ctx, brand);
+  const up = visibleUpgrade(ctx);
+  const offer = up
+    ? up.kind === "yearly"
+      ? brandedHighlight(theme, {
+          eyebrow: "Economize no anual",
+          title: escapeHtml(
+            `Passe o ${up.targetLabel} para o anual e economize ${brl(up.savingsCents ?? 0)}`,
+          ),
+          text: escapeHtml(
+            `${up.targetLabel} anual por ${brl(up.priceCents)}/ano, a partir da próxima renovação. Você continua com tudo o que já usa hoje.`,
+          ),
+          bullets: [],
+          href: up.url,
+          cta: "Mudar para o anual",
+        })
+      : brandedHighlight(theme, {
+          eyebrow: "Próximo passo para o seu escritório",
+          title: escapeHtml(`Conheça o plano ${up.targetLabel}`),
+          text: escapeHtml(
+            `Por ${brl(up.priceCents)}/${PER_CYCLE[up.cycle]}, a partir da próxima renovação. A troca é feita na sua assinatura, sem perder nada do que já está no ${brand}.`,
+          ),
+          bullets: up.highlights.map(escapeHtml),
+          href: up.url,
+          cta: escapeHtml(`Quero o ${up.targetLabel}`),
+        })
+    : "";
+
+  const inner = [
+    brandedParagraph(escapeHtml(intro)),
+    brandedSummary(theme, rows),
+    ...rest.map((line) => brandedParagraph(escapeHtml(line))),
+    brandedButton(theme, ctx.link, BUTTON[ctx.kind]),
+    offer,
+  ].join("");
+  return brandedEmailShell(theme, {
+    preheader: PREHEADER[ctx.kind],
+    title: SUBJECT[ctx.kind],
+    inner,
+    footerNote: footerNote(ctx.kind),
+  });
+}
+
+/** Oferta pública por produto, lida uma vez por rodada do job. */
+export type OfferCache = Map<string, Promise<PublicOffer | null>>;
+
+function offerFor(
+  db: PrismaClient,
+  cache: OfferCache,
+  productKey: SaasProductKey,
+): Promise<PublicOffer | null> {
+  let hit = cache.get(productKey);
+  if (!hit) {
+    hit = getPublicOffer(db, productKey);
+    cache.set(productKey, hit);
+  }
+  return hit;
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +353,11 @@ interface Target {
   chargeId: string;
 }
 
-async function deliver(db: PrismaClient, target: Target): Promise<boolean> {
+async function deliver(
+  db: PrismaClient,
+  target: Target,
+  offers: OfferCache = new Map(),
+): Promise<boolean> {
   const key = dedupKey(target.kind, target.entityId);
   if (await alreadySent(db, key)) return false;
   const charge = await db.saasCharge.findUnique({
@@ -160,6 +366,7 @@ async function deliver(db: PrismaClient, target: Target): Promise<boolean> {
       amountCents: true,
       dueAt: true,
       packageCode: true,
+      billingCycle: true,
       subscription: {
         select: {
           holderUserId: true,
@@ -179,6 +386,16 @@ async function deliver(db: PrismaClient, target: Target): Promise<boolean> {
 
   const productKey = charge.subscription.product.key;
   const labels = await loadPackageLabels(db);
+  // Feature-037: oferta só no LegisPro (D4) e só nos e-mails positivos (D1);
+  // preço da oferta pública vigente, nunca de outro lugar.
+  const upgrade =
+    productKey === LEGISPRO_PRODUCT_KEY && UPGRADE_KINDS.has(target.kind)
+      ? pickUpgrade({
+          offer: await offerFor(db, offers, LEGISPRO_PRODUCT_KEY),
+          packageCode: charge.packageCode as SaasPackageCode,
+          cycle: charge.billingCycle as SaasBillingCycle,
+        })
+      : null;
   const ctx: BillingMailContext = {
     kind: target.kind,
     productKey,
@@ -187,6 +404,9 @@ async function deliver(db: PrismaClient, target: Target): Promise<boolean> {
     dueAt: charge.dueAt,
     method: charge.subscription.paymentMethod,
     link: `${base}/conta/plano?produto=${productKey}`,
+    cycle: charge.billingCycle as SaasBillingCycle,
+    base,
+    upgrade,
   };
   const result = await sendEmail({
     to: holder.email,
@@ -342,9 +562,10 @@ export async function runBillingNotices(
       });
     }
 
+    const offers: OfferCache = new Map();
     for (const target of targets) {
       try {
-        if (await deliver(db, target)) summary.sent += 1;
+        if (await deliver(db, target, offers)) summary.sent += 1;
         else summary.skipped += 1;
       } catch {
         summary.failures += 1;

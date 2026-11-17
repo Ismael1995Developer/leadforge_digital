@@ -12,6 +12,7 @@ import { prisma } from "@backend/lib/prisma";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
+import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 import { organizationTenantSlug } from "@backend/lib/saas-signup/organization-tenant";
 import {
   AGENCY_CRM_SPACE,
@@ -24,6 +25,7 @@ import {
   type BridgeResult,
 } from "./client";
 import { legisproModulesFromRights } from "./modules";
+import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
 import { notifyLegisproSync } from "../saas-notifications/events";
 
 export type OrganizationSyncOutcome =
@@ -40,6 +42,11 @@ export interface SyncDeps {
   config: BridgeConfig | null;
   now: Date;
   push: typeof provisionLegisproTenant;
+  /** Plano e oferta do boas-vindas (Feature-037); nunca lança. */
+  welcomePlan: (
+    organizationId: string,
+    packageCode: SaasPackageCode | undefined,
+  ) => Promise<WelcomePlan | null>;
 }
 
 function defaultDeps(): SyncDeps {
@@ -47,6 +54,10 @@ function defaultDeps(): SyncDeps {
     config: readBridgeConfig(),
     now: new Date(),
     push: provisionLegisproTenant,
+    welcomePlan: (organizationId, packageCode) =>
+      packageCode
+        ? legisproWelcomePlan(prisma, { organizationId, packageCode })
+        : Promise.resolve(null),
   };
 }
 
@@ -104,6 +115,7 @@ export async function syncOrganizationToLegispro(
   if (!owner) return { kind: "skipped", reason: "no_owner" };
 
   let modules: string[];
+  let packageCode: SaasPackageCode | undefined;
   try {
     const rights = await loadEffectiveRights(
       prisma,
@@ -112,6 +124,7 @@ export async function syncOrganizationToLegispro(
       { now: deps.now },
     );
     modules = legisproModulesFromRights(rights);
+    packageCode = rights.packageCode;
   } catch (error) {
     // Oferta sem versão publicada etc.: não dá para saber os módulos; não
     // mexe no Legispro (nem concede, nem retira) e tenta de novo depois.
@@ -129,6 +142,7 @@ export async function syncOrganizationToLegispro(
     name: org.name,
     modules,
     owner: { name: owner.user.name, email: owner.user.email },
+    plan: await deps.welcomePlan(org.id, packageCode),
   });
   if (result.kind !== "ok") {
     await trail(`Ponte Legispro: falha ao sincronizar (${describe(result)}).`);

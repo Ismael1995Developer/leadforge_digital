@@ -67,3 +67,31 @@ describe("e-mail 'Você já tem conta' (033.C2)", () => {
     );
   });
 });
+
+describe("confirmação com a marca do LegisPro (Feature-037)", () => {
+  it("logo, código em destaque, botão e link por extenso; sem oferta", async () => {
+    const { legisproEmailTheme } = await import(
+      "@backend/lib/saas-billing/email-theme"
+    );
+    const link = `${BASE}/verificar-email?token=abc`;
+    const html = verificationEmailHtml(
+      link,
+      "123456",
+      "LegisPro",
+      legisproEmailTheme(BASE),
+    );
+    expect(html).toContain(`${BASE}/brand/legispro/logo.png`);
+    expect(html).toContain("Confirme seu e-mail");
+    expect(html).toContain("123456");
+    expect(html).toContain(`href="${link}"`);
+    expect(html).not.toContain("Conheça o plano");
+  });
+
+  it("sem tema, o HTML de antes", () => {
+    const link = `${BASE}/verificar-email?token=abc`;
+    expect(verificationEmailHtml(link, null, "LeadForge OS")).toBe(
+      verificationEmailHtml(link, null, "LeadForge OS", null),
+    );
+    expect(verificationEmailHtml(link, null)).not.toContain("<!DOCTYPE");
+  });
+});

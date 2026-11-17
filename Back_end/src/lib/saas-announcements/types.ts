@@ -36,6 +36,16 @@ export interface FlowNewsDTO {
   read: boolean;
 }
 
+/**
+ * O que a ponte do LegisPro recebe (Bug-033): avisos elegíveis em ordem (o
+ * LegisPro escolhe um por formato entre os não dispensados pelo usuário dele)
+ * e novidades sem o "lido", que o LegisPro guarda por usuário.
+ */
+export interface BridgeCommunicationsDTO {
+  announcements: FlowAnnouncementDTO[];
+  news: Omit<FlowNewsDTO, "read">[];
+}
+
 /** O que a equipe da agência vê e edita. */
 export interface AdminAnnouncementDTO extends FlowAnnouncementDTO {
   status: AnnouncementStatus;

@@ -149,13 +149,26 @@ export async function loadFlowSegment(
     select: { id: true },
   });
   if (!org) return null;
+  return loadProductSegment(org.id, FLOW_PRODUCT_KEY, now);
+}
+
+/**
+ * Segmento de uma organização já resolvida pelo servidor num produto: o pacote
+ * efetivo DAQUELE produto (Bug-033: o LegisPro usa o plano do LegisPro, não o
+ * do Flow). Quem chama garante que a organização tem o produto.
+ */
+export async function loadProductSegment(
+  organizationId: string,
+  productKey: SaasProductKey,
+  now: Date = new Date(),
+): Promise<{ packageCode: SaasPackageCode; productKey: SaasProductKey }> {
   const rights = await loadEffectiveRights(
     prisma,
-    AuthorizedOrganizationScope.fromLoadedRow(org),
-    FLOW_PRODUCT_KEY,
+    AuthorizedOrganizationScope.fromLoadedRow({ id: organizationId }),
+    productKey,
     { now },
   );
-  return { packageCode: rights.packageCode, productKey: FLOW_PRODUCT_KEY };
+  return { packageCode: rights.packageCode, productKey };
 }
 
 export interface FlowSecurityDTO {

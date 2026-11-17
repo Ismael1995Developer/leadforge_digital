@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isEligible,
+  rankAnnouncements,
   selectAnnouncements,
   selectNews,
   type AnnouncementRow,
@@ -204,6 +205,30 @@ describe("selectNews", () => {
       "publishedAt",
       "read",
       "title",
+    ]);
+  });
+});
+
+describe("rankAnnouncements (ponte do Legispro, Bug-033)", () => {
+  it("devolve todos os elegíveis por formato e prioridade; o 1º de cada formato é o do /flow", () => {
+    const rows = [
+      row({ id: "popup", format: "MODAL", priority: 1 }),
+      row({ id: "faixa-baixa", format: "STRIP", priority: 1 }),
+      row({ id: "faixa-alta", format: "STRIP", priority: 5 }),
+      row({ id: "so-flow", format: "CORNER", products: ["leadforge_flow"] }),
+      row({ id: "canto", format: "CORNER", products: ["erp_juridico"] }),
+    ];
+    const legis = ctx({ productKey: "erp_juridico" });
+    expect(rankAnnouncements(rows, legis).map((a) => a.id)).toEqual([
+      "faixa-alta",
+      "faixa-baixa",
+      "canto",
+      "popup",
+    ]);
+    expect(selectAnnouncements(rows, legis).map((a) => a.id)).toEqual([
+      "faixa-alta",
+      "canto",
+      "popup",
     ]);
   });
 });

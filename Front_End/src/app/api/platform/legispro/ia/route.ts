@@ -12,16 +12,16 @@ import {
 import { AI_TASKS } from "@backend/lib/saas-ai/tasks";
 import { aiTermsAccepted } from "@backend/lib/saas-ai/terms";
 import {
-  organizationIdFromTenantSlug,
-  platformSecretValid,
-} from "@backend/lib/saas-legispro-bridge/platform-auth";
+  LEGISPRO_PRODUCT_KEY as PRODUCT,
+  legisproOrganizationForSlug,
+} from "@backend/lib/saas-legispro-bridge/organization";
+import { platformSecretValid } from "@backend/lib/saas-legispro-bridge/platform-auth";
 import { aiResponse } from "../../../saas/ia/respond";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" };
-const PRODUCT = "erp_juridico" as const;
 
 function denied() {
   return NextResponse.json(
@@ -31,15 +31,8 @@ function denied() {
 }
 
 /** Organização do slug, existente e vinculada ao Legispro; `null` se não. */
-async function organizationFor(slug: unknown): Promise<string | null> {
-  const id = organizationIdFromTenantSlug(slug);
-  if (!id) return null;
-  const binding = await prisma.saasOrganizationProduct.findFirst({
-    where: { organizationId: id, product: { key: PRODUCT } },
-    select: { organizationId: true },
-  });
-  return binding?.organizationId ?? null;
-}
+const organizationFor = (slug: unknown) =>
+  legisproOrganizationForSlug(prisma, slug);
 
 /**
  * Rota de MÁQUINA da ponte Legispro → LeadForge (Feature-027.5), autenticada

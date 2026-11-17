@@ -98,29 +98,47 @@ export function selectNews(
     }));
 }
 
-export function selectAnnouncements(
+function toFlowDTO(row: AnnouncementRow): FlowAnnouncementDTO {
+  return {
+    id: row.id,
+    kind: row.kind,
+    format: row.format,
+    title: row.title,
+    body: row.body,
+    linkLabel: row.linkLabel,
+    linkUrl: row.linkUrl,
+  };
+}
+
+/**
+ * Todos os elegíveis, por formato (faixa, cartão, popup) e, dentro dele, por
+ * prioridade e do mais novo para o mais antigo. Usado pela ponte do LegisPro
+ * (Bug-033), que guarda a dispensa no próprio app e escolhe o primeiro não
+ * dispensado de cada formato — a mesma regra de `selectAnnouncements`.
+ */
+export function rankAnnouncements(
   rows: readonly AnnouncementRow[],
   ctx: SelectionContext,
 ): FlowAnnouncementDTO[] {
-  const chosen: FlowAnnouncementDTO[] = [];
-  for (const format of FORMAT_ORDER) {
-    const best = rows
+  return FORMAT_ORDER.flatMap((format) =>
+    rows
       .filter((row) => row.format === format && isEligible(row, ctx))
       .sort(
         (a, b) =>
           b.priority - a.priority ||
           b.createdAt.getTime() - a.createdAt.getTime(),
-      )[0];
-    if (!best) continue;
-    chosen.push({
-      id: best.id,
-      kind: best.kind,
-      format: best.format,
-      title: best.title,
-      body: best.body,
-      linkLabel: best.linkLabel,
-      linkUrl: best.linkUrl,
-    });
-  }
-  return chosen;
+      )
+      .map(toFlowDTO),
+  );
+}
+
+export function selectAnnouncements(
+  rows: readonly AnnouncementRow[],
+  ctx: SelectionContext,
+): FlowAnnouncementDTO[] {
+  const ranked = rankAnnouncements(rows, ctx);
+  return FORMAT_ORDER.flatMap((format) => {
+    const best = ranked.find((item) => item.format === format);
+    return best ? [best] : [];
+  });
 }

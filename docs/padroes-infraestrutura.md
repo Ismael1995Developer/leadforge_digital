@@ -21,7 +21,7 @@ Caso que motivou este documento: `docs/bugs/Bug-004-painel-sem-dados-api-nest-in
 | Banco           | `postgres` (16-alpine), só na rede interna                    | oficial                                             |
 | WhatsApp        | `wpp-gateway`                                                 | `gateway.yml`                                       |
 | Prospecção      | `prospect-scraper-worker`, sem `.env` de propósito            | `prospect-scraper-worker.yml`                       |
-| Build e publish | `.github/workflows/main.yml` (`workflow_dispatch`)            | tags `:latest` e `:<sha>`                           |
+| Build e publish | `.github/workflows/main.yml` (push na `main` + manual)        | tags `:latest` e `:<sha>`                           |
 | Atualização     | Watchtower na VPS, pelos rótulos dos containers               | —                                                   |
 
 ## Obrigatório
@@ -125,12 +125,19 @@ Caso que motivou este documento: `docs/bugs/Bug-004-painel-sem-dados-api-nest-in
     que ser compatível com a imagem **anterior** ainda no ar durante a troca:
     adicionar (nullable ou com default) → backfill → restringir/remover em
     outro deploy (`CLAUDE.md`).
-23. **Deploy só com CI verde do mesmo commit.** O job `ci-verde` do
-    `main.yml` só libera o build se a execução mais recente do `ci.yml` por
-    `push` na `main` para o mesmo `github.sha` terminou com `success`;
-    ausente, pendente, falha, cancelamento, CI manual ou outro commit
-    bloqueiam (`scripts/ci-verde.mjs`). O deploy só é disparado da `main`.
-    CI ainda rodando: espere ficar verde e dispare de novo. A mesma
+23. **Deploy só com CI verde do mesmo conteúdo** (Feature-040). O CI roda no
+    push da branch; o deploy roda na `main` (push, automático, ou manual). O job
+    `ci-verde` do `main.yml` só libera o build quando um PR **mesclado** na
+    `main`, do próprio repositório (nunca de fork), gerou o commit
+    (`github.sha`), a execução mais recente do `ci.yml` por `push` para o
+    commit de cabeça desse PR terminou com `success` **e** a árvore do commit
+    da `main` é igual à do commit de cabeça (o merge não trouxe nada que o CI
+    não viu). Rota alternativa para hotfix e merge fora do `make merge`: uma
+    execução do `ci.yml` disparada à mão (`workflow_dispatch`) na própria
+    `main` para o mesmo SHA, com `success`. Ausente, pendente, falha,
+    cancelamento, fork ou árvore diferente bloqueiam (`scripts/ci-verde.mjs`).
+    Mudança só de documentação não dispara o deploy. CI ainda rodando: espere
+    ficar verde e reexecute o deploy. A mesma
     conferência (`scripts/ci-verde.sh`) roda de novo depois do build e
     imediatamente antes do push das imagens; "Re-run failed jobs" também passa
     por ela. **Conferir o portão sem publicar nada** (só lê a API; exige `gh`
@@ -139,13 +146,14 @@ Caso que motivou este documento: `docs/bugs/Bug-004-painel-sem-dados-api-nest-in
     ```bash
     GITHUB_REPOSITORY=Ismael1995Developer/leadforge_digital \
     GITHUB_SHA=$(git rev-parse origin/main) GITHUB_REF=refs/heads/main \
-    GITHUB_EVENT_NAME=workflow_dispatch bash scripts/ci-verde.sh
+    GITHUB_EVENT_NAME=push bash scripts/ci-verde.sh
     ```
 
     Sai com 0 e mostra a execução do CI aprovada, ou com 1 e "Deploy
     bloqueado: <motivo>". Troque `GITHUB_SHA` por um commit fora da `main`
-    para ver o bloqueio. As regras têm simulações em
-    `scripts/ci-verde.test.ts`. No GitHub, disparar o `main.yml` a partir de
+    para ver o bloqueio (um commit da `main` anterior à Feature-040 também
+    bloqueia: não teve CI na branch). As regras têm simulações em
+    `scripts/ci-verde.test.ts` e a coleta, em `scripts/gh-coleta.test.ts`. No GitHub, disparar o `main.yml` a partir de
     uma branch que não é a `main` para no `ci-verde`, antes de qualquer build.
     Limite: quem consegue fazer push numa branch pode editar o `main.yml`
     dela e disparar sem o portão; a defesa contra isso é configuração do

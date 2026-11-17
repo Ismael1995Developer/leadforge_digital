@@ -1,0 +1,44 @@
+name: Cache - Dependências da main
+
+# Aquece o cache de node_modules da main (Feature-040). O cache de uma branch
+# nova só enxerga o da branch padrão; sem isto, toda branch começaria com npm ci
+# (~1 min). A chave é a mesma do ci.yml. Só grava quando o lockfile mudou.
+# Não valida nada: o portão do deploy olha apenas o ci.yml.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths: ["package-lock.json"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-npm
+  cancel-in-progress: true
+
+jobs:
+  aquecer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Cache das dependências
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: npm-node20-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Instalar dependências
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: npm ci

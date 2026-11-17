@@ -174,8 +174,11 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 
 ## Makefile — caminho único de verificação e envio
 
-    make check   # check-fast → check-full (não commita)
-    make ship    # o mesmo; passando tudo, pede a mensagem de commit e envia
+    make check-rapido   # etapa 1 — a cada etapa de um plano: arquivos alterados + testes afetados (~1-3 min)
+    make check-feature  # etapa 2 — ao fechar uma feature: estático + todos os unitários + schema + integração afetada (~5 min)
+    make check          # etapa 3 — plano terminado, antes de push/PR: tudo, com build (não commita)
+    make ship           # o mesmo; passando tudo, pede a mensagem de commit e envia
+    make merge PR=N     # mescla o PR só com o CI da branch verde e a branch em dia com a main
 
     make check-fast  # prisma generate + prettier + typecheck + lint + trava de SMTP + unitários (sem banco/build)
     make check-full  # schema Prisma + integração serial + build; exige TEST_DATABASE_URL e o mesmo estado do check-fast
@@ -189,14 +192,15 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
   intermediária e nunca commitam; não substituem o `make check` completo antes
   de commit, push ou deploy.
 
-- Use sempre o Makefile para verificar e para subir ao GitHub — uma vez antes
-  de commit relevante, push ou deploy, não a cada correção. Frequência,
-  repetição e dispensa para mudança só de documentação:
-  `docs/politica-de-validacao.md`.
+- Use sempre o Makefile para verificar e para subir ao GitHub. **Plano com
+  várias etapas: só o `check-rapido` por etapa; o `make check` completo roda uma
+  vez, com o plano terminado, antes do push/PR** (decisão do dono, 2026-11-17,
+  Feature-040). Frequência, repetição e dispensa para mudança só de
+  documentação: `docs/politica-de-validacao.md`.
 - Falha em qualquer etapa grava o relatório em `.make-reports/erros.md` e
   **nada é commitado**. Leia o relatório e corrija a causa.
-- O CI da `main` roda `format:check` como passo separado: código desformatado
-  quebra o CI mesmo com lint e tsc passando. O `make check` já formata.
+- O CI roda `format:check` como passo separado: código desformatado quebra o CI
+  mesmo com lint e tsc passando. O `make check` já formata.
 
 ## Git seguro
 
@@ -211,12 +215,17 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 - Nunca use `--no-verify` nem pule hooks/assinatura para "fazer passar".
 - Antes de qualquer comando que descarte trabalho (`checkout`, `restore`,
   `reset`, `clean`, `rm -rf`), rode `git status` e preserve o que houver.
-- O CI roda automaticamente só em push direto na `main` (merge de PR ou push
-  direto) — não em Pull Request, pra não duplicar a execução do mesmo commit.
-  A barreira antes do merge é o `make check`/`make ship` local. Fluxo: PR
-  aberto → `make check` local → review → merge humano → CI confirma em main
-  → deploy continua manual e separado (`main.yml`, `workflow_dispatch`,
-  nunca disparado por push nem por PR).
+- **CI na branch, deploy na main** (decisão do dono, 2026-11-17, Feature-040;
+  substitui "CI só na main" e "deploy manual"). O CI (`ci.yml`) roda no **push
+  da branch** (não na `main`); push novo cancela o anterior e `[skip ci]` evita
+  o run. Fluxo: plano pronto → `make check` local → push → CI da branch verde →
+  `make merge PR=N` (recusa CI vermelho/pendente, branch atrás da `main`,
+  rascunho ou fork; o GitHub Free não tem proteção de branch, esta é a trava) →
+  a `main` só roda o **deploy** (`main.yml`), automático a cada merge, e o
+  portão `ci-verde` só libera código cuja árvore passou no CI do PR. Mudança só
+  de documentação não gera deploy. Merge fora do `make merge` ou hotfix:
+  dispare o CI à mão na `main` (workflow_dispatch) e reexecute o deploy.
+  Detalhes: `docs/politica-de-validacao.md`.
 
 ## Divisão de trabalho entre modelos
 

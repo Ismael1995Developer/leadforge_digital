@@ -1,48 +1,41 @@
 name: CI - Build, Format, Typecheck, Lint & Test
 
-# Gate de qualidade — roda automaticamente só em push direto na main (merge de
-# PR ou push direto), uma única vez por commit. Também pode ser iniciado
-# manualmente para validar uma branch antes do merge. Antes rodava em `pull_request`
-# contra a main, o que duplicava a execução: uma vez pro PR, outra de novo
-# assim que o merge caía em main — mesmo commit, mesmo resultado, o dobro do
-# minuto de CI. `make check`/`make ship` local é a barreira antes do merge
-# (ver docs/engineering-workflow.md); este workflow é a confirmação final,
-# uma vez, depois que o código já está em main.
+# Gate de qualidade (Feature-040). Roda no PUSH DA BRANCH (qualquer branch,
+# menos a main), antes do merge. O merge só acontece com este CI verde para o
+# SHA de cabeça do PR (`make merge`, scripts/merge-seguro.sh), e o deploy da
+# main (main.yml) só publica código cuja árvore passou aqui (scripts/ci-verde.mjs).
+# Na main não roda CI: lá só roda o deploy. Também pode ser iniciado à mão
+# (workflow_dispatch) numa branch ou na main (hotfix: o portão do deploy aceita
+# esse run manual para o mesmo SHA).
+#
+# Custo: um job só, com cache (o teto de minutos do plano Free já estourou
+# uma vez). Cada push novo na mesma branch cancela o run anterior; commit com
+# [skip ci] não dispara. Mudança só de documentação roda só o prettier.
 
 on:
   workflow_dispatch:
   push:
-    branches: ["main"]
-  # Sem `pull_request`: o comentário do topo é a regra — `make check` local
-  # barra o merge; este workflow confirma uma vez em main. Rodar de novo no
-  # PR dobrava minutos de Actions e foi o que esgotou o teto de billing
-  # (jobs #468/#469 nem subiram: "spending limit needs to be increased").
+    branches-ignore: ["main"]
 
-# Cancela execução antiga da mesma branch quando chega um push novo.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 # Mínimo necessário: só ler o código pra rodar a checagem. Este job nunca
-# escreve na main, nunca publica release, nunca faz deploy — isso é o
-# main.yml (workflow separado, workflow_dispatch, nunca disparado por PR).
+# escreve no repositório, nunca publica release, nunca faz deploy.
 permissions:
   contents: read
 
 jobs:
   ci:
     runs-on: ubuntu-latest
-    # Um job só (Feature-004, D2): dividir em fast/full somaria ~2 min de
-    # npm ci por execução. A ordem é rápido → pesado, parando na 1ª falha.
-    # O job leva 18–20 min (testes ~10,5 min, build ~4 min) e a suíte só
-    # cresce. Com teto de 20 o merge #399 foi cancelado com os 617 arquivos de
-    # teste já aprovados — falha de relógio, não de código. 30 devolve a folga.
+    # Um job só (Feature-004, D2; Feature-040): dividir em fast/full somaria ~2
+    # min de npm ci por execução. A ordem é rápido → pesado, parando na 1ª
+    # falha. Sem cache o job leva ~23 min (testes ~11 min, build ~3 min).
     timeout-minutes: 30
 
-    # Postgres real pros testes de integração de Back_end/src/lib/social-publications/
-    # (claim atômico — precisam de concorrência de banco de verdade, não dá
-    # pra simular com mock; ver docs do módulo). O resto da suíte é função
-    # pura e não toca este serviço.
+    # Postgres real pros testes de integração (claim atômico, corridas de
+    # banco: não dá pra simular com mock). O resto da suíte não toca este serviço.
     services:
       postgres:
         image: postgres:16-alpine
@@ -68,13 +61,38 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      # O deploy (main.yml) libera só o SHA que este job aprovou: o código
-      # validado tem de ser exatamente esse commit.
+      # O portão do deploy compara a árvore deste commit com a do commit da
+      # main: o código validado tem de ser exatamente este.
       - name: Confirmar o commit do checkout
         run: |
           HEAD_SHA="$(git rev-parse HEAD)"
           echo "Validando $HEAD_SHA"
           test "$HEAD_SHA" = "$GITHUB_SHA"
+
+      # Só documentação? Compara com a main pela API (sem baixar o histórico).
+      # Qualquer dúvida (API falhou, lista vazia, evento manual) = CI completo.
+      # Markdown dentro de Back_end/Front_End/WebSite/src é conteúdo de código:
+      # nunca conta como documentação.
+      - name: Detectar mudança só de documentação
+        id: escopo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            if arquivos="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --paginate --jq '.files[].filename')" && [ -n "$arquivos" ]; then
+              fora_da_doc="$(printf '%s\n' "$arquivos" | grep -Ev '^docs/|\.md$' || true)"
+              md_de_codigo="$(printf '%s\n' "$arquivos" | grep -E '^(Back_end|Front_End|WebSite)/src/.*\.md$' || true)"
+              if [ -z "$fora_da_doc" ] && [ -z "$md_de_codigo" ]; then
+                docs_only=true
+                printf '%s\n' "$arquivos" > "$RUNNER_TEMP/docs-alterados.txt"
+              fi
+            else
+              echo "Não foi possível listar os arquivos alterados: CI completo."
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "Só documentação: $docs_only"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -82,16 +100,54 @@ jobs:
           node-version: "20"
           cache: "npm"
 
+      # node_modules por hash do lockfile: acerto de cache pula o npm ci
+      # (~1 min). A main também aquece esta chave (cache-npm.yml), porque cache
+      # de branch nova só enxerga o da main.
+      - name: Cache das dependências
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: npm-node20-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Instalar dependências
+        if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci
+
+      - name: Só documentação — prettier nos arquivos alterados
+        if: steps.escopo.outputs.docs_only == 'true'
+        run: |
+          existentes="$(while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done < "$RUNNER_TEMP/docs-alterados.txt")"
+          if [ -z "$existentes" ]; then
+            echo "Só remoções de documentação: nada a formatar."
+          else
+            printf '%s\n' "$existentes" | tr '\n' '\0' | xargs -0 npx prettier --check --ignore-unknown
+          fi
+
+      # Caches de ferramenta: eslint e prettier (em node_modules/.cache), tsc
+      # incremental e cache do next build. A chave muda a cada commit e o
+      # restore-keys pega o mais recente da mesma branch/lockfile.
+      - name: Cache de lint, formatação, tsc e build
+        if: steps.escopo.outputs.docs_only != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules/.cache
+            tsconfig.tsbuildinfo
+            Front_End/.next/cache
+          key: ferramentas-node20-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ferramentas-node20-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       # Rápido e sem banco: prisma generate, prettier --check (CI=true),
       # typecheck, ESLint, trava de SMTP e testes unitários. Falhou aqui, o
       # job para: banco, integração e build não chegam a rodar.
       - name: make check-fast
+        if: steps.escopo.outputs.docs_only != 'true'
         run: make check-fast
 
       - name: Aplicar migrations no Postgres do CI
+        if: steps.escopo.outputs.docs_only != 'true'
         run: npx prisma migrate deploy
 
       # Pesado: schema Prisma (validate, status, drift), integração serial
@@ -100,6 +156,7 @@ jobs:
       # next build (6 GB de heap, padrão do scripts/ship.sh). Reaproveita o
       # selo do check-fast; não repete nenhuma etapa dele.
       - name: make check-full
+        if: steps.escopo.outputs.docs_only != 'true'
         run: make check-full
         env:
           NEXT_TELEMETRY_DISABLED: 1
@@ -107,6 +164,7 @@ jobs:
       # O selo do check-fast é a árvore do disco; em checkout limpo ela tem de
       # ser a árvore do commit. Diferença = algo gravou arquivo rastreável.
       - name: Confirmar que o validado é o commit
+        if: steps.escopo.outputs.docs_only != 'true'
         run: |
           VALIDADO="$(bash scripts/gate-fingerprint.sh print)"
           COMMIT="$(git rev-parse HEAD^{tree})"

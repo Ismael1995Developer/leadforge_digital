@@ -1,17 +1,29 @@
 name: CD - Build & Push LeadForge Digital
 
 # Deploy pull-based: builda e pusha as imagens :latest no Docker Hub. Os testes
-# e checagens ficam no workflow CI (ci.yml), que roda em push na main; este
-# workflow é só build/push e só roda manualmente (workflow_dispatch). O
-# Watchtower na VPS detecta a nova imagem e recria o container em ~2 min.
+# e checagens ficam no workflow CI (ci.yml), que roda no push da BRANCH, antes do
+# merge; este workflow só builda e publica. Desde a Feature-040 ele roda
+# sozinho a cada push na main (merge de PR) e também manualmente
+# (workflow_dispatch, p. ex. para reexecutar). O portão ci-verde só libera
+# código cuja árvore passou no CI. O Watchtower na VPS detecta a nova imagem e
+# recria o container em ~2 min.
 # Sem SSH de entrada (a Hostinger bloqueia IPs de datacenter).
 # Ver: Skills/Projetos/DEPLOY-CICD.md
 
 on:
   workflow_dispatch:
+  # Mudança só de documentação não gera imagem nem redeploy. Misturada com
+  # código, o push conta normalmente (o filtro só pula se TODOS os arquivos
+  # forem ignorados).
+  push:
+    branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".claude/**"
 
-# Sem input para pular o portão: a única autorização é o disparo manual do
-# dono, e ele só publica o commit que o CI aprovou (job ci-verde).
+# Sem input para pular o portão: o deploy só publica o commit que o CI aprovou
+# (job ci-verde), venha o disparo do merge na main ou do dono.
 #
 # Mínimo necessário. O padrão do repositório pode dar escrita ao GITHUB_TOKEN;
 # aqui ele só lê o código. A leitura das execuções do CI (actions: read) é
@@ -29,16 +41,19 @@ env:
   API_IMAGE_NAME: ismaelcodedev/leadforge-api
 
 jobs:
-  # Portão: o CI (ci.yml) tem de ter aprovado este mesmo SHA por push na main.
-  # Ausente, pendente, falho, cancelado ou de outro commit: bloqueia. Regras e
-  # simulações em scripts/ci-verde.mjs e scripts/ci-verde.test.ts. Só lê a
-  # API; não dispara o CI (sem dependência circular entre os workflows).
+  # Portão: o código da main tem de ter passado no CI (ci.yml): o PR mesclado
+  # teve CI verde por push na branch e a árvore do merge é a mesma testada (ou
+  # há CI manual verde na própria main para este SHA). Ausente, pendente,
+  # falho, cancelado, de fork ou de outra árvore: bloqueia. Regras e simulações
+  # em scripts/ci-verde.mjs e scripts/ci-verde.test.ts. Só lê a API; não
+  # dispara o CI (sem dependência circular entre os workflows).
   ci-verde:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     outputs:
       run_url: ${{ steps.portao.outputs.run_url }}
     steps:
@@ -49,6 +64,7 @@ jobs:
           sparse-checkout: |
             scripts/ci-verde.sh
             scripts/ci-verde.mjs
+            scripts/gh-coleta.mjs
           sparse-checkout-cone-mode: false
 
       - name: Exigir CI verde do mesmo SHA
@@ -65,10 +81,12 @@ jobs:
     needs: ci-verde
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # actions: read só para a segunda conferência (scripts/ci-verde.sh).
+    # actions: read e pull-requests: read só para a segunda conferência
+    # (scripts/ci-verde.sh).
     permissions:
       actions: read
       contents: read
+      pull-requests: read
 
     steps:
       - name: Checkout código

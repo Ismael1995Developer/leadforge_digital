@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := ship
 
-.PHONY: ship check check-fast check-full check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
+.PHONY: ship merge check check-rapido check-feature check-fast check-full check-estatico check-testes check-build agent-status agent-summary agent-review agent-bench check-agent local-init local-up local-down local-status local-logs local-migrate-test test-prospect
 
 ## ship: roda format, typecheck, lint, test e build; se tudo passar, pede a
 ## mensagem de commit e envia pro GitHub. Se algo falhar, grava o relatório
@@ -8,10 +8,37 @@
 ship:
 	@bash scripts/ship.sh
 
-## check: check-fast -> check-full, nunca commita/envia (dry run). Mesma
-## cobertura do "ship". Para na primeira fase que falhar.
+## As 3 etapas do gate (Feature-040, docs/politica-de-validacao.md):
+##   1. check-rapido   a cada etapa do plano (arquivos alterados; 1-3 min)
+##   2. check-feature  ao fechar uma feature (estático + todos os unitários +
+##                     schema + integração afetada; sem build)
+##   3. check          plano terminado, antes de push/PR (tudo, com build)
+
+## check-rapido: etapa 1. Prettier e ESLint só nos arquivos alterados em relação
+## à main, tsc incremental, trava de SMTP e os testes afetados pelo diff. A
+## integração afetada entra se TEST_DATABASE_URL estiver carregada. Não grava
+## selo e não faz build.
+check-rapido:
+	@bash scripts/ship.sh --stage=rapido
+
+## check-feature: etapa 2. Estático completo com cache, todos os unitários,
+## schema Prisma (validate, migrations, drift) e a integração afetada pelo diff.
+## Exige TEST_DATABASE_URL _test/_ci. Grava o selo: o "check" seguinte reaproveita.
+check-feature:
+	@bash scripts/ship.sh --stage=feature
+
+## check: etapa 3 (check-fast -> check-full), nunca commita/envia (dry run).
+## Mesma cobertura do "ship". Reaproveita o selo se os arquivos não mudaram
+## desde o check-feature/check-fast. Para na primeira fase que falhar.
 check:
 	@bash scripts/ship.sh --check
+
+## merge: mescla o PR so com o CI da branch verde (Feature-040). O GitHub Free
+## nao tem protecao de branch; esta e a trava. Recusa PR atras da main, em
+## rascunho, de fork ou com CI vermelho/pendente. Uso: make merge PR=591
+## (SIMULAR=1 decide e explica, sem mesclar).
+merge:
+	@bash scripts/merge-seguro.sh "$(PR)" $(if $(SIMULAR),--simular,)
 
 ## check-fast: prisma generate, prettier --write, typecheck, lint, trava de SMTP
 ## e testes unitários. Sem banco, Docker ou build. Grava o selo da revisão.

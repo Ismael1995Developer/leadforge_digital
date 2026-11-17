@@ -9,7 +9,9 @@ teste dedicado, tenant e espaço, segurança, CI e Git. Nada aqui as flexibiliza
 
 Princípio: **validar na proporção do risco e reaproveitar o resultado
 enquanto nenhuma mudança o invalidar.** O gate completo leva de 10 a 15
-minutos; rodá-lo a cada correção não aumenta a segurança, só o custo.
+minutos; rodá-lo a cada correção não aumenta a segurança, só o custo. Por isso o
+gate tem **3 etapas** (Feature-040), cada uma para um momento do trabalho, e o
+CI roda no push da branch.
 
 ## Níveis
 
@@ -17,7 +19,7 @@ minutos; rodá-lo a cada correção não aumenta a segurança, só o custo.
 | --- | --- | --- |
 | **1. Desenvolvimento** | a cada correção | `git diff` + testes focados do que mudou |
 | **2. Intermediária** | a mudança toca contrato, tipo compartilhado, Prisma, autenticação ou dependência | nível 1 + typecheck + consumidores |
-| **3. Gate completo** | uma vez antes de commit relevante, push ou deploy | `make check` ou `make ship` |
+| **3. Gate em 3 etapas** | a cada etapa do plano, ao fechar uma feature e com o plano terminado | `make check-rapido` → `make check-feature` → `make check` (abaixo) |
 | **Documentação** | só `.md`, comentários ou instruções de agentes | `prettier --check` nos arquivos; sem gate |
 
 ### 1. Desenvolvimento — a cada correção
@@ -53,26 +55,60 @@ Testes de integração só com o ambiente de teste pronto (abaixo). Build isolad
 (`next.config`, middleware, dependência de runtime); fora isso, o build fica no
 gate.
 
-### 3. Gate completo — uma vez
+### 3. Gate em 3 etapas
 
-`make check` antes de commit relevante (código, teste, config, schema,
-dependência), push, abertura de PR para merge ou deploy — os gates de
-`CLAUDE.md` (seção Makefile e Git seguro) continuam valendo.
+| Etapa | Alvo | Quando | O que roda | Tempo |
+| --- | --- | --- | --- | --- |
+| 1 | `make check-rapido` | a cada etapa de um plano | prettier e eslint só nos arquivos alterados em relação à `main`, `tsc` incremental, trava de SMTP, testes unitários afetados pelo diff (e a integração afetada, se `TEST_DATABASE_URL` estiver carregada) | 1–3 min |
+| 2 | `make check-feature` | ao fechar uma feature (PR do plano) | estático completo com cache, trava de SMTP, **todos** os unitários, schema Prisma (validate, migrations, drift) e a integração afetada pelo diff. Exige `TEST_DATABASE_URL`. Grava o selo da revisão | 5–8 min |
+| 3 | `make check` / `make ship` | **plano terminado**, antes de push/PR | tudo: estático, unitários, schema, **integração inteira** e **build**. Reaproveita o selo do `check-feature` se os arquivos não mudaram | ~10 min |
 
-- **Dois níveis dentro do gate.** `make check-fast` (sem banco: formatação,
-  typecheck, lint, trava de SMTP, unitários) serve para validar antes de ligar
-  o banco. `make check-full` (schema Prisma, integração serial, build) só vale
-  sobre os mesmos arquivos que o `check-fast` aprovou; se algo mudou, ele
-  roda o `check-fast` antes. `make check` é um depois do outro, sem repetir.
-  Um `check-full` verde equivale ao `make check`.
+Regras de uso:
+
+- **Plano com várias etapas:** só o `check-rapido` por etapa. O `check-feature`
+  fecha uma feature entregue sozinha. O `make check` completo roda **uma vez**,
+  com o plano terminado, não a cada etapa.
+- **Feature solta, sem plano:** `check-rapido` durante o trabalho e `make check`
+  antes do push.
+- **O `check-rapido` não substitui o gate.** Ele pega o erro grande cedo (lint,
+  tipo, teste afetado); build e integração inteira ficam para o `make check` e
+  para o CI da branch. Sem `TEST_DATABASE_URL`, a integração afetada não roda e o
+  resumo avisa.
+- **Mudança de dependência, config de build/lint/teste ou `package.json`:** o
+  Vitest trata como "tudo foi afetado" e roda a suíte inteira (inclusive a
+  integração) no `--changed`. É o comportamento esperado.
+- **Base de comparação:** a `main` (merge-base com `origin/main`). `GATE_BASE_REF`
+  troca a base, por exemplo para comparar só com o último commit.
+- **Workers dos unitários:** 4 no local, 2 no CI; `VITEST_UNIT_WORKERS` troca.
+  Não suba sem medir: testes de arquitetura varrem o repositório e estouram o
+  tempo sob carga (8 workers já reprovou dois arquivos).
+- **Aliases:** `check-fast` (estático + unitários, sem banco) e `check-full`
+  (schema, integração, build) continuam; o CI usa esses nomes.
 - **Vai commitar e enviar?** Rode `make ship` direto: ele já executa a
-  verificação completa. `make check` seguido de `make ship` roda tudo duas vezes.
+  verificação completa. `make check` seguido de `make ship` roda tudo duas vezes
+  (o segundo só reaproveita o selo se nada mudou).
 - **Não repita** um gate verde sem mudança que invalide o resultado. Invalidam:
   qualquer alteração de código, teste, config, schema ou dependência depois do
   verde; merge/rebase com a `main`; migration nova aplicada ao banco de teste.
-  Não invalidam: alteração só em documentação.
-- O CI da `main` roda de novo e é independente. O deploy continua manual
-  (`main.yml`, `workflow_dispatch`).
+  Não invalidam: alteração só em documentação. O selo do `check-feature`, porém,
+  é calculado sobre a árvore inteira: editar até um `.md` depois dele faz o
+  `make check` seguinte refazer o estático e os unitários (rápido, com cache).
+
+### CI, merge e deploy (Feature-040)
+
+- **CI no push da branch** (`ci.yml`): todo push numa branch (menos a `main`)
+  roda o gate completo, com cache. Push novo na mesma branch cancela o run
+  anterior; `[skip ci]` no commit evita o run. Mudança só de documentação roda
+  só o prettier. Empurre com o plano pronto: cada push gasta minutos de Actions.
+- **Merge só com CI verde:** `make merge PR=N`. Recusa PR com CI da branch
+  vermelho, pendente ou ausente, PR atrás da `main`, rascunho ou de fork. O
+  GitHub Free não permite proteção de branch; esta é a trava.
+- **Na `main` só roda o deploy** (`main.yml`), automático a cada merge. O portão
+  `ci-verde` só libera código cuja árvore passou no CI do PR; mudança só de
+  documentação não gera deploy. Hotfix ou merge fora do `make merge`: dispare o
+  CI manualmente na `main` (workflow_dispatch) e reexecute o deploy.
+- Atualizou a branch com a `main` depois do CI? O merge só vale com a branch em
+  dia: atualize, empurre e espere o CI de novo.
 
 ### Documentação — sem gate completo
 

@@ -36,7 +36,9 @@ import {
 } from "@backend/lib/saas-referral/rewards";
 import {
   affiliateCreateSchema,
+  affiliateUpdateSchema,
   createAffiliate,
+  updateAffiliate,
   listAdminReferrals,
   setCodeActive,
 } from "@backend/lib/saas-referral/repository";
@@ -125,6 +127,23 @@ export class SaasReferralController {
     const parsed = affiliateCreateSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestError("dados inválidos");
     return createAffiliate(prisma, parsed.data);
+  }
+
+  /** Feature-047: campanha (e nome/e-mail) do afiliado. */
+  @Patch("afiliados/:id")
+  async editarAfiliado(@Param("id") id: string, @Body() body: unknown) {
+    await requireMasterAdmin();
+    if (id.length < 5 || id.length > 40) {
+      throw new NotFoundError("afiliado inexistente");
+    }
+    const parsed = affiliateUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestError(
+        parsed.error.issues[0]?.message ?? "dados inválidos",
+      );
+    }
+    await updateAffiliate(prisma, id, parsed.data);
+    return { ok: true };
   }
 
   @Patch(":id")

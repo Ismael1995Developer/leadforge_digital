@@ -20,6 +20,7 @@ import { adminGrantAddon } from "@backend/lib/saas-catalog/admin-grants";
 import { applyCreditEntryInTx } from "@backend/lib/saas-credits/wallet";
 import { saasTransaction } from "@backend/lib/saas-billing/transaction";
 import { commissionOf } from "./code";
+import { campaignOf, quoteCommission } from "./commission";
 import { getProgram, type GrowthProgramDTO } from "./growth";
 import type { CommissionDTO } from "./status";
 
@@ -42,6 +43,8 @@ export const SEAT_TARGETS: Readonly<
 export interface ChargeFacts {
   status: string;
   amountCents: number;
+  /** Feature-047: ciclo da cobrança (anual = 12 meses); ausente = mensal. */
+  billingCycle?: "monthly" | "yearly";
 }
 
 export type ChargeLookup = (
@@ -52,7 +55,7 @@ export type ChargeLookup = (
 export const defaultChargeLookup: ChargeLookup = async (db, chargeId) =>
   db.saasCharge.findUnique({
     where: { id: chargeId },
-    select: { status: true, amountCents: true },
+    select: { status: true, amountCents: true, billingCycle: true },
   });
 
 export type ApprovalOutcome = "approved" | "canceled" | "rejected" | "skipped";
@@ -176,8 +179,15 @@ export async function approveAttribution(
         });
       }
     } else if (row.code.kind === "AFFILIATE") {
-      const bps = program.affiliateCommissionBps ?? row.code.commissionBps;
-      commissionCents = bps ? commissionOf(charge.amountCents, bps) : 0;
+      // Feature-047: campanha do afiliado (% ou fixo, N mensalidades); o
+      // anual comissiona pelo equivalente mensal × meses.
+      const quote = quoteCommission({
+        campaign: campaignOf(row.code, program.affiliateCommissionBps),
+        chargeAmountCents: charge.amountCents,
+        cycle: charge.billingCycle ?? "monthly",
+        monthsAlreadyCommissioned: 0,
+      });
+      commissionCents = quote.amountCents;
       if (commissionCents > 0) {
         await tx.saasAffiliateCommission.upsert({
           where: { attributionId: row.id },

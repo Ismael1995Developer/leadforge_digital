@@ -63,6 +63,13 @@ export interface AdminReferralDTO {
   kind: "REFERRAL" | "AFFILIATE";
   label: string;
   commissionBps: number | null;
+  /** Feature-047: campanha do afiliado. */
+  commissionType: "PERCENT" | "FIXED";
+  commissionFixedCents: number | null;
+  /** null = enquanto for cliente. */
+  commissionMonths: number | null;
+  /** A campanha em palavras ("10% por 3 mensalidades"). */
+  campaignLabel: string;
   active: boolean;
   referred: number;
   converted: number;

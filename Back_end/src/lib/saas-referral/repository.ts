@@ -25,6 +25,7 @@ import type { AdminReferralDTO, FlowReferralDTO } from "./status";
 import { evaluateAttribution } from "./antifraud";
 import { getProgram } from "./growth";
 import { generateReferralCode } from "./code";
+import { campaignOf, describeCampaign } from "./commission";
 import { approveAttribution, type ChargeLookup } from "./rewards";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -34,13 +35,82 @@ const APPROVED_STATES = ["CONVERTED", "APPROVED"] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Campanha do afiliado (Feature-047): percentual (até 50%) OU valor fixo por
+ * mensalidade (até R$ 10.000), por 1 a 120 mensalidades ou enquanto for
+ * cliente (`commissionMonths: null`). O valor é só a REGRA; quanto pagar é
+ * calculado no servidor a cada cobrança paga.
+ */
+const campaignShape = {
+  commissionType: z.enum(["PERCENT", "FIXED"]).default("PERCENT"),
+  commissionBps: z.number().int().min(1).max(5000).nullable().optional(),
+  commissionFixedCents: z
+    .number()
+    .int()
+    .min(1)
+    .max(1_000_000)
+    .nullable()
+    .optional(),
+  commissionMonths: z.number().int().min(1).max(120).nullable().default(1),
+};
+
+function campaignIsComplete(
+  v: { commissionType: "PERCENT" | "FIXED" } & {
+    commissionBps?: number | null;
+    commissionFixedCents?: number | null;
+  },
+): boolean {
+  return v.commissionType === "PERCENT"
+    ? typeof v.commissionBps === "number"
+    : typeof v.commissionFixedCents === "number";
+}
+
 export const affiliateCreateSchema = z
   .object({
     name: z.string().transform(cleanText).pipe(z.string().min(2).max(120)),
     email: z.string().trim().email().max(200),
-    commissionBps: z.number().int().min(1).max(5000),
+    ...campaignShape,
   })
-  .strict();
+  .strict()
+  .refine(campaignIsComplete, {
+    message: "Informe o percentual ou o valor fixo da campanha.",
+  });
+
+export const affiliateUpdateSchema = z
+  .object({
+    name: z
+      .string()
+      .transform(cleanText)
+      .pipe(z.string().min(2).max(120))
+      .optional(),
+    email: z.string().trim().email().max(200).optional(),
+    ...campaignShape,
+  })
+  .strict()
+  .refine(campaignIsComplete, {
+    message: "Informe o percentual ou o valor fixo da campanha.",
+  });
+
+/**
+ * Grava só o campo do tipo escolhido (o outro fica nulo). Mesmos padrões do
+ * schema (percentual, 1 mensalidade) para quem chama sem passar pelo Zod.
+ */
+function campaignData(input: {
+  commissionType?: "PERCENT" | "FIXED";
+  commissionBps?: number | null;
+  commissionFixedCents?: number | null;
+  commissionMonths?: number | null;
+}) {
+  const type = input.commissionType ?? "PERCENT";
+  return {
+    commissionType: type,
+    commissionBps: type === "PERCENT" ? (input.commissionBps ?? null) : null,
+    commissionFixedCents:
+      type === "FIXED" ? (input.commissionFixedCents ?? null) : null,
+    commissionMonths:
+      input.commissionMonths === undefined ? 1 : input.commissionMonths,
+  };
+}
 
 /** Código da organização (cria na primeira vez; corrida resolve pelo índice único). */
 export async function getOrCreateOrganizationCode(
@@ -251,7 +321,7 @@ export async function linkAttributionToOrganization(
 
 export async function createAffiliate(
   db: Db,
-  input: z.infer<typeof affiliateCreateSchema>,
+  input: z.input<typeof affiliateCreateSchema>,
 ): Promise<AdminReferralDTO> {
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
@@ -261,7 +331,7 @@ export async function createAffiliate(
           kind: "AFFILIATE",
           affiliateName: input.name,
           affiliateEmail: input.email.toLowerCase(),
-          commissionBps: input.commissionBps,
+          ...campaignData(input),
         },
       });
       return {
@@ -269,7 +339,7 @@ export async function createAffiliate(
         code: row.code,
         kind: "AFFILIATE",
         label: input.name,
-        commissionBps: input.commissionBps,
+        ...campaignDTO(row),
         active: true,
         referred: 0,
         converted: 0,
@@ -289,6 +359,42 @@ export async function createAffiliate(
     }
   }
   throw new BadRequestError("Não foi possível gerar o código.");
+}
+
+/**
+ * Muda a campanha (e nome/e-mail) de um afiliado. Vale para as mensalidades
+ * pagas DEPOIS: comissões já criadas são retratos e não mudam.
+ */
+export async function updateAffiliate(
+  db: Db,
+  id: string,
+  input: z.input<typeof affiliateUpdateSchema>,
+): Promise<void> {
+  const r = await db.saasReferralCode.updateMany({
+    where: { id, kind: "AFFILIATE" },
+    data: {
+      ...(input.name ? { affiliateName: input.name } : {}),
+      ...(input.email ? { affiliateEmail: input.email.toLowerCase() } : {}),
+      ...campaignData(input),
+    },
+  });
+  if (r.count !== 1) throw new BadRequestError("afiliado inexistente");
+}
+
+/** Campanha no formato da tela (com o texto pronto). */
+function campaignDTO(row: {
+  commissionType: "PERCENT" | "FIXED";
+  commissionBps: number | null;
+  commissionFixedCents: number | null;
+  commissionMonths: number | null;
+}) {
+  return {
+    commissionType: row.commissionType,
+    commissionBps: row.commissionBps,
+    commissionFixedCents: row.commissionFixedCents,
+    commissionMonths: row.commissionMonths,
+    campaignLabel: describeCampaign(campaignOf(row, null)),
+  };
 }
 
 export async function setCodeActive(
@@ -324,7 +430,7 @@ export async function listAdminReferrals(db: Db): Promise<AdminReferralDTO[]> {
       c.kind === "AFFILIATE"
         ? (c.affiliateName ?? "Afiliado")
         : (c.organization?.name ?? "Organização"),
-    commissionBps: c.commissionBps,
+    ...campaignDTO(c),
     active: c.active,
     referred: c.attributions.length,
     converted: c.attributions.filter((a) =>

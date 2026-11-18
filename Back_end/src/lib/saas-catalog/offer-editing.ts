@@ -35,6 +35,12 @@ import {
 import { SaasCatalogError, parseOfferSnapshot } from "./publication";
 import { assertAuthorizedActor } from "./release";
 import { publishOfferVersion } from "./repository";
+import { ensureProductModules } from "./bootstrap";
+import {
+  addonOnlyMetrics,
+  catalogModuleKeys,
+  catalogModuleTemplate,
+} from "./draft-catalog";
 import type {
   LimitMap,
   OfferPricingStage,
@@ -111,6 +117,17 @@ export interface OfferDraftView {
     SaasPackageCode,
     { moduleKey: string; write: boolean; limits: LimitMap }[]
   >;
+  /**
+   * Módulos do catálogo do produto que nenhum pacote desta versão tem (Feature-043,
+   * ex.: o SIJ em versões antigas), com a definição-modelo, para o Master
+   * incluir num plano ou vender como extra.
+   */
+  catalogModules: { moduleKey: string; write: boolean; limits: LimitMap }[];
+  /**
+   * Cotas que só existem por extra (Feature-042, ex.: OABs do DJEN), para o
+   * Master criar o extra "soma +1" mesmo sem a cota em nenhum pacote.
+   */
+  catalogMetrics: { moduleKey: string; metric: string }[];
 }
 
 /** O que a tela edita: preço e cotas da última versão publicada. Só Master. */
@@ -174,6 +191,26 @@ export async function getOfferDraft(
       plus: pack("plus"),
       premium: pack("premium"),
     },
+    catalogMetrics: addonOnlyMetrics(productKey),
+    catalogModules: catalogModuleKeys(productKey)
+      .filter(
+        (key) =>
+          !(["free", "plus", "premium"] as const).some((code) =>
+            snapshot.packages[code].some((m) => m.key === key),
+          ),
+      )
+      .flatMap((key) => {
+        const template = catalogModuleTemplate(productKey, key);
+        return template
+          ? [
+              {
+                moduleKey: template.key,
+                write: template.write,
+                limits: { ...template.limits },
+              },
+            ]
+          : [];
+      }),
   };
 }
 
@@ -220,6 +257,7 @@ export async function publishNextOfferVersion(input: {
 
     const next = applyOfferPatch(base.snapshot, input.patch, {
       stage: input.stage,
+      productKey: input.productKey,
     });
     const changes = describeOfferChanges(base.snapshot, next);
     if (changes.length === 0) {
@@ -229,6 +267,8 @@ export async function publishNextOfferVersion(input: {
       );
     }
 
+    // Módulo do catálogo incluído agora pela primeira vez (ex.: jur.sij).
+    await ensureProductModules(tx, base.productId, input.productKey);
     const created = await publishOfferVersion(tx, {
       productId: base.productId,
       versionNumber: base.nextVersionNumber,

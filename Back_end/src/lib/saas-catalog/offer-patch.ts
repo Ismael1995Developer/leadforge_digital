@@ -24,6 +24,9 @@
  *    quantidade; extra de módulo (`grant`) só nomeia um módulo que JÁ existe
  *    em algum pacote (a definição é copiada, nunca inventada). Quem já
  *    contratou mantém a versão congelada.
+ *  - Feature-043: com `productKey`, incluir ou vender como extra um módulo que
+ *    nenhum pacote tem ainda usa a definição-modelo do catálogo do produto
+ *    (`catalogModuleTemplate`) — ainda nunca inventada pelo painel.
  */
 
 import {
@@ -38,6 +41,7 @@ import type {
   SaasPackageCode,
   SaasPricedPackageCode,
 } from "./types";
+import { catalogModuleTemplate } from "./draft-catalog";
 
 const PACKAGE_SEARCH: SaasPackageCode[] = ["premium", "plus", "free"];
 
@@ -87,6 +91,11 @@ export interface OfferPatch {
 export interface ApplyOfferOptions {
   /** Etapa do preço da versão nova. Padrão: a da base, ou `internal_test`. */
   stage?: "internal_test" | "approved";
+  /**
+   * Produto da oferta (Feature-043). Com ele, módulo que nenhum pacote tem
+   * ainda sai da definição-modelo do catálogo do produto. Sem ele, como antes.
+   */
+  productKey?: string;
 }
 
 export function applyOfferPatch(
@@ -186,9 +195,13 @@ export function applyOfferPatch(
         addon.metric = edit.metric;
         addon.amount = edit.amount;
       } else {
-        const source = PACKAGE_SEARCH.map((code) =>
-          base.packages[code].find((m) => m.key === edit.moduleKey),
-        ).find((m) => m !== undefined);
+        const source =
+          PACKAGE_SEARCH.map((code) =>
+            base.packages[code].find((m) => m.key === edit.moduleKey),
+          ).find((m) => m !== undefined) ??
+          (options.productKey
+            ? catalogModuleTemplate(options.productKey, edit.moduleKey)
+            : undefined);
         if (!source) {
           throw new SaasCatalogError(
             "PRICING_INVALID",
@@ -267,9 +280,13 @@ export function applyOfferPatch(
           `o módulo ${key} já está no pacote ${pkg}`,
         );
       }
-      const source = PACKAGE_ORDER.filter((code) => code !== pkg)
-        .map((code) => base.packages[code].find((m) => m.key === key))
-        .find((m) => m !== undefined);
+      const source =
+        PACKAGE_ORDER.filter((code) => code !== pkg)
+          .map((code) => base.packages[code].find((m) => m.key === key))
+          .find((m) => m !== undefined) ??
+        (options.productKey
+          ? catalogModuleTemplate(options.productKey, key)
+          : undefined);
       if (!source) {
         throw new SaasCatalogError(
           "SNAPSHOT_INVALID",

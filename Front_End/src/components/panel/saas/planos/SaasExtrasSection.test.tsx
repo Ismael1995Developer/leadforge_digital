@@ -102,6 +102,57 @@ describe("SaasExtrasSection", () => {
     });
   });
 
+  it("extra que libera o SIJ nasce para o Basic quando o Basic tem preço (043)", () => {
+    const seen: DraftAddons[] = [];
+    render(
+      <SaasExtrasSection
+        addons={{}}
+        metrics={[{ moduleKey: "jur.essencial", metric: "users" }]}
+        modules={["jur.sij"]}
+        basicPaid
+        onChange={(next) => seen.push(next)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Novo recurso extra"), {
+      target: { value: "SIJ" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("O que soma", { selector: "#extra-metrica" }),
+      { target: { value: "grant|jur.sij" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+    expect(seen.at(-1)!.sij).toMatchObject({
+      stack: "grant",
+      moduleKey: "jur.sij",
+      packages: ["free"],
+      monthlyCents: null,
+    });
+  });
+
+  it("sem Basic pago, extra marcado no Basic avisa e o Basic não aparece (043)", () => {
+    render(
+      <SaasExtrasSection
+        addons={{
+          sij: {
+            stack: "grant",
+            moduleKey: "jur.sij",
+            label: "SIJ",
+            packages: ["free"],
+            monthlyCents: 4900,
+            yearlyCents: null,
+          },
+        }}
+        metrics={[]}
+        modules={["jur.sij"]}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getAllByRole("alert")[0]).toHaveTextContent(
+      "só aceita extra quando tem preço",
+    );
+    expect(screen.queryByRole("checkbox", { name: "Basic" })).toBeNull();
+  });
+
   it("recusa nome repetido e nome curto demais", () => {
     render(<Harness onState={() => {}} />);
     const input = screen.getByLabelText("Novo recurso extra");

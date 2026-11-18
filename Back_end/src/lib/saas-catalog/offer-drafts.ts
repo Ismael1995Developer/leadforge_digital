@@ -83,7 +83,10 @@ export async function saveOfferDraft(
       );
     }
     // Falha cedo: um rascunho que não publicaria nunca é guardado.
-    applyOfferPatch(base.snapshot, input.patch, { stage: input.stage });
+    applyOfferPatch(base.snapshot, input.patch, {
+      stage: input.stage,
+      productKey,
+    });
     const data = {
       baseVersionId: base.versionId,
       patch: input.patch as unknown as Prisma.InputJsonValue,
@@ -144,6 +147,7 @@ export async function compareOfferDraft(
   const baseSnapshot = parseOfferSnapshot(baseRow.snapshot);
   const next = applyOfferPatch(baseSnapshot, draft.patch, {
     stage: draft.stage,
+    productKey,
   });
   const [organizationsOnBase, activeSubscriptionsOnBase, release] =
     await Promise.all([

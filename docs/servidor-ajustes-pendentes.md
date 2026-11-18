@@ -20,8 +20,31 @@ configurada) ou mostram "Não foi possível carregar".
 
 Não há migration nesta entrega.
 
-## Feature-042 — OAB adicional (planejada, ainda não implementada)
+## Feature-043 — SIJ por plano (Basic contrata à parte)
 
-Quando a 042 for entregue, entra aqui: cadastrar o extra "OAB adicional" com
-preço na aba Planos (Master) e publicar a versão; o restante será detalhado
-no plano `docs/features/Feature-042-legispro-oab-adicional.md`.
+**Atenção: aqui a ordem se inverte. O LegisPro vai ANTES da LeadForge.** Se a
+LeadForge mandar o módulo `sij` para um LegisPro que ainda não o conhece, a
+sincronização de módulos responde 400 e para para todos os escritórios.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Antes de publicar | Contar os escritórios **Basic** que usam o SIJ hoje: eles perdem o acesso (decisão do dono). | Lista em Gestão SaaS › Organizações filtrando Basic. | |
+| 2 | Ordem do deploy | Publicar **primeiro o LegisPro** (conhece o módulo `sij`) e **depois a LeadForge**. | `PUT /api/platform/tenants/<slug>/entitlements` com `sij` responde 200. | |
+| 3 | Catálogo (Master, aba Planos) | Marcar "Publicações SIJ (tribunais)" nos itens do **Plus** e do **Premium**. Para vender ao Basic: ligar o preço do Basic, criar o extra "SIJ" com "Libera o módulo Publicações SIJ", marcar o Basic e definir o valor. Publicar a versão. | A tela "Upgrade e serviços extras" do LegisPro (conta Basic) lista o SIJ com o preço. | |
+| 4 | Clientes atuais | Nada a fazer: versão antiga (sem o SIJ no catálogo) mantém o SIJ para Plus, Premium e promoção. | Escritório Plus antigo continua sincronizando no cron. | |
+
+Sem migration. O módulo é registrado na `SaasModule` sozinho na primeira
+publicação que o usar.
+
+## Feature-042 — OAB adicional (042.1 e 042.2)
+
+Ordem do deploy: indiferente (LegisPro antigo ignora o limite; LeadForge
+antiga não o envia, e o LegisPro novo cai em 1 OAB).
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Catálogo (Master, aba Planos) | Em "Recursos extras", criar "OAB adicional" com "O que soma" = **Processos · OABs monitoradas (DJEN)**, quantidade 1, marcar os planos que podem contratar (o Basic só aparece com preço) e definir o valor. Publicar a versão. | A tela "Upgrade e serviços extras" do LegisPro lista o extra. | |
+| 2 | Escritórios atuais | Nada a fazer: quem tinha uma OAB configurada no DJEN continua com ela (vira a 1ª da lista). | Configurações › Publicações e intimações mostra "1 de 1". | |
+
+Até a 042.3, o extra vale uma unidade (+1 OAB, até 2 no total) e começa na
+renovação seguinte, cobrado na própria mensalidade.

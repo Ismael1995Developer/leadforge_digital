@@ -48,6 +48,8 @@ export const ERP_MODULES: { key: string; label: string; planned?: boolean }[] =
     { key: "jur.processos", label: "Processos" },
     { key: "jur.documentos", label: "Documentos" },
     { key: "jur.financeiro", label: "Financeiro e honorários" },
+    // Feature-043: Plus/Premium; no Basic, extra.
+    { key: "jur.sij", label: "Publicações SIJ (tribunais)" },
   ];
 
 /** Métricas que o cliente do Legispro vê (limites do plano). */
@@ -58,6 +60,8 @@ export const ERP_METRICS: Record<
   users: { label: "Usuários", unit: null },
   activeProcesses: { label: "Processos ativos", unit: null },
   storageGb: { label: "Armazenamento", unit: "GB" },
+  // Feature-042: só por extra (o plano já inclui 1 OAB, fixo na ponte).
+  djenOabs: { label: "OABs monitoradas (DJEN)", unit: null },
 };
 
 /** Rótulos de módulo e de métrica visíveis ao cliente de cada produto. */
@@ -78,6 +82,7 @@ export const ADMIN_METRIC_LABELS: Record<string, string> = {
     Object.entries(FLOW_METRICS).map(([key, meta]) => [key, meta.label]),
   ),
   activeProcesses: "Processos ativos",
+  djenOabs: "OABs monitoradas (DJEN)",
   storageGb: "Armazenamento (GB)",
   automations: "Automações",
   whatsappConnections: "Conexões de WhatsApp",

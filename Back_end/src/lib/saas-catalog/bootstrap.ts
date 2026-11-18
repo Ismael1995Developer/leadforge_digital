@@ -66,10 +66,37 @@ export const INITIAL_OFFERS: Record<SaasProductKey, InitialOffer> = {
       { key: "jur.processos", name: "Processos" },
       { key: "jur.documentos", name: "Documentos" },
       { key: "jur.financeiro", name: "Financeiro e honorários" },
+      { key: "jur.sij", name: "Publicações SIJ (tribunais)" },
     ],
     snapshot: erpSnapshot,
   },
 };
+
+/**
+ * Registra em `SaasModule` os módulos do catálogo do produto que ainda faltam
+ * (idempotente). A publicação recusa snapshot com módulo não registrado, e o
+ * produto criado antes de um módulo novo (ex.: `jur.sij`, Feature-043) só o
+ * ganha por aqui. Chamar dentro da transação de publicação.
+ */
+export async function ensureProductModules(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  productKey: SaasProductKey,
+): Promise<void> {
+  const known = new Set(
+    (
+      await tx.saasModule.findMany({
+        where: { productId },
+        select: { key: true },
+      })
+    ).map((mod) => mod.key),
+  );
+  for (const mod of INITIAL_OFFERS[productKey].modules) {
+    if (!known.has(mod.key)) {
+      await insertModule(tx, { productId, ...mod });
+    }
+  }
+}
 
 export interface InitialOfferResult {
   created: boolean;
@@ -107,19 +134,7 @@ export async function ensureInitialOffer(input: {
         existing?.id ??
         (await insertProduct(tx, { key: input.productKey, name: spec.name }))
           .id;
-      const known = new Set(
-        (
-          await tx.saasModule.findMany({
-            where: { productId },
-            select: { key: true },
-          })
-        ).map((mod) => mod.key),
-      );
-      for (const mod of spec.modules) {
-        if (!known.has(mod.key)) {
-          await insertModule(tx, { productId, ...mod });
-        }
-      }
+      await ensureProductModules(tx, productId, input.productKey);
       await publishOfferVersion(tx, {
         productId,
         versionNumber: 1,

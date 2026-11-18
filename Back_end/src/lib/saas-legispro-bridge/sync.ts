@@ -24,7 +24,14 @@ import {
   type BridgeConfig,
   type BridgeResult,
 } from "./client";
-import { legisproModulesFromRights } from "./modules";
+import {
+  SIJ_CATALOG_KEY,
+  djenOabsFromRights,
+  legacySijApplies,
+  legisproModulesFromRights,
+  offerKnowsModule,
+} from "./modules";
+import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
 import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
 import { notifyLegisproSync } from "../saas-notifications/events";
 
@@ -115,6 +122,7 @@ export async function syncOrganizationToLegispro(
   if (!owner) return { kind: "skipped", reason: "no_owner" };
 
   let modules: string[];
+  let djenOabs = 1;
   let packageCode: SaasPackageCode | undefined;
   try {
     const rights = await loadEffectiveRights(
@@ -123,7 +131,19 @@ export async function syncOrganizationToLegispro(
       "erp_juridico",
       { now: deps.now },
     );
-    modules = legisproModulesFromRights(rights);
+    // Feature-043: versão anterior ao SIJ por plano mantém o SIJ do Plus,
+    // Premium e promoção (antes ele valia para todos).
+    const version = await prisma.saasOfferVersion.findUnique({
+      where: { id: rights.offerVersionId },
+      select: { snapshot: true },
+    });
+    const versionKnowsSij = version
+      ? offerKnowsModule(parseOfferSnapshot(version.snapshot), SIJ_CATALOG_KEY)
+      : true;
+    modules = legisproModulesFromRights(rights, {
+      legacySij: legacySijApplies({ versionKnowsSij, rights }),
+    });
+    djenOabs = djenOabsFromRights(rights);
     packageCode = rights.packageCode;
   } catch (error) {
     // Oferta sem versão publicada etc.: não dá para saber os módulos; não
@@ -141,6 +161,7 @@ export async function syncOrganizationToLegispro(
   const result = await deps.push(deps.config, organizationTenantSlug(org.id), {
     name: org.name,
     modules,
+    limits: { djenOabs },
     owner: { name: owner.user.name, email: owner.user.email },
     plan: await deps.welcomePlan(org.id, packageCode),
   });

@@ -1,3 +1,4 @@
+import type { OfferSnapshot } from "@backend/lib/saas-catalog/publication";
 import type { EffectiveRights } from "@backend/lib/saas-catalog/types";
 
 /**
@@ -11,7 +12,12 @@ export const LEGISPRO_MODULE_BY_CATALOG_KEY = {
   "jur.processos": "processos",
   "jur.documentos": "documentos",
   "jur.financeiro": "honorarios",
+  // Feature-043: integração com o SIJ (Plus/Premium; no Basic, extra).
+  "jur.sij": "sij",
 } as const;
+
+/** Módulo do catálogo do SIJ. */
+export const SIJ_CATALOG_KEY = "jur.sij";
 
 export type LegisproModuleKey =
   (typeof LEGISPRO_MODULE_BY_CATALOG_KEY)[keyof typeof LEGISPRO_MODULE_BY_CATALOG_KEY];
@@ -25,8 +31,10 @@ export type LegisproModuleKey =
  */
 export function legisproModulesFromRights(
   rights: Pick<EffectiveRights, "modules">,
+  options: { legacySij?: boolean } = {},
 ): LegisproModuleKey[] {
   const out = new Set<LegisproModuleKey>(["essencial"]);
+  if (options.legacySij) out.add("sij");
   for (const resolved of rights.modules) {
     if (resolved.access !== "operate" || resolved.killedByFlag) continue;
     const mapped = (
@@ -35,4 +43,68 @@ export function legisproModulesFromRights(
     if (mapped) out.add(mapped);
   }
   return [...out].sort();
+}
+
+/**
+ * A versão da oferta já conhece o SIJ (em algum pacote, na promoção ou como
+ * extra)? Versão publicada antes da Feature-043 não conhece. Puro.
+ */
+export function offerKnowsModule(
+  snapshot: Pick<OfferSnapshot, "packages" | "promotion" | "pricing">,
+  moduleKey: string,
+): boolean {
+  const inModules = (list: readonly { key: string }[] | undefined) =>
+    (list ?? []).some((m) => m.key === moduleKey);
+  return (
+    inModules(snapshot.packages.free) ||
+    inModules(snapshot.packages.plus) ||
+    inModules(snapshot.packages.premium) ||
+    inModules(snapshot.promotion?.modules) ||
+    Object.values(snapshot.pricing?.addons ?? {}).some(
+      (addon) => addon.moduleKey === moduleKey,
+    )
+  );
+}
+
+/**
+ * Compatibilidade da Feature-043: antes dela o SIJ valia para todo escritório.
+ * Em versão que ainda não conhece o SIJ, ele continua liberado para quem tem
+ * Plus/Premium pago em vigor ou está na promoção (que traz os módulos do
+ * Premium). O Basic dessas versões fica sem SIJ, como o dono decidiu. Puro.
+ */
+export function legacySijApplies(input: {
+  versionKnowsSij: boolean;
+  rights: Pick<
+    EffectiveRights,
+    "packageCode" | "paidPackageApplies" | "promotionApplies"
+  >;
+}): boolean {
+  if (input.versionKnowsSij) return false;
+  const { packageCode, paidPackageApplies, promotionApplies } = input.rights;
+  return (paidPackageApplies && packageCode !== "free") || promotionApplies;
+}
+
+/** Feature-042: OABs do DJEN. Todo plano inclui 1; o teto é 5 por escritório. */
+export const DJEN_OABS_INCLUDED = 1;
+export const DJEN_OABS_MAX = 5;
+
+/**
+ * Quantas OABs o escritório monitora no DJEN: a inclusa mais o que os extras
+ * somaram na cota `djenOabs` do módulo de Processos em operação, até o teto.
+ * O pacote não define essa cota (só o extra), então ela conta apenas extras.
+ * Puro.
+ */
+export function djenOabsFromRights(
+  rights: Pick<EffectiveRights, "modules">,
+): number {
+  const processos = rights.modules.find(
+    (m) =>
+      m.moduleKey === "jur.processos" &&
+      m.access === "operate" &&
+      !m.killedByFlag,
+  );
+  const extras = processos?.limits.djenOabs ?? 0;
+  const total =
+    DJEN_OABS_INCLUDED + (Number.isFinite(extras) ? Math.max(0, extras) : 0);
+  return Math.min(DJEN_OABS_MAX, Math.floor(total));
 }

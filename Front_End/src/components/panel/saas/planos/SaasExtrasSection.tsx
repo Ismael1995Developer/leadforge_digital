@@ -29,6 +29,9 @@ export function slugKey(name: string): string {
     .slice(0, 59);
 }
 
+/** Valor do seletor para "libera o módulo" (Feature-043). */
+const GRANT_PREFIX = "grant|";
+
 export interface MetricOption {
   moduleKey: string;
   metric: string;
@@ -42,19 +45,31 @@ export interface MetricOption {
 export function SaasExtrasSection({
   addons,
   metrics,
+  modules = [],
+  basicPaid = false,
   onChange,
 }: {
   addons: DraftAddons;
   metrics: MetricOption[];
+  /**
+   * Feature-043: módulos que um extra pode liberar inteiro (`stack: grant`),
+   * ex.: o SIJ para o Basic. Vazio = só extras de cota, como antes.
+   */
+  modules?: string[];
+  /** Basic com preço (028.2): só então o Basic aceita extra. */
+  basicPaid?: boolean;
   onChange: (next: DraftAddons) => void;
 }) {
+  const packageCodes = basicPaid
+    ? (["free", "plus", "premium"] as const)
+    : (["plus", "premium"] as const);
   const labels = usePackageLabels();
   const [name, setName] = useState("");
   // Feature-033.B4: a métrica do extra novo é escolha explícita. Antes o 1º item
   // da lista (`users`) entrava calado e "Processos extra" saía como "+50 Usuários".
   // Com uma única opção não há ambiguidade e ela já vem marcada.
   const [newMetric, setNewMetric] = useState(
-    metrics.length === 1
+    metrics.length === 1 && modules.length === 0
       ? `${metrics[0]!.moduleKey}|${metrics[0]!.metric}`
       : "",
   );
@@ -73,32 +88,46 @@ export function SaasExtrasSection({
       setError("Já existe um recurso extra com esse nome.");
       return;
     }
-    if (metrics.length === 0) {
+    if (metrics.length === 0 && modules.length === 0) {
       setError("Esta versão não tem cota para somar.");
       return;
     }
-    const first = metrics.find(
-      (m) => `${m.moduleKey}|${m.metric}` === newMetric,
-    );
-    if (!first) {
+    // "grant|<módulo>" libera o módulo; "<módulo>|<métrica>" soma cota.
+    const grant = newMetric.startsWith(GRANT_PREFIX)
+      ? newMetric.slice(GRANT_PREFIX.length)
+      : null;
+    const first = grant
+      ? null
+      : metrics.find((m) => `${m.moduleKey}|${m.metric}` === newMetric);
+    if (!first && !(grant && modules.includes(grant))) {
       setError("Escolha o que este recurso extra soma (usuários, processos…).");
       return;
     }
     setError(null);
     setName("");
-    setNewMetric(metrics.length === 1 ? newMetric : "");
+    setNewMetric(metrics.length === 1 && modules.length === 0 ? newMetric : "");
     onChange({
       ...addons,
-      [key]: {
-        stack: "add",
-        label: name.trim(),
-        moduleKey: first.moduleKey,
-        metric: first.metric,
-        amount: 1,
-        packages: ["plus", "premium"],
-        monthlyCents: null,
-        yearlyCents: null,
-      },
+      [key]: first
+        ? {
+            stack: "add",
+            label: name.trim(),
+            moduleKey: first.moduleKey,
+            metric: first.metric,
+            amount: 1,
+            packages: ["plus", "premium"],
+            monthlyCents: null,
+            yearlyCents: null,
+          }
+        : {
+            stack: "grant",
+            label: name.trim(),
+            moduleKey: grant!,
+            // Módulo avulso costuma ser para quem não o tem no plano.
+            packages: basicPaid ? ["free"] : ["plus", "premium"],
+            monthlyCents: null,
+            yearlyCents: null,
+          },
     });
   }
 
@@ -210,7 +239,7 @@ export function SaasExtrasSection({
                   <legend className="mb-1 text-xs text-navy-100/60">
                     Planos que aceitam
                   </legend>
-                  {(["plus", "premium"] as const).map((code) => (
+                  {packageCodes.map((code) => (
                     <label key={code} className="flex items-center gap-2">
                       <input
                         type="checkbox"
@@ -266,6 +295,12 @@ export function SaasExtrasSection({
                     Sem valor mensal o recurso não é publicado.
                   </p>
                 ) : null}
+                {!basicPaid && addon.packages.includes("free") ? (
+                  <p role="alert" className="text-xs text-red-300">
+                    O {labels.free} só aceita extra quando tem preço. Ligue o
+                    preço do {labels.free} ou desmarque-o aqui.
+                  </p>
+                ) : null}
                 {addon.packages.length === 0 ? (
                   <p role="alert" className="text-xs text-red-300">
                     Escolha ao menos um plano.
@@ -314,6 +349,11 @@ export function SaasExtrasSection({
                 value={`${m.moduleKey}|${m.metric}`}
               >
                 {moduleLabel(m.moduleKey)} · {metricLabel(m.metric)}
+              </option>
+            ))}
+            {modules.map((moduleKey) => (
+              <option key={moduleKey} value={`${GRANT_PREFIX}${moduleKey}`}>
+                Libera o módulo {moduleLabel(moduleKey)}
               </option>
             ))}
           </select>

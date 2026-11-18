@@ -8,7 +8,7 @@
  * - `list`: linhas empilhadas (propostas, templates, arquivos, cobranças).
  * - `table`: linhas finas de tabela (use dentro de uma célula com colSpan).
  * - `board`: colunas com cartões (quadros de tarefas, projetos, CRM).
- * - `columns`: cartões de seção lado a lado (Meu Dia), na altura do vazio.
+ * - `columns`: cartões de seção lado a lado (Meu Dia), na altura fixa deles.
  * - `cards`: indicadores em grade e um bloco grande (dashboards).
  * - `page`: título + lista, para o `loading.tsx` genérico de rota.
  */
@@ -98,7 +98,7 @@ function GridColumns({ columns }: { columns: number }) {
       )}
     >
       {range(columns).map((c) => (
-        <div key={c} className={cn(BLOCK, "h-[7.5rem] rounded-2xl")} />
+        <div key={c} className={cn(BLOCK, "h-80 rounded-2xl")} />
       ))}
     </div>
   );

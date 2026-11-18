@@ -35,11 +35,12 @@ import {
   type FinanceStats,
 } from "@backend/lib/financeiro/types";
 import { groupByMonth } from "@backend/lib/financeiro/dateGroups";
-import { brl, fmtDate, MONTH_OPTIONS } from "@backend/lib/financeiro/format";
+import { brl, fmtDate } from "@backend/lib/financeiro/format";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 import { Pager } from "@frontend/components/panel/clientes/comercial/Pager";
+import { PeriodoFiltro } from "./PeriodoFiltro";
 
 type TypeTab = "" | InvoiceType;
 
@@ -749,38 +750,14 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               />
               Só em atraso
             </label>
-            <select
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-            >
-              <option value="" className="bg-navy-950">
-                Todos os meses
-              </option>
-              {MONTH_OPTIONS.map((label, idx) => (
-                <option
-                  key={label}
-                  value={String(idx + 1).padStart(2, "0")}
-                  className="bg-navy-950"
-                >
-                  {label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-            >
-              <option value="" className="bg-navy-950">
-                Todos os anos
-              </option>
-              {availableYears.map((y) => (
-                <option key={y} value={y} className="bg-navy-950">
-                  {y}
-                </option>
-              ))}
-            </select>
+            <PeriodoFiltro
+              className="ml-auto"
+              month={monthFilter}
+              year={yearFilter}
+              years={availableYears}
+              onMonthChange={setMonthFilter}
+              onYearChange={setYearFilter}
+            />
             {(space.categories?.length ?? 0) > 0 && (
               <select
                 value={categoryFilter}

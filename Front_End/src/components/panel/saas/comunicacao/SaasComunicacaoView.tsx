@@ -10,6 +10,10 @@ import { Modal } from "@frontend/components/panel/Modal";
 import { SandboxedHtmlFrame } from "@frontend/components/ui/SandboxedHtmlFrame";
 import { toIso, toLocalInput } from "../dates";
 import {
+  scheduleState,
+  type ScheduleState,
+} from "@backend/lib/saas-announcements/schedule";
+import {
   ANNOUNCEMENT_FRAME_HEIGHT,
   ANNOUNCEMENT_HTML_MAX,
   ANNOUNCEMENT_HTML_TEMPLATES,
@@ -51,6 +55,56 @@ const STATUS_VARIANT = {
   ACTIVE: "success",
   PAUSED: "warning",
 } as const;
+
+/**
+ * Bug-036: "No ar" só quando está DENTRO da janela de datas — a mesma regra
+ * que decide se o site e o painel do cliente mostram (`scheduleState`).
+ */
+const SCHEDULE_BADGE: Record<
+  Exclude<ScheduleState, "LIVE">,
+  { label: string; variant: "info" | "default" }
+> = {
+  SCHEDULED: { label: "Agendado", variant: "info" },
+  ENDED: { label: "Encerrado", variant: "default" },
+};
+
+const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+
+function scheduleText(row: AdminAnnouncementDTO, state: ScheduleState) {
+  if (state === "SCHEDULED" && row.startsAt)
+    return `Começa em ${fmtWhen(row.startsAt)}`;
+  if (state === "ENDED" && row.endsAt)
+    return `Terminou em ${fmtWhen(row.endsAt)}`;
+  if (row.endsAt) return `No ar até ${fmtWhen(row.endsAt)}`;
+  return null;
+}
+
+function AnnouncementStatusBadge({ row }: { row: AdminAnnouncementDTO }) {
+  const state = row.status === "ACTIVE" ? scheduleState(row, new Date()) : null;
+  if (state && state !== "LIVE") {
+    const badge = SCHEDULE_BADGE[state];
+    return (
+      <Badge variant={badge.variant} size="sm">
+        {badge.label}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant={STATUS_VARIANT[row.status]} size="sm">
+      {STATUS_LABEL[row.status]}
+    </Badge>
+  );
+}
+
+function ScheduleLine({ row }: { row: AdminAnnouncementDTO }) {
+  if (row.status !== "ACTIVE") return null;
+  const text = scheduleText(row, scheduleState(row, new Date()));
+  return text ? <p className="text-xs text-navy-100/60">{text}</p> : null;
+}
 const PACKAGES = ["free", "plus", "premium"] as const;
 const PRODUCTS = [
   { key: "leadforge_flow", label: "LeadForge Flow" },
@@ -387,6 +441,16 @@ function PromoFields({
             ),
           )}
         </div>
+        {/* Bug-036: o público não tem plano — anúncio segmentado por plano
+            nunca aparece nas posições públicas (site, landing, planos, upgrade). */}
+        {form.packages.length > 0 &&
+        form.placements.some((p) => p !== "DASHBOARD") ? (
+          <p role="alert" className="text-xs text-amber-300">
+            Com um plano marcado, este anúncio não aparece nas páginas públicas
+            (site, landing, planos e upgrade): o visitante não tem plano. Deixe
+            &ldquo;Todos os planos&rdquo; para ele aparecer lá.
+          </p>
+        ) : null}
       </fieldset>
       <div>
         <label
@@ -701,9 +765,7 @@ export function SaasComunicacaoView({
                           ? "Novidade"
                           : FORMAT_LABEL[row.format]}
                       </Badge>
-                      <Badge variant={STATUS_VARIANT[row.status]} size="sm">
-                        {STATUS_LABEL[row.status]}
-                      </Badge>
+                      <AnnouncementStatusBadge row={row} />
                     </div>
                   </div>
                   <p className="whitespace-pre-line text-sm text-navy-100/80">
@@ -716,6 +778,7 @@ export function SaasComunicacaoView({
                       : ""}
                     {row.couponCode ? ` · cupom ${row.couponCode}` : ""}
                   </p>
+                  <ScheduleLine row={row} />
                   {row.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- imagem pública servida pela API, tamanho livre
                     <img

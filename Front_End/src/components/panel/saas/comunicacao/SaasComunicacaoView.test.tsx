@@ -305,3 +305,34 @@ describe("SaasComunicacaoView: escopo, posições, cupom e imagem (Feature-038.4
     expect(screen.queryByLabelText("Enviar imagem")).not.toBeInTheDocument();
   });
 });
+
+// Bug-036: o cartão dizia "No ar" só pelo status, mesmo com o anúncio fora
+// da janela de datas — e o site (corretamente) não o mostrava.
+describe("SaasComunicacaoView — situação real pela janela de datas (Bug-036)", () => {
+  const daqui = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const DIA = 86_400_000;
+  const publico = { packages: [], placements: ["SITE" as const] };
+
+  it("no ar com início no futuro aparece como Agendado, com a data", async () => {
+    stub([{ ...row, ...publico, startsAt: daqui(2 * DIA) }]);
+    render(<SaasComunicacaoView />);
+    expect(await screen.findByText("Agendado")).toBeInTheDocument();
+    expect(screen.queryByText("No ar")).not.toBeInTheDocument();
+    expect(screen.getByText(/começa em/i)).toBeInTheDocument();
+  });
+
+  it("no ar com fim no passado aparece como Encerrado", async () => {
+    stub([{ ...row, ...publico, endsAt: daqui(-DIA) }]);
+    render(<SaasComunicacaoView />);
+    expect(await screen.findByText("Encerrado")).toBeInTheDocument();
+    expect(screen.queryByText("No ar")).not.toBeInTheDocument();
+    expect(screen.getByText(/terminou em/i)).toBeInTheDocument();
+  });
+
+  it("dentro da janela continua No ar e mostra até quando", async () => {
+    stub([{ ...row, ...publico, startsAt: daqui(-DIA), endsAt: daqui(DIA) }]);
+    render(<SaasComunicacaoView />);
+    expect(await screen.findByText("No ar")).toBeInTheDocument();
+    expect(screen.getByText(/até /i)).toBeInTheDocument();
+  });
+});

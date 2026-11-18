@@ -2,8 +2,11 @@
 
 import { usePathname } from "next/navigation";
 
-/** Áreas logadas sem analytics nem banner de cookies (Feature-045.7). */
-const PRIVATE_PREFIXES = ["/dashboard"];
+/**
+ * Áreas logadas sem analytics nem banner de cookies (Feature-045.7): o painel
+ * interno e a área do cliente SaaS (`/flow`, decisão do dono).
+ */
+const PRIVATE_PREFIXES = ["/dashboard", "/flow"];
 
 /**
  * Só renderiza os filhos fora do painel: GA, Pixel e Umami (e o banner de

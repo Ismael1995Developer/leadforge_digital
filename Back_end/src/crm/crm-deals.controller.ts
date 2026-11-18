@@ -110,6 +110,7 @@ export class CrmDealsController {
     @Query("tag") tag?: string,
     @Query("source") source?: string,
     @Query("nextAction") nextActionParam?: string,
+    @Query("closedLimit") closedLimitParam?: string,
   ) {
     await usuarioAutenticado();
     const temperature = DEAL_TEMPERATURES.includes(
@@ -121,15 +122,23 @@ export class CrmDealsController {
       nextActionParam === "OVERDUE" || nextActionParam === "NONE"
         ? nextActionParam
         : undefined;
-    const board = await getBoard(pipelineId?.trim() || undefined, {
-      q: q?.trim() || undefined,
-      clientId: clientId?.trim() || undefined,
-      assigneeId: assigneeId?.trim() || undefined,
-      temperature,
-      tag: tag?.trim() || undefined,
-      source: source?.trim() || undefined,
-      nextAction,
-    });
+    const board = await getBoard(
+      pipelineId?.trim() || undefined,
+      {
+        q: q?.trim() || undefined,
+        clientId: clientId?.trim() || undefined,
+        assigneeId: assigneeId?.trim() || undefined,
+        temperature,
+        tag: tag?.trim() || undefined,
+        source: source?.trim() || undefined,
+        nextAction,
+      },
+      {
+        // Feature-045.5: quantos fechados (Ganho/Perdido) carregar; o
+        // repositório aplica padrão e teto.
+        closedLimit: closedLimitParam ? Number(closedLimitParam) : undefined,
+      },
+    );
     return { board };
   }
 

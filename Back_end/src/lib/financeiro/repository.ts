@@ -58,6 +58,7 @@ import { logError, logWarn } from "@backend/lib/observability/logger";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { diffFields, type AuditChange } from "@backend/lib/auditoria/events";
+import { pageArgs, type Paginated } from "@backend/lib/shared/pagination";
 
 /** Quem fez a ação — sempre resolvido da sessão (ou da chave) pelo chamador. */
 export interface FinanceActor {
@@ -249,10 +250,10 @@ const includeClient = {
  * Sem `canSeeSensitive`, remuneração é cortada NO BANCO — filtrar depois, em
  * memória, deixaria o total e a contagem denunciarem a folha pela diferença.
  */
-export async function listInvoices(
-  filters: InvoiceListFilters = {},
+async function invoiceListWhere(
+  filters: InvoiceListFilters,
   scope: FinanceScope,
-): Promise<InvoiceDTO[]> {
+): Promise<Prisma.InvoiceWhereInput> {
   const space = await getActiveSpaceId();
   const { tenantId } = scope;
   const where: Prisma.InvoiceWhereInput = {
@@ -274,12 +275,44 @@ export async function listInvoices(
     // AND, não espalhar: o filtro de atraso já ocupa `dueDate`.
     where.AND = [await dueDateRangeFilter(where, filters.month, filters.year)];
   }
+  return applySensitiveScope(where, scope.canSeeSensitive);
+}
+
+export async function listInvoices(
+  filters: InvoiceListFilters = {},
+  scope: FinanceScope,
+): Promise<InvoiceDTO[]> {
   const rows = await prisma.invoice.findMany({
-    where: applySensitiveScope(where, scope.canSeeSensitive),
+    where: await invoiceListWhere(filters, scope),
     orderBy: { dueDate: "asc" },
     include: includeClient,
   });
   return rows.map(toInvoiceDTO);
+}
+
+/**
+ * Mesma lista, paginada (Feature-045.4/045.5: padrão 20, teto 100). A lista
+ * principal do Financeiro usa esta; `listInvoices` continua inteira para quem
+ * já filtra um recorte fechado (gastos do mês) e para as chaves de API.
+ */
+export async function listInvoicesPage(
+  filters: InvoiceListFilters,
+  scope: FinanceScope,
+  paging: { page?: unknown; pageSize?: unknown },
+): Promise<Paginated<InvoiceDTO>> {
+  const where = await invoiceListWhere(filters, scope);
+  const { page, pageSize, skip, take } = pageArgs(paging.page, paging.pageSize);
+  const [rows, total] = await Promise.all([
+    prisma.invoice.findMany({
+      where,
+      orderBy: { dueDate: "asc" },
+      include: includeClient,
+      skip,
+      take,
+    }),
+    prisma.invoice.count({ where }),
+  ]);
+  return { items: rows.map(toInvoiceDTO), total, page, pageSize };
 }
 
 /**

@@ -39,6 +39,7 @@ import { brl, fmtDate, MONTH_OPTIONS } from "@backend/lib/financeiro/format";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
+import { Pager } from "@frontend/components/panel/clientes/comercial/Pager";
 
 type TypeTab = "" | InvoiceType;
 
@@ -103,6 +104,9 @@ function currentYearMonth() {
 
 export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
+  // Feature-045.5: lista paginada (os totais já vêm do servidor em `stats`).
+  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState({ total: 0, pageSize: 20 });
   const [stats, setStats] = useState<FinanceStats | null>(null);
   const [canDelete, setCanDelete] = useState(false);
   const [canViewConsolidated, setCanViewConsolidated] = useState(false);
@@ -152,10 +156,12 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       if (categoryFilter) params.set("category", categoryFilter);
       if (monthFilter) params.set("month", monthFilter);
       if (yearFilter) params.set("year", yearFilter);
+      params.set("page", String(page));
       const res = await fetch(`/api/painel/financeiro?${params.toString()}`);
       if (res.ok) {
         const j = await res.json();
         setInvoices(j.invoices ?? []);
+        setPaging({ total: j.total ?? 0, pageSize: j.pageSize ?? 20 });
         setStats(j.stats ?? null);
         setCanDelete(j.canDelete === true);
         setCanViewConsolidated(j.canViewConsolidated === true);
@@ -163,11 +169,16 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     } finally {
       setLoading(false);
     }
-  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter]);
+  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter, page]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Filtro novo volta para a primeira página.
+  useEffect(() => {
+    setPage(1);
+  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter]);
 
   const flashCharge = (msg: string) => {
     setChargeMsg(msg);
@@ -863,6 +874,12 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               </div>
             )}
           </div>
+          <Pager
+            page={page}
+            pageSize={paging.pageSize}
+            total={paging.total}
+            onChange={setPage}
+          />
         </>
       )}
 

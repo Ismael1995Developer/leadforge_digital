@@ -108,15 +108,22 @@ describe("preço de complemento só do servidor", () => {
       description: "Complemento more_deals mensal",
       amountCents: 500,
     });
+    // 042.3a: cada ocorrência da chave é uma unidade contratada; a linha da
+    // chave leva a quantidade (antes, a repetição era descartada).
     const charge = priceChargeWithAddons(parsed, "plus", "monthly", [
       "more_deals",
       "more_deals",
     ]);
-    expect(charge.amountCents).toBe(1500);
+    expect(charge.amountCents).toBe(2000);
     expect(charge.lines.map((l) => l.code)).toEqual([
       "plus.monthly",
       "addon.more_deals.monthly",
     ]);
+    expect(charge.lines[1]).toMatchObject({ amountCents: 1000, quantity: 2 });
+    // Uma unidade só continua sem o campo, igual ao que já foi gravado.
+    expect(
+      priceChargeWithAddons(parsed, "plus", "monthly", ["more_deals"]).lines[1],
+    ).not.toHaveProperty("quantity");
     assertChargeConsistent(charge);
     expect(
       priceChargeWithAddons(parsed, "plus", "monthly", []).lines,

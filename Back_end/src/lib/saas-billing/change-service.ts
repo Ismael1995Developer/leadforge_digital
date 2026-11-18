@@ -25,7 +25,12 @@ import { HolderError, resolveHolder } from "./holder";
 import { settleDueTransition } from "./version-apply";
 import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
-import { priceAddonLine, priceCharge, priceChargeWithAddons } from "./pricing";
+import {
+  priceAddonLine,
+  priceCharge,
+  priceChargeWithAddons,
+  prorateAddonCents,
+} from "./pricing";
 import { QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import {
   PRICED_PACKAGE_CODES,
@@ -87,6 +92,12 @@ export interface ChangeQuote {
   lineAmountCents: number;
   /** Total previsto da próxima cobrança, já com a mudança. */
   nextRenewalCents: number;
+  /**
+   * 042.3b (só extra): `immediate` = vale já, com a parte proporcional
+   * `immediateCents` paga agora à parte; `renewal` = só na próxima renovação.
+   */
+  activation: "immediate" | "renewal";
+  immediateCents: number | null;
   currency: "BRL";
   termsVersion: string;
   issuedAt: string;
@@ -105,12 +116,15 @@ export function changeQuoteHash(quote: ChangeQuote): string {
     quote.effectivePeriodStart,
     quote.lineAmountCents,
     quote.nextRenewalCents,
+    quote.activation,
+    quote.immediateCents,
     quote.currency,
     quote.termsVersion,
     quote.issuedAt,
   ]);
+  // v2 (042.3b): a ativação e a parte proporcional entram no que foi aceito.
   return createHash("sha256")
-    .update(`saas-change-quote:v1:${canonical}`)
+    .update(`saas-change-quote:v2:${canonical}`)
     .digest("hex");
 }
 
@@ -201,6 +215,7 @@ async function buildChangeQuote(
 
   let line: number;
   let next: number;
+  let immediateCents: number | null = null;
   if (query.action === "plan_change") {
     if (!isPackageCode(query.target)) {
       throw new SaasBillingError("PRICE_NOT_AVAILABLE", "plano inexistente");
@@ -228,6 +243,34 @@ async function buildChangeQuote(
       ...charged,
       query.target,
     ]).amountCents;
+    // 042.3b: vale já, pagando a parte proporcional do período vigente, se o
+    // extra for de cobrança imediata (opção do Master), couber no pacote
+    // VIGENTE e o valor passar do mínimo.
+    if (
+      sub.currentPeriodStart &&
+      snapshot.pricing?.addons?.[query.target]?.immediate === true
+    ) {
+      let currentLine: number | null = null;
+      try {
+        currentLine = priceAddonLine(
+          snapshot,
+          query.target,
+          sub.packageCode,
+          sub.billingCycle,
+        ).amountCents;
+      } catch (error) {
+        if (!(error instanceof SaasBillingError)) throw error;
+      }
+      immediateCents =
+        currentLine === null
+          ? null
+          : prorateAddonCents({
+              unitCents: currentLine,
+              periodStart: sub.currentPeriodStart,
+              periodEnd: sub.currentPeriodEnd,
+              now: issuedAt,
+            });
+    }
   }
   const quote: ChangeQuote = {
     organizationId,
@@ -240,6 +283,8 @@ async function buildChangeQuote(
     effectivePeriodStart: sub.currentPeriodEnd.toISOString(),
     lineAmountCents: line,
     nextRenewalCents: next,
+    activation: immediateCents === null ? "renewal" : "immediate",
+    immediateCents,
     currency: "BRL",
     termsVersion: SUBSCRIPTION_TERMS_VERSION,
     issuedAt: issuedAt.toISOString(),
@@ -284,6 +329,8 @@ export async function getChangeQuote(
       effectivePeriodStart: quote.effectivePeriodStart,
       lineAmountCents: quote.lineAmountCents,
       nextRenewalCents: quote.nextRenewalCents,
+      activation: quote.activation,
+      immediateCents: quote.immediateCents,
       currency: quote.currency,
       termsVersion: quote.termsVersion,
       issuedAt: quote.issuedAt,
@@ -382,6 +429,16 @@ export async function requestChange(
       created: false,
       changeId: recorded.id,
       effectivePeriodStart: recorded.effectivePeriodStart.toISOString(),
+      // 042.3b: o mesmo pedido proporcional da primeira resposta.
+      paymentOrderId:
+        body.action === "addon_add"
+          ? ((
+              await prisma.saasSubscriptionAddon.findFirst({
+                where: { changeId: recorded.id },
+                select: { prorationOrder: { select: { id: true } } },
+              })
+            )?.prorationOrder?.id ?? null)
+          : null,
     };
   }
 
@@ -420,12 +477,20 @@ export async function requestChange(
       quoteIssuedAt: quote.issuedAt,
       lineAmountCents: String(quote.lineAmountCents),
       nextRenewalCents: String(quote.nextRenewalCents),
+      activation: quote.activation,
+      ...(quote.immediateCents === null
+        ? {}
+        : { immediateCents: String(quote.immediateCents) }),
     },
   };
   const result = await saasTransaction(prisma, (tx) =>
     body.action === "plan_change"
       ? schedulePlanChange(tx, { ...commercial, toPackage: body.toPackage })
-      : scheduleAddon(tx, { ...commercial, addonKey: body.addonKey }),
+      : scheduleAddon(tx, {
+          ...commercial,
+          addonKey: body.addonKey,
+          immediateCents: quote.immediateCents,
+        }),
   );
   return {
     action: body.action,

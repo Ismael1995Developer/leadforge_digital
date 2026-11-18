@@ -60,3 +60,21 @@ Sem migration e sem variável nova (usa a ponte que já existe:
 | 2 | Titular do escritório | O chamado do LegisPro entra em nome do titular da organização na LeadForge (a resposta vai para o e-mail dele). Escritório sem titular ativo recebe aviso e o chamado não é aberto. | Abrir um chamado de teste e ver o ticket na fila. | |
 | 3 | Programa de indicações | Em Gestão SaaS › Crescimento › Indicações, deixar o programa do LegisPro ativo com as regras desejadas. | A tela do LegisPro mostra as mesmas regras. | |
 | 4 | Anúncio no site | Para usar: em Crescimento › Anúncios, marcar "Todas as páginas do site" no anúncio e deixar no ar. | O aviso aparece abaixo do cabeçalho em qualquer página pública. | |
+
+## Feature-042.3 — unidades e cobrança imediata
+
+**Esta entrega tem migration** (`20261206120000_saas_addon_units_immediate`):
+o deploy da LeadForge aplica com `prisma migrate deploy`, como de costume. É
+aditiva: o que já está gravado continua valendo (unidade 1, ativação na
+renovação). Antes, faça o backup do banco de produção, como em toda
+migration do livro financeiro.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Banco de produção | Backup antes do deploy. | Arquivo de backup com data de hoje. | |
+| 2 | Deploy da LeadForge | Conferir no log do container que a migration `20261206120000_saas_addon_units_immediate` foi aplicada. | `prisma migrate status` sem pendências. | |
+| 3 | Catálogo (Master, aba Planos) | No extra "OAB adicional": **Máximo por cliente = 4** (com a inclusa, chega a 5) e ligar **"Cobrar proporcional e liberar na hora"**. Publicar a versão. | Na área do titular, contratar a OAB no meio do mês mostra "Vale já" com o valor proporcional e leva ao pagamento. | |
+| 4 | Conciliação | Se aparecer pagamento de pedido "proporcional" aprovado sem baixa, é Pix pago depois da renovação (a unidade já tinha sido cancelada): estornar pelo Mercado Pago. | Relatório de conciliação. | |
+
+Os outros extras não mudam: sem a opção ligada, continuam começando na
+próxima renovação.

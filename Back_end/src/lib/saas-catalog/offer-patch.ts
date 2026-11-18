@@ -58,6 +58,10 @@ export interface AddonEdit {
   /** Só `add`: métrica e quantidade somadas à cota. */
   metric?: string;
   amount?: number;
+  /** 042.3a: só `add`; quantas unidades o cliente pode contratar (1..10). */
+  maxUnits?: number;
+  /** 042.3b: cobra a parte proporcional e libera na hora. */
+  immediate?: boolean;
   packages: SaasPricedPackageCode[];
   monthlyCents: number;
   yearlyCents?: number | null;
@@ -190,10 +194,12 @@ export function applyOfferPatch(
         monthlyCents: edit.monthlyCents,
       };
       if (edit.label) addon.label = edit.label;
+      if (edit.immediate) addon.immediate = true;
       if (edit.yearlyCents != null) addon.yearlyCents = edit.yearlyCents;
       if (edit.stack === "add") {
         addon.metric = edit.metric;
         addon.amount = edit.amount;
+        if (edit.maxUnits !== undefined) addon.maxUnits = edit.maxUnits;
       } else {
         const source =
           PACKAGE_SEARCH.map((code) =>

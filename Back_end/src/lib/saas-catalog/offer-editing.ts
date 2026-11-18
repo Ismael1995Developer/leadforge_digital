@@ -107,6 +107,10 @@ export interface OfferDraftView {
       label?: string;
       metric?: string;
       amount?: number;
+      /** 042.3a: unidades que o cliente pode contratar (ausente = 1). */
+      maxUnits?: number;
+      /** 042.3b: cobra a parte proporcional e libera na hora. */
+      immediate?: boolean;
       packages: SaasPackageCode[];
       monthlyCents: number;
       yearlyCents: number | null;
@@ -180,6 +184,8 @@ export async function getOfferDraft(
           ...(addon.label ? { label: addon.label } : {}),
           ...(addon.metric ? { metric: addon.metric } : {}),
           ...(addon.amount ? { amount: addon.amount } : {}),
+          ...(addon.maxUnits ? { maxUnits: addon.maxUnits } : {}),
+          ...(addon.immediate ? { immediate: true } : {}),
           packages: [...addon.packages],
           monthlyCents: addon.monthlyCents,
           yearlyCents: addon.yearlyCents ?? null,

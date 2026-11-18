@@ -84,6 +84,48 @@ export function addonLineCode(addonKey: string, cycle: SaasBillingCycle) {
   return `${ADDON_LINE_PREFIX}${addonKey}.${cycle}`;
 }
 
+/**
+ * 042.3b: menor valor da parte proporcional cobrada na hora. Abaixo disso
+ * (fim de período) a unidade entra só na próxima renovação, sem cobrança
+ * avulsa — Pix e cartão não valem a pena por centavos.
+ */
+export const MIN_IMMEDIATE_ADDON_CENTS = 100;
+
+/**
+ * 042.3b: parte proporcional de uma unidade no período vigente —
+ * unitário × tempo restante ÷ duração do período, arredondado para baixo em
+ * centavos (decisão adotada; o cliente nunca paga a mais). `null` = não há
+ * cobrança imediata (período terminado ou valor abaixo do mínimo). Puro.
+ */
+export function prorateAddonCents(input: {
+  unitCents: number;
+  periodStart: Date;
+  periodEnd: Date;
+  now: Date;
+}): number | null {
+  const total = input.periodEnd.getTime() - input.periodStart.getTime();
+  const remaining = input.periodEnd.getTime() - input.now.getTime();
+  if (
+    !Number.isSafeInteger(input.unitCents) ||
+    input.unitCents <= 0 ||
+    total <= 0 ||
+    remaining <= 0
+  ) {
+    return null;
+  }
+  const capped = Math.min(remaining, total);
+  const cents = Number(
+    (BigInt(input.unitCents) * BigInt(capped)) / BigInt(total),
+  );
+  return cents >= MIN_IMMEDIATE_ADDON_CENTS ? cents : null;
+}
+
+/** 042.3a: unidades cobertas por uma linha de complemento (ausente = 1). */
+export function addonLineQuantity(line: { quantity?: unknown }): number {
+  const q = line.quantity;
+  return typeof q === "number" && Number.isInteger(q) && q >= 1 ? q : 1;
+}
+
 /** Chave do complemento a partir do código da linha, ou null se não for de complemento. */
 export function addonKeyOfLine(code: string): string | null {
   const match = /^addon\.([a-z][a-z0-9_]{1,59})\.(monthly|yearly)$/.exec(code);
@@ -137,10 +179,22 @@ export function priceChargeWithAddons(
   addonKeys: readonly string[],
 ): PricedCharge {
   const base = priceCharge(snapshot, packageCode, cycle);
-  const unique = [...new Set(addonKeys)].sort();
-  const addonLines = unique.map((key) =>
-    priceAddonLine(snapshot, key, packageCode, cycle),
-  );
+  // 042.3a: cada ocorrência da chave é uma unidade contratada; a linha da chave
+  // leva a quantidade (1 continua sem o campo, igual ao que já foi gravado).
+  const units = new Map<string, number>();
+  for (const key of addonKeys) units.set(key, (units.get(key) ?? 0) + 1);
+  const addonLines = [...units.keys()].sort().map((key) => {
+    const line = priceAddonLine(snapshot, key, packageCode, cycle);
+    const quantity = units.get(key)!;
+    return quantity === 1
+      ? line
+      : {
+          ...line,
+          description: `${line.description} × ${quantity}`,
+          amountCents: line.amountCents * quantity,
+          quantity,
+        };
+  });
   const lines = [...base.lines, ...addonLines];
   return {
     currency: base.currency,

@@ -55,6 +55,16 @@ export interface AddonOffer extends PackagePrice {
   moduleKey: string;
   metric?: string;
   amount?: number;
+  /**
+   * 042.3a: quantas vezes o mesmo extra pode ser contratado (1..10; ausente =
+   * 1). Só em extra de cota (`add`): cada unidade soma `amount` de novo.
+   */
+  maxUnits?: number;
+  /**
+   * 042.3b: contratado no meio do período, vale já — o cliente paga a parte
+   * proporcional na hora (Pix ou cartão). Ausente = só na renovação (D26).
+   */
+  immediate?: boolean;
   module?: CatalogModule;
   packages: SaasPricedPackageCode[];
 }
@@ -70,6 +80,12 @@ export interface AddonOffer extends PackagePrice {
  * serviço com esta chave.
  */
 export const AI_CREDIT_SERVICE_KEY = "ai_credit";
+
+/**
+ * 042.3b: chave reservada do pedido avulso da parte proporcional de um extra
+ * contratado no meio do período. O catálogo recusa serviço com esta chave.
+ */
+export const ADDON_PRORATION_SERVICE_KEY = "addon_proration";
 
 export interface ServiceOffer {
   label: string;

@@ -144,7 +144,9 @@ export class FinanceiroController {
     const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : undefined;
 
     const escopo = financeScope(access);
-    const filtros = { q, type, status, category, overdueOnly };
+    // Bug-038: mês/ano valem para a lista também (antes só os totais do
+    // topo os usavam e a tela, que abre no mês atual, listava todos os meses).
+    const filtros = { q, type, status, category, overdueOnly, month, year };
     // Feature-045.5: com `page`, a lista vem paginada (padrão 20, teto 100) —
     // é o que a tela principal pede. Sem `page`, a lista inteira continua
     // (Cobranças, Planejamento de contas e chaves de API dependem dela).

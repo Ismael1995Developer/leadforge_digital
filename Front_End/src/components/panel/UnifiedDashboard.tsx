@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, LayoutDashboard } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import type { SpaceConfig, SpaceId } from "@backend/lib/spaces/config";
-import { useWhatsApp } from "./whatsapp/WhatsAppProvider";
+import { useWhatsAppSummary } from "./whatsapp/WhatsAppProvider";
 import { AtendimentoStats } from "./whatsapp/AtendimentoStats";
 import { MeuDia } from "./MeuDia";
 import { Dashboard } from "./Dashboard";
@@ -42,7 +42,7 @@ export function UnifiedDashboard({
   /** Master com 2FA no espaço da agência (decidido no servidor pela página). */
   showSaasSummary?: boolean;
 }) {
-  const { accountIds } = useWhatsApp();
+  const { accountIds } = useWhatsAppSummary();
   const hasWhatsApp = accountIds.includes(space.id as SpaceId);
   // Uma requisição só alimenta o Meu Dia e a seção de metas.
   const goals = useGoalsOverview();

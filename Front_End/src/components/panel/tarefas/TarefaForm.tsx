@@ -21,7 +21,8 @@ import {
   createTaskSchema,
   updateTaskSchema,
 } from "@backend/lib/tarefas/validation";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
+import { TimerClock } from "./TimerClock";
 import { fmtClock, combineDateAndTime } from "@backend/lib/tarefas/time";
 import {
   addTaskRecurrence,
@@ -399,15 +400,13 @@ export function TarefaForm({
     number | null
   >(null);
 
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const [executor, setExecutor] = useState<Executor>("HUMAN");
   const running = Boolean(initial?.id) && timer.isRunning(initial!.id);
   const runningExecutor = initial?.id ? timer.executorOf(initial.id) : null;
   const liveTotal = initial?.id ? timer.totalOf(initial.id) : undefined;
-  const displaySeconds =
-    running && initial?.id
-      ? timer.secondsOf(initial.id)
-      : (trackedSecondsOverride ?? liveTotal ?? initial?.trackedSeconds ?? 0);
+  const stoppedSeconds =
+    trackedSecondsOverride ?? liveTotal ?? initial?.trackedSeconds ?? 0;
 
   const {
     register,
@@ -1603,7 +1602,11 @@ export function TarefaForm({
                         : "border-white/10 bg-navy-950/60 text-white"
                     }`}
                   >
-                    {fmtClock(displaySeconds)}
+                    {running && initial?.id ? (
+                      <TimerClock taskId={initial.id} />
+                    ) : (
+                      fmtClock(stoppedSeconds)
+                    )}
                   </div>
                   <button
                     type="button"

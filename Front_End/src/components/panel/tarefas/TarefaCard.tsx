@@ -20,8 +20,9 @@ import {
   type Priority,
   type TaskDTO,
 } from "@backend/lib/tarefas/types";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
 import { fmtClock } from "@backend/lib/tarefas/time";
+import { TimerClock } from "./TimerClock";
 import {
   checklistProgress,
   isDueThisWeek,
@@ -66,7 +67,7 @@ export function TarefaCard({
   tagColors?: Record<string, string>;
   onClick?: () => void;
 }) {
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const isRunning = timer.isRunning(task.id);
   const executor = timer.executorOf(task.id);
   const meta = executor ? EXECUTOR_META[executor] : null;
@@ -74,9 +75,7 @@ export function TarefaCard({
   // Total mostrado: ao vivo se rodando; senão o acumulado conhecido nesta sessão
   // (após pausar) e, na falta dele, o valor do banco.
   const liveTotal = timer.totalOf(task.id);
-  const shownSeconds = isRunning
-    ? timer.secondsOf(task.id)
-    : (liveTotal ?? task.trackedSeconds);
+  const stoppedSeconds = liveTotal ?? task.trackedSeconds;
 
   const { done, total, complete } = checklistProgress(task);
   const overdue = isTaskOverdue(task);
@@ -335,11 +334,15 @@ export function TarefaCard({
           ) : (
             <Play className="h-3 w-3" />
           )}
-          {(isRunning || shownSeconds > 0) && (
+          {(isRunning || stoppedSeconds > 0) && (
             <span
               className={`font-mono text-[10px] tabular-nums${isRunning ? " animate-pulse" : ""}`}
             >
-              {fmtClock(shownSeconds)}
+              {isRunning ? (
+                <TimerClock taskId={task.id} />
+              ) : (
+                fmtClock(stoppedSeconds)
+              )}
             </span>
           )}
         </button>

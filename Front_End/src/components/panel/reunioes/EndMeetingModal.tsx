@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, StopCircle } from "lucide-react";
 import { Modal } from "@frontend/components/panel/Modal";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
 import { PRIORITIES, PRIORITY_LABELS } from "@backend/lib/tarefas/types";
 import type { Priority } from "@backend/lib/tarefas/types";
 import type {
@@ -90,7 +90,7 @@ export function EndMeetingModal({
   onCancel: () => void;
   onEnded: () => void;
 }) {
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const showProjectPlanning = Boolean(space.showMeetingProjectPlanning);
 
   const [rows, setRows] = useState<Record<string, RowState>>(() =>

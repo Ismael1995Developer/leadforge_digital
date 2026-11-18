@@ -17,8 +17,8 @@ import {
   type TaskDTO,
   type TaskStatus,
 } from "@backend/lib/tarefas/types";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
-import { fmtClock } from "@backend/lib/tarefas/time";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
+import { TimerClock } from "@frontend/components/panel/tarefas/TimerClock";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
@@ -75,7 +75,7 @@ function labelTime(min: number): string {
 
 /** Card de tarefa no Modo Foco, com botão de iniciar/pausar cronômetro. */
 function FocoCard({ task, onOpen }: { task: TaskDTO; onOpen: () => void }) {
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const running = timer.isRunning(task.id);
   const due = dueState(task.dueDate);
 
@@ -135,7 +135,7 @@ function FocoCard({ task, onOpen }: { task: TaskDTO; onOpen: () => void }) {
           <>
             <Pause className="h-3.5 w-3.5" />
             <span className="font-mono tabular-nums">
-              {fmtClock(timer.secondsOf(task.id))}
+              <TimerClock taskId={task.id} />
             </span>
           </>
         ) : (

@@ -40,7 +40,7 @@ import { SpaceSwitcher } from "@frontend/components/panel/SpaceSwitcher";
 import { NotificationBell } from "@frontend/components/panel/notificacoes/NotificationBell";
 import { PresenceBeacon } from "@frontend/components/panel/PresenceBeacon";
 import { ThemeToggle } from "@frontend/components/ui/ThemeToggle";
-import { useWhatsApp } from "@frontend/components/panel/whatsapp/WhatsAppProvider";
+import { useWhatsAppSummary } from "@frontend/components/panel/whatsapp/WhatsAppProvider";
 import {
   projectsLabel,
   SPACE_OPTIONS,
@@ -84,7 +84,7 @@ export function PanelShell({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { accountIds, totalUnread } = useWhatsApp();
+  const { accountIds, totalUnread } = useWhatsAppSummary();
 
   const drawerRef = useRef<HTMLElement | null>(null);
   const abrirMenuRef = useRef<HTMLButtonElement | null>(null);

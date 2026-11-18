@@ -7726,6 +7726,11 @@ model SaasSubscriptionAddon {
   offerVersionId           String
   addonKey                 String
   status                   SaasAddonStatus @default(scheduled)
+  /// 042.3a: unidade do mesmo complemento (1..maxUnits do snapshot).
+  unit                     Int             @default(1)
+  /// 042.3b: `renewal` (próximo período, D26) ou `immediate` (período vigente,
+  /// pago à parte pelo pedido proporcional).
+  activation               String          @default("renewal")
   effectiveFromPeriodStart DateTime
   startedAt                DateTime?
   endsAt                   DateTime?
@@ -7733,8 +7738,10 @@ model SaasSubscriptionAddon {
   createdAt                DateTime        @default(now())
   updatedAt                DateTime        @updatedAt
 
-  subscription SaasSubscription       @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
-  change       SaasSubscriptionChange @relation(fields: [changeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  subscription   SaasSubscription       @relation(fields: [subscriptionId, organizationId], references: [id, organizationId], onDelete: Restrict, onUpdate: Cascade)
+  change         SaasSubscriptionChange @relation(fields: [changeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// 042.3b: pedido avulso da parte proporcional desta unidade.
+  prorationOrder SaasServiceOrder?
 
   @@index([subscriptionId, status])
   @@index([organizationId, productId])
@@ -8427,10 +8434,13 @@ model SaasServiceOrder {
   paymentId         String?                @unique
   paidAt            DateTime?
   cancelledAt       DateTime?
+  /// 042.3b: unidade de complemento ativada por este pedido (parte proporcional).
+  addonId           String?                @unique
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
 
-  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  organization SaasOrganization       @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  addon        SaasSubscriptionAddon? @relation(fields: [addonId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([organizationId, status])
   @@index([productId])

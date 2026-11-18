@@ -82,6 +82,11 @@ export type ChargeLine = {
   code: string;
   description: string;
   amountCents: number;
+  /**
+   * 042.3a: unidades do mesmo complemento nesta linha (ausente = 1). O valor da
+   * linha é o unitário × quantidade; o banco confere.
+   */
+  quantity?: number;
 };
 
 export interface PricedCharge {

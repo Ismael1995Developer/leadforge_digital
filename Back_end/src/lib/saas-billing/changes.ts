@@ -4,7 +4,12 @@
  * Regras que valem para tudo aqui:
  * - A mudança só vale no PRÓXIMO período (o que vem depois do pago até
  *   `currentPeriodEnd`). Nada recalcula cobrança ou direito do período vigente
- *   e não há proporcionalidade.
+ *   e não há proporcionalidade. Única exceção (Feature-042.3b): extra marcado
+ *   `immediate` na oferta vale já, com a parte proporcional cobrada à parte
+ *   num pedido avulso (`SaasServiceOrder.addonId`); a cobrança do período
+ *   vigente segue intocada e a parte recorrente entra na renovação.
+ * - Feature-042.3a: o mesmo extra pode ter várias unidades (até `maxUnits`),
+ *   cada uma uma linha de `SaasSubscriptionAddon` com `unit`.
  * - Pedido é registrado (quem, quando, versão, cotação, período) em
  *   `SaasSubscriptionChange`, que só avança de status e nunca se apaga.
  * - Direito do destino (pacote ou complemento) só chega quando a cobrança do
@@ -25,6 +30,7 @@ import { applySubscriptionEvent, lockSubscription } from "./repository";
 import { applyTransitionIfDue } from "./version-apply";
 import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { SaasBillingError, type SaasPricedPackageCode } from "./types";
+import { ADDON_PRORATION_SERVICE_KEY } from "../saas-catalog/types";
 
 type Tx = Prisma.TransactionClient;
 
@@ -51,6 +57,8 @@ interface CommercialInput extends ChangeInput {
 export interface ChangeResult {
   created: boolean;
   changeId: string;
+  /** 042.3b: pedido avulso da parte proporcional, a pagar agora. */
+  paymentOrderId?: string | null;
 }
 
 type KeyInput = Pick<
@@ -374,9 +382,23 @@ export async function cancelPlanChange(
 // Complementos
 // ---------------------------------------------------------------------------
 
+/**
+ * Contrata uma unidade do complemento (042.3a: até `maxUnits` da oferta).
+ *
+ * - Sem `immediateCents`: a unidade começa no próximo período e entra na
+ *   cobrança de renovação (D26, como sempre).
+ * - Com `immediateCents` (042.3b, valor da cotação aceita): a unidade começa no
+ *   período vigente e nasce com um pedido avulso da parte proporcional; só
+ *   vira direito quando o pedido for pago (o banco confere). A parte
+ *   recorrente entra na renovação seguinte, como qualquer unidade.
+ */
 export async function scheduleAddon(
   tx: Tx,
-  input: CommercialInput & { addonKey: string },
+  input: CommercialInput & {
+    addonKey: string;
+    /** 042.3b: parte proporcional cotada; `null` = só na renovação. */
+    immediateCents?: number | null;
+  },
 ): Promise<ChangeResult> {
   await lockSubscription(tx, input.subscriptionId);
   const key = changeKey(input, "addon-add", input.addonKey);
@@ -384,11 +406,15 @@ export async function scheduleAddon(
     where: { idempotencyKey: key },
   });
   if (existing) {
-    return replayOrConflict(existing, {
+    const result = replayOrConflict(existing, {
       kind: "addon_add",
       addonKey: input.addonKey,
       consentQuoteHash: input.consentQuoteHash,
     });
+    return {
+      ...result,
+      paymentOrderId: await prorationOrderOf(tx, existing.id),
+    };
   }
 
   const sub = await loadChangeable(tx, input);
@@ -409,20 +435,43 @@ export async function scheduleAddon(
     addonKey: input.addonKey,
     now: input.now,
   });
-  const live = await tx.saasSubscriptionAddon.findFirst({
+  // 042.3a: unidades vivas desta chave e a próxima livre, até o máximo.
+  const maxUnits = snapshot.pricing?.addons?.[input.addonKey]?.maxUnits ?? 1;
+  const live = await tx.saasSubscriptionAddon.findMany({
     where: {
       organizationId: sub.organizationId,
       productId: sub.productId,
       addonKey: input.addonKey,
       status: { in: [...LIVE_ADDON] },
     },
+    select: { unit: true },
   });
-  if (live) {
+  if (live.length >= maxUnits) {
     throw new SaasBillingError(
       "ADDON_ALREADY_CONTRACTED",
-      "o complemento já está contratado ou agendado",
+      maxUnits > 1
+        ? `o complemento já está contratado no máximo (${maxUnits})`
+        : "o complemento já está contratado ou agendado",
     );
   }
+  const used = new Set(live.map((row) => row.unit));
+  let unit = 1;
+  while (used.has(unit)) unit += 1;
+
+  // 042.3b: ativação imediata só com a parte proporcional da cotação aceita,
+  // período vigente conhecido e o extra cabendo no pacote VIGENTE também.
+  const immediateCents = input.immediateCents ?? null;
+  const immediate = immediateCents !== null;
+  if (immediate) {
+    if (!sub.currentPeriodStart) {
+      throw new SaasBillingError(
+        "CHANGE_NOT_ALLOWED",
+        "período vigente desconhecido para a cobrança proporcional",
+      );
+    }
+    priceAddonLine(snapshot, input.addonKey, sub.packageCode, sub.billingCycle);
+  }
+
   const changeId = randomUUID();
   await tx.saasSubscriptionChange.create({
     data: {
@@ -440,17 +489,40 @@ export async function scheduleAddon(
       idempotencyKey: key,
     },
   });
-  await tx.saasSubscriptionAddon.create({
+  const addon = await tx.saasSubscriptionAddon.create({
     data: {
       subscriptionId: sub.id,
       organizationId: sub.organizationId,
       productId: sub.productId,
       offerVersionId: sub.offerVersionId,
       addonKey: input.addonKey,
-      effectiveFromPeriodStart: sub.currentPeriodEnd,
+      unit,
+      activation: immediate ? "immediate" : "renewal",
+      effectiveFromPeriodStart: immediate
+        ? sub.currentPeriodStart!
+        : sub.currentPeriodEnd,
       changeId,
     },
   });
+  let paymentOrderId: string | null = null;
+  if (immediate) {
+    const label =
+      snapshot.pricing?.addons?.[input.addonKey]?.label ?? input.addonKey;
+    const order = await tx.saasServiceOrder.create({
+      data: {
+        organizationId: sub.organizationId,
+        productId: sub.productId,
+        offerVersionId: sub.offerVersionId,
+        serviceKey: ADDON_PRORATION_SERVICE_KEY,
+        label: `${label} — proporcional até ${dateLabel(sub.currentPeriodEnd)}`,
+        amountCents: immediateCents,
+        requestedByUserId: input.actorUserId,
+        idempotencyKey: `${sub.organizationId}:addon-unit:${addon.id}`,
+        addonId: addon.id,
+      },
+    });
+    paymentOrderId = order.id;
+  }
   await tx.saasBillingEvent.create({
     data: {
       subscriptionId: sub.id,
@@ -460,14 +532,46 @@ export async function scheduleAddon(
       actorUserId: input.actorUserId,
       safeFields: {
         addonKey: input.addonKey,
+        unit,
         amountCents: line.amountCents,
         effectivePeriodStart: sub.currentPeriodEnd.toISOString(),
+        ...(immediate
+          ? { immediateCents, paymentOrderId: paymentOrderId ?? "" }
+          : {}),
       },
     },
   });
-  return { created: true, changeId };
+  return { created: true, changeId, paymentOrderId };
 }
 
+/** 042.3b: pedido proporcional da unidade contratada por esta mudança. */
+async function prorationOrderOf(
+  tx: Tx,
+  changeId: string,
+): Promise<string | null> {
+  const addon = await tx.saasSubscriptionAddon.findFirst({
+    where: { changeId },
+    select: { prorationOrder: { select: { id: true } } },
+  });
+  return addon?.prorationOrder?.id ?? null;
+}
+
+/** DD/MM/AAAA no fuso de São Paulo, para o nome do pedido. */
+function dateLabel(date: Date): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
+}
+
+/**
+ * Tira uma unidade do complemento (042.3a). Primeiro a que ainda não começou
+ * (cancelada, sem cobrança; a imediata leva junto o pedido aberto); senão a
+ * ativa de número mais alto, que segue até o fim do período pago e sai da
+ * próxima cobrança.
+ */
 export async function scheduleAddonRemoval(
   tx: Tx,
   input: ChangeInput & { addonKey: string },
@@ -485,20 +589,24 @@ export async function scheduleAddonRemoval(
   }
 
   const sub = await loadChangeable(tx, input);
-  const addon = await tx.saasSubscriptionAddon.findFirst({
+  const live = await tx.saasSubscriptionAddon.findMany({
     where: {
       subscriptionId: sub.id,
       addonKey: input.addonKey,
       status: { in: [...LIVE_ADDON] },
     },
+    orderBy: { unit: "desc" },
   });
-  if (!addon) {
+  if (live.length === 0) {
     throw new SaasBillingError(
       "ADDON_NOT_CONTRACTED",
       "o complemento não está contratado",
     );
   }
-  if (addon.status === "removal_scheduled") {
+  const addon =
+    live.find((row) => row.status === "scheduled") ??
+    live.find((row) => row.status === "active");
+  if (!addon) {
     throw new SaasBillingError(
       "CHANGE_ALREADY_SCHEDULED",
       "a remoção já está agendada",
@@ -506,7 +614,14 @@ export async function scheduleAddonRemoval(
   }
 
   if (addon.status === "scheduled") {
-    // Ainda não começou nem foi cobrado: a contratação é cancelada.
+    // Ainda não começou nem foi cobrado: a contratação é cancelada (a
+    // imediata leva junto o pedido proporcional ainda aberto).
+    if (addon.activation === "immediate") {
+      await tx.saasServiceOrder.updateMany({
+        where: { addonId: addon.id, status: "open" },
+        data: { status: "cancelled", cancelledAt: input.now },
+      });
+    }
     await tx.saasSubscriptionAddon.update({
       where: { id: addon.id },
       data: { status: "cancelled" },
@@ -541,7 +656,7 @@ export async function scheduleAddonRemoval(
         dedupKey: `customer:addon-cancel:${key}`,
         type: "addon_schedule_cancelled",
         actorUserId: input.actorUserId,
-        safeFields: { addonKey: input.addonKey },
+        safeFields: { addonKey: input.addonKey, unit: addon.unit },
       },
     });
     return { created: true, changeId: cancelId };
@@ -576,6 +691,7 @@ export async function scheduleAddonRemoval(
       actorUserId: input.actorUserId,
       safeFields: {
         addonKey: input.addonKey,
+        unit: addon.unit,
         effectivePeriodStart: sub.currentPeriodEnd.toISOString(),
       },
     },

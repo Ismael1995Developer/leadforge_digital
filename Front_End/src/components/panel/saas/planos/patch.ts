@@ -26,6 +26,10 @@ export interface AddonDraft {
   label?: string;
   metric?: string;
   amount?: number;
+  /** 042.3a: quantas vezes o cliente pode contratar (só extra de cota). */
+  maxUnits?: number;
+  /** 042.3b: cobra a parte proporcional e libera na hora. */
+  immediate?: boolean;
   /** Basic (`free`) só vale com o Basic pago (Feature-043); o servidor confere. */
   packages: SaasPackageCode[];
   monthlyCents: number | null;
@@ -152,8 +156,15 @@ export function buildOfferPatch(
         stack: now.stack,
         moduleKey: now.moduleKey,
         ...(now.label ? { label: now.label } : {}),
+        ...(now.immediate ? { immediate: true } : {}),
         ...(now.stack === "add"
-          ? { metric: now.metric, amount: now.amount }
+          ? {
+              metric: now.metric,
+              amount: now.amount,
+              ...(now.maxUnits && now.maxUnits > 1
+                ? { maxUnits: now.maxUnits }
+                : {}),
+            }
           : {}),
         packages: now.packages,
         monthlyCents: now.monthlyCents,

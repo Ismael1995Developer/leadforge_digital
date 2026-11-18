@@ -30,6 +30,7 @@ import { idempotencyKeySchema } from "./validation";
 import { saasTransaction } from "./transaction";
 import { AI_CREDIT_SERVICE_KEY } from "../saas-catalog/types";
 import { applyAiLedgerEntryInTx } from "../saas-ai/wallet";
+import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 
 export const SERVICE_REFERENCE_PREFIX = "saassvc:";
 /** O checkout avulso grava o Payment neste tenant/espaço (receita da LeadForge). */
@@ -376,7 +377,17 @@ export async function settleSaasServiceOrderFromApprovedPayment(
   // Recarga de IA (027.3): pedido cancelado por troca de valor ainda dá baixa
   // se o Pix dele foi pago — o dinheiro entrou, o crédito é devido.
   const isAiCredit = order.serviceKey === AI_CREDIT_SERVICE_KEY;
+  let activatedSubscriptionId: string | null = null;
   const settled = await saasTransaction(prisma, async (tx) => {
+    // 042.3b: pedido de unidade de extra só dá baixa com a unidade ainda
+    // aguardando pagamento; senão (cancelada, assinatura encerrada) o
+    // pagamento fica aprovado sem baixa, para a conciliação estornar.
+    if (order.addonId) {
+      const pending = await tx.saasSubscriptionAddon.count({
+        where: { id: order.addonId, status: "scheduled" },
+      });
+      if (pending === 0) return false;
+    }
     const updated = await tx.saasServiceOrder.updateMany({
       where: {
         id: orderId,
@@ -385,6 +396,39 @@ export async function settleSaasServiceOrderFromApprovedPayment(
       data: { status: "paid", paymentId, paidAt: now },
     });
     if (updated.count === 0) return false;
+    // 042.3b: parte proporcional de um extra paga — a unidade vale já. Mesma
+    // transação da baixa: ou os dois acontecem, ou nenhum.
+    if (order.addonId) {
+      const addon = await tx.saasSubscriptionAddon.findUnique({
+        where: { id: order.addonId },
+        select: {
+          id: true,
+          status: true,
+          changeId: true,
+          subscriptionId: true,
+        },
+      });
+      if (addon?.status === "scheduled") {
+        await tx.saasSubscriptionAddon.update({
+          where: { id: addon.id },
+          data: { status: "active", startedAt: now },
+        });
+        await tx.saasSubscriptionChange.updateMany({
+          where: { id: addon.changeId, status: "scheduled" },
+          data: { status: "applied", resolvedAt: now },
+        });
+        await tx.saasBillingEvent.create({
+          data: {
+            subscriptionId: addon.subscriptionId,
+            source: "provider_webhook",
+            dedupKey: `addon-unit:${addon.id}:activated`,
+            type: "addon_activated_immediately",
+            safeFields: { orderId, paymentId, amountCents: order.amountCents },
+          },
+        });
+        activatedSubscriptionId = addon.subscriptionId;
+      }
+    }
     if (isAiCredit) {
       await applyAiLedgerEntryInTx(tx, {
         organizationId: order.organizationId,
@@ -410,6 +454,10 @@ export async function settleSaasServiceOrderFromApprovedPayment(
     });
     return true;
   });
+  // Depois do commit: o LegisPro recebe o limite novo sem esperar o job.
+  if (settled && activatedSubscriptionId) {
+    notifyLegisproAfterSettlement(activatedSubscriptionId);
+  }
   return settled;
 }
 

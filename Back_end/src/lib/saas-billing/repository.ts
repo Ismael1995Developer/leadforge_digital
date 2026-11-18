@@ -789,7 +789,12 @@ async function createRenewalCharge(
   const packageCode = sub.pendingPackageCode ?? sub.packageCode;
   // Pacote do próximo período (pode ser o agendado) e os complementos que
   // seguem ou começam nele, todos pelo preço congelado da versão (D21, D26).
-  const addonKeys = await addonKeysForRenewal(tx, subscriptionId, period.start);
+  const addonKeys = await addonKeysForRenewal(
+    tx,
+    subscriptionId,
+    period.start,
+    now,
+  );
 
   // Transição de versão agendada para este período (Feature-015.6.3): a
   // renovação sai na versão de destino só se o plano refeito agora ainda vale.

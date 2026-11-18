@@ -56,6 +56,11 @@ import {
   resetSaasBillingProviderForTests,
 } from "./provider/registry";
 import { SaasBillingError } from "./types";
+import { prorateAddonCents } from "./pricing";
+import {
+  buildServiceReference,
+  settleSaasServiceOrderFromApprovedPayment,
+} from "./service-orders";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
@@ -121,6 +126,18 @@ const snapshotWith = (plus: number, premium: number) => ({
         packages: ["premium"],
         module: mod("erp.extra_mod", { items: 3 }),
       },
+      // Feature-042.3: o mesmo extra até 3 vezes (+1 OAB cada).
+      oab_extra: {
+        stack: "add",
+        moduleKey: "erp.processos",
+        metric: "oabs",
+        amount: 1,
+        maxUnits: 3,
+        immediate: true,
+        monthlyCents: 500,
+        yearlyCents: 5000,
+        packages: ["plus", "premium"],
+      },
     },
   },
 });
@@ -150,6 +167,7 @@ async function purge(id: string) {
     await tx.saasReconciliationItem.deleteMany({
       where: { subscriptionId: { in: subIds } },
     });
+    await tx.saasServiceOrder.deleteMany({ where: { productId: id } });
     await tx.saasSubscriptionAddon.deleteMany({
       where: { subscriptionId: { in: subIds } },
     });
@@ -1879,6 +1897,8 @@ describe("mudanças: segurança e isolamento", () => {
       ).currentPeriodEnd!.toISOString(),
       lineAmountCents: 1,
       nextRenewalCents: 1,
+      activation: "renewal",
+      immediateCents: null,
       currency: "BRL",
       termsVersion: SUBSCRIPTION_TERMS_VERSION,
       issuedAt: body.quote.issuedAt,
@@ -2941,5 +2961,417 @@ describe("A6: pacote agendado e registro de mudança andam juntos", () => {
       });
       expect(scheduled).toBe(sub.pendingPackageCode ? 1 : 0);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature-042.3: unidades do mesmo extra e cobrança imediata proporcional
+// ---------------------------------------------------------------------------
+
+describe("042.3: unidades do mesmo extra e cobrança imediata proporcional", () => {
+  // Meio do período 1 (10/01 a 10/02): há parte proporcional acima do mínimo.
+  const NOW_MID = new Date("2032-01-25T15:00:00.000Z");
+  // Perto do fim, antes da renovação: 500 × ~4,7/31 dias < R$ 1,00.
+  const NOW_LATE = new Date("2032-02-05T10:00:00.000Z");
+  const OAB = "oab_extra";
+  const paymentIds: string[] = [];
+
+  afterAll(async () => {
+    await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
+  });
+
+  /** Pagamento aprovado do pedido (checkout avulso) e a baixa. */
+  async function payOrder(orderId: string, amountCents: number, now: Date) {
+    const row = await prisma.payment.create({
+      data: {
+        tenantId: "leadforge",
+        space: "marketing",
+        status: "approved",
+        amount: (amountCents / 100).toFixed(2),
+        reference: buildServiceReference(orderId),
+        externalId: `${RUN}-oab-pay-${paymentIds.length + 1}`,
+      },
+    });
+    paymentIds.push(row.id);
+    return {
+      paymentId: row.id,
+      settled: await settleSaasServiceOrderFromApprovedPayment(
+        buildServiceReference(orderId),
+        row.id,
+        now,
+      ),
+    };
+  }
+
+  async function contract(
+    h: { userId: string; subscriptionId: string },
+    label: string,
+    now: Date,
+  ) {
+    const { quoted, body } = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      OAB,
+      now,
+    );
+    const key = nextKey(label);
+    const result = await change(h.userId, body, key, now);
+    return { quoted, result, body, key };
+  }
+
+  const unitsOf = (subscriptionId: string) =>
+    prisma.saasSubscriptionAddon.findMany({
+      where: { subscriptionId, addonKey: OAB },
+      orderBy: { unit: "asc" },
+    });
+
+  const oabsAt = async (organizationId: string, now: Date) =>
+    moduleByKey(await rightsOf(organizationId, now), "erp.processos")?.limits
+      .oabs ?? 0;
+
+  it("vale já depois de pagar a parte proporcional; sem pagar, o banco não ativa", async () => {
+    const h = await activeHolder("oab-imediata", "plus");
+    const s = await subRow(h.subscriptionId);
+    const expected = prorateAddonCents({
+      unitCents: 500,
+      periodStart: s.currentPeriodStart!,
+      periodEnd: s.currentPeriodEnd!,
+      now: NOW_MID,
+    });
+    expect(expected).not.toBeNull();
+    expect(expected!).toBeGreaterThan(0);
+    expect(expected!).toBeLessThan(500);
+
+    const { quoted, result, body, key } = await contract(h, "oab-1", NOW_MID);
+    expect(quoted.quote).toMatchObject({
+      activation: "immediate",
+      immediateCents: expected,
+    });
+    expect(result.paymentOrderId).toBeTruthy();
+    const [unit] = await unitsOf(h.subscriptionId);
+    expect(unit).toMatchObject({
+      status: "scheduled",
+      activation: "immediate",
+      unit: 1,
+    });
+    expect(unit!.effectiveFromPeriodStart.getTime()).toBe(
+      s.currentPeriodStart!.getTime(),
+    );
+
+    // O banco não deixa a unidade valer sem o pedido pago.
+    await expect(
+      prisma.saasSubscriptionAddon.update({
+        where: { id: unit!.id },
+        data: { status: "active", startedAt: NOW_MID },
+      }),
+    ).rejects.toThrow(/saas_addon_unpaid/);
+    expect(await oabsAt(h.organizationId, NOW_MID)).toBe(0);
+
+    // Duplo clique: a mesma chave devolve a mesma unidade e o mesmo pedido.
+    const replay = await change(h.userId, body, key, NOW_MID);
+    expect(replay).toMatchObject({
+      created: false,
+      changeId: result.changeId,
+      paymentOrderId: result.paymentOrderId,
+    });
+    expect(await unitsOf(h.subscriptionId)).toHaveLength(1);
+
+    const order = await prisma.saasServiceOrder.findUniqueOrThrow({
+      where: { id: result.paymentOrderId! },
+    });
+    expect(order).toMatchObject({
+      amountCents: expected,
+      addonId: unit!.id,
+      status: "open",
+    });
+    const paid = await payOrder(order.id, order.amountCents, NOW_MID);
+    expect(paid.settled).toBe(true);
+    // Webhook repetido: idempotente, nada ativa duas vezes.
+    expect(
+      await settleSaasServiceOrderFromApprovedPayment(
+        buildServiceReference(order.id),
+        paid.paymentId,
+        NOW_MID,
+      ),
+    ).toBe(true);
+    expect(
+      await prisma.saasBillingEvent.count({
+        where: { dedupKey: `addon-unit:${unit!.id}:activated` },
+      }),
+    ).toBe(1);
+    const active = await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+      where: { id: unit!.id },
+    });
+    expect(active.status).toBe("active");
+    expect(active.startedAt?.getTime()).toBe(NOW_MID.getTime());
+    expect(
+      await oabsAt(h.organizationId, new Date(NOW_MID.getTime() + 1000)),
+    ).toBe(1);
+  });
+
+  it("várias unidades até o máximo; a renovação soma as pagas e cancela a não paga", async () => {
+    const h = await activeHolder("oab-unidades", "plus");
+    const one = await contract(h, "u1", NOW_MID);
+    const two = await contract(h, "u2", NOW_MID);
+    const three = await contract(h, "u3", NOW_MID);
+    expect(
+      new Set([
+        one.result.paymentOrderId,
+        two.result.paymentOrderId,
+        three.result.paymentOrderId,
+      ]).size,
+    ).toBe(3);
+    expect((await unitsOf(h.subscriptionId)).map((u) => u.unit)).toEqual([
+      1, 2, 3,
+    ]);
+    // Máximo de 3 na oferta: a quarta é recusada no pedido (a cotação responde,
+    // como sempre).
+    const fourth = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      OAB,
+      NOW_MID,
+    );
+    await expect(
+      change(h.userId, fourth.body, nextKey("u4"), NOW_MID),
+    ).rejects.toMatchObject({ code: "ADDON_ALREADY_CONTRACTED" });
+    expect(await unitsOf(h.subscriptionId)).toHaveLength(3);
+
+    const amountOf = async (orderId: string) =>
+      (
+        await prisma.saasServiceOrder.findUniqueOrThrow({
+          where: { id: orderId },
+        })
+      ).amountCents;
+    await payOrder(
+      one.result.paymentOrderId!,
+      await amountOf(one.result.paymentOrderId!),
+      NOW_MID,
+    );
+    await payOrder(
+      three.result.paymentOrderId!,
+      await amountOf(three.result.paymentOrderId!),
+      NOW_MID,
+    );
+    expect(
+      await oabsAt(h.organizationId, new Date(NOW_MID.getTime() + 1000)),
+    ).toBe(2);
+
+    // Renovação: a unidade 2 não foi paga — é cancelada com o pedido; a
+    // cobrança traz as 2 unidades pagas, numa linha com quantidade.
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const units = await unitsOf(h.subscriptionId);
+    expect(units.map((u) => [u.unit, u.status])).toEqual([
+      [1, "active"],
+      [2, "cancelled"],
+      [3, "active"],
+    ]);
+    expect(
+      (
+        await prisma.saasServiceOrder.findUniqueOrThrow({
+          where: { id: two.result.paymentOrderId! },
+        })
+      ).status,
+    ).toBe("cancelled");
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: `addon.${OAB}.monthly`,
+          amountCents: 1000,
+          quantity: 2,
+        }),
+      ]),
+    );
+
+    // Pix da unidade cancelada pago depois: não ativa nada (vira pendência).
+    const late = await payOrder(two.result.paymentOrderId!, 1, NOW_RENEW);
+    expect(late.settled).toBe(false);
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+          where: { id: units[1]!.id },
+        })
+      ).status,
+    ).toBe("cancelled");
+
+    // Pagar a renovação cobre as 2 unidades ativas; seguem valendo.
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    expect(
+      (await unitsOf(h.subscriptionId))
+        .filter((u) => u.status === "active")
+        .map((u) => u.unit),
+    ).toEqual([1, 3]);
+    expect(await oabsAt(h.organizationId, AFTER_START)).toBe(2);
+  });
+
+  it("perto do fim, sem parte proporcional: a unidade entra só na renovação, com quantidade", async () => {
+    const h = await activeHolder("oab-renovacao", "plus");
+    const one = await contract(h, "r1", NOW_MID);
+    await payOrder(
+      one.result.paymentOrderId!,
+      (
+        await prisma.saasServiceOrder.findUniqueOrThrow({
+          where: { id: one.result.paymentOrderId! },
+        })
+      ).amountCents,
+      NOW_MID,
+    );
+
+    const two = await contract(h, "r2", NOW_LATE);
+    expect(two.quoted.quote).toMatchObject({
+      activation: "renewal",
+      immediateCents: null,
+    });
+    expect(two.result.paymentOrderId ?? null).toBeNull();
+    const unit2 = (await unitsOf(h.subscriptionId)).find((u) => u.unit === 2)!;
+    expect(unit2).toMatchObject({ activation: "renewal", status: "scheduled" });
+
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: `addon.${OAB}.monthly`,
+          amountCents: 1000,
+          quantity: 2,
+        }),
+      ]),
+    );
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    expect(
+      (
+        await prisma.saasSubscriptionAddon.findUniqueOrThrow({
+          where: { id: unit2.id },
+        })
+      ).status,
+    ).toBe("active");
+    expect(await oabsAt(h.organizationId, AFTER_START)).toBe(2);
+  });
+
+  it("unidade de renovação com número acima de uma cancelada ainda ativa (contagem, não número)", async () => {
+    const h = await activeHolder("oab-buraco", "plus");
+    const amountOf = async (orderId: string) =>
+      (
+        await prisma.saasServiceOrder.findUniqueOrThrow({
+          where: { id: orderId },
+        })
+      ).amountCents;
+    const one = await contract(h, "g1", NOW_MID);
+    await payOrder(
+      one.result.paymentOrderId!,
+      await amountOf(one.result.paymentOrderId!),
+      NOW_MID,
+    );
+    await contract(h, "g2", NOW_MID); // imediata, nunca paga
+    const three = await contract(h, "g3", NOW_LATE); // só na renovação
+    expect(three.quoted.quote.activation).toBe("renewal");
+    expect((await unitsOf(h.subscriptionId)).map((u) => u.unit)).toEqual([
+      1, 2, 3,
+    ]);
+
+    // Renovação: a 2 (não paga) cai; a cobrança traz 1 + 3 = quantidade 2.
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(renewal.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: `addon.${OAB}.monthly`,
+          quantity: 2,
+        }),
+      ]),
+    );
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    // A unidade 3 (número > quantidade) vale: 1 ativa + 1 ativando ≤ 2 pagas.
+    expect(
+      (await unitsOf(h.subscriptionId)).map((u) => [u.unit, u.status]),
+    ).toEqual([
+      [1, "active"],
+      [2, "cancelled"],
+      [3, "active"],
+    ]);
+    expect(await oabsAt(h.organizationId, AFTER_START)).toBe(2);
+  });
+
+  it("pagamento de unidade que não aguarda mais (cancelada por outro caminho) não marca o pedido como pago", async () => {
+    const h = await activeHolder("oab-orfa", "plus");
+    const { result } = await contract(h, "o1", NOW_MID);
+    const [unit] = await unitsOf(h.subscriptionId);
+    // Outro caminho cancela a unidade sem passar pelo pedido.
+    await prisma.saasSubscriptionAddon.update({
+      where: { id: unit!.id },
+      data: { status: "cancelled" },
+    });
+    const order = await prisma.saasServiceOrder.findUniqueOrThrow({
+      where: { id: result.paymentOrderId! },
+    });
+    const paid = await payOrder(order.id, order.amountCents, NOW_MID);
+    expect(paid.settled).toBe(false);
+    expect(
+      (
+        await prisma.saasServiceOrder.findUniqueOrThrow({
+          where: { id: order.id },
+        })
+      ).status,
+    ).toBe("open");
+    expect(await oabsAt(h.organizationId, NOW_MID)).toBe(0);
+  });
+
+  it("o banco recusa unidade acima do máximo e linha com quantidade sem o valor certo", async () => {
+    const h = await activeHolder("oab-banco", "plus");
+    const { result } = await contract(h, "b1", NOW_MID);
+    const s = await subRow(h.subscriptionId);
+    await expect(
+      prisma.saasSubscriptionAddon.create({
+        data: {
+          subscriptionId: s.id,
+          organizationId: s.organizationId,
+          productId: s.productId,
+          offerVersionId: s.offerVersionId,
+          addonKey: OAB,
+          unit: 4,
+          effectiveFromPeriodStart: s.currentPeriodEnd!,
+          changeId: result.changeId,
+        },
+      }),
+    ).rejects.toThrow(/saas_addon_unit_limit/);
+
+    const first = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: s.id },
+      orderBy: { periodStart: "asc" },
+    });
+    const base = (first.lines as { code: string; amountCents: number }[])[0]!;
+    await expect(
+      prisma.saasCharge.create({
+        data: {
+          subscriptionId: s.id,
+          offerVersionId: s.offerVersionId,
+          organizationId: s.organizationId,
+          packageCode: s.packageCode,
+          billingCycle: s.billingCycle,
+          periodStart: new Date("2040-01-01T03:00:00.000Z"),
+          periodEnd: new Date("2040-02-01T03:00:00.000Z"),
+          dueAt: new Date("2040-01-01T03:00:00.000Z"),
+          amountCents: base.amountCents + 500,
+          lines: [
+            base,
+            {
+              code: `addon.${OAB}.monthly`,
+              description: "x",
+              amountCents: 500,
+              quantity: 2,
+            },
+          ],
+        },
+      }),
+    ).rejects.toThrow(/saas_charge_addon_price_mismatch/);
   });
 });

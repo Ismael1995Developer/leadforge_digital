@@ -111,6 +111,8 @@ describe("toPublicOffer — recursos extras (029)", () => {
         label: "Usuário extra",
         summary: "+1 Membro",
         packages: ["plus", "premium"],
+        maxUnits: 1,
+        immediate: false,
         monthlyCents: 1900,
         yearlyCents: null,
       },

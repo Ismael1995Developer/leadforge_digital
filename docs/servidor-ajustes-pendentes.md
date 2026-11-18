@@ -48,3 +48,21 @@ antiga não o envia, e o LegisPro novo cai em 1 OAB).
 
 Até a 042.3, o extra vale uma unidade (+1 OAB, até 2 no total) e começa na
 renovação seguinte, cobrado na própria mensalidade.
+
+## Feature-042.3 — unidades e cobrança imediata
+
+**Esta entrega tem migration** (`20261206120000_saas_addon_units_immediate`):
+o deploy da LeadForge aplica com `prisma migrate deploy`, como de costume. É
+aditiva: o que já está gravado continua valendo (unidade 1, ativação na
+renovação). Antes, faça o backup do banco de produção, como em toda
+migration do livro financeiro.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Banco de produção | Backup antes do deploy. | Arquivo de backup com data de hoje. | |
+| 2 | Deploy da LeadForge | Conferir no log do container que a migration `20261206120000_saas_addon_units_immediate` foi aplicada. | `prisma migrate status` sem pendências. | |
+| 3 | Catálogo (Master, aba Planos) | No extra "OAB adicional": **Máximo por cliente = 4** (com a inclusa, chega a 5) e ligar **"Cobrar proporcional e liberar na hora"**. Publicar a versão. | Na área do titular, contratar a OAB no meio do mês mostra "Vale já" com o valor proporcional e leva ao pagamento. | |
+| 4 | Conciliação | Se aparecer pagamento de pedido "proporcional" aprovado sem baixa, é Pix pago depois da renovação (a unidade já tinha sido cancelada): estornar pelo Mercado Pago. | Relatório de conciliação. | |
+
+Os outros extras não mudam: sem a opção ligada, continuam começando na
+próxima renovação.

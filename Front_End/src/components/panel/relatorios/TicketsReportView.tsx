@@ -30,7 +30,7 @@ import type {
 } from "@backend/lib/relatorios/types";
 import { ReportKpi } from "./ReportKpi";
 import { ReportPagination } from "./ReportPagination";
-import { ReportBarChart, ReportEvolutionChart } from "./ReportCharts";
+import { ReportBarChart, ReportEvolutionChart } from "./LazyReportCharts";
 import {
   ReportEmpty,
   ReportFrame,

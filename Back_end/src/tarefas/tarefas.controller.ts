@@ -29,7 +29,7 @@ import {
   addTrackedSeconds,
   createManualTimeEntry,
   createTask,
-  getBoard,
+  getBoardWithTotals,
   getTask,
   listActiveSessions,
   moveTask,
@@ -80,22 +80,28 @@ export class TarefasController {
     @Query("clientId") clientId?: string,
     @Query("dealId") dealId?: string,
     @Query("priority") priorityParam?: string,
+    @Query("closedAll") closedAllParam?: string,
   ) {
     await this.usuarioAutenticado();
     const priority =
       priorityParam && PRIORITIES.has(priorityParam as Priority)
         ? (priorityParam as Priority)
         : undefined;
-    const [board, tagCatalog] = await Promise.all([
-      getBoard({
-        q: q?.trim() || undefined,
-        clientId: clientId?.trim() || undefined,
-        dealId: dealId?.trim() || undefined,
-        priority,
-      }),
+    // Feature-045.5B: colunas finais só com os últimos 30 dias, a menos que
+    // a tela peça tudo (`closedAll=1`, "Mostrar mais antigas" ou busca).
+    const [{ board, closedTotals }, tagCatalog] = await Promise.all([
+      getBoardWithTotals(
+        {
+          q: q?.trim() || undefined,
+          clientId: clientId?.trim() || undefined,
+          dealId: dealId?.trim() || undefined,
+          priority,
+        },
+        { closedAll: closedAllParam === "1" },
+      ),
       listTaskTags(),
     ]);
-    return { board, tagCatalog };
+    return { board, tagCatalog, closedTotals };
   }
 
   @Post()

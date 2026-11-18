@@ -35,10 +35,12 @@ import {
   type FinanceStats,
 } from "@backend/lib/financeiro/types";
 import { groupByMonth } from "@backend/lib/financeiro/dateGroups";
-import { brl, fmtDate, MONTH_OPTIONS } from "@backend/lib/financeiro/format";
+import { brl, fmtDate } from "@backend/lib/financeiro/format";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
+import { Pager } from "@frontend/components/panel/clientes/comercial/Pager";
+import { PeriodoFiltro } from "./PeriodoFiltro";
 
 type TypeTab = "" | InvoiceType;
 
@@ -103,6 +105,9 @@ function currentYearMonth() {
 
 export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   const [invoices, setInvoices] = useState<InvoiceDTO[]>([]);
+  // Feature-045.5: lista paginada (os totais já vêm do servidor em `stats`).
+  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState({ total: 0, pageSize: 20 });
   const [stats, setStats] = useState<FinanceStats | null>(null);
   const [canDelete, setCanDelete] = useState(false);
   const [canViewConsolidated, setCanViewConsolidated] = useState(false);
@@ -152,10 +157,12 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
       if (categoryFilter) params.set("category", categoryFilter);
       if (monthFilter) params.set("month", monthFilter);
       if (yearFilter) params.set("year", yearFilter);
+      params.set("page", String(page));
       const res = await fetch(`/api/painel/financeiro?${params.toString()}`);
       if (res.ok) {
         const j = await res.json();
         setInvoices(j.invoices ?? []);
+        setPaging({ total: j.total ?? 0, pageSize: j.pageSize ?? 20 });
         setStats(j.stats ?? null);
         setCanDelete(j.canDelete === true);
         setCanViewConsolidated(j.canViewConsolidated === true);
@@ -163,11 +170,16 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
     } finally {
       setLoading(false);
     }
-  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter]);
+  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter, page]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Filtro novo volta para a primeira página.
+  useEffect(() => {
+    setPage(1);
+  }, [typeTab, overdueOnly, categoryFilter, monthFilter, yearFilter]);
 
   const flashCharge = (msg: string) => {
     setChargeMsg(msg);
@@ -738,38 +750,14 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               />
               Só em atraso
             </label>
-            <select
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="ml-auto rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-            >
-              <option value="" className="bg-navy-950">
-                Todos os meses
-              </option>
-              {MONTH_OPTIONS.map((label, idx) => (
-                <option
-                  key={label}
-                  value={String(idx + 1).padStart(2, "0")}
-                  className="bg-navy-950"
-                >
-                  {label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
-              className="rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none"
-            >
-              <option value="" className="bg-navy-950">
-                Todos os anos
-              </option>
-              {availableYears.map((y) => (
-                <option key={y} value={y} className="bg-navy-950">
-                  {y}
-                </option>
-              ))}
-            </select>
+            <PeriodoFiltro
+              className="ml-auto"
+              month={monthFilter}
+              year={yearFilter}
+              years={availableYears}
+              onMonthChange={setMonthFilter}
+              onYearChange={setYearFilter}
+            />
             {(space.categories?.length ?? 0) > 0 && (
               <select
                 value={categoryFilter}
@@ -863,6 +851,12 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
               </div>
             )}
           </div>
+          <Pager
+            page={page}
+            pageSize={paging.pageSize}
+            total={paging.total}
+            onChange={setPage}
+          />
         </>
       )}
 

@@ -5,6 +5,7 @@ import { Send, Link2, Lock } from "lucide-react";
 import type { InvoiceDTO } from "@backend/lib/financeiro/types";
 import { brl, fmtDate } from "@backend/lib/financeiro/format";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
+import { PeriodoFiltro } from "./PeriodoFiltro";
 
 type ChargeStatus = {
   label: string;
@@ -34,15 +35,37 @@ export function CobrancasView() {
   const [loading, setLoading] = useState(true);
   const [chargingId, setChargingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // Feature-045.5 (decisão do dono): período. Em aberto vem SEMPRE (é o que
+  // precisa de ação, inclusive vencido de meses atrás); pago/cancelado só do
+  // período escolhido — antes a aba trazia todos os recebíveis de sempre.
+  const hoje = new Date();
+  const [month, setMonth] = useState(
+    String(hoje.getMonth() + 1).padStart(2, "0"),
+  );
+  const [year, setYear] = useState(String(hoje.getFullYear()));
 
   const fetchData = useCallback(async () => {
-    const res = await fetch("/api/painel/financeiro?type=RECEIVABLE");
-    if (res.ok) {
-      const j = await res.json();
-      setInvoices(j.invoices ?? []);
+    const periodo = new URLSearchParams({ type: "RECEIVABLE" });
+    if (month) periodo.set("month", month);
+    if (year) periodo.set("year", year);
+    const [abertas, doPeriodo] = await Promise.all([
+      fetch("/api/painel/financeiro?type=RECEIVABLE&status=PENDING"),
+      fetch(`/api/painel/financeiro?${periodo.toString()}`),
+    ]);
+    if (abertas.ok && doPeriodo.ok) {
+      const pendentes: InvoiceDTO[] = (await abertas.json()).invoices ?? [];
+      const outras: InvoiceDTO[] = (
+        (await doPeriodo.json()).invoices ?? []
+      ).filter((i: InvoiceDTO) => i.status !== "PENDING");
+      // Mesma ordem que vinha do backend: por vencimento.
+      setInvoices(
+        [...pendentes, ...outras].sort((a, b) =>
+          a.dueDate.localeCompare(b.dueDate),
+        ),
+      );
     }
     setLoading(false);
-  }, []);
+  }, [month, year]);
 
   useEffect(() => {
     fetchData();
@@ -114,10 +137,25 @@ export function CobrancasView() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-navy-100/50">
+          Em aberto aparece sempre; pagas e canceladas, só do período.
+        </p>
+        <PeriodoFiltro
+          month={month}
+          year={year}
+          onMonthChange={setMonth}
+          onYearChange={setYear}
+        />
+      </div>
       <div className="grid grid-cols-3 gap-3">
         <Summary label="A cobrar" value={aCobrar} accent="text-amber-300" />
         <Summary label="Cobrados" value={cobrados} accent="text-cyan-300" />
-        <Summary label="Pagos" value={pagos} accent="text-emerald-300" />
+        <Summary
+          label="Pagos no período"
+          value={pagos}
+          accent="text-emerald-300"
+        />
       </div>
 
       {msg && (

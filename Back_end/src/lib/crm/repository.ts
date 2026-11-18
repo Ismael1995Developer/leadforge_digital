@@ -43,6 +43,8 @@ import {
   type RecommendationResult,
 } from "@backend/lib/precifica/recomendacao";
 import {
+  BOARD_CLOSED_DEFAULT,
+  BOARD_CLOSED_MAX,
   DEAL_STAGE_LABELS,
   DEAL_TEMPERATURE_LABELS,
   TERMINAL_STAGES,
@@ -340,6 +342,7 @@ async function resolveStagePlacement(
 export async function getBoard(
   pipelineId: string | undefined,
   filters: DealListFilters = {},
+  { closedLimit }: { closedLimit?: number } = {},
 ): Promise<DealBoard> {
   const space = await getActiveSpaceId();
   const tenantId = await getCurrentTenantId();
@@ -383,19 +386,59 @@ export async function getBoard(
     ];
   }
 
-  const rows = await prisma.deal.findMany({
-    where,
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    include: dealInclude,
-  });
+  // Feature-045.5: colunas abertas inteiras; Ganho/Perdido só com os
+  // `limit` mais recentes (o fim da coluna: o fechado entra por último) e o
+  // total da coluna inteira, contado no banco.
+  const pedido =
+    closedLimit !== undefined && Number.isFinite(closedLimit)
+      ? Math.floor(closedLimit)
+      : BOARD_CLOSED_DEFAULT;
+  const limit = Math.min(Math.max(1, pedido), BOARD_CLOSED_MAX);
+  const closedIds = pipeline.stages
+    .filter((s) => TERMINAL_STAGES.includes(s.category))
+    .map((s) => s.id);
+  const [openRows, closed] = await Promise.all([
+    prisma.deal.findMany({
+      where: { AND: [where, { stageId: { notIn: closedIds } }] },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      include: dealInclude,
+    }),
+    Promise.all(
+      closedIds.map(async (stageId) => {
+        const columnWhere = { AND: [where, { stageId }] };
+        const [tail, agg] = await Promise.all([
+          prisma.deal.findMany({
+            where: columnWhere,
+            orderBy: [{ position: "desc" }, { createdAt: "desc" }],
+            include: dealInclude,
+            take: limit,
+          }),
+          prisma.deal.aggregate({
+            where: columnWhere,
+            _count: { _all: true },
+            _sum: { estimatedValue: true },
+          }),
+        ]);
+        return { stageId, rows: tail.reverse(), agg };
+      }),
+    ),
+  ]);
 
+  const rows = [...openRows, ...closed.flatMap((c) => c.rows)];
   const columns: Record<string, DealDTO[]> = {};
   for (const s of pipeline.stages) columns[s.id] = [];
   const dtos = await attachCatalogNames(rows.map(toDealDTO));
   for (const dto of dtos) {
     if (dto.stageId && columns[dto.stageId]) columns[dto.stageId].push(dto);
   }
-  return { pipeline, columns };
+  const totals: NonNullable<DealBoard["totals"]> = {};
+  for (const c of closed) {
+    totals[c.stageId] = {
+      count: c.agg._count._all,
+      value: Number(c.agg._sum.estimatedValue ?? 0),
+    };
+  }
+  return { pipeline, columns, totals };
 }
 
 /**

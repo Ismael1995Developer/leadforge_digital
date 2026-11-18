@@ -25,11 +25,8 @@ import type { JornadaDTO } from "@backend/lib/jornada/types";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { summarizeJornada } from "@backend/lib/relatorios/indicators";
 import { ReportKpi } from "./ReportKpi";
-import {
-  hoursTick,
-  ReportBarChart,
-  ReportEvolutionChart,
-} from "./ReportCharts";
+import { hoursTick } from "./chart-format";
+import { ReportBarChart, ReportEvolutionChart } from "./LazyReportCharts";
 import { ReportSection, ReportSkeleton } from "./ReportFrame";
 import type { ReportFiltersState } from "./ReportFiltersBar";
 

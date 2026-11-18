@@ -10,6 +10,7 @@ import { GoogleAnalytics } from "@website/components/tracking/GoogleAnalytics";
 import { MetaPixel } from "@website/components/tracking/MetaPixel";
 import { UmamiAnalytics } from "@website/components/tracking/UmamiAnalytics";
 import { CookieBanner } from "@website/features/cookies/components";
+import { PublicOnly } from "@website/components/tracking/PublicOnly";
 import {
   EMPRESA,
   SITE_URL,
@@ -157,10 +158,13 @@ export default function RootLayout({
             </SitePackageLeadDialogProvider>
           </LeadDialogProvider>
         </AppProviders>
-        <GoogleAnalytics />
-        <MetaPixel />
-        <UmamiAnalytics />
-        <CookieBanner />
+        {/* Feature-045.7: analytics e consentimento só no site público. */}
+        <PublicOnly>
+          <GoogleAnalytics />
+          <MetaPixel />
+          <UmamiAnalytics />
+          <CookieBanner />
+        </PublicOnly>
         <PendingSectionScroll />
       </body>
     </html>

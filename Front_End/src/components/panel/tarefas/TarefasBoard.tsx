@@ -61,6 +61,7 @@ import {
 } from "@backend/lib/tarefas/types";
 import type { SpaceConfig, SpaceId } from "@backend/lib/spaces/config";
 import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 const HIDE_OLD_DONE_DAYS = 30;
 
@@ -125,6 +126,8 @@ function Column({
   hideOld,
   onToggleHideOld,
   hiddenOldCount,
+  olderCount,
+  onShowOlder,
 }: {
   status: TaskStatus;
   label: string;
@@ -140,6 +143,9 @@ function Column({
   hideOld: boolean;
   onToggleHideOld: () => void;
   hiddenOldCount: number;
+  /** Concluídas/canceladas há mais de 30 dias que não vieram (Feature-045.5B). */
+  olderCount: number;
+  onShowOlder: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: status,
@@ -224,7 +230,17 @@ function Column({
           ))}
         </SortableContext>
 
-        {tasks.length === 0 && (
+        {olderCount > 0 ? (
+          <button
+            type="button"
+            onClick={onShowOlder}
+            className="rounded-lg border border-white/10 px-2 py-1.5 text-xs text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            Mostrar mais antigas ({olderCount})
+          </button>
+        ) : null}
+
+        {tasks.length === 0 && olderCount === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
             <Inbox className="h-5 w-5 text-navy-100/15" />
             <p className="text-[11px] text-navy-100/30">
@@ -317,6 +333,14 @@ export function TarefasBoard({
     [],
   );
   const [query, setQuery] = useState(initialUrlState.q);
+  // Feature-045.5B: colunas finais vêm só com os últimos 30 dias; "Mostrar
+  // mais antigas" ou uma busca pedem o quadro inteiro (a busca roda aqui, no
+  // navegador, sobre mais campos que o servidor).
+  const [showAllClosed, setShowAllClosed] = useState(false);
+  const [closedTotals, setClosedTotals] = useState<
+    Partial<Record<TaskStatus, number>>
+  >({});
+  const wantsAllClosed = showAllClosed || query.trim() !== "";
   const [filters, setFilters] = useState<TaskBoardFilters>(
     initialUrlState.filters,
   );
@@ -383,12 +407,17 @@ export function TarefasBoard({
       firstLoad.current = false;
     }
     try {
-      // Sem parâmetros de busca/filtro: o quadro inteiro já precisa estar no
-      // navegador para o drag-and-drop entre colunas — busca/filtro/ordenação
-      // são aplicados aqui do lado do cliente (ver lib/tarefas/board-filters).
-      const res = await fetch("/api/painel/tarefas");
+      // Sem parâmetros de busca/filtro: as colunas abertas inteiras já
+      // precisam estar no navegador para o drag-and-drop — busca/filtro/
+      // ordenação são aplicados aqui (ver lib/tarefas/board-filters).
+      const res = await fetch(
+        wantsAllClosed
+          ? "/api/painel/tarefas?closedAll=1"
+          : "/api/painel/tarefas",
+      );
       if (res.ok) {
-        const { board: b, tagCatalog } = await res.json();
+        const { board: b, tagCatalog, closedTotals: totals } = await res.json();
+        setClosedTotals(wantsAllClosed ? {} : (totals ?? {}));
         const next = emptyBoard();
         for (const s of statuses) next[s] = b[s] ?? [];
         setBoard(next);
@@ -404,7 +433,7 @@ export function TarefasBoard({
     } finally {
       setLoading(false);
     }
-  }, [emptyBoard, statuses]);
+  }, [emptyBoard, statuses, wantsAllClosed]);
 
   useEffect(() => {
     fetchBoard();
@@ -579,10 +608,23 @@ export function TarefasBoard({
     persistMove(activeId, to, newIndex < 0 ? 0 : newIndex);
   };
 
+  // Feature-045.6: some na hora; volta com aviso se o servidor recusar.
+  // Antes recarregava o quadro inteiro depois de cada exclusão.
   const handleDelete = async (id: string) => {
     setEditing(null);
-    await fetch(`/api/painel/tarefas/${id}`, { method: "DELETE" });
-    fetchBoard();
+    const before = board;
+    await optimisticAction({
+      apply: () =>
+        setBoard((prev) => {
+          const next = { ...prev };
+          for (const s of Object.keys(next) as TaskStatus[])
+            next[s] = next[s].filter((t) => t.id !== id);
+          return next;
+        }),
+      rollback: () => setBoard(before),
+      request: () => fetch(`/api/painel/tarefas/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir a tarefa.",
+    });
   };
 
   return (
@@ -670,6 +712,11 @@ export function TarefasBoard({
                 hideOld={hideOldDone.has(col.status)}
                 onToggleHideOld={() => toggleHideOldDone(col.status)}
                 hiddenOldCount={displayBoard.hiddenOldCounts[col.status] ?? 0}
+                olderCount={Math.max(
+                  0,
+                  (closedTotals[col.status] ?? 0) - board[col.status].length,
+                )}
+                onShowOlder={() => setShowAllClosed(true)}
               />
             ))}
           </div>

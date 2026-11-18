@@ -151,4 +151,15 @@ export interface DealListFilters {
 export interface DealBoard {
   pipeline: PipelineDTO;
   columns: Record<string, DealDTO[]>;
+  /**
+   * Feature-045.5: Ganho e Perdido só crescem — o quadro traz só os mais
+   * recentes (fim da coluna) e aqui vem o tamanho e o valor da coluna INTEIRA.
+   * `totals[id].count - columns[id].length` são os mais antigos não carregados
+   * (o deslocamento das posições ao reordenar). Colunas abertas vêm inteiras.
+   */
+  totals?: Record<string, { count: number; value: number }>;
 }
+
+/** Quantos negócios fechados (por coluna Ganho/Perdido) o quadro carrega. */
+export const BOARD_CLOSED_DEFAULT = 50;
+export const BOARD_CLOSED_MAX = 500;

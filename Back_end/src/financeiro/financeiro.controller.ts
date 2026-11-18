@@ -33,6 +33,7 @@ import {
   getInvoice,
   getRealizedProfit,
   listInvoices,
+  listInvoicesPage,
   markPaid,
   postponeInvoice,
   recordInvoiceCreated,
@@ -143,8 +144,20 @@ export class FinanceiroController {
     const year = yearParam && /^\d{4}$/.test(yearParam) ? yearParam : undefined;
 
     const escopo = financeScope(access);
-    const [invoices, stats, canViewConsolidated] = await Promise.all([
-      listInvoices({ q, type, status, category, overdueOnly }, escopo),
+    // Bug-038: mês/ano valem para a lista também (antes só os totais do
+    // topo os usavam e a tela, que abre no mês atual, listava todos os meses).
+    const filtros = { q, type, status, category, overdueOnly, month, year };
+    // Feature-045.5: com `page`, a lista vem paginada (padrão 20, teto 100) —
+    // é o que a tela principal pede. Sem `page`, a lista inteira continua
+    // (Cobranças, Planejamento de contas e chaves de API dependem dela).
+    const pagina = texto(query.page);
+    const [lista, stats, canViewConsolidated] = await Promise.all([
+      pagina
+        ? listInvoicesPage(filtros, escopo, {
+            page: pagina,
+            pageSize: texto(query.pageSize),
+          })
+        : listInvoices(filtros, escopo),
       getFinanceStats({ category, month, year }, escopo),
       // Atalho para a visão da empresa: só no espaço hub e só para quem a
       // pode ver. Esconder o atalho não protege — o guard da rota protege.
@@ -152,8 +165,12 @@ export class FinanceiroController {
         ? canViewConsolidatedFinance()
         : Promise.resolve(false),
     ]);
+    const paginacao = Array.isArray(lista)
+      ? {}
+      : { total: lista.total, page: lista.page, pageSize: lista.pageSize };
     return {
-      invoices,
+      invoices: Array.isArray(lista) ? lista : lista.items,
+      ...paginacao,
       stats,
       canDelete: canDeleteInvoice(access),
       canViewConsolidated,

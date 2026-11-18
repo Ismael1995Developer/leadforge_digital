@@ -16,6 +16,7 @@ import type { ArchivedReportDTO } from "@backend/lib/retencao/repository";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", {
@@ -86,16 +87,29 @@ export function ArquivosView({ space }: { space: SpaceConfig }) {
     }
   };
 
+  // Feature-045.6: some na hora (a confirmação continua); volta com aviso
+  // se o servidor recusar.
   const removeFile = async (id: string) => {
     if (!confirm("Excluir este arquivo?")) return;
-    await fetch(`/api/painel/arquivos/files/${id}`, { method: "DELETE" });
-    fetchData();
+    const before = files;
+    await optimisticAction({
+      apply: () => setFiles((prev) => prev.filter((f) => f.id !== id)),
+      rollback: () => setFiles(before),
+      request: () =>
+        fetch(`/api/painel/arquivos/files/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir o arquivo.",
+    });
   };
 
   const removeReport = async (id: string) => {
     if (!confirm("Excluir este relatorio do historico?")) return;
-    await fetch(`/api/painel/arquivos/${id}`, { method: "DELETE" });
-    fetchData();
+    const before = reports;
+    await optimisticAction({
+      apply: () => setReports((prev) => prev.filter((r) => r.id !== id)),
+      rollback: () => setReports(before),
+      request: () => fetch(`/api/painel/arquivos/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir o relatório.",
+    });
   };
 
   return (

@@ -21,6 +21,7 @@ import type {
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", {
@@ -110,10 +111,16 @@ export function ReunioesView({
     await fetchMeetings();
   };
 
+  // Feature-045.6: some na hora; volta com aviso se o servidor recusar.
   const removeMeeting = async (id: string) => {
     if (!confirm("Remover esta reunião do histórico?")) return;
-    await fetch(`/api/painel/reunioes/${id}`, { method: "DELETE" });
-    fetchMeetings();
+    const before = meetings;
+    await optimisticAction({
+      apply: () => setMeetings((prev) => prev.filter((m) => m.id !== id)),
+      rollback: () => setMeetings(before),
+      request: () => fetch(`/api/painel/reunioes/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível remover a reunião.",
+    });
   };
 
   const templateFor = (m: MeetingDTO) =>

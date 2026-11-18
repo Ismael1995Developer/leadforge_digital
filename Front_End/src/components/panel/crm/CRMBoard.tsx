@@ -49,6 +49,7 @@ import type {
   DealTemperature,
 } from "@backend/lib/crm/types";
 import {
+  BOARD_CLOSED_DEFAULT,
   DEAL_TEMPERATURES,
   DEAL_TEMPERATURE_LABELS,
   TERMINAL_STAGES,
@@ -115,6 +116,8 @@ function SortableCard({
 function Column({
   stage,
   deals,
+  totals,
+  onLoadMore,
   onCardClick,
   onWhatsAppClick,
   columnRef,
@@ -122,6 +125,10 @@ function Column({
 }: {
   stage: PipelineStageDTO;
   deals: DealDTO[];
+  /** Ganho/Perdido (Feature-045.5): tamanho e valor da coluna inteira. */
+  totals?: { count: number; value: number };
+  /** Carrega mais fechados antigos (só quando há escondidos). */
+  onLoadMore?: () => void;
   onCardClick: (d: DealDTO) => void;
   onWhatsAppClick: (d: DealDTO) => void;
   /** Recebe o elemento raiz da coluna — usado pra rolar até ela num deep-link do Dashboard. */
@@ -130,7 +137,10 @@ function Column({
   highlighted?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
-  const total = deals.reduce((sum, d) => sum + (d.estimatedValue ?? 0), 0);
+  const total =
+    totals?.value ?? deals.reduce((sum, d) => sum + (d.estimatedValue ?? 0), 0);
+  const count = totals?.count ?? deals.length;
+  const hidden = count - deals.length;
   return (
     <div ref={columnRef} className="flex w-72 shrink-0 flex-col">
       <div className="mb-2 flex items-center justify-between px-1">
@@ -144,7 +154,7 @@ function Column({
           {stage.name}
         </h3>
         <span className="rounded-full bg-white/5 px-2 py-0.5 text-xs text-navy-100/40">
-          {deals.length}
+          {count}
         </span>
       </div>
       {total > 0 && (
@@ -166,6 +176,15 @@ function Column({
               : "border-white/5 bg-navy-950/40"
         }`}
       >
+        {hidden > 0 && onLoadMore ? (
+          <button
+            type="button"
+            onClick={onLoadMore}
+            className="rounded-lg border border-white/10 px-2 py-1.5 text-xs text-navy-100/60 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            Mostrar mais antigos ({hidden})
+          </button>
+        ) : null}
         <SortableContext
           items={deals.map((d) => d.id)}
           strategy={verticalListSortingStrategy}
@@ -232,6 +251,8 @@ export function CRMBoard({
   );
   const columnRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [board, setBoard] = useState<DealBoard | null>(null);
+  // Feature-045.5: quantos fechados (Ganho/Perdido) carregar por coluna.
+  const [closedLimit, setClosedLimit] = useState(BOARD_CLOSED_DEFAULT);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
@@ -304,6 +325,8 @@ export function CRMBoard({
       if (temperature) params.set("temperature", temperature);
       if (tag) params.set("tag", tag);
       if (nextActionFilter) params.set("nextAction", nextActionFilter);
+      if (closedLimit !== BOARD_CLOSED_DEFAULT)
+        params.set("closedLimit", String(closedLimit));
       const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`/api/painel/crm${qs}`, {
         signal: nextSignal(),
@@ -326,6 +349,7 @@ export function CRMBoard({
     temperature,
     tag,
     nextActionFilter,
+    closedLimit,
     nextSignal,
   ]);
 
@@ -368,7 +392,8 @@ export function CRMBoard({
     for (const [stageId, deals] of Object.entries(board.columns)) {
       if (!openStageIds.has(stageId)) {
         const stage = stages.find((s) => s.id === stageId);
-        if (stage?.category === "WON") wonCount += deals.length;
+        if (stage?.category === "WON")
+          wonCount += board.totals?.[stageId]?.count ?? deals.length;
         continue;
       }
       openCount += deals.length;
@@ -481,7 +506,10 @@ export function CRMBoard({
     setBoard((prev) =>
       prev ? { ...prev, columns: { ...prev.columns, [to]: reordered } } : prev,
     );
-    persistMove(activeId, to, newIndex < 0 ? 0 : newIndex);
+    // Ganho/Perdido mostram só o fim da coluna: soma os antigos não
+    // carregados para o índice bater com a posição no banco (Feature-045.5).
+    const offset = (board.totals?.[to]?.count ?? items.length) - items.length;
+    persistMove(activeId, to, (newIndex < 0 ? 0 : newIndex) + offset);
   };
 
   const handleDelete = async (id: string) => {
@@ -731,6 +759,10 @@ export function CRMBoard({
                 key={s.id}
                 stage={s}
                 deals={board.columns[s.id] ?? []}
+                totals={board.totals?.[s.id]}
+                onLoadMore={() =>
+                  setClosedLimit((n) => n + BOARD_CLOSED_DEFAULT)
+                }
                 onCardClick={(d) => setViewingDealId(d.id)}
                 onWhatsAppClick={(d) => setWhatsAppDealId(d.id)}
                 columnRef={(el) => {

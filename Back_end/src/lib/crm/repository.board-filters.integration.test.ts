@@ -410,3 +410,42 @@ describe("getBoard — isolamento (pipeline, space, tenant)", () => {
     }
   });
 });
+
+describe("getBoard — Ganho/Perdido só com os mais recentes (Feature-045.5)", () => {
+  it("coluna fechada traz o fim da coluna e o total inteiro; aberta vem inteira", async () => {
+    const { pipeline, newLead } = await createTestPipeline();
+    const won = pipeline.stages.find((s) => s.category === "WON")!;
+    const aberto = await seedDeal(pipeline.id, newLead.id);
+    const fechados: DealDTO[] = [];
+    for (let i = 0; i < 3; i++) {
+      const d = await seedDeal(pipeline.id, newLead.id);
+      await prisma.deal.update({
+        where: { id: d.id },
+        data: {
+          stageId: won.id,
+          stage: "WON",
+          position: i,
+          estimatedValue: 100,
+        },
+      });
+      fechados.push(d);
+    }
+
+    const board = await getBoard(pipeline.id, {}, { closedLimit: 2 });
+    // O fechado entra no fim da coluna: os 2 mais recentes são as posições 1 e 2.
+    expect(board.columns[won.id].map((d) => d.id)).toEqual([
+      fechados[1].id,
+      fechados[2].id,
+    ]);
+    expect(board.totals?.[won.id]).toEqual({ count: 3, value: 300 });
+    expect(board.columns[newLead.id].map((d) => d.id)).toEqual([aberto.id]);
+    expect(board.totals?.[newLead.id]).toBeUndefined();
+
+    // Sem limite pedido: padrão (50) traz a coluna toda neste caso.
+    const padrao = await getBoard(pipeline.id);
+    expect(padrao.columns[won.id]).toHaveLength(3);
+    // Limite inválido cai no padrão em vez de quebrar a consulta.
+    const invalido = await getBoard(pipeline.id, {}, { closedLimit: NaN });
+    expect(invalido.columns[won.id]).toHaveLength(3);
+  });
+});

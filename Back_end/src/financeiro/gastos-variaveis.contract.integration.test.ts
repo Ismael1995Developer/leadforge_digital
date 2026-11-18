@@ -312,3 +312,50 @@ describe("Gastos Variáveis — escopo e permissão", () => {
     expect(lanches).toMatchObject({ amount: null, source: null });
   });
 });
+
+// Bug-038: a lista do Financeiro ignorava o filtro de mês/ano (só os totais
+// do topo o usavam) — a tela abre no mês atual e dizia "no mês" sobre uma
+// lista de todos os meses.
+describe("Financeiro — a lista respeita o filtro de mês/ano (Bug-038)", () => {
+  it("com mês e ano, a lista (inteira ou paginada) traz só os lançamentos do mês", async () => {
+    const prefixo = `Bug038 ${randomUUID().slice(0, 6)}`;
+    const base = {
+      tenantId: TENANT,
+      space: SPACE,
+      type: "RECEIVABLE" as const,
+      amount: 10,
+    };
+    await prisma.invoice.createMany({
+      data: [
+        {
+          ...base,
+          description: `${prefixo} deste mês`,
+          dueDate: new Date(`${HOJE}T12:00:00`),
+        },
+        {
+          ...base,
+          description: `${prefixo} do mês seguinte`,
+          dueDate: new Date(proximo.year, proximo.month - 1, 15, 12),
+        },
+      ],
+    });
+    const doTeste = (body: { invoices: { description: string }[] }) =>
+      body.invoices
+        .map((i) => i.description)
+        .filter((d) => d.startsWith(prefixo));
+
+    for (const extra of ["", "&page=1"]) {
+      const r = await http()
+        .get(`${FINANCEIRO}?month=${MM}&year=${YEAR}${extra}`)
+        .set("Cookie", adminCookie)
+        .expect(200);
+      expect(doTeste(r.body)).toEqual([`${prefixo} deste mês`]);
+    }
+    // Sem mês/ano continua trazendo todos.
+    const todos = await http()
+      .get(`${FINANCEIRO}?page=1`)
+      .set("Cookie", adminCookie)
+      .expect(200);
+    expect(doTeste(todos.body)).toHaveLength(2);
+  });
+});

@@ -38,6 +38,7 @@ import {
 const filterSelectCls =
   "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 export function AcessosPanel({ space }: { space: SpaceConfig }) {
   const [exporting, setExporting] = useState(false);
@@ -89,10 +90,16 @@ export function AcessosPanel({ space }: { space: SpaceConfig }) {
     fetchData();
   }, [fetchData]);
 
+  // Feature-045.6: some na hora; volta com aviso se o servidor recusar.
   const remove = async (id: string) => {
     setEditing(null);
-    await fetch(`/api/painel/acessos/${id}`, { method: "DELETE" });
-    fetchData();
+    const before = accesses;
+    await optimisticAction({
+      apply: () => setAccesses((prev) => prev.filter((a) => a.id !== id)),
+      rollback: () => setAccesses(before),
+      request: () => fetch(`/api/painel/acessos/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir o acesso.",
+    });
   };
 
   const downloadTemplate = () => {

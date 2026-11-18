@@ -12,6 +12,7 @@ import { groupByMonth } from "@backend/lib/financeiro/dateGroups";
 import { brl, fmtDate } from "@backend/lib/financeiro/format";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { PeriodoFiltro } from "./PeriodoFiltro";
 
 /**
  * Planejamento de pagamento de contas — visão das contas A PAGAR agrupadas
@@ -29,21 +30,38 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
   const [paying, setPaying] = useState<InvoiceDTO | null>(null);
   const [cancelling, setCancelling] = useState<InvoiceDTO | null>(null);
 
+  // Feature-045.5 (decisão do dono): período por ano. Contas em aberto vêm
+  // SEMPRE (inclusive vencidas de anos anteriores); pagas/canceladas só do
+  // ano escolhido — antes a tela trazia todas as contas de sempre.
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
       firstLoad.current = false;
     }
     try {
-      const res = await fetch("/api/painel/financeiro?type=PAYABLE");
-      if (res.ok) {
-        const j = await res.json();
-        setInvoices(j.invoices ?? []);
+      const periodo = new URLSearchParams({ type: "PAYABLE" });
+      if (year) periodo.set("year", year);
+      const [abertas, doPeriodo] = await Promise.all([
+        fetch("/api/painel/financeiro?type=PAYABLE&status=PENDING"),
+        fetch(`/api/painel/financeiro?${periodo.toString()}`),
+      ]);
+      if (abertas.ok && doPeriodo.ok) {
+        const pendentes: InvoiceDTO[] = (await abertas.json()).invoices ?? [];
+        const outras: InvoiceDTO[] = (
+          (await doPeriodo.json()).invoices ?? []
+        ).filter((i: InvoiceDTO) => i.status !== "PENDING");
+        setInvoices(
+          [...pendentes, ...outras].sort((a, b) =>
+            a.dueDate.localeCompare(b.dueDate),
+          ),
+        );
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [year]);
 
   useEffect(() => {
     fetchData();
@@ -58,14 +76,17 @@ export function PlanejamentoContasView({ space }: { space: SpaceConfig }) {
           <CalendarClock className={`h-6 w-6 ${space.accent.text}`} />
           <h1 className="text-2xl font-bold text-white">Planejamento</h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
-        >
-          <Plus className="h-4 w-4" />
-          Nova conta
-        </button>
+        <div className="flex items-center gap-2">
+          <PeriodoFiltro year={year} onYearChange={setYear} />
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className={`inline-flex items-center gap-2 rounded-lg bg-gradient-to-r ${space.accent.badge} px-4 py-2 text-sm font-semibold text-white shadow-lg transition-transform hover:scale-[1.03]`}
+          >
+            <Plus className="h-4 w-4" />
+            Nova conta
+          </button>
+        </div>
       </div>
 
       {loading ? (

@@ -20,7 +20,8 @@ import { fmtDuration } from "@backend/lib/tarefas/time";
 import { fmtMinutes, fmtMoneyCents } from "@backend/lib/relatorios/snapshot";
 import type { ProjectsReportDTO } from "@backend/lib/relatorios/types";
 import { ReportKpi } from "./ReportKpi";
-import { hoursTick, ReportBarChart } from "./ReportCharts";
+import { hoursTick } from "./chart-format";
+import { ReportBarChart } from "./LazyReportCharts";
 import {
   ReportEmpty,
   ReportFrame,

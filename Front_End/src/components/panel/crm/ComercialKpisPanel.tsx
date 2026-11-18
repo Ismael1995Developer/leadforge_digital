@@ -11,7 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import DashboardCharts from "@frontend/components/panel/DashboardCharts";
+import DashboardCharts from "@frontend/components/panel/LazyDashboardCharts";
 import type { ComercialKpis } from "@backend/lib/comercial/kpis";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { useEquipe } from "@frontend/components/panel/shared/panel-queries";

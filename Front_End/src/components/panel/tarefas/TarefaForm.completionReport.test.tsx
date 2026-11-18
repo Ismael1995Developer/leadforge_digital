@@ -11,16 +11,21 @@ import {
 import { TarefaForm } from "./TarefaForm";
 import type { TaskDTO } from "@backend/lib/tarefas/types";
 
-vi.mock("@backend/lib/tarefas/timer-context", () => ({
-  useTaskTimer: () => ({
+vi.mock("@backend/lib/tarefas/timer-context", () => {
+  const timer = {
     isRunning: () => false,
     executorOf: () => null,
     totalOf: () => undefined,
     start: vi.fn(),
     stop: vi.fn().mockResolvedValue(undefined),
     pause: vi.fn(),
-  }),
-}));
+  };
+  return {
+    useTaskTimer: () => timer,
+    useTaskTimerActions: () => timer,
+    useTimerSeconds: () => 0,
+  };
+});
 
 const STATUS_OPTIONS = [
   { status: "TODO", label: "A fazer" },

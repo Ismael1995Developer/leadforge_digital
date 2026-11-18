@@ -39,6 +39,7 @@ import {
   createContract,
   getContract,
   getOrCreateContractLink,
+  getContractListStats,
   listContracts,
   sendContract,
   softDeleteContract,
@@ -72,16 +73,34 @@ export class ContratosController {
   // ── Contratos (raiz) ──────────────────────────────────────────────────────
 
   @Get()
-  async listar(@Query("q") q?: string, @Query("status") statusParam?: string) {
+  async listar(
+    @Query("q") q?: string,
+    @Query("status") statusParam?: string,
+    @Query("page") page?: string,
+    @Query("pageSize") pageSize?: string,
+  ) {
     await this.usuarioAutenticado();
     const status = STATUS_VALIDOS.includes(statusParam as ContractStatus)
       ? (statusParam as ContractStatus)
       : undefined;
-    const contracts = await listContracts({
-      q: q?.trim() || undefined,
-      status,
-    });
-    return { contracts };
+    const filters = { q: q?.trim() || undefined, status };
+    // Feature-045.4: página (padrão 20, teto 100) + indicadores de TODOS os
+    // contratos do filtro. `contracts` mantém o nome para os consumidores.
+    const [result, stats] = await Promise.all([
+      listContracts({
+        ...filters,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      }),
+      getContractListStats(filters),
+    ]);
+    return {
+      contracts: result.items,
+      total: result.total,
+      page: result.page,
+      pageSize: result.pageSize,
+      stats,
+    };
   }
 
   @Post()

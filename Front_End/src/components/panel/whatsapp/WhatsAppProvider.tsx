@@ -161,10 +161,27 @@ interface WhatsAppContextValue {
 
 const WhatsAppContext = createContext<WhatsAppContextValue | null>(null);
 
+/**
+ * Resumo enxuto (contas e total de não lidas) para quem fica sempre na tela —
+ * sidebar e início (Feature-045.2). O contexto completo muda a cada evento do
+ * SSE (mensagem, presença, status); este só quando o resumo muda.
+ */
+type WhatsAppSummary = Pick<WhatsAppContextValue, "accountIds" | "totalUnread">;
+const WhatsAppSummaryContext = createContext<WhatsAppSummary | null>(null);
+
 export function useWhatsApp(): WhatsAppContextValue {
   const ctx = useContext(WhatsAppContext);
   if (!ctx)
     throw new Error("useWhatsApp deve ser usado dentro de <WhatsAppProvider>.");
+  return ctx;
+}
+
+export function useWhatsAppSummary(): WhatsAppSummary {
+  const ctx = useContext(WhatsAppSummaryContext);
+  if (!ctx)
+    throw new Error(
+      "useWhatsAppSummary deve ser usado dentro de <WhatsAppProvider>.",
+    );
   return ctx;
 }
 
@@ -863,9 +880,16 @@ export function WhatsAppProvider({
     ],
   );
 
+  const summary = useMemo<WhatsAppSummary>(
+    () => ({ accountIds, totalUnread }),
+    [accountIds, totalUnread],
+  );
+
   return (
-    <WhatsAppContext.Provider value={value}>
-      {children}
-    </WhatsAppContext.Provider>
+    <WhatsAppSummaryContext.Provider value={summary}>
+      <WhatsAppContext.Provider value={value}>
+        {children}
+      </WhatsAppContext.Provider>
+    </WhatsAppSummaryContext.Provider>
   );
 }

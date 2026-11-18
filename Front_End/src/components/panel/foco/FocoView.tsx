@@ -17,11 +17,12 @@ import {
   type TaskDTO,
   type TaskStatus,
 } from "@backend/lib/tarefas/types";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
-import { fmtClock } from "@backend/lib/tarefas/time";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
+import { TimerClock } from "@frontend/components/panel/tarefas/TimerClock";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 /** Opções de tempo disponível (min). 0 = "qualquer". */
 const TIME_OPTIONS = [15, 30, 60, 90, 0] as const;
@@ -74,7 +75,7 @@ function labelTime(min: number): string {
 
 /** Card de tarefa no Modo Foco, com botão de iniciar/pausar cronômetro. */
 function FocoCard({ task, onOpen }: { task: TaskDTO; onOpen: () => void }) {
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const running = timer.isRunning(task.id);
   const due = dueState(task.dueDate);
 
@@ -134,7 +135,7 @@ function FocoCard({ task, onOpen }: { task: TaskDTO; onOpen: () => void }) {
           <>
             <Pause className="h-3.5 w-3.5" />
             <span className="font-mono tabular-nums">
-              {fmtClock(timer.secondsOf(task.id))}
+              <TimerClock taskId={task.id} />
             </span>
           </>
         ) : (
@@ -281,7 +282,7 @@ export function FocoView({ space }: { space: SpaceConfig }) {
 
       {/* Resultado */}
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando tarefas...</p>
+        <PanelSkeleton variant="list" label="Carregando tarefas" />
       ) : list.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 p-8 text-center">
           <p className="text-sm font-medium text-navy-100/60">

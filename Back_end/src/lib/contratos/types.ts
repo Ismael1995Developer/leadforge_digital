@@ -82,6 +82,17 @@ export interface ContractDTO
 export interface ContractListFilters {
   status?: ContractStatus;
   q?: string;
+  /** Feature-045.4: paginação (padrão 20, teto 100 — `lib/shared/pagination`). */
+  page?: number;
+  pageSize?: number;
+}
+
+/** Indicadores da lista sobre TODOS os contratos do filtro (Feature-045.4). */
+export interface ContractListStats {
+  count: number;
+  signed: number;
+  /** Soma de `totalValue` em reais. */
+  total: number;
 }
 
 export interface ContractVersionSnapshot {

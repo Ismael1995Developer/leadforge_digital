@@ -21,6 +21,12 @@ import {
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import type { ComercialTabStat } from "@backend/lib/comercial/types";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
+import {
+  SEARCH_DEBOUNCE_MS,
+  isAbortError,
+  useLatestRequest,
+} from "@frontend/hooks/useLatestRequest";
 
 export function TemplatesList({
   space,
@@ -49,6 +55,8 @@ export function TemplatesList({
   const [editingOpensJson, setEditingOpensJson] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Feature-045.3: só a última busca vale (a anterior é cancelada).
+  const nextSignal = useLatestRequest();
   const fetchTemplates = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
@@ -61,18 +69,22 @@ export function TemplatesList({
       if (channel) params.set("channel", channel);
       if (favoriteOnly) params.set("favoriteOnly", "1");
       params.set("sort", sort);
-      const res = await fetch(`/api/painel/templates?${params.toString()}`);
+      const res = await fetch(`/api/painel/templates?${params.toString()}`, {
+        signal: nextSignal(),
+      });
       if (res.ok) {
         const j = await res.json();
         setTemplates(j.templates ?? []);
       }
+    } catch (error) {
+      if (!isAbortError(error)) throw error;
     } finally {
       setLoading(false);
     }
-  }, [q, category, channel, favoriteOnly, sort]);
+  }, [q, category, channel, favoriteOnly, sort, nextSignal]);
 
   useEffect(() => {
-    const t = setTimeout(fetchTemplates, 250);
+    const t = setTimeout(fetchTemplates, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [fetchTemplates]);
 
@@ -218,7 +230,7 @@ export function TemplatesList({
       </div>
 
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando...</p>
+        <PanelSkeleton variant="list" label="Carregando templates" />
       ) : templates.length === 0 ? (
         <div className="rounded-xl border border-white/10 p-12 text-center">
           <MessageSquare className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />

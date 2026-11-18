@@ -75,8 +75,8 @@ export function EnviarWhatsAppModal({
           fetch("/api/painel/crm/contatos").then((r) =>
             r.ok ? r.json() : null,
           ),
-          fetch(`/api/painel/propostas?dealId=${dealId}`).then((r) =>
-            r.ok ? r.json() : null,
+          fetch(`/api/painel/propostas?dealId=${dealId}&pageSize=100`).then(
+            (r) => (r.ok ? r.json() : null),
           ),
           fetch("/api/painel/templates?channel=WhatsApp&sort=usage").then(
             (r) => (r.ok ? r.json() : null),

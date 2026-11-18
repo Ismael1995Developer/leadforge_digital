@@ -11,6 +11,7 @@ import {
   Scale,
 } from "lucide-react";
 import type { PricingDashboardDTO } from "@backend/lib/precifica/dashboard";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -59,7 +60,7 @@ export function PrecificaDashboard() {
   }, []);
 
   if (loading) {
-    return <p className="text-sm text-navy-100/40">Carregando precificação…</p>;
+    return <PanelSkeleton variant="cards" label="Carregando precificação" />;
   }
   if (!data) return null;
 

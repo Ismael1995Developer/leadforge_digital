@@ -72,7 +72,9 @@ Usados pelo painel e pelas páginas do Next. Base: Radix UI +
 | Paleta de comandos                 | `Command`                                                     |                                                                    |
 | Campos                             | `Input`, `Textarea`, `AutoResizeTextarea`, `Label`            | use o `Input` de `ui/` (o de `forms/` não tem uso)                 |
 | Atalhos de data                    | `DateShortcuts`                                               |                                                                    |
-| Carregando                         | `Skeleton`, `ProductSkeleton`                                 |                                                                    |
+| Carregando                         | `Skeleton`, `ProductSkeleton`                                 | no painel, `PanelSkeleton` (`panel/shared/`): `list`, `table`, `board`, `columns`, `cards`, `page` |
+| Dado de referência do painel (equipe, pipelines) | `useEquipe`, `usePipelines` (`panel/shared/panel-queries.tsx`, React Query com o espaço na chave) | não busque `/api/painel/equipe` de novo na tela; dado novo do mesmo tipo vira hook ali |
+| Busca enquanto digita | `useLatestRequest` + `SEARCH_DEBOUNCE_MS` (`Front_End/src/hooks/useLatestRequest.ts`) | cancela a requisição anterior; `isAbortError` no `catch` |
 | Layout de seção / largura          | `Section`, `Container`                                        | principalmente no site                                             |
 | Número animado / entrada animada   | `AnimatedNumber`, `ScrollReveal`                              |                                                                    |
 | Tema                               | `ThemeToggle`                                                 |                                                                    |
@@ -161,6 +163,7 @@ Modelo para copiar a forma (não o conteúdo): `Back_end/src/propostas/` +
 | Moeda                                        | `lib/currency.ts`                                                    |
 | Máscara, CPF/CNPJ, HTML, URL                 | `lib/shared/masks.ts`, `documento.ts`, `html.ts`, `url.ts`           |
 | Criptografia                                 | `lib/shared/crypto.ts`                                               |
+| Paginação de lista (padrão 20, teto 100)     | `lib/shared/pagination.ts` (`pageArgs`, `Paginated<T>`); na tela, `Pager` (`panel/clientes/comercial/Pager.tsx`) |
 | E-mail                                       | `lib/email/` (`sendEmail` nunca lança: confira o retorno)            |
 | Variáveis de ambiente                        | `lib/env.ts`                                                         |
 | Flags de módulo por espaço                   | `SpaceConfig` (`lib/spaces/config.ts`)                               |

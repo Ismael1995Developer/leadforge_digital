@@ -36,6 +36,7 @@ import {
 } from "@backend/lib/projetos/config";
 import { ProjetosArquivado } from "./ProjetosArquivado";
 import type { ProjectBoard, ProjectDTO } from "@backend/lib/projetos/types";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 type ViewMode = "kanban" | "table" | "archive";
 
@@ -354,7 +355,7 @@ export function ProjetosBoard() {
           </div>
 
           {loading ? (
-            <p className="text-sm text-navy-100/40">Carregando quadro...</p>
+            <PanelSkeleton variant="board" label="Carregando quadro" />
           ) : (
             <DndContext
               sensors={sensors}

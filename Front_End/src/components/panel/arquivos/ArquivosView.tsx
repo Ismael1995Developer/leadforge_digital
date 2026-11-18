@@ -15,6 +15,7 @@ import type { SpaceFileDTO } from "@backend/lib/arquivos/repository";
 import type { ArchivedReportDTO } from "@backend/lib/retencao/repository";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", {
@@ -146,8 +147,8 @@ export function ArquivosView({ space }: { space: SpaceConfig }) {
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-sm text-navy-100/40">
-            Carregando...
+          <div className="p-3">
+            <PanelSkeleton variant="table" label="Carregando arquivos" />
           </div>
         ) : files.length === 0 ? (
           <div className="p-10 text-center">
@@ -211,8 +212,8 @@ export function ArquivosView({ space }: { space: SpaceConfig }) {
 
       <div className="overflow-hidden rounded-xl border border-white/10">
         {loading ? (
-          <div className="p-8 text-center text-sm text-navy-100/40">
-            Carregando...
+          <div className="p-3">
+            <PanelSkeleton variant="table" label="Carregando relatórios" />
           </div>
         ) : reports.length === 0 ? (
           <div className="p-12 text-center">

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Loader2, StopCircle } from "lucide-react";
 import { Modal } from "@frontend/components/panel/Modal";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
 import { PRIORITIES, PRIORITY_LABELS } from "@backend/lib/tarefas/types";
 import type { Priority } from "@backend/lib/tarefas/types";
 import type {
@@ -29,11 +29,7 @@ import {
   PROJECT_COMPLEXITY_LABELS,
   PROJECT_COMPLEXITY_SUGGESTIONS,
 } from "@backend/lib/planejamentos/complexity";
-
-interface TeamMember {
-  id: string;
-  name: string;
-}
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 interface RowState {
   mode: GeneratedTaskMode;
@@ -90,7 +86,7 @@ export function EndMeetingModal({
   onCancel: () => void;
   onEnded: () => void;
 }) {
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const showProjectPlanning = Boolean(space.showMeetingProjectPlanning);
 
   const [rows, setRows] = useState<Record<string, RowState>>(() =>
@@ -116,16 +112,7 @@ export function EndMeetingModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [team, setTeam] = useState<TeamMember[]>([]);
-  useEffect(() => {
-    if (!showProjectPlanning) return;
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team as TeamMember[]);
-      })
-      .catch(() => {});
-  }, [showProjectPlanning]);
+  const { team } = useEquipe({ enabled: showProjectPlanning });
 
   // "Gerar ações da reunião" — default "tasks" = comportamento anterior.
   const [actionMode, setActionMode] = useState<MeetingActionMode>("tasks");

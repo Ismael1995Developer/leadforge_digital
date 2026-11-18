@@ -9,6 +9,7 @@ import {
   type ProjectFlowId,
 } from "@backend/lib/projetos/config";
 import type { ProjectDTO } from "@backend/lib/projetos/types";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 interface ProjetosTableProps {
   /** Abre o popup de edição de um projeto. */
@@ -81,11 +82,8 @@ export function ProjetosTable({ onEdit, refreshKey }: ProjetosTableProps) {
           <tbody className="divide-y divide-white/5">
             {loading ? (
               <tr>
-                <td
-                  colSpan={6}
-                  className="px-4 py-8 text-center text-navy-100/40"
-                >
-                  Carregando...
+                <td colSpan={6} className="px-4">
+                  <PanelSkeleton variant="table" label="Carregando projetos" />
                 </td>
               </tr>
             ) : rows.length === 0 ? (

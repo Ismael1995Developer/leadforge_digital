@@ -25,6 +25,8 @@ const useTaskTimerMock = vi.fn();
 
 vi.mock("@backend/lib/tarefas/timer-context", () => ({
   useTaskTimer: () => useTaskTimerMock(),
+  useTaskTimerActions: () => useTaskTimerMock(),
+  useTimerSeconds: (taskId: string) => useTaskTimerMock().secondsOf(taskId),
 }));
 
 import { TarefaForm } from "./TarefaForm";

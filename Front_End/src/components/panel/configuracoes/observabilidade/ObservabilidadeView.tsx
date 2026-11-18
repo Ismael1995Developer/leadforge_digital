@@ -27,6 +27,11 @@ import type {
   TechnicalLogCounters,
 } from "@backend/lib/observability/types";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import {
+  SEARCH_DEBOUNCE_MS,
+  isAbortError,
+  useLatestRequest,
+} from "@frontend/hooks/useLatestRequest";
 
 const EMPTY_COUNTERS: TechnicalLogCounters = {
   critical: 0,
@@ -54,6 +59,8 @@ export function ObservabilidadeView() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const firstLoad = useRef(true);
 
+  // Feature-045.3: só a última busca vale (a anterior é cancelada).
+  const nextSignal = useLatestRequest();
   const fetchLogs = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
@@ -62,22 +69,25 @@ export function ObservabilidadeView() {
     setError(false);
     try {
       const query = buildLogsQuery({ ...filters, page, pageSize: PAGE_SIZE });
-      const res = await fetch(`/api/painel/observabilidade/logs?${query}`);
+      const res = await fetch(`/api/painel/observabilidade/logs?${query}`, {
+        signal: nextSignal(),
+      });
       if (!res.ok) throw new Error("falha ao buscar logs");
       const body: TechnicalLogListResult = await res.json();
       setData(body);
       setLastUpdated(new Date());
-    } catch {
+    } catch (error) {
+      if (isAbortError(error)) return;
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, [filters, page]);
+  }, [filters, page, nextSignal]);
 
   // Debounce de filtro/página — mesmo padrão de ClientesList.tsx. Sem
   // atualização automática por polling (só manual, via botão "Atualizar").
   useEffect(() => {
-    const t = setTimeout(fetchLogs, 300);
+    const t = setTimeout(fetchLogs, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [fetchLogs]);
 

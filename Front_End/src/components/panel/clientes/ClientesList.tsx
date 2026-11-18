@@ -24,6 +24,11 @@ import {
 } from "@backend/lib/clientes/types";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import {
+  SEARCH_DEBOUNCE_MS,
+  isAbortError,
+  useLatestRequest,
+} from "@frontend/hooks/useLatestRequest";
 
 const EMPTY_STATS: ClientListResult["stats"] = {
   total: 0,
@@ -48,6 +53,8 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
   const [importError, setImportError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
+  // Feature-045.3: só a última busca vale (a anterior é cancelada).
+  const nextSignal = useLatestRequest();
   const fetchClients = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
@@ -58,16 +65,20 @@ export function ClientesList({ space }: { space: SpaceConfig }) {
       if (q) params.set("q", q);
       if (status) params.set("status", status);
       params.set("page", String(page));
-      const res = await fetch(`/api/painel/clientes?${params.toString()}`);
+      const res = await fetch(`/api/painel/clientes?${params.toString()}`, {
+        signal: nextSignal(),
+      });
       if (res.ok) setData(await res.json());
+    } catch (error) {
+      if (!isAbortError(error)) throw error;
     } finally {
       setLoading(false);
     }
-  }, [q, status, page]);
+  }, [q, status, page, nextSignal]);
 
   // Debounce da busca/filtro/página.
   useEffect(() => {
-    const t = setTimeout(fetchClients, 300);
+    const t = setTimeout(fetchClients, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [fetchClients]);
 

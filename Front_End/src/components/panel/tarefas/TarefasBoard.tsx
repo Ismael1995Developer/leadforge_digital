@@ -60,13 +60,9 @@ import {
   type TaskStatus,
 } from "@backend/lib/tarefas/types";
 import type { SpaceConfig, SpaceId } from "@backend/lib/spaces/config";
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 const HIDE_OLD_DONE_DAYS = 30;
-
-interface TeamMember {
-  id: string;
-  name: string;
-}
 
 /** Card arrastável (Sortable). Desabilitado quando a ordenação/filtro/busca
  *  está ativa — nesse modo a posição exibida não é a posição real salva. */
@@ -311,7 +307,7 @@ export function TarefasBoard({
     meeting: MeetingDTO;
     template: MeetingTemplateDTO | undefined;
   } | null>(null);
-  const [team, setTeam] = useState<TeamMember[]>([]);
+  const { team } = useEquipe({ enabled: Boolean(space.showAssignee) });
   const [showTemplateManager, setShowTemplateManager] = useState(false);
 
   // ---- Busca, filtros e ordenação — refletidos na URL (?q, ?sort, ?status…) ----
@@ -439,16 +435,6 @@ export function TarefasBoard({
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deepLinkTaskId]);
-
-  useEffect(() => {
-    if (!space.showAssignee) return;
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team);
-      })
-      .catch(() => {});
-  }, [space.showAssignee]);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();

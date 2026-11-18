@@ -38,6 +38,7 @@ import { groupByMonth } from "@backend/lib/financeiro/dateGroups";
 import { brl, fmtDate, MONTH_OPTIONS } from "@backend/lib/financeiro/format";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 type TypeTab = "" | InvoiceType;
 
@@ -789,8 +790,8 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
 
           <div className="overflow-hidden rounded-xl border border-white/10">
             {loading ? (
-              <div className="p-8 text-center text-sm text-navy-100/40">
-                Carregando...
+              <div className="p-3">
+                <PanelSkeleton variant="table" label="Carregando lançamentos" />
               </div>
             ) : invoices.length === 0 ? (
               <div className="p-12 text-center">

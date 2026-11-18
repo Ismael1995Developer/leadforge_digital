@@ -63,7 +63,12 @@ import {
   parseExternalAddonSnapshots,
   syncContractFeatureEntitlements,
 } from "@backend/lib/external-addons/entitlements";
-import type { ContractDTO, ContractListFilters } from "./types";
+import type {
+  ContractDTO,
+  ContractListFilters,
+  ContractListStats,
+} from "./types";
+import { pageArgs, type Paginated } from "@backend/lib/shared/pagination";
 import type { ContractCreateInput, ContractUpdateInput } from "./validation";
 
 const TENANT_ID = "leadforge";
@@ -145,10 +150,10 @@ async function serviceClausesForProposal(
   }));
 }
 
-export async function listContracts(
-  filters: ContractListFilters = {},
-): Promise<ContractDTO[]> {
-  const space = await getActiveSpaceId();
+function contractListWhere(
+  space: string,
+  filters: ContractListFilters,
+): Prisma.ContractWhereInput {
   const where: Prisma.ContractWhereInput = {
     tenantId: TENANT_ID,
     space,
@@ -158,12 +163,44 @@ export async function listContracts(
   if (filters.q) {
     where.title = { contains: filters.q.trim(), mode: "insensitive" };
   }
-  const rows = await prisma.contract.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    include: includeClient,
-  });
-  return rows.map(toContractDTO);
+  return where;
+}
+
+/** Página da lista (Feature-045.4: antes trazia todos os contratos). */
+export async function listContracts(
+  filters: ContractListFilters = {},
+): Promise<Paginated<ContractDTO>> {
+  const space = await getActiveSpaceId();
+  const where = contractListWhere(space, filters);
+  const { page, pageSize, skip, take } = pageArgs(
+    filters.page,
+    filters.pageSize,
+  );
+  const [rows, total] = await Promise.all([
+    prisma.contract.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: includeClient,
+      skip,
+      take,
+    }),
+    prisma.contract.count({ where }),
+  ]);
+  return { items: rows.map(toContractDTO), total, page, pageSize };
+}
+
+/** Indicadores de TODOS os contratos do filtro, agregados no banco. */
+export async function getContractListStats(
+  filters: ContractListFilters = {},
+): Promise<ContractListStats> {
+  const space = await getActiveSpaceId();
+  const where = contractListWhere(space, filters);
+  const [count, signed, sum] = await Promise.all([
+    prisma.contract.count({ where }),
+    prisma.contract.count({ where: { AND: [where, { status: "SIGNED" }] } }),
+    prisma.contract.aggregate({ where, _sum: { totalValue: true } }),
+  ]);
+  return { count, signed, total: Number(sum._sum.totalValue ?? 0) };
 }
 
 export async function getContract(

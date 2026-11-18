@@ -29,6 +29,7 @@ import { ALL_STAGE_LABELS } from "@backend/lib/projetos/config";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { GoalOverviewItem } from "@backend/lib/goals/overview";
 import { GoalsToday } from "./metas/GoalsToday";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -117,8 +118,10 @@ function Section({
   emptyText: string;
   onTaskClick: () => void;
 }) {
+  // Altura fixa com rolagem interna (Feature-045.1): a lista do dia não
+  // empurra o funil e o resto do início quando chega, com 0 ou 40 tarefas.
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+    <div className="flex h-80 flex-col rounded-2xl border border-white/10 bg-white/5 p-5">
       <div className="mb-3 flex items-center gap-2">
         <Icon className={`h-4 w-4 ${accent}`} />
         <h2 className="text-sm font-semibold text-white">{title}</h2>
@@ -129,7 +132,7 @@ function Section({
       {tasks.length === 0 ? (
         <p className="py-4 text-center text-xs text-navy-100/30">{emptyText}</p>
       ) : (
-        <div className="space-y-2">
+        <div className="-mr-2 min-h-0 flex-1 space-y-2 overflow-y-auto pr-2">
           {tasks.map((t) => (
             <TaskRow
               key={`${t.id}-${dateField}`}
@@ -280,7 +283,7 @@ export function MeuDia({
       </div>
 
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando seu dia...</p>
+        <PanelSkeleton variant="columns" label="Carregando seu dia" />
       ) : (
         <>
           <div

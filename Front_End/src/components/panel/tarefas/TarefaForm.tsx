@@ -21,7 +21,8 @@ import {
   createTaskSchema,
   updateTaskSchema,
 } from "@backend/lib/tarefas/validation";
-import { useTaskTimer } from "@backend/lib/tarefas/timer-context";
+import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
+import { TimerClock } from "./TimerClock";
 import { fmtClock, combineDateAndTime } from "@backend/lib/tarefas/time";
 import {
   addTaskRecurrence,
@@ -86,15 +87,11 @@ import type {
 } from "@backend/lib/reunioes/types";
 import { Modal } from "@frontend/components/panel/Modal";
 import { COMPLETION_REPORT_MAX } from "@backend/lib/tarefas/completion-report";
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 interface ClientOption {
   id: string;
   companyName: string;
-}
-
-interface TeamMember {
-  id: string;
-  name: string;
 }
 
 interface FormValues {
@@ -368,7 +365,7 @@ export function TarefaForm({
     Boolean(effectiveProjectPlanId) && !initial?.ticketId;
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
-  const [team, setTeam] = useState<TeamMember[]>([]);
+  const { team } = useEquipe({ enabled: Boolean(showAssignee) });
   const [checklist, setChecklist] = useState<ChecklistItem[]>(
     initial?.checklist ??
       // Reteste: a checklist da tentativa anterior é só ponto de partida —
@@ -399,15 +396,13 @@ export function TarefaForm({
     number | null
   >(null);
 
-  const timer = useTaskTimer();
+  const timer = useTaskTimerActions();
   const [executor, setExecutor] = useState<Executor>("HUMAN");
   const running = Boolean(initial?.id) && timer.isRunning(initial!.id);
   const runningExecutor = initial?.id ? timer.executorOf(initial.id) : null;
   const liveTotal = initial?.id ? timer.totalOf(initial.id) : undefined;
-  const displaySeconds =
-    running && initial?.id
-      ? timer.secondsOf(initial.id)
-      : (trackedSecondsOverride ?? liveTotal ?? initial?.trackedSeconds ?? 0);
+  const stoppedSeconds =
+    trackedSecondsOverride ?? liveTotal ?? initial?.trackedSeconds ?? 0;
 
   const {
     register,
@@ -458,28 +453,20 @@ export function TarefaForm({
       .catch(() => {});
   }, [showClients]);
 
+  // Ao CRIAR, responsável padrão = usuário logado (ex.: MyFamily, onde
+  // sempre é a própria pessoa) — desde que ainda não tenha seleção. A equipe
+  // vem do cache do painel (`useEquipe`, Feature-045.3).
   useEffect(() => {
-    if (!showAssignee) return;
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) {
-          const members = j.team as TeamMember[];
-          setTeam(members);
-          // Ao CRIAR, responsável padrão = usuário logado (ex.: MyFamily, onde
-          // sempre é a própria pessoa) — desde que ainda não tenha seleção.
-          if (
-            !isEdit &&
-            currentUserId &&
-            !getValues("assigneeId") &&
-            members.some((m) => m.id === currentUserId)
-          ) {
-            setValue("assigneeId", currentUserId);
-          }
-        }
-      })
-      .catch(() => {});
-  }, [showAssignee, isEdit, currentUserId, getValues, setValue]);
+    if (
+      showAssignee &&
+      !isEdit &&
+      currentUserId &&
+      !getValues("assigneeId") &&
+      team.some((m) => m.id === currentUserId)
+    ) {
+      setValue("assigneeId", currentUserId);
+    }
+  }, [team, showAssignee, isEdit, currentUserId, getValues, setValue]);
 
   const addChecklistItem = () => {
     const text = newItem.trim();
@@ -1603,7 +1590,11 @@ export function TarefaForm({
                         : "border-white/10 bg-navy-950/60 text-white"
                     }`}
                   >
-                    {fmtClock(displaySeconds)}
+                    {running && initial?.id ? (
+                      <TimerClock taskId={initial.id} />
+                    ) : (
+                      fmtClock(stoppedSeconds)
+                    )}
                   </div>
                   <button
                     type="button"

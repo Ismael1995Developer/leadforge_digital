@@ -96,17 +96,35 @@ interface TaskTimerContextValue {
   offReason: string | null;
 }
 
-const TaskTimerContext = createContext<TaskTimerContextValue>({
-  timers: [],
+/**
+ * O que muda a cada segundo (relógio) fica num contexto separado do que só
+ * muda quando um timer começa/para (Feature-045.2). Assim um cartão que só
+ * precisa saber "está rodando?" não re-renderiza a cada tique; só quem mostra
+ * o tempo ao vivo (`useTimerSeconds`, o dock, a sala de reunião) re-renderiza.
+ */
+type TaskTimerClockValue = Pick<
+  TaskTimerContextValue,
+  "timers" | "secondsOf" | "offReason"
+>;
+export type TaskTimerActions = Omit<
+  TaskTimerContextValue,
+  keyof TaskTimerClockValue
+>;
+
+const TaskTimerContext = createContext<TaskTimerActions>({
   isRunning: () => false,
   executorOf: () => null,
-  secondsOf: () => 0,
   totalOf: () => undefined,
   start: () => {},
   startSolo: async () => {},
   stop: async () => {},
   stopAll: async () => {},
   schedule: null,
+});
+
+const TaskTimerClockContext = createContext<TaskTimerClockValue>({
+  timers: [],
+  secondsOf: () => 0,
   offReason: null,
 });
 
@@ -499,27 +517,47 @@ export function TaskTimerProvider({
     [schedule, now],
   );
 
+  const actions = useMemo<TaskTimerActions>(
+    () => ({
+      isRunning,
+      executorOf,
+      totalOf,
+      start,
+      startSolo,
+      stop,
+      stopAll,
+      schedule,
+    }),
+    [isRunning, executorOf, totalOf, start, startSolo, stop, stopAll, schedule],
+  );
+  const clock = useMemo<TaskTimerClockValue>(
+    () => ({ timers, secondsOf, offReason }),
+    [timers, secondsOf, offReason],
+  );
+
   return (
-    <TaskTimerContext.Provider
-      value={{
-        timers,
-        isRunning,
-        executorOf,
-        secondsOf,
-        totalOf,
-        start,
-        startSolo,
-        stop,
-        stopAll,
-        schedule,
-        offReason,
-      }}
-    >
-      {children}
+    <TaskTimerContext.Provider value={actions}>
+      <TaskTimerClockContext.Provider value={clock}>
+        {children}
+      </TaskTimerClockContext.Provider>
     </TaskTimerContext.Provider>
   );
 }
 
+/** Tudo, inclusive o relógio: re-renderiza a cada segundo com timer ativo. */
 export function useTaskTimer(): TaskTimerContextValue {
+  return {
+    ...useContext(TaskTimerContext),
+    ...useContext(TaskTimerClockContext),
+  };
+}
+
+/** Só estado e ações: não re-renderiza com o tique do relógio. */
+export function useTaskTimerActions(): TaskTimerActions {
   return useContext(TaskTimerContext);
+}
+
+/** Segundos ao vivo da tarefa (0 se parada): re-renderiza a cada segundo. */
+export function useTimerSeconds(taskId: string): number {
+  return useContext(TaskTimerClockContext).secondsOf(taskId);
 }

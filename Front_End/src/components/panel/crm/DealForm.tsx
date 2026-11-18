@@ -18,15 +18,11 @@ import { formatCurrencyValue } from "@backend/lib/currency";
 import { Modal } from "@frontend/components/panel/Modal";
 import { ContactForm } from "./ContactForm";
 import type { CrmContactDTO } from "@backend/lib/crm/contacts/types";
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 interface ClientOption {
   id: string;
   companyName: string;
-}
-
-interface TeamOption {
-  id: string;
-  name: string;
 }
 
 interface ContactOption {
@@ -116,7 +112,7 @@ export function DealForm({
   const isEdit = Boolean(initial);
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
-  const [team, setTeam] = useState<TeamOption[]>([]);
+  const { team } = useEquipe();
   const [contacts, setContacts] = useState<ContactOption[]>([]);
   const [showNewContact, setShowNewContact] = useState(false);
   const [stages, setStages] = useState<PipelineStageDTO[]>([]);
@@ -174,12 +170,6 @@ export function DealForm({
             })),
           );
         }
-      })
-      .catch(() => {});
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team);
       })
       .catch(() => {});
     loadContacts();

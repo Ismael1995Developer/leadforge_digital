@@ -8,7 +8,6 @@ import {
   Clock,
   FileText,
   Handshake,
-  Loader2,
   Percent,
   Target,
   Trophy,
@@ -24,11 +23,10 @@ import type {
   DashboardKpiComparison,
   DashboardRangePreset,
 } from "@backend/lib/dashboard/kpis";
-
-interface Option {
-  id: string;
-  name: string;
-}
+import {
+  useEquipe,
+  usePipelines,
+} from "@frontend/components/panel/shared/panel-queries";
 
 const RANGE_LABELS: Record<DashboardRangePreset, string> = {
   today: "Hoje",
@@ -255,25 +253,10 @@ export function ComercialDashboardKpis() {
   const [assigneeId, setAssigneeId] = useState("");
   const [source, setSource] = useState("");
   const [pipelineId, setPipelineId] = useState("");
-  const [team, setTeam] = useState<Option[]>([]);
-  const [pipelines, setPipelines] = useState<Option[]>([]);
+  const { team } = useEquipe();
+  const { pipelines } = usePipelines();
   const [kpis, setKpis] = useState<DashboardCommercialKpis | null>(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team);
-      })
-      .catch(() => {});
-    fetch("/api/painel/crm/pipelines")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.pipelines) setPipelines(j.pipelines);
-      })
-      .catch(() => {});
-  }, []);
 
   const load = useCallback(async () => {
     if (preset === "custom" && (!customStart || !customEnd)) return;
@@ -390,10 +373,7 @@ export function ComercialDashboardKpis() {
       </div>
 
       {loading || !kpis ? (
-        <div className="flex items-center gap-2 text-sm text-navy-100/40">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Carregando indicadores...
-        </div>
+        <KpisSkeleton />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -504,6 +484,34 @@ export function ComercialDashboardKpis() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Mesmo formato dos indicadores (2 linhas de 5 e 2 painéis): a tela não pula. */
+function KpisSkeleton() {
+  const tile = "animate-pulse rounded-xl border border-white/10 bg-white/5";
+  return (
+    <div
+      className="space-y-4"
+      aria-busy="true"
+      aria-label="Carregando indicadores"
+    >
+      {["h-[7.4rem]", "h-[5.6rem]"].map((h) => (
+        <div
+          key={h}
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+        >
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className={`${tile} ${h}`} />
+          ))}
+        </div>
+      ))}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className={`${tile} h-64 rounded-2xl`} />
+        ))}
+      </div>
     </div>
   );
 }

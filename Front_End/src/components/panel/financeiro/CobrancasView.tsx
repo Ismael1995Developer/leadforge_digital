@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Send, Link2, Lock } from "lucide-react";
 import type { InvoiceDTO } from "@backend/lib/financeiro/types";
 import { brl, fmtDate } from "@backend/lib/financeiro/format";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 type ChargeStatus = {
   label: string;
@@ -106,7 +107,9 @@ export function CobrancasView() {
   }
 
   if (loading) {
-    return <p className="text-sm text-navy-100/40">Carregando cobranças...</p>;
+    return (
+      <PanelSkeleton variant="cards" count={3} label="Carregando cobranças" />
+    );
   }
 
   return (

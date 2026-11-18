@@ -109,6 +109,8 @@ import {
   type ProposalBillingStatus,
 } from "./billing-status";
 import { estadoCobranca } from "@backend/lib/cobranca/gate";
+import { pageArgs, type Paginated } from "@backend/lib/shared/pagination";
+import { proposalListStats, type ProposalListStats } from "./list-stats";
 import {
   deriveCanonicalProposal,
   getAmbiguityResolutionCandidates,
@@ -1278,10 +1280,10 @@ export async function completeProposalAfterSignature(
 
 /** Alimenta rotas do painel autenticadas (`/api/painel/propostas`) — pode
  *  usar a projeção panel-only porque nunca serve a página pública. */
-export async function listProposals(
-  filters: ProposalListFilters = {},
-): Promise<ProposalPanelDTO[]> {
-  const space = await getActiveSpaceId();
+function proposalListWhere(
+  space: string,
+  filters: ProposalListFilters,
+): Prisma.ProposalWhereInput {
   const where: Prisma.ProposalWhereInput = {
     tenantId: TENANT_ID,
     space,
@@ -1292,12 +1294,56 @@ export async function listProposals(
   if (filters.q) {
     where.title = { contains: filters.q.trim(), mode: "insensitive" };
   }
+  return where;
+}
+
+/** Página da lista (Feature-045.4: antes trazia todas as propostas). */
+export async function listProposals(
+  filters: ProposalListFilters = {},
+): Promise<Paginated<ProposalPanelDTO>> {
+  const space = await getActiveSpaceId();
+  const where = proposalListWhere(space, filters);
+  const { page, pageSize, skip, take } = pageArgs(
+    filters.page,
+    filters.pageSize,
+  );
+  const [rows, total] = await Promise.all([
+    prisma.proposal.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: includeRelations,
+      skip,
+      take,
+    }),
+    prisma.proposal.count({ where }),
+  ]);
+  return {
+    items: await attachBillingStatus(rows.map(toProposalPanelDTO), space),
+    total,
+    page,
+    pageSize,
+  };
+}
+
+/**
+ * Indicadores da lista sobre TODAS as propostas do filtro (não só a página):
+ * lê só as colunas pequenas que a regra usa — nada de itens nem snapshots.
+ */
+export async function getProposalListStats(
+  filters: ProposalListFilters = {},
+): Promise<ProposalListStats> {
+  const space = await getActiveSpaceId();
   const rows = await prisma.proposal.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    include: includeRelations,
+    where: proposalListWhere(space, filters),
+    select: {
+      id: true,
+      status: true,
+      isCurrent: true,
+      dealId: true,
+      total: true,
+    },
   });
-  return attachBillingStatus(rows.map(toProposalPanelDTO), space);
+  return proposalListStats(rows.map((r) => ({ ...r, total: Number(r.total) })));
 }
 
 /**

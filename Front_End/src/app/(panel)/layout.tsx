@@ -12,6 +12,7 @@ import { getSchedule } from "@backend/lib/usuarios/repository";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { panelAccessFor } from "@backend/lib/tenant/panel-access";
 import { isMasterAdmin } from "@backend/lib/auth-guard";
+import { PanelQueryProvider } from "@frontend/components/panel/shared/panel-queries";
 
 export default async function PanelLayout({
   children,
@@ -63,30 +64,34 @@ export default async function PanelLayout({
 
   const spaceOptions = SPACE_OPTIONS.filter((o) => allowedIds.includes(o.id));
 
+  // Cache de requisição do painel (Feature-045.3); o espaço entra na chave de
+  // cada consulta (equipe e pipelines dependem dele).
   return (
-    <TaskTimerProvider
-      schedule={schedule}
-      currentUserId={user.id}
-      activeSpace={space.id}
-    >
-      <WhatsAppProvider
-        isAdmin={isAdmin}
+    <PanelQueryProvider space={space.id}>
+      <TaskTimerProvider
+        schedule={schedule}
         currentUserId={user.id}
         activeSpace={space.id}
       >
-        <PanelShell
-          space={space}
-          spaceOptions={spaceOptions}
+        <WhatsAppProvider
           isAdmin={isAdmin}
-          isMasterAdmin={isMaster}
-          userName={user.name ?? "Usuário"}
-          userEmail={user.email ?? ""}
+          currentUserId={user.id}
+          activeSpace={space.id}
         >
-          {children}
-        </PanelShell>
-        <ActiveTimersDock activeSpace={space.id} />
-        <TabSpaceSync activeSpace={space.id} allowedSpaces={allowedIds} />
-      </WhatsAppProvider>
-    </TaskTimerProvider>
+          <PanelShell
+            space={space}
+            spaceOptions={spaceOptions}
+            isAdmin={isAdmin}
+            isMasterAdmin={isMaster}
+            userName={user.name ?? "Usuário"}
+            userEmail={user.email ?? ""}
+          >
+            {children}
+          </PanelShell>
+          <ActiveTimersDock activeSpace={space.id} />
+          <TabSpaceSync activeSpace={space.id} allowedSpaces={allowedIds} />
+        </WhatsAppProvider>
+      </TaskTimerProvider>
+    </PanelQueryProvider>
   );
 }

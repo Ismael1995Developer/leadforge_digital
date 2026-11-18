@@ -4,11 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@frontend/components/panel/Modal";
 import { AutoResizeTextarea } from "@frontend/components/ui/AutoResizeTextarea";
 import type { TaskDTO } from "@backend/lib/tarefas/types";
-
-interface TeamMember {
-  id: string;
-  name: string;
-}
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 interface TaskOption {
   id: string;
@@ -67,7 +63,7 @@ export function LancarHorasModal({
   const fixedTask = Boolean(taskId);
   const [tasks, setTasks] = useState<TaskOption[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState(taskId ?? "");
-  const [team, setTeam] = useState<TeamMember[]>([]);
+  const { team } = useEquipe({ enabled: isAdmin });
   const [performedById, setPerformedById] = useState(currentUserId);
   const [date, setDate] = useState(todayInput());
   const [startTime, setStartTime] = useState("");
@@ -96,13 +92,6 @@ export function LancarHorasModal({
   // Equipe do espaço ativo — só admin precisa (seletor de executor). Mesmo
   // endpoint já usado em TarefaForm/TarefasBoard — garante que só aparecem
   // usuários que o backend também vai aceitar (assertExecutorInSpace).
-  useEffect(() => {
-    if (!isAdmin) return;
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setTeam(j?.team ?? []))
-      .catch(() => {});
-  }, [isAdmin]);
 
   const startIso = useMemo(() => toIso(date, startTime), [date, startTime]);
   const endIso = useMemo(() => toIso(date, endTime), [date, endTime]);

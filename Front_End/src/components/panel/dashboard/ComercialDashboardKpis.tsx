@@ -23,11 +23,10 @@ import type {
   DashboardKpiComparison,
   DashboardRangePreset,
 } from "@backend/lib/dashboard/kpis";
-
-interface Option {
-  id: string;
-  name: string;
-}
+import {
+  useEquipe,
+  usePipelines,
+} from "@frontend/components/panel/shared/panel-queries";
 
 const RANGE_LABELS: Record<DashboardRangePreset, string> = {
   today: "Hoje",
@@ -254,25 +253,10 @@ export function ComercialDashboardKpis() {
   const [assigneeId, setAssigneeId] = useState("");
   const [source, setSource] = useState("");
   const [pipelineId, setPipelineId] = useState("");
-  const [team, setTeam] = useState<Option[]>([]);
-  const [pipelines, setPipelines] = useState<Option[]>([]);
+  const { team } = useEquipe();
+  const { pipelines } = usePipelines();
   const [kpis, setKpis] = useState<DashboardCommercialKpis | null>(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team);
-      })
-      .catch(() => {});
-    fetch("/api/painel/crm/pipelines")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.pipelines) setPipelines(j.pipelines);
-      })
-      .catch(() => {});
-  }, []);
 
   const load = useCallback(async () => {
     if (preset === "custom" && (!customStart || !customEnd)) return;

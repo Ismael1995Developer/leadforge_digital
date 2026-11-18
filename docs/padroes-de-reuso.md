@@ -73,6 +73,8 @@ Usados pelo painel e pelas páginas do Next. Base: Radix UI +
 | Campos                             | `Input`, `Textarea`, `AutoResizeTextarea`, `Label`            | use o `Input` de `ui/` (o de `forms/` não tem uso)                 |
 | Atalhos de data                    | `DateShortcuts`                                               |                                                                    |
 | Carregando                         | `Skeleton`, `ProductSkeleton`                                 | no painel, `PanelSkeleton` (`panel/shared/`): `list`, `table`, `board`, `columns`, `cards`, `page` |
+| Dado de referência do painel (equipe, pipelines) | `useEquipe`, `usePipelines` (`panel/shared/panel-queries.tsx`, React Query com o espaço na chave) | não busque `/api/painel/equipe` de novo na tela; dado novo do mesmo tipo vira hook ali |
+| Busca enquanto digita | `useLatestRequest` + `SEARCH_DEBOUNCE_MS` (`Front_End/src/hooks/useLatestRequest.ts`) | cancela a requisição anterior; `isAbortError` no `catch` |
 | Layout de seção / largura          | `Section`, `Container`                                        | principalmente no site                                             |
 | Número animado / entrada animada   | `AnimatedNumber`, `ScrollReveal`                              |                                                                    |
 | Tema                               | `ThemeToggle`                                                 |                                                                    |

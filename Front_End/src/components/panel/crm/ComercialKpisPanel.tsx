@@ -14,11 +14,7 @@ import {
 import DashboardCharts from "@frontend/components/panel/DashboardCharts";
 import type { ComercialKpis } from "@backend/lib/comercial/kpis";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
-
-interface TeamOption {
-  id: string;
-  name: string;
-}
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -108,19 +104,10 @@ function GoalBar({
 
 export function ComercialKpisPanel({ space }: { space: SpaceConfig }) {
   const [period, setPeriod] = useState(currentPeriod());
-  const [team, setTeam] = useState<TeamOption[]>([]);
+  const { team } = useEquipe();
   const [assigneeId, setAssigneeId] = useState("");
   const [kpis, setKpis] = useState<ComercialKpis | null>(null);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team);
-      })
-      .catch(() => {});
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);

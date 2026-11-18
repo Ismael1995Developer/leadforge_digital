@@ -28,6 +28,11 @@ import {
   CommandItem,
   CommandList,
 } from "@frontend/components/ui/Command";
+import {
+  SEARCH_DEBOUNCE_MS,
+  isAbortError,
+  useLatestRequest,
+} from "@frontend/hooks/useLatestRequest";
 
 interface PaletteItem {
   id: string;
@@ -160,6 +165,7 @@ export function CommandPalette({
     };
   }, []);
 
+  const nextSignal = useLatestRequest();
   useEffect(() => {
     if (!open) return;
     const search = query.trim();
@@ -169,11 +175,18 @@ export function CommandPalette({
       return;
     }
 
+    // Feature-045.3: tarefas e clientes em paralelo; a busca anterior é
+    // cancelada para a resposta velha nunca sobrescrever a nova.
     const timeout = window.setTimeout(async () => {
+      const signal = nextSignal();
+      const q = encodeURIComponent(search);
       try {
-        const taskResponse = await fetch(
-          `/api/painel/tarefas?q=${encodeURIComponent(search)}`,
-        );
+        const [taskResponse, clientResponse] = await Promise.all([
+          fetch(`/api/painel/tarefas?q=${q}`, { signal }),
+          showClients
+            ? fetch(`/api/painel/clientes?q=${q}`, { signal })
+            : Promise.resolve(null),
+        ]);
         if (taskResponse.ok) {
           const payload = await taskResponse.json();
           const flattened = Object.values(
@@ -181,24 +194,19 @@ export function CommandPalette({
           ).flat() as TaskHit[];
           setTasks(flattened.slice(0, 4));
         }
-
-        if (showClients) {
-          const clientResponse = await fetch(
-            `/api/painel/clientes?q=${encodeURIComponent(search)}`,
-          );
-          if (clientResponse.ok) {
-            const payload = await clientResponse.json();
-            setClients((payload.clients ?? []).slice(0, 4));
-          }
+        if (clientResponse?.ok) {
+          const payload = await clientResponse.json();
+          setClients((payload.clients ?? []).slice(0, 4));
         }
-      } catch {
+      } catch (error) {
+        if (isAbortError(error)) return;
         setClients([]);
         setTasks([]);
       }
-    }, 250);
+    }, SEARCH_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timeout);
-  }, [open, query, showClients]);
+  }, [open, query, showClients, nextSignal]);
 
   const createTask = useCallback(
     async (title: string) => {

@@ -111,7 +111,12 @@ describe("LancarHorasModal — permissão (colaborador vs. admin)", () => {
     );
 
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/painel/equipe"),
+      // Feature-045.3: a equipe vem do cache do painel (useEquipe), que
+      // repassa o `signal` do React Query para poder cancelar.
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/painel/equipe",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
     );
     await waitFor(() =>
       expect(screen.getByText("Outra Pessoa")).toBeInTheDocument(),

@@ -96,8 +96,8 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [044](Feature-044-legispro-suporte-indicacoes-anuncio-site.md) | LegisPro: Suporte e sugestões e Programa de indicações em Configurações; anúncio em todas as páginas do site | Front_End + Back_end + WebSite + legispro | Entregue no código | `feat/feature-044-legispro-suporte-indicacoes` |
 | [042](Feature-042-legispro-oab-adicional.md) | OAB adicional no LegisPro, cobrada como recurso extra (unidades e cobrança imediata) | Back_end + legispro + database | Entregue no código (042.3 em PR) | `feat/feature-042-legispro-oab-adicional` |
 | [043](Feature-043-legispro-sij-por-plano.md) | SIJ incluído no Plus e Premium; no Basic, extra contratado à parte | Back_end + legispro | Entregue (falta publicar) | `feat/feature-043-legispro-sij-por-plano` |
-| [045](Feature-045-performance-painel-site.md) | Velocidade do painel, do backend e do site (31 etapas conferidas, 14 entregas) | Front_End + Back_end + WebSite + database + infra | Em execução (045.1–045.2 feitas) | `feat/feature-045-performance` |
-| [046](Feature-046-legispro-performance.md) | Velocidade do LegisPro (as mesmas 31 etapas, 9 entregas) | legispro | Planejada | `feat/feature-046-performance` (legispro) |
+| [045](Feature-045-performance-painel-site.md) | Velocidade do painel, do backend e do site (31 etapas conferidas, 14 entregas) | Front_End + Back_end + WebSite + database + infra | Em execução (045.1–045.3 feitas) | `feat/feature-045-performance` |
+| [046](Feature-046-legispro-performance.md) | Velocidade do LegisPro (as mesmas 31 etapas, 9 entregas) | legispro | Aprovada | `feat/feature-046-performance` (legispro) |
 
 ## Antes deste padrão
 

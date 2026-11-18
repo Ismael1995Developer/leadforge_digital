@@ -26,6 +26,11 @@ import { TicketDetailModal } from "./TicketDetailModal";
 import { TicketsQueueTab } from "./TicketsQueueTab";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import {
+  SEARCH_DEBOUNCE_MS,
+  isAbortError,
+  useLatestRequest,
+} from "@frontend/hooks/useLatestRequest";
 
 function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR", {
@@ -91,6 +96,8 @@ export function TicketsView({
     if (publicPath) setPublicUrl(`${window.location.origin}${publicPath}`);
   }, [publicPath]);
 
+  // Feature-045.3: só a última busca vale (a anterior é cancelada).
+  const nextSignal = useLatestRequest();
   const fetchData = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
@@ -100,16 +107,20 @@ export function TicketsView({
       const params = new URLSearchParams();
       if (status) params.set("status", status);
       if (q.trim()) params.set("q", q.trim());
-      const res = await fetch(`/api/painel/tickets?${params.toString()}`);
+      const res = await fetch(`/api/painel/tickets?${params.toString()}`, {
+        signal: nextSignal(),
+      });
       if (res.ok) {
         const j = await res.json();
         setTickets(j.tickets ?? []);
         setStats(j.stats ?? null);
       }
+    } catch (error) {
+      if (!isAbortError(error)) throw error;
     } finally {
       setLoading(false);
     }
-  }, [status, q]);
+  }, [status, q, nextSignal]);
 
   const openTicket = useCallback(async (id: string) => {
     try {
@@ -130,7 +141,7 @@ export function TicketsView({
 
   // Recarrega ao mudar filtro (debounce no texto de busca).
   useEffect(() => {
-    const id = setTimeout(fetchData, 250);
+    const id = setTimeout(fetchData, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [fetchData]);
 

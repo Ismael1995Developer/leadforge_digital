@@ -74,6 +74,7 @@ import { PropostaForm } from "@frontend/components/panel/propostas/PropostaForm"
 import { ConvertToAcquisition } from "./ConvertToAcquisition";
 import { StartAcquisitionTrial } from "./StartAcquisitionTrial";
 import { LIFECYCLE_PIPELINE_STAGES } from "@backend/lib/ciclo-vida/types";
+import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -1641,7 +1642,7 @@ function ContatosTab({ deal }: { deal: DealDTO }) {
 
 function TarefasTab({ deal }: { deal: DealDTO }) {
   const [tasks, setTasks] = useState<TaskDTO[]>([]);
-  const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
+  const { team } = useEquipe();
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
@@ -1663,12 +1664,7 @@ function TarefasTab({ deal }: { deal: DealDTO }) {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([
-      load(),
-      fetch("/api/painel/equipe")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => setTeam(j?.team ?? [])),
-    ]).finally(() => setLoading(false));
+    load().finally(() => setLoading(false));
   }, [load]);
 
   async function createTask() {

@@ -53,13 +53,19 @@ import {
   DEAL_TEMPERATURE_LABELS,
   TERMINAL_STAGES,
 } from "@backend/lib/crm/types";
-import type {
-  PipelineDTO,
-  PipelineStageDTO,
-} from "@backend/lib/crm/pipelines/types";
+import type { PipelineStageDTO } from "@backend/lib/crm/pipelines/types";
 import type { CrmCatalogItemDTO } from "@backend/lib/crm/catalog/types";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import type { ComercialTabStat } from "@backend/lib/comercial/types";
+import {
+  useEquipe,
+  usePipelines,
+} from "@frontend/components/panel/shared/panel-queries";
+import {
+  SEARCH_DEBOUNCE_MS,
+  isAbortError,
+  useLatestRequest,
+} from "@frontend/hooks/useLatestRequest";
 
 type NextActionFilter = "" | "OVERDUE" | "NONE";
 
@@ -178,11 +184,6 @@ function Column({
   );
 }
 
-interface TeamOption {
-  id: string;
-  name: string;
-}
-
 export function CRMBoard({
   space,
   embedded = false,
@@ -200,11 +201,11 @@ export function CRMBoard({
   // só no estado local (mesmo padrão de antes, sem sincronizar a URL de volta).
   const searchParams = useSearchParams();
   const [view, setView] = useState<"kanban" | "kpis">("kanban");
-  const [pipelines, setPipelines] = useState<PipelineDTO[]>([]);
+  const { pipelines } = usePipelines();
   const [pipelineId, setPipelineId] = useState<string | null>(() =>
     searchParams.get("pipeline"),
   );
-  const [team, setTeam] = useState<TeamOption[]>([]);
+  const { team } = useEquipe();
   const [assigneeId, setAssigneeId] = useState(
     () => searchParams.get("assignee") ?? "",
   );
@@ -254,18 +255,6 @@ export function CRMBoard({
   );
 
   useEffect(() => {
-    fetch("/api/painel/crm/pipelines")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.pipelines) setPipelines(j.pipelines);
-      })
-      .catch(() => {});
-    fetch("/api/painel/equipe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.team) setTeam(j.team);
-      })
-      .catch(() => {});
     // Mesmo catálogo que `DealForm.tsx` já usa pro seletor de tags do
     // negócio — reaproveitado aqui pro filtro, não uma segunda fonte.
     fetch("/api/painel/crm/catalogo?kind=TAG")
@@ -299,6 +288,8 @@ export function CRMBoard({
     });
   }, [board]);
 
+  // Feature-045.3: só a última busca vale (a anterior é cancelada).
+  const nextSignal = useLatestRequest();
   const fetchBoard = useCallback(async () => {
     if (firstLoad.current) {
       setLoading(true);
@@ -314,22 +305,35 @@ export function CRMBoard({
       if (tag) params.set("tag", tag);
       if (nextActionFilter) params.set("nextAction", nextActionFilter);
       const qs = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetch(`/api/painel/crm${qs}`);
+      const res = await fetch(`/api/painel/crm${qs}`, {
+        signal: nextSignal(),
+      });
       if (res.ok) {
         const { board: b } = await res.json();
         setBoard(b);
         if (!pipelineId) setPipelineId(b.pipeline.id);
       }
+    } catch (error) {
+      if (!isAbortError(error)) throw error;
     } finally {
       setLoading(false);
     }
-  }, [pipelineId, assigneeId, q, source, temperature, tag, nextActionFilter]);
+  }, [
+    pipelineId,
+    assigneeId,
+    q,
+    source,
+    temperature,
+    tag,
+    nextActionFilter,
+    nextSignal,
+  ]);
 
   // Debounce curto (mesmo padrão de TicketsView.tsx): evita uma requisição
   // por tecla digitada na busca; para os demais filtros (selects), 250ms é
   // imperceptível e mantém um único caminho de disparo, sem duplicar lógica.
   useEffect(() => {
-    const id = setTimeout(fetchBoard, 250);
+    const id = setTimeout(fetchBoard, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [fetchBoard]);
 

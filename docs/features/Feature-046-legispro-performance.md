@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                          |
 | ------------ | ---------------------------------------------------------------------------------------------- |
-| Status       | Planejada                                                                                      |
+| Status       | Aprovada                                                                                       |
 | Área         | legispro (repositório `Projetos/legispro`)                                                     |
 | Branch       | `feat/feature-046-performance` (no repositório `legispro`)                                     |
 | Criado em    | 2026-11-18                                                                                     |
@@ -75,7 +75,16 @@ terceiros), 10 e 28 (sem Redis e sem réplicas; o `lib/cache.ts` atende).
 - Log de consulta lenta sem parâmetros (dado de cliente de escritório de advocacia).
 - Timeout com nova tentativa só em leitura; envio e cobrança não se repetem.
 
-## 6. Pontos para o dono
+## 6. Decisões do dono (2026-11-18)
+
+- Plano aprovado.
+- **046.9:** a medição de Web Vitals é feita **no código** (sem depender do painel
+  do Cloudflare): `useReportWebVitals` do Next envia LCP, INP e CLS a uma rota
+  do LegisPro, que guarda o necessário para o p75 por página.
+- **046.2:** cache de requisição liberado; a biblioteca segue o que a 045.3 usar
+  no LeadForge (React Query), se houver busca repetida que o justifique.
+
+## 6.1 Pontos originais para o dono (respondidos acima)
 
 - **046.9:** ligar o Cloudflare Web Analytics para o domínio do LegisPro é uma ação
   no painel do Cloudflare, sem código.
@@ -92,4 +101,4 @@ terceiros), 10 e 28 (sem Redis e sem réplicas; o `lib/cache.ts` atende).
 
 | Data | Etapa | Entregue | PR | Observação |
 | --- | --- | --- | --- | --- |
-| 2026-11-18 | Plano | Auditoria (código e produção) | — | Aguardando aprovação |
+| 2026-11-18 | Plano | Auditoria (código e produção) | — | Aprovado pelo dono, com as decisões da seção 6 |

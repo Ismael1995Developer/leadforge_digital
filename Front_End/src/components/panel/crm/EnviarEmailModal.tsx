@@ -63,8 +63,8 @@ export function EnviarEmailModal({
           fetch("/api/painel/crm/contatos").then((r) =>
             r.ok ? r.json() : null,
           ),
-          fetch(`/api/painel/propostas?dealId=${dealId}`).then((r) =>
-            r.ok ? r.json() : null,
+          fetch(`/api/painel/propostas?dealId=${dealId}&pageSize=100`).then(
+            (r) => (r.ok ? r.json() : null),
           ),
           fetch("/api/painel/templates?channel=E-mail&sort=usage").then((r) =>
             r.ok ? r.json() : null,

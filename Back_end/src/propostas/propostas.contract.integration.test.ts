@@ -105,6 +105,52 @@ describe("Nest propostas — sem credencial: 401", () => {
   });
 });
 
+describe("Nest propostas — lista paginada (Feature-045.4)", () => {
+  const prefixo = `Pag045 ${sfx}`;
+
+  afterAll(async () => {
+    await prisma.proposal.deleteMany({
+      where: { title: { startsWith: prefixo } },
+    });
+  });
+
+  it("150 propostas: devolve a página de 20, total e indicadores de todas", async () => {
+    await prisma.proposal.createMany({
+      data: Array.from({ length: 150 }, (_, i) => ({
+        tenantId: "leadforge",
+        space: SPACE,
+        title: `${prefixo} ${String(i).padStart(3, "0")}`,
+        total: 10,
+        status: i < 30 ? ("ACCEPTED" as const) : ("SENT" as const),
+      })),
+    });
+    const { cookie } = await pessoa();
+    const q = encodeURIComponent(prefixo);
+
+    const r = await request(app.getHttpServer())
+      .get(`${BASE}?q=${q}`)
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(r.body.proposals).toHaveLength(20);
+    expect(r.body).toMatchObject({ total: 150, page: 1, pageSize: 20 });
+    // Indicadores sobre TODAS as do filtro, não só a página (avulsas: soma).
+    expect(r.body.stats).toEqual({ count: 150, accepted: 30, total: 1500 });
+
+    const ultima = await request(app.getHttpServer())
+      .get(`${BASE}?q=${q}&page=8`)
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(ultima.body.proposals).toHaveLength(10);
+
+    // Pedir "tudo" esbarra no teto.
+    const teto = await request(app.getHttpServer())
+      .get(`${BASE}?q=${q}&pageSize=1000`)
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(teto.body.proposals).toHaveLength(100);
+  });
+});
+
 describe("Nest propostas — fumaça", () => {
   it("lista com sessão e ignora status inválido", async () => {
     const { cookie } = await pessoa();

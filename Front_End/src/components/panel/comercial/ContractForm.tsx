@@ -60,7 +60,7 @@ export function ContractForm({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetch("/api/painel/propostas?status=ACCEPTED")
+    fetch("/api/painel/propostas?status=ACCEPTED&pageSize=100")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => j?.proposals && setProposals(j.proposals))
       .catch(() => {});

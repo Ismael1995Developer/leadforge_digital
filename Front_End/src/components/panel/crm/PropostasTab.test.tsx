@@ -60,7 +60,7 @@ function baseProposal(overrides: Partial<ProposalPanelDTO>): ProposalPanelDTO {
 
 function mockProposalsList(proposals: ProposalPanelDTO[]) {
   fetchMock.mockImplementation(async (url: string) => {
-    if (url === "/api/painel/propostas?dealId=deal-1") {
+    if (url === "/api/painel/propostas?dealId=deal-1&pageSize=100") {
       return { ok: true, json: async () => ({ proposals }) };
     }
     return { ok: true, json: async () => ({}) };

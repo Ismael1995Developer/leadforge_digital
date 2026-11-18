@@ -7,10 +7,10 @@ import { Modal } from "@frontend/components/panel/Modal";
 import { PropostaForm } from "./PropostaForm";
 import {
   PROPOSAL_STATUS_LABELS,
-  type ProposalDTO,
   type ProposalPanelDTO,
 } from "@backend/lib/propostas/types";
-import { deriveCanonicalProposal } from "@backend/lib/propostas/proposal-selection";
+import type { ProposalListStats } from "@backend/lib/propostas/list-stats";
+import { Pager } from "@frontend/components/panel/clientes/comercial/Pager";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import type { ComercialTabStat } from "@backend/lib/comercial/types";
 import { fmtDate } from "@backend/lib/financeiro/format";
@@ -22,40 +22,6 @@ const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-const NEGATIVE_TERMINAL_STATUSES = new Set([
-  "REJECTED",
-  "EXPIRED",
-  "CANCELLED",
-]);
-
-/**
- * "Valor total" do KPI da lista (PR 6) — nunca soma alternativas do mesmo
- * Deal. Exclui rejeitadas/expiradas/canceladas; das que sobram, propostas
- * vinculadas a um Deal só contam pelo total da canônica/atual desse Deal
- * (`deriveCanonicalProposal`) — propostas avulsas (sem `dealId`) continuam
- * contando individualmente, já que não têm "irmãs" pra disputar o valor.
- */
-function commercialTotal(proposals: ProposalDTO[]): number {
-  const byDeal = new Map<string, ProposalDTO[]>();
-  let avulsasTotal = 0;
-  for (const p of proposals) {
-    if (NEGATIVE_TERMINAL_STATUSES.has(p.status)) continue;
-    if (p.dealId) {
-      const group = byDeal.get(p.dealId) ?? [];
-      group.push(p);
-      byDeal.set(p.dealId, group);
-    } else {
-      avulsasTotal += p.total;
-    }
-  }
-  let dealsTotal = 0;
-  for (const group of byDeal.values()) {
-    const canonical = deriveCanonicalProposal(group).proposal;
-    if (canonical) dealsTotal += canonical.total;
-  }
-  return avulsasTotal + dealsTotal;
-}
 
 const STATUS_CLS: Record<string, string> = {
   DRAFT: "bg-white/10 text-navy-100/60",
@@ -79,6 +45,11 @@ export function PropostasList({
 }) {
   const router = useRouter();
   const [proposals, setProposals] = useState<ProposalPanelDTO[]>([]);
+  // Feature-045.4: a lista vem paginada; os indicadores (todas as propostas,
+  // não só a página) vêm calculados do servidor (`lib/propostas/list-stats`).
+  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState({ total: 0, pageSize: 20 });
+  const [stats, setStats] = useState<ProposalListStats | null>(null);
   const [loading, setLoading] = useState(true);
   const firstLoad = useRef(true);
   const [showForm, setShowForm] = useState(false);
@@ -89,30 +60,30 @@ export function PropostasList({
       firstLoad.current = false;
     }
     try {
-      const res = await fetch("/api/painel/propostas");
+      const res = await fetch(`/api/painel/propostas?page=${page}`);
       if (res.ok) {
         const j = await res.json();
         setProposals(j.proposals ?? []);
+        setPaging({ total: j.total ?? 0, pageSize: j.pageSize ?? 20 });
+        setStats(j.stats ?? null);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     fetchProposals();
   }, [fetchProposals]);
 
   useEffect(() => {
-    if (loading) return;
-    const accepted = proposals.filter((p) => p.status === "ACCEPTED").length;
-    const total = commercialTotal(proposals);
+    if (loading || !stats) return;
     onStatsChange?.([
-      { label: "Propostas", value: String(proposals.length) },
-      { label: "Aceitas", value: String(accepted) },
-      { label: "Valor total", value: brl.format(total) },
+      { label: "Propostas", value: String(stats.count) },
+      { label: "Aceitas", value: String(stats.accepted) },
+      { label: "Valor total", value: brl.format(stats.total) },
     ]);
-  }, [proposals, loading, onStatsChange]);
+  }, [stats, loading, onStatsChange]);
 
   const body = (
     <>
@@ -194,6 +165,12 @@ export function PropostasList({
           </div>
         )}
       </div>
+      <Pager
+        page={page}
+        pageSize={paging.pageSize}
+        total={paging.total}
+        onChange={setPage}
+      />
 
       {showForm && (
         <Modal title="Nova proposta" onClose={() => setShowForm(false)}>

@@ -37,6 +37,7 @@ import {
   createProposalFromQuote,
   getProposalWithBillingStatus,
   listAllProposalVersions,
+  getProposalListStats,
   listProposals,
   listProposalVersions,
   registerInCrm,
@@ -98,17 +99,35 @@ export class PropostasController {
     @Query("q") q?: string,
     @Query("dealId") dealId?: string,
     @Query("status") statusParam?: string,
+    @Query("page") page?: string,
+    @Query("pageSize") pageSize?: string,
   ) {
     await this.usuarioAutenticado();
     const status = STATUS_VALIDOS.includes(statusParam as ProposalStatus)
       ? (statusParam as ProposalStatus)
       : undefined;
-    const proposals = await listProposals({
+    const filters = {
       q: q?.trim() || undefined,
       status,
       dealId: dealId?.trim() || undefined,
-    });
-    return { proposals };
+    };
+    // Feature-045.4: página (padrão 20, teto 100) + indicadores de TODAS as
+    // propostas do filtro. `proposals` mantém o nome para os consumidores.
+    const [result, stats] = await Promise.all([
+      listProposals({
+        ...filters,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      }),
+      getProposalListStats(filters),
+    ]);
+    return {
+      proposals: result.items,
+      total: result.total,
+      page: result.page,
+      pageSize: result.pageSize,
+      stats,
+    };
   }
 
   @Post()

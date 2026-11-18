@@ -41,9 +41,11 @@ import {
   CONTRACT_STATUS_LABELS,
   CONTRACT_DURATION_LABELS,
   type ContractDTO,
+  type ContractListStats,
 } from "@backend/lib/contratos/types";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { Pager } from "@frontend/components/panel/clientes/comercial/Pager";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -110,6 +112,15 @@ export function Comercial({ space }: { space: SpaceConfig }) {
   const [combos, setCombos] = useState<ComboDTO[]>([]);
   const [coupons, setCoupons] = useState<CouponDTO[]>([]);
   const [contracts, setContracts] = useState<ContractDTO[]>([]);
+  // Feature-045.4: contratos paginados; indicadores de todos vêm do servidor.
+  const [contractsPage, setContractsPage] = useState(1);
+  const [contractsPaging, setContractsPaging] = useState({
+    total: 0,
+    pageSize: 20,
+  });
+  const [contractStats, setContractStats] = useState<ContractListStats | null>(
+    null,
+  );
   // Cards de número no topo — reportados pelas abas que gerenciam os próprios
   // dados (Combos Site, Propostas, Templates, CRM); as demais são derivadas
   // localmente (ver `localTabStats` abaixo), já que os dados já estão aqui.
@@ -223,7 +234,7 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         fetch("/api/painel/servicos"),
         fetch("/api/painel/combos"),
         fetch("/api/painel/cupons"),
-        fetch("/api/painel/contratos"),
+        fetch(`/api/painel/contratos?page=${contractsPage}`),
       ]);
       if (rs.ok) {
         const j = await rs.json();
@@ -240,11 +251,13 @@ export function Comercial({ space }: { space: SpaceConfig }) {
       if (rct.ok) {
         const j = await rct.json();
         setContracts(j.contracts ?? []);
+        setContractsPaging({ total: j.total ?? 0, pageSize: j.pageSize ?? 20 });
+        setContractStats(j.stats ?? null);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [contractsPage]);
 
   useEffect(() => {
     fetchAll();
@@ -370,18 +383,17 @@ export function Comercial({ space }: { space: SpaceConfig }) {
         ];
       }
       case "contratos": {
-        const signed = contracts.filter((c) => c.status === "SIGNED").length;
-        const total = contracts.reduce((sum, c) => sum + c.totalValue, 0);
+        if (!contractStats) return [];
         return [
-          { label: "Contratos", value: String(contracts.length) },
-          { label: "Assinados", value: String(signed) },
-          { label: "Valor total", value: brl.format(total) },
+          { label: "Contratos", value: String(contractStats.count) },
+          { label: "Assinados", value: String(contractStats.signed) },
+          { label: "Valor total", value: brl.format(contractStats.total) },
         ];
       }
       default:
         return [];
     }
-  }, [tab, services, combos, coupons, contracts]);
+  }, [tab, services, combos, coupons, contractStats]);
 
   // Abas que gerenciam os próprios dados e reportam os stats via callback —
   // idem pro botão genérico "+Novo X" (cada uma já tem a própria ação).
@@ -741,6 +753,14 @@ export function Comercial({ space }: { space: SpaceConfig }) {
               </table>
             </div>
           )}
+          <div className="px-4 pb-3">
+            <Pager
+              page={contractsPage}
+              pageSize={contractsPaging.pageSize}
+              total={contractsPaging.total}
+              onChange={setContractsPage}
+            />
+          </div>
         </div>
       ) : tab === "propostas" ? (
         <PropostasList

@@ -258,7 +258,9 @@ export function DealDetail({
   async function openProposalForm() {
     setActionError(null);
     try {
-      const res = await fetch(`/api/painel/propostas?dealId=${dealId}`);
+      const res = await fetch(
+        `/api/painel/propostas?dealId=${dealId}&pageSize=100`,
+      );
       const json = res.ok ? await res.json() : null;
       const proposals: ProposalDTO[] = json?.proposals ?? [];
       const hasOpenProposal = proposals.some(
@@ -1971,7 +1973,7 @@ export function PropostasTab({
   const [renegotiateError, setRenegotiateError] = useState<string | null>(null);
 
   const fetchProposals = useCallback(() => {
-    return fetch(`/api/painel/propostas?dealId=${deal.id}`)
+    return fetch(`/api/painel/propostas?dealId=${deal.id}&pageSize=100`)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setProposals(j?.proposals ?? []));
   }, [deal.id]);

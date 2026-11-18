@@ -244,4 +244,7 @@ export interface ProposalListFilters {
   q?: string;
   status?: ProposalStatus;
   dealId?: string;
+  /** Feature-045.4: paginação (padrão 20, teto 100 — `lib/shared/pagination`). */
+  page?: number;
+  pageSize?: number;
 }

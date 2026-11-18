@@ -163,6 +163,7 @@ Modelo para copiar a forma (não o conteúdo): `Back_end/src/propostas/` +
 | Moeda                                        | `lib/currency.ts`                                                    |
 | Máscara, CPF/CNPJ, HTML, URL                 | `lib/shared/masks.ts`, `documento.ts`, `html.ts`, `url.ts`           |
 | Criptografia                                 | `lib/shared/crypto.ts`                                               |
+| Paginação de lista (padrão 20, teto 100)     | `lib/shared/pagination.ts` (`pageArgs`, `Paginated<T>`); na tela, `Pager` (`panel/clientes/comercial/Pager.tsx`) |
 | E-mail                                       | `lib/email/` (`sendEmail` nunca lança: confira o retorno)            |
 | Variáveis de ambiente                        | `lib/env.ts`                                                         |
 | Flags de módulo por espaço                   | `SpaceConfig` (`lib/spaces/config.ts`)                               |

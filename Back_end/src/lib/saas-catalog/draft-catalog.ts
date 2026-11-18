@@ -130,6 +130,24 @@ export function catalogModuleTemplate(
   return found ? structuredClone(found) : undefined;
 }
 
+/**
+ * Cotas que só existem por extra (Feature-042): o pacote não as define e o
+ * extra `add` soma. Ex.: OABs do DJEN (1 inclusa fixa na ponte, +1 por extra).
+ */
+const ADDON_ONLY_METRICS: Record<
+  string,
+  { moduleKey: string; metric: string }[]
+> = {
+  erp_juridico: [{ moduleKey: "jur.processos", metric: "djenOabs" }],
+};
+
+/** Cotas de extra do produto (Feature-042). Puro. */
+export function addonOnlyMetrics(
+  productKey: string,
+): { moduleKey: string; metric: string }[] {
+  return (ADDON_ONLY_METRICS[productKey] ?? []).map((m) => ({ ...m }));
+}
+
 /** Chaves de todos os módulos do catálogo-modelo do produto. Puro. */
 export function catalogModuleKeys(productKey: string): string[] {
   return [...new Set(draftModulesOf(productKey).map((m) => m.key))];

@@ -158,10 +158,15 @@ export function SaasPlanosView() {
     return [...keys];
   }, [draft]);
 
-  // Cotas que um extra pode somar: as métricas que a versão já tem.
+  // Cotas que um extra pode somar: as métricas que a versão já tem e as que
+  // só existem por extra no catálogo (Feature-042, ex.: OABs do DJEN).
   const metricOptions = useMemo(() => {
     const seen = new Set<string>();
     const out: { moduleKey: string; metric: string }[] = [];
+    for (const m of draft?.catalogMetrics ?? []) {
+      seen.add(`${m.moduleKey}|${m.metric}`);
+      out.push({ ...m });
+    }
     for (const code of PACKAGE_CODES) {
       for (const m of draft?.packages[code] ?? []) {
         for (const metric of Object.keys(m.limits)) {

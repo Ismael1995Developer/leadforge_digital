@@ -26,6 +26,7 @@ const original: OfferDraftView = {
   baseVersionNumber: 1,
   nextVersionNumber: 2,
   catalogModules: [],
+  catalogMetrics: [],
   addons: {},
   services: {},
   pricing: {

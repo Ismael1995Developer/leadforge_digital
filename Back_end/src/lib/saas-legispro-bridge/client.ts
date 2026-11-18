@@ -51,6 +51,8 @@ export interface ProvisionPayload {
   name: string;
   modules: string[];
   owner: { name: string; email: string };
+  /** Feature-042: limites do plano (OABs do DJEN, 1..5). LegisPro antigo ignora. */
+  limits?: { djenOabs: number };
   /**
    * Plano contratado e oferta de upgrade para o e-mail de boas-vindas
    * (Feature-037). Opcional: Legispro antigo ignora; `null` = sem bloco.

@@ -26,6 +26,7 @@ import {
 } from "./client";
 import {
   SIJ_CATALOG_KEY,
+  djenOabsFromRights,
   legacySijApplies,
   legisproModulesFromRights,
   offerKnowsModule,
@@ -121,6 +122,7 @@ export async function syncOrganizationToLegispro(
   if (!owner) return { kind: "skipped", reason: "no_owner" };
 
   let modules: string[];
+  let djenOabs = 1;
   let packageCode: SaasPackageCode | undefined;
   try {
     const rights = await loadEffectiveRights(
@@ -141,6 +143,7 @@ export async function syncOrganizationToLegispro(
     modules = legisproModulesFromRights(rights, {
       legacySij: legacySijApplies({ versionKnowsSij, rights }),
     });
+    djenOabs = djenOabsFromRights(rights);
     packageCode = rights.packageCode;
   } catch (error) {
     // Oferta sem versão publicada etc.: não dá para saber os módulos; não
@@ -158,6 +161,7 @@ export async function syncOrganizationToLegispro(
   const result = await deps.push(deps.config, organizationTenantSlug(org.id), {
     name: org.name,
     modules,
+    limits: { djenOabs },
     owner: { name: owner.user.name, email: owner.user.email },
     plan: await deps.welcomePlan(org.id, packageCode),
   });

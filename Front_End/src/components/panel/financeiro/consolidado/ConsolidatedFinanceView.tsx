@@ -35,7 +35,7 @@ import {
 import { Kpi } from "@frontend/components/panel/Dashboard";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import { GoalCard } from "@frontend/components/panel/metas/GoalCard";
-import { GoalYearChart } from "@frontend/components/panel/metas/GoalYearChart";
+import { GoalYearChart } from "@frontend/components/panel/metas/LazyGoalYearChart";
 
 const money = (v: number | null) => (v == null ? "—" : brl.format(v));
 const hours = (min: number) => formatGoalValue("MINUTES", min);

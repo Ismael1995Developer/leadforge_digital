@@ -22,7 +22,7 @@ import {
 import { fmtDuration } from "@backend/lib/tarefas/time";
 import type { ExecutiveReportDTO } from "@backend/lib/relatorios/types";
 import { ReportKpi } from "./ReportKpi";
-import { ReportBarChart } from "./ReportCharts";
+import { ReportBarChart } from "./LazyReportCharts";
 import { ReportFrame, ReportSection, useReportData } from "./ReportFrame";
 import {
   reportFiltersQuery,

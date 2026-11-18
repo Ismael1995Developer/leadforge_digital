@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import {
   ReportBarChart,
   ReportEvolutionChart,
-} from "@frontend/components/panel/relatorios/ReportCharts";
+} from "@frontend/components/panel/relatorios/LazyReportCharts";
 import { AUDIT_TYPE_LABELS } from "@backend/lib/auditoria/events";
 import { formatActiveSeconds } from "@backend/lib/monitoramento/presence";
 import { UsuariosView } from "./UsuariosView";

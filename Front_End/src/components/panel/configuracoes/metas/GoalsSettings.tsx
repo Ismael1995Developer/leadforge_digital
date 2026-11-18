@@ -22,7 +22,7 @@ import type { GoalUnit } from "@backend/lib/goals/metrics-meta";
 import type { GoalProgressDTO } from "@backend/lib/goals/progress";
 import type { GoalDTO, GoalWithMonthsDTO } from "@backend/lib/goals/types";
 import type { GoalYearViewDTO } from "@backend/lib/goals/year";
-import { GoalYearChart } from "@frontend/components/panel/metas/GoalYearChart";
+import { GoalYearChart } from "@frontend/components/panel/metas/LazyGoalYearChart";
 import {
   GoalArchiveDialog,
   GoalCreateDialog,

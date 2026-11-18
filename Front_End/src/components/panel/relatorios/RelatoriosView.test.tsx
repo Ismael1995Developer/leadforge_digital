@@ -14,7 +14,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 // Gráficos: recharts não mede nada no jsdom — aqui basta ver o que chega.
-vi.mock("./ReportCharts", () => ({
+// As telas usam a versão sob demanda (Feature-045.7), então o mock é dela.
+vi.mock("./LazyReportCharts", () => ({
   ReportBarChart: ({
     ariaLabel,
     rows,

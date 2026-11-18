@@ -24,7 +24,7 @@ import type { TarefasReportDTO } from "@backend/lib/relatorios/types";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { ReportKpi } from "./ReportKpi";
 import { ReportPagination } from "./ReportPagination";
-import { ReportBarChart, ReportEvolutionChart } from "./ReportCharts";
+import { ReportBarChart, ReportEvolutionChart } from "./LazyReportCharts";
 import {
   ReportEmpty,
   ReportFrame,

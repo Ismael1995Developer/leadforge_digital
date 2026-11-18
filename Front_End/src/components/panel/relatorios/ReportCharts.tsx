@@ -20,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import { ReportEmpty } from "./ReportFrame";
+import { barChartHeight, hasBarData, hasEvolutionData } from "./chart-format";
 
 export const CHART_COLORS = ["#fb923c", "#38bdf8", "#34d399", "#a78bfa"];
 
@@ -40,12 +41,9 @@ function shortLabel(value: unknown, max = 20): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-/** Eixo de duração em horas legíveis ("2,5h"), sem minutos quebrados. */
-export function hoursTick(seconds: number): string {
-  const h = seconds / 3600;
-  if (h === 0) return "0h";
-  return Number.isInteger(h) ? `${h}h` : `${h.toFixed(1).replace(".", ",")}h`;
-}
+// Sem recharts, para o carregamento sob demanda (Feature-045.7); reexportado
+// aqui por compatibilidade.
+export { hoursTick } from "./chart-format";
 
 export interface ChartRow {
   label: string;
@@ -71,7 +69,7 @@ export function ReportBarChart({
   ariaLabel: string;
 }) {
   const router = useRouter();
-  if (rows.length === 0 || rows.every((r) => r.values.every((v) => v === 0))) {
+  if (!hasBarData(rows)) {
     return <ReportEmpty>{emptyText}</ReportEmpty>;
   }
   const data = rows.map((r) => ({
@@ -79,10 +77,7 @@ export function ReportBarChart({
     href: r.href ?? null,
     ...Object.fromEntries(series.map((s, i) => [s, r.values[i] ?? 0])),
   }));
-  const height = Math.min(
-    520,
-    Math.max(160, rows.length * (series.length > 1 ? 34 : 28) + 40),
-  );
+  const height = barChartHeight(rows.length, series.length);
 
   return (
     <div
@@ -162,7 +157,7 @@ export function ReportEvolutionChart({
   axisFormat?: (n: number) => string;
   ariaLabel: string;
 }) {
-  if (points.every((p) => p.values.every((v) => v === 0))) {
+  if (!hasEvolutionData(points)) {
     return <ReportEmpty>Sem movimento no período.</ReportEmpty>;
   }
   const data = points.map((p) => ({

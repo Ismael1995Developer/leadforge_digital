@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,7 +9,6 @@ import {
   Users,
 } from "lucide-react";
 import { AnimatedNumber } from "@frontend/components/ui/AnimatedNumber";
-import { Skeleton } from "@frontend/components/ui/Skeleton";
 import {
   CLIENT_STATUSES,
   CLIENT_STATUS_LABELS,
@@ -26,25 +24,7 @@ import { PRIORITY_LABELS, type Priority } from "@backend/lib/tarefas/types";
 import type { DashboardChartSection } from "./DashboardCharts";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 
-// Mesmo formato dos gráficos: serve ao import sob demanda e à busca das métricas.
-function ChartsSkeleton() {
-  return (
-    <div
-      className="grid grid-cols-1 gap-4 lg:grid-cols-3"
-      aria-busy="true"
-      aria-label="Carregando gráficos"
-    >
-      {[0, 1, 2].map((item) => (
-        <Skeleton key={item} className="h-[18.5rem] rounded-2xl bg-white/5" />
-      ))}
-    </div>
-  );
-}
-
-const DashboardCharts = dynamic(() => import("./DashboardCharts"), {
-  ssr: false,
-  loading: ChartsSkeleton,
-});
+import DashboardCharts, { ChartsSkeleton } from "./LazyDashboardCharts";
 
 const PRIORITIES_ORDER: Priority[] = ["URGENT", "HIGH", "MEDIUM", "LOW"];
 

@@ -61,6 +61,7 @@ import {
 } from "@backend/lib/tarefas/types";
 import type { SpaceConfig, SpaceId } from "@backend/lib/spaces/config";
 import { useEquipe } from "@frontend/components/panel/shared/panel-queries";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 const HIDE_OLD_DONE_DAYS = 30;
 
@@ -607,10 +608,23 @@ export function TarefasBoard({
     persistMove(activeId, to, newIndex < 0 ? 0 : newIndex);
   };
 
+  // Feature-045.6: some na hora; volta com aviso se o servidor recusar.
+  // Antes recarregava o quadro inteiro depois de cada exclusão.
   const handleDelete = async (id: string) => {
     setEditing(null);
-    await fetch(`/api/painel/tarefas/${id}`, { method: "DELETE" });
-    fetchBoard();
+    const before = board;
+    await optimisticAction({
+      apply: () =>
+        setBoard((prev) => {
+          const next = { ...prev };
+          for (const s of Object.keys(next) as TaskStatus[])
+            next[s] = next[s].filter((t) => t.id !== id);
+          return next;
+        }),
+      rollback: () => setBoard(before),
+      request: () => fetch(`/api/painel/tarefas/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir a tarefa.",
+    });
   };
 
   return (

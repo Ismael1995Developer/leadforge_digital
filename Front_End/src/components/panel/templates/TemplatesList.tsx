@@ -27,6 +27,7 @@ import {
   isAbortError,
   useLatestRequest,
 } from "@frontend/hooks/useLatestRequest";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 export function TemplatesList({
   space,
@@ -107,19 +108,40 @@ export function TemplatesList({
     }
   };
 
+  // Feature-045.6: excluir e favoritar mudam a tela na hora e voltam com
+  // aviso se o servidor recusar.
   const deleteTemplate = async (id: string) => {
     setEditing(null);
-    await fetch(`/api/painel/templates/${id}`, { method: "DELETE" });
-    fetchTemplates();
+    const before = templates;
+    await optimisticAction({
+      apply: () => setTemplates((prev) => prev.filter((x) => x.id !== id)),
+      rollback: () => setTemplates(before),
+      request: () => fetch(`/api/painel/templates/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir o template.",
+    });
   };
 
   const toggleFavorite = async (t: TemplateDTO) => {
-    await fetch(`/api/painel/templates/${t.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ favorite: !t.favorite }),
+    const before = templates;
+    const ok = await optimisticAction({
+      apply: () =>
+        setTemplates((prev) =>
+          prev.map((x) =>
+            x.id === t.id ? { ...x, favorite: !t.favorite } : x,
+          ),
+        ),
+      rollback: () => setTemplates(before),
+      request: () =>
+        fetch(`/api/painel/templates/${t.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ favorite: !t.favorite }),
+        }),
+      errorMessage: "Não foi possível atualizar o favorito.",
     });
-    fetchTemplates();
+    // O servidor põe os favoritos na frente: a estrela muda na hora e a
+    // ordem se reconcilia em seguida.
+    if (ok) fetchTemplates();
   };
 
   const duplicate = async (t: TemplateDTO) => {

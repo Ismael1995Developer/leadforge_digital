@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import type { QuickReplyDTO } from "@backend/lib/whatsapp/quick-replies/types";
+import { optimisticAction } from "@frontend/components/panel/shared/optimistic";
 
 /** Gerência (CRUD) dos atalhos de mensagem rápida do espaço ativo. Admin. */
 export function QuickRepliesSettings({
@@ -36,10 +37,16 @@ export function QuickRepliesSettings({
     void load();
   }, [load]);
 
+  // Feature-045.6: já sumia na hora, mas não voltava se o servidor
+  // recusasse — agora desfaz com aviso.
   const remove = async (id: string) => {
-    setItems((prev) => prev.filter((x) => x.id !== id));
-    await fetch(`/api/painel/whatsapp/quick-replies/${id}`, {
-      method: "DELETE",
+    const before = items;
+    await optimisticAction({
+      apply: () => setItems((prev) => prev.filter((x) => x.id !== id)),
+      rollback: () => setItems(before),
+      request: () =>
+        fetch(`/api/painel/whatsapp/quick-replies/${id}`, { method: "DELETE" }),
+      errorMessage: "Não foi possível excluir a resposta rápida.",
     });
   };
 

@@ -25,6 +25,8 @@ const base = {
   paymentNote: null,
   reversedAt: null,
   needsRecovery: false,
+  installmentFrom: 1,
+  monthsCovered: 1,
 };
 const items = [
   { ...base, id: "c-aaaaa", amountCents: 990, status: "AVAILABLE" },

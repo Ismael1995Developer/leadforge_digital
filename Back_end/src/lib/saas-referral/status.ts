@@ -12,6 +12,34 @@ export interface CommissionDTO {
   reversedAt: string | null;
   /** Estornada depois de paga: recuperar o valor fora do sistema. */
   needsRecovery: boolean;
+  /** Feature-047: mensalidade(s) desta comissão ("2" ou "1 a 3"). */
+  installmentFrom: number;
+  monthsCovered: number;
+}
+
+/** Afiliado na aba Afiliação (Feature-047.3): campanha, funil e ganhos. */
+export interface AffiliateDTO {
+  id: string;
+  code: string;
+  name: string;
+  email: string;
+  active: boolean;
+  commissionType: "PERCENT" | "FIXED";
+  commissionBps: number | null;
+  commissionFixedCents: number | null;
+  /** null = enquanto for cliente. */
+  commissionMonths: number | null;
+  campaignLabel: string;
+  clicks30d: number;
+  /** Cadastros que vieram pelo link. */
+  referred: number;
+  /** Clientes que pagaram (em carência ou aprovados). */
+  paying: number;
+  /** Comissões por situação, em centavos (estornadas fora). */
+  accruedCents: number;
+  availableCents: number;
+  paidCents: number;
+  createdAt: string;
 }
 
 /** Frase do benefício para a tela do cliente (a tela não calcula nada). */

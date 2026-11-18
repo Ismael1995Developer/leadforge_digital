@@ -124,7 +124,10 @@ export function SaasComissoesAfiliados() {
                   ) : null}
                 </p>
                 <p className="text-xs text-navy-100/60">
-                  Código {c.code} · liberada em {date(c.availableAt)}
+                  {c.monthsCovered > 1
+                    ? `Mensalidades ${c.installmentFrom} a ${c.installmentFrom + c.monthsCovered - 1}`
+                    : `Mensalidade ${c.installmentFrom}`}{" "}
+                  · código {c.code} · liberada em {date(c.availableAt)}
                   {c.paidAt ? ` · paga em ${date(c.paidAt)}` : ""}
                   {c.paymentNote ? ` · ${c.paymentNote}` : ""}
                 </p>

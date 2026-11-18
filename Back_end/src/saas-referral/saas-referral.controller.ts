@@ -39,6 +39,7 @@ import {
   affiliateUpdateSchema,
   createAffiliate,
   updateAffiliate,
+  listAffiliates,
   listAdminReferrals,
   setCodeActive,
 } from "@backend/lib/saas-referral/repository";
@@ -118,6 +119,13 @@ export class SaasReferralController {
       metadata: { commissionId: id, actorId: admin.id },
     });
     return { ok: true };
+  }
+
+  /** Feature-047.3: aba Afiliação (campanha, funil e ganhos de cada um). */
+  @Get("afiliados")
+  async afiliados() {
+    await requireMasterAdmin();
+    return { items: await listAffiliates(prisma) };
   }
 
   @Post("afiliados")

@@ -5,29 +5,24 @@ import { Badge } from "@frontend/components/ui/Badge";
 import { Button } from "@frontend/components/ui/Button";
 import type { AdminReferralDTO } from "@backend/lib/saas-referral/status";
 
-const campo =
-  "w-full rounded-md border border-white/20 bg-white/10 px-3 py-2 text-sm";
-
-const brl = (cents: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-    cents / 100,
-  );
-
 /**
- * Indicações e afiliados (Feature-021.6). A comissão do afiliado é só
- * REGISTRADA a pagar: o pagamento acontece fora do sistema.
+ * Indicações de clientes (Feature-021.6). Os afiliados têm aba própria
+ * (Crescimento › Afiliação, Feature-047.3).
  */
 export function SaasIndicacoesAdmin() {
   const [items, setItems] = useState<AdminReferralDTO[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", percent: "10" });
-  const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
       const res = await fetch("/api/painel/saas/indicacoes");
       if (!res.ok) throw new Error("api");
-      setItems(((await res.json()) as { items: AdminReferralDTO[] }).items);
+      // Feature-047.3: afiliados saíram para a aba Afiliação.
+      setItems(
+        ((await res.json()) as { items: AdminReferralDTO[] }).items.filter(
+          (i) => i.kind === "REFERRAL",
+        ),
+      );
       setErro(null);
     } catch {
       setErro("Não foi possível carregar as indicações.");
@@ -37,30 +32,6 @@ export function SaasIndicacoesAdmin() {
   useEffect(() => {
     void carregar();
   }, [carregar]);
-
-  const criar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setOcupado(true);
-    setErro(null);
-    try {
-      const res = await fetch("/api/painel/saas/indicacoes/afiliados", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.name,
-          email: form.email,
-          commissionBps: Math.round(Number(form.percent) * 100),
-        }),
-      });
-      if (!res.ok) throw new Error("api");
-      setForm({ name: "", email: "", percent: "10" });
-      await carregar();
-    } catch {
-      setErro("Não foi possível criar o afiliado. Confira os campos.");
-    } finally {
-      setOcupado(false);
-    }
-  };
 
   const alternar = async (i: AdminReferralDTO) => {
     try {
@@ -79,58 +50,12 @@ export function SaasIndicacoesAdmin() {
   return (
     <section aria-labelledby="indic-titulo" className="space-y-4">
       <h2 id="indic-titulo" className="text-lg font-semibold">
-        Indicações e afiliados
+        Indicações de clientes
       </h2>
-      <form onSubmit={criar} className="grid gap-3 sm:grid-cols-4">
-        <div>
-          <label htmlFor="af-nome" className="mb-1 block text-sm">
-            Nome do afiliado
-          </label>
-          <input
-            id="af-nome"
-            className={campo}
-            value={form.name}
-            minLength={2}
-            maxLength={120}
-            required
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-          />
-        </div>
-        <div>
-          <label htmlFor="af-email" className="mb-1 block text-sm">
-            E-mail
-          </label>
-          <input
-            id="af-email"
-            type="email"
-            className={campo}
-            value={form.email}
-            required
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
-          />
-        </div>
-        <div>
-          <label htmlFor="af-pct" className="mb-1 block text-sm">
-            Comissão (%)
-          </label>
-          <input
-            id="af-pct"
-            type="number"
-            min={0.01}
-            max={50}
-            step={0.01}
-            className={campo}
-            value={form.percent}
-            required
-            onChange={(e) => setForm({ ...form, percent: e.target.value })}
-          />
-        </div>
-        <div className="flex items-end">
-          <Button type="submit" size="sm" disabled={ocupado}>
-            Criar afiliado
-          </Button>
-        </div>
-      </form>
+      <p className="text-sm text-navy-100/70">
+        Cliente indicando cliente. Afiliados (campanhas, links e comissões)
+        ficam na aba Afiliação.
+      </p>
 
       {erro && (
         <p role="alert" className="text-sm text-orange-200">
@@ -176,9 +101,6 @@ export function SaasIndicacoesAdmin() {
                   {i.converted} aprovado(s)
                   {i.canceled > 0 ? ` · ${i.canceled} cancelado(s)` : ""}
                   {i.rejected > 0 ? ` · ${i.rejected} recusado(s)` : ""}
-                  {i.kind === "AFFILIATE" && i.commissionBps
-                    ? ` · ${(i.commissionBps / 100).toFixed(2)}% · a pagar ${brl(i.commissionPayableCents)}`
-                    : ""}
                 </p>
               </div>
               <Button

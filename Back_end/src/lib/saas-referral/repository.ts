@@ -21,7 +21,7 @@ import {
   SIGNUP_PRODUCT_KEYS,
 } from "@backend/lib/saas-signup/key";
 import { cleanText } from "@backend/lib/saas-help/validation";
-import type { AdminReferralDTO, FlowReferralDTO } from "./status";
+import type { AdminReferralDTO, AffiliateDTO, FlowReferralDTO } from "./status";
 import { evaluateAttribution } from "./antifraud";
 import { getProgram } from "./growth";
 import { generateReferralCode } from "./code";
@@ -380,6 +380,50 @@ export async function updateAffiliate(
     },
   });
   if (r.count !== 1) throw new BadRequestError("afiliado inexistente");
+}
+
+/**
+ * Afiliados com campanha, funil e ganhos (Feature-047.3). Os ganhos saem de
+ * UMA consulta agrupada por (afiliado, situação) — sem consulta por afiliado.
+ */
+export async function listAffiliates(db: Db): Promise<AffiliateDTO[]> {
+  const [codes, sums] = await Promise.all([
+    db.saasReferralCode.findMany({
+      where: { kind: "AFFILIATE" },
+      orderBy: { createdAt: "desc" },
+      take: 300,
+      include: {
+        attributions: { select: { status: true } },
+        clicks: {
+          where: { day: { gte: new Date(Date.now() - 30 * DAY_MS) } },
+          select: { count: true },
+        },
+      },
+    }),
+    db.saasAffiliateCommission.groupBy({
+      by: ["codeId", "status"],
+      _sum: { amountCents: true },
+    }),
+  ]);
+  const sumOf = (codeId: string, status: string) =>
+    sums.find((s) => s.codeId === codeId && s.status === status)?._sum
+      .amountCents ?? 0;
+  const PAYING = ["ELIGIBLE", ...APPROVED_STATES] as readonly string[];
+  return codes.map((c) => ({
+    id: c.id,
+    code: c.code,
+    name: c.affiliateName ?? "Afiliado",
+    email: c.affiliateEmail ?? "",
+    active: c.active,
+    ...campaignDTO(c),
+    clicks30d: c.clicks.reduce((sum, k) => sum + k.count, 0),
+    referred: c.attributions.length,
+    paying: c.attributions.filter((a) => PAYING.includes(a.status)).length,
+    accruedCents: sumOf(c.id, "ACCRUED"),
+    availableCents: sumOf(c.id, "AVAILABLE"),
+    paidCents: sumOf(c.id, "PAID"),
+    createdAt: c.createdAt.toISOString(),
+  }));
 }
 
 /** Campanha no formato da tela (com o texto pronto). */

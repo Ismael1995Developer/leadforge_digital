@@ -1,5 +1,4 @@
 import { SaasIndicacoesAdmin } from "@frontend/components/panel/saas/SaasIndicacoesAdmin";
-import { SaasComissoesAfiliados } from "@frontend/components/panel/saas/SaasComissoesAfiliados";
 import { SaasProgramasIndicacao } from "@frontend/components/panel/saas/SaasProgramasIndicacao";
 
 export default function SaasReferralsPage() {
@@ -7,7 +6,6 @@ export default function SaasReferralsPage() {
     <div className="space-y-10">
       <SaasProgramasIndicacao />
       <SaasIndicacoesAdmin />
-      <SaasComissoesAfiliados />
     </div>
   );
 }

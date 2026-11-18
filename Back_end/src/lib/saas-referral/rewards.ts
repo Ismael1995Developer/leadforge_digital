@@ -306,6 +306,8 @@ export async function listCommissions(db: Db): Promise<CommissionDTO[]> {
     reversedAt: c.reversedAt?.toISOString() ?? null,
     /** Estornada depois de paga: o valor precisa ser recuperado fora do sistema. */
     needsRecovery: c.status === "REVERSED" && c.paidAt !== null,
+    installmentFrom: c.installmentFrom,
+    monthsCovered: c.monthsCovered,
   }));
 }
 

@@ -189,16 +189,22 @@ export async function approveAttribution(
       });
       commissionCents = quote.amountCents;
       if (commissionCents > 0) {
-        await tx.saasAffiliateCommission.upsert({
-          where: { attributionId: row.id },
-          update: {},
-          create: {
-            attributionId: row.id,
-            codeId: row.codeId,
-            amountCents: commissionCents,
-            status: "AVAILABLE",
-            availableAt: now,
-          },
+        // Feature-047.2: uma comissão por (vínculo, cobrança) — esta é a
+        // da 1ª mensalidade; as seguintes vêm de `installments.ts`.
+        await tx.saasAffiliateCommission.createMany({
+          data: [
+            {
+              attributionId: row.id,
+              codeId: row.codeId,
+              chargeId: row.chargeId,
+              amountCents: commissionCents,
+              monthsCovered: quote.monthsCommissioned,
+              installmentFrom: quote.installmentFrom,
+              status: "AVAILABLE",
+              availableAt: now,
+            },
+          ],
+          skipDuplicates: true,
         });
       }
     }

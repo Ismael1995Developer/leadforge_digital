@@ -13,10 +13,27 @@
 import type { Prisma } from "@prisma/client";
 import { getProgram } from "./growth";
 import { reverseApprovedReward } from "./rewards";
+import {
+  accrueInstallmentCommission,
+  reverseInstallmentCommission,
+} from "./installments";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Cobrança paga: (1) a indicação pendente vira elegível pela 1ª cobrança;
+ * (2) Feature-047.2: cobranças seguintes de um cliente de afiliado geram a
+ * comissão daquela mensalidade (em carência), até o fim da campanha.
+ */
 export async function onChargePaid(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; chargeId: string; now: Date },
+): Promise<void> {
+  await markFirstChargeEligible(tx, input);
+  await accrueInstallmentCommission(tx, input);
+}
+
+async function markFirstChargeEligible(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; chargeId: string; now: Date },
 ): Promise<void> {
@@ -47,15 +64,36 @@ export async function onChargeReversed(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; chargeId: string; now?: Date },
 ): Promise<{ canceled: boolean; alreadyApproved: boolean }> {
-  const canceled = await tx.saasReferralAttribution.updateMany({
+  const now = input.now ?? new Date();
+  // Feature-047.2: a comissão DESTA mensalidade (se houver) é estornada.
+  await reverseInstallmentCommission(tx, { chargeId: input.chargeId, now });
+  const toCancel = await tx.saasReferralAttribution.findMany({
     where: {
       organizationId: input.organizationId,
       chargeId: input.chargeId,
       status: { in: ["PENDING", "ELIGIBLE"] },
     },
+    select: { id: true },
+  });
+  const canceled = await tx.saasReferralAttribution.updateMany({
+    where: {
+      id: { in: toCancel.map((a) => a.id) },
+      status: { in: ["PENDING", "ELIGIBLE"] },
+    },
     data: { status: "CANCELED" },
   });
-  if (canceled.count > 0) return { canceled: true, alreadyApproved: false };
+  if (canceled.count > 0) {
+    // Vínculo cancelado pela 1ª cobrança: as mensalidades seguintes que já
+    // estavam em carência também saem.
+    await tx.saasAffiliateCommission.updateMany({
+      where: {
+        attributionId: { in: toCancel.map((a) => a.id) },
+        status: { not: "REVERSED" },
+      },
+      data: { status: "REVERSED", reversedAt: now },
+    });
+    return { canceled: true, alreadyApproved: false };
+  }
   // Feature-038.2: indicação já aprovada → desfaz o benefício (crédito até o
   // saldo que resta, comissão marcada como estornada).
   const approved = await tx.saasReferralAttribution.findMany({

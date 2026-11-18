@@ -8259,21 +8259,28 @@ enum SaasCommissionStatus {
 /// por atribuição. O pagamento é manual e fora do sistema; aqui só se registra.
 /// `REVERSED` com `paidAt` preenchido = estorno depois de paga (recuperar fora).
 model SaasAffiliateCommission {
-  id            String               @id @default(cuid())
-  attributionId String               @unique
-  codeId        String
-  amountCents   Int
-  status        SaasCommissionStatus @default(AVAILABLE)
-  availableAt   DateTime
-  paidAt        DateTime?
-  paidById      String?
-  paymentNote   String?
-  reversedAt    DateTime?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  id              String               @id @default(cuid())
+  attributionId   String
+  codeId          String
+  amountCents     Int
+  status          SaasCommissionStatus @default(AVAILABLE)
+  availableAt     DateTime
+  paidAt          DateTime?
+  paidById        String?
+  paymentNote     String?
+  /// Feature-047: uma comissão POR COBRANÇA paga (mensalidade), até o fim da
+  /// campanha. `monthsCovered` = meses comissionados nesta cobrança (anual pode
+  /// cobrir vários); `installmentFrom` = mensalidade em que começa a contar.
+  chargeId        String?
+  monthsCovered   Int                  @default(1)
+  installmentFrom Int                  @default(1)
+  reversedAt      DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   attribution SaasReferralAttribution @relation(fields: [attributionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
+  @@unique([attributionId, chargeId])
   @@index([status, availableAt])
   @@index([codeId])
 }
@@ -8364,7 +8371,7 @@ model SaasReferralAttribution {
 
   code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
-  commission SaasAffiliateCommission?
+  commissions SaasAffiliateCommission[]
 
   @@index([codeId, status])
   @@index([status, createdAt])

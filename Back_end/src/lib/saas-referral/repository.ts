@@ -27,6 +27,7 @@ import { getProgram } from "./growth";
 import { generateReferralCode } from "./code";
 import { campaignOf, describeCampaign } from "./commission";
 import { approveAttribution, type ChargeLookup } from "./rewards";
+import { releaseAccruedCommissions } from "./installments";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -511,6 +512,8 @@ export async function processConversions(
   approved: number;
   canceled: number;
   rejected: number;
+  /** Feature-047.2: comissões de mensalidades liberadas nesta rodada. */
+  released: number;
 }> {
   const paidLookup = deps.paidLookup ?? firstPaidCharge;
   const pending = await db.saasReferralAttribution.findMany({
@@ -588,10 +591,13 @@ export async function processConversions(
       await logConversionFailure(row.id, error);
     }
   }
+  // Feature-047.2: libera as mensalidades seguintes cuja carência venceu.
+  const released = await releaseAccruedCommissions(db, now);
   return {
     checked: pending.length + due.length,
     converted: counts.approved,
     ...counts,
+    released,
   };
 }
 

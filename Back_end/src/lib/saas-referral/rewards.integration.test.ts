@@ -483,3 +483,53 @@ describe("reversão do crédito no estorno (038.2)", () => {
     expect(reversal.reason).toContain("3000");
   });
 });
+
+describe("comissão por mensalidade no banco (047.2)", () => {
+  it("o mesmo vínculo aceita uma comissão por cobrança; a mesma cobrança não duplica", async () => {
+    await setProgram(PRODUCT, { validationDays: 0 });
+    const aff = await createAffiliate(prisma, {
+      name: `Afiliado3 ${RUN}`,
+      email: `${randomUUID()}@${RUN}.test`,
+      commissionBps: 1000,
+      commissionMonths: 3,
+    });
+    const a = await eligible({ referrerOrg: "", code: aff.code });
+    await approveAttribution(prisma, a.attribution.id, NOW, paid(10_000));
+    const first = await prisma.saasAffiliateCommission.findFirstOrThrow({
+      where: { attributionId: a.attribution.id },
+    });
+    // a 1ª comissão já sai com a cobrança e a mensalidade
+    expect(first).toMatchObject({
+      chargeId: a.chargeId,
+      amountCents: 1000,
+      monthsCovered: 1,
+      installmentFrom: 1,
+    });
+
+    const segunda = {
+      attributionId: a.attribution.id,
+      codeId: first.codeId,
+      chargeId: `ch-2-${RUN}`,
+      amountCents: 1000,
+      installmentFrom: 2,
+      status: "ACCRUED" as const,
+      availableAt: NOW,
+    };
+    // antes da 047.2 a chave única por vínculo recusaria esta
+    await prisma.saasAffiliateCommission.create({ data: segunda });
+    // replay do mesmo pagamento: ignorado pela chave (vínculo, cobrança)
+    const replay = await prisma.saasAffiliateCommission.createMany({
+      data: [segunda],
+      skipDuplicates: true,
+    });
+    expect(replay.count).toBe(0);
+    await expect(
+      prisma.saasAffiliateCommission.create({ data: segunda }),
+    ).rejects.toMatchObject({ code: "P2002" });
+    expect(
+      await prisma.saasAffiliateCommission.count({
+        where: { attributionId: a.attribution.id },
+      }),
+    ).toBe(2);
+  });
+});

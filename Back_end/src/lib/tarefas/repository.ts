@@ -21,6 +21,7 @@ import {
   type ChecklistItem,
   type Executor,
   type TaskBoard,
+  type TaskStatus,
   type TaskDTO,
   type TaskListFilters,
 } from "./types";
@@ -672,9 +673,35 @@ async function spawnNextTaskOccurrence(
 }
 
 /** Board do espaço ativo — apenas as colunas configuradas, ordenadas. */
+/** Janela das colunas finais (Concluído/Cancelado) no quadro (Feature-045.5B). */
+export const CLOSED_TASK_WINDOW_DAYS = 30;
+
+/** Quadro inteiro (todas as concluídas) — contrato antigo, mantido. */
 export async function getBoard(
   filters: TaskListFilters = {},
 ): Promise<TaskBoard> {
+  return (await getBoardWithTotals(filters, { closedAll: true })).board;
+}
+
+/**
+ * Quadro do painel (Feature-045.5B, decisão do dono): as colunas finais do
+ * espaço (`inactiveStatuses`) trazem só o que foi concluído/cancelado nos
+ * últimos 30 dias, do mais recente para o mais antigo, e `closedTotals` diz
+ * quantas há no total. Com `closedAll`, ou com filtro de negócio/cliente/texto
+ * (recorte já pequeno), vem tudo, como antes. Datas antigas sem
+ * `completedAt`/`cancelledAt` caem para `updatedAt` (mesmo critério dos
+ * relatórios).
+ */
+export async function getBoardWithTotals(
+  filters: TaskListFilters = {},
+  {
+    closedAll = false,
+    now = new Date(),
+  }: { closedAll?: boolean; now?: Date } = {},
+): Promise<{
+  board: TaskBoard;
+  closedTotals: Partial<Record<TaskStatus, number>>;
+}> {
   const space = await getActiveSpace();
   const tenantId = await getCurrentTenantId();
 
@@ -696,11 +723,59 @@ export async function getBoard(
     ];
   }
 
-  const rows = await prisma.task.findMany({
-    where,
-    orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-    include: includeClient,
-  });
+  const closedTotals: Partial<Record<TaskStatus, number>> = {};
+  const windowed =
+    !closedAll && !filters.q && !filters.clientId && !filters.dealId;
+  let rows;
+  if (!windowed) {
+    rows = await prisma.task.findMany({
+      where,
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      include: includeClient,
+    });
+  } else {
+    const inactive = space.board.inactiveStatuses;
+    const cutoff = new Date(
+      now.getTime() - CLOSED_TASK_WINDOW_DAYS * 86_400_000,
+    );
+    const [openRows, closed] = await Promise.all([
+      prisma.task.findMany({
+        where: { AND: [where, { status: { notIn: inactive } }] },
+        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+        include: includeClient,
+      }),
+      Promise.all(
+        inactive.map(async (status) => {
+          const field = status === "CANCELLED" ? "cancelledAt" : "completedAt";
+          const columnWhere = { AND: [where, { status }] };
+          const [recent, total] = await Promise.all([
+            prisma.task.findMany({
+              where: {
+                AND: [
+                  columnWhere,
+                  {
+                    OR: [
+                      { [field]: { gte: cutoff } },
+                      { [field]: null, updatedAt: { gte: cutoff } },
+                    ],
+                  },
+                ],
+              },
+              orderBy: [
+                { [field]: { sort: "desc", nulls: "last" } },
+                { updatedAt: "desc" },
+              ],
+              include: includeClient,
+            }),
+            prisma.task.count({ where: columnWhere }),
+          ]);
+          closedTotals[status] = total;
+          return recent;
+        }),
+      ),
+    ]);
+    rows = [...openRows, ...closed.flat()];
+  }
 
   const board = Object.fromEntries(
     space.board.columns.map((c) => [c.status, [] as TaskDTO[]]),
@@ -730,7 +805,7 @@ export async function getBoard(
     space.id,
   );
   for (const row of enriched) board[row.status]?.push(row);
-  return board;
+  return { board, closedTotals };
 }
 
 export async function getTask(

@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                 |
 | ------------ | --------------------------------------------------------------------- |
-| Status       | Em execução (042.1 e 042.2 feitas; 042.3 planejada)                   |
+| Status       | Entregue no código (042.1/042.2 mergeadas; 042.3 em PR)            |
 | Área         | Back_end/lib (catálogo e ponte) + repositório `legispro`              |
 | Branch       | `feat/feature-042-legispro-oab-adicional`                             |
 | Criado em    | 2026-11-17                                                            |
@@ -82,26 +82,38 @@ Revisadas em 2026-11-17, depois das decisões do dono (§12):
 
 | Etapa | Objetivo | Risco | Situação |
 | ----- | -------- | ----- | -------- |
-| 042.1 | LegisPro: `limits.djenOabs` na ponte (PUT e provision), lista de OABs no DJEN com bloqueio 409 no backend, cartão em lista com contador e "Contratar OAB adicional" | Médio | Feita |
-| 042.2 | LeadForge: cota `djenOabs` só por extra (o editor oferece), ponte calcula 1 inclusa + extras (teto 5) e envia no provision | Médio | Feita |
-| 042.3a | Cobrança: o mesmo extra contratável **de 1 a 4 unidades** | **Alto (dinheiro)** | Planejada (§13) |
-| 042.3b | Cobrança: **cobrança imediata proporcional** e liberação na hora; renovação seguinte já soma o valor | **Alto (dinheiro)** | Planejada (§13) |
-
-Com 042.1 e 042.2, o extra "OAB adicional" já funciona pelo motor atual: uma
-unidade (+1 OAB, até 2 no total), contratada na LeadForge, vale e é cobrada a
-partir da renovação seguinte (regra D26). A 042.3 tira essas duas limitações.
+| 042.1 | LegisPro: `limits.djenOabs` na ponte (PUT e provision), lista de OABs no DJEN com bloqueio 409 no backend, cartão em lista com contador e "Contratar OAB adicional" | Médio | Feita (legispro#41) |
+| 042.2 | LeadForge: cota `djenOabs` só por extra (o editor oferece), ponte calcula 1 inclusa + extras (teto 5) e envia no provision | Médio | Feita (#597) |
+| 042.3a | Cobrança: o mesmo extra contratável **até `maxUnits` vezes** (OAB: 4) | **Alto (dinheiro)** | Feita (§13) |
+| 042.3b | Cobrança: extra marcado **"cobrar proporcional e liberar na hora"** vale já, com a parte proporcional paga à parte; renovação seguinte soma o valor | **Alto (dinheiro)** | Feita (§13) |
 
 ## 10. Validação
 
-Unitários do resolvedor e da ponte; integração do PATCH (limite, 409, tenant);
-conferência no navegador.
+- 042.1/042.2: unitários da ponte e do limite; integração do PATCH (limite,
+  409, tenant).
+- 042.3: integração no Postgres real (`self-service.integration.test.ts`,
+  bloco "042.3") — ativar sem pagar é recusado pelo banco, webhook repetido
+  não ativa duas vezes, duplo clique devolve o mesmo pedido, várias unidades
+  até o máximo, renovação soma as pagas em quantidade e cancela a não paga,
+  Pix atrasado de unidade cancelada não ativa, unidade acima do máximo e linha
+  com quantidade sem o valor certo são recusadas pelo banco. Toda a cobrança,
+  pagamentos, IA, catálogo, cadastro e ponte em série: 61 arquivos, 825 testes.
+- Tela: `FlowExtras.test.tsx` (vale já + pedido de pagamento; máximo de
+  unidades). Não conferida no navegador com assinatura real.
 
 ## 11. Riscos e pontos em aberto
 
-1. Quantas OABs cada plano inclui (Basic, Plus, Premium)?
-2. O extra soma +1 OAB por unidade, ou o Master escolhe a quantidade?
-3. Busca no DJEN com várias OABs multiplica as chamadas à API pública; conferir
-   limite de uso do DJEN antes de liberar números altos.
+1. **Pix pago depois da renovação.** A unidade imediata não paga até a
+   renovação é cancelada com o pedido. Se o Pix desse pedido for pago depois,
+   a baixa não acontece (pedido não está aberto) e o pagamento aparece na
+   conciliação como aprovado sem baixa — estorno manual, como já acontece com
+   os pedidos avulsos.
+2. **Arredondamento.** A parte proporcional é arredondada para baixo em
+   centavos; abaixo de R$ 1,00 (fim de período) não há cobrança na hora e a
+   unidade entra só na renovação.
+3. **Remover uma unidade ativa** segue a regra de sempre: vale até o fim do
+   período pago e sai da próxima cobrança; a parte proporcional já paga não
+   é devolvida.
 
 ## 12. Andamento
 
@@ -110,12 +122,13 @@ conferência no navegador.
 | 2026-11-17 | Plano | Plano escrito, aguarda decisões 1–3 | — | Pedido do dono junto com a 041 |
 | 2026-11-17 | Plano | Decisões do dono: todo plano inclui **1 OAB**; cada extra pago soma **+1**; teto de **5 OABs por escritório** (no máximo 4 extras); sem limite conhecido na API do DJEN (o teto de 5 já segura as chamadas) | — | Aprovado para seguir após a 041 |
 | 2026-11-17 | Plano | Dono escolheu **quantidade no extra** (o mesmo extra de 1 a 4 vezes) e **cobrança automática na hora** (Pix/cartão), com o valor somado nas mensalidades seguintes; aprovou mexer no motor de cobrança, "com cuidado" | — | Auditoria achou as travas D26 no banco (§13); 042.3 dividida em 3a/3b |
-| 2026-11-17 | 042.1 | LegisPro (branch `feat/feature-042-oab-adicional`, empilhada na 043): `djenOabLimit`/`normalizeLimits`, ponte PUT e provision gravam `limits`, DJEN com lista `djen_oabs` (a OAB única antiga vira a 1ª), consulta só dentro do limite, PATCH 409 `OAB_LIMIT`, cartão em lista | — | 10 testes. Um bug de barra invertida gerado por script (`/D/g`) foi pego pelo teste e corrigido |
-| 2026-11-17 | 042.2 | LeadForge: `djenOabs` em `ERP_METRICS`, `addonOnlyMetrics` → `catalogMetrics` no editor, `djenOabsFromRights` (1 + extras do módulo de Processos em operação, teto 5) no provision | — | 4 testes. Deploy: a ordem não importa (LegisPro antigo ignora `limits`) |
+| 2026-11-17 | 042.1 | LegisPro: `djenOabLimit`/`normalizeLimits`, ponte PUT e provision gravam `limits`, DJEN com lista `djen_oabs` (a OAB única antiga vira a 1ª), consulta só dentro do limite, PATCH 409 `OAB_LIMIT`, cartão em lista | legispro#41 | 10 testes. Um bug de barra invertida gerado por script (`/D/g`) foi pego pelo teste e corrigido |
+| 2026-11-17 | 042.2 | LeadForge: `djenOabs` em `ERP_METRICS`, `addonOnlyMetrics` → `catalogMetrics` no editor, `djenOabsFromRights` (1 + extras do módulo de Processos em operação, teto 5) no provision | #597 | 4 testes. Deploy: a ordem não importa (LegisPro antigo ignora `limits`) |
+| 2026-11-18 | 042.3 | Migration `20261206120000_saas_addon_units_immediate` + motor de cobrança (unidades e cobrança imediata) + editor + tela do cliente | — | Desvios no caminho, todos achados pelos testes antigos: (1) a cobrança imediata ficou **opcional por extra** (sem isso, todo extra passaria a cobrar na hora — mudança não pedida); (2) a cotação continua respondendo para extra já no máximo, a recusa fica no pedido (contrato antigo); (3) o índice "uma contratação agendada por chave" caiu, substituído pelo índice por unidade + lock da assinatura. Revisão própria antes do gate achou e corrigiu, com teste que reproduz: (4) ativação na renovação comparava o NÚMERO da unidade com a quantidade paga — com unidade cancelada no meio, uma unidade paga nunca ativaria; virou CONTAGEM (código e trigger); (5) Pix pago de unidade já cancelada marcava o pedido como pago sem entregar — a baixa agora recusa e a assinatura encerrada cancela o pedido aberto. Um script de edição corrompeu a migration (`$'` no texto novo do `String.replace` do JS insere o resto do arquivo); a migration foi reescrita inteira e validada no Postgres |
 
-## 13. 042.3 — quantidade e cobrança imediata (planejada)
+## 13. 042.3 — unidades e cobrança imediata (implementada)
 
-### Travas atuais (auditoria de 2026-11-17)
+### Travas que existiam (auditoria de 2026-11-17)
 
 O livro financeiro garante no **banco**, não só no código:
 
@@ -123,41 +136,54 @@ O livro financeiro garante no **banco**, não só no código:
   `currentPeriodEnd` (D26, "o vigente não muda");
 - `saas_addon_update_guard`: só vira `active` com cobrança **paga** do mesmo
   `periodStart` que traga a linha `addon.<chave>.*`;
-- `saas_charge_addon_coverage`: nenhuma cobrança é paga com extra ativo sem a
-  linha dele — contado **por chave**;
-- índice único `SaasSubscriptionAddon_live_key`: um extra vivo por chave;
-- código: `priceChargeWithAddons` deduplica chaves; `settleChangesOnPayment`,
-  `endUncoveredAddons` e `addonKeysForRenewal` casam linha × extra por chave;
-  a idempotência do pedido é por chave (`changeKey(..., "addon-add", key)`).
+- `saas_charge_insert_guard`: linha de extra = preço unitário, sem repetição;
+- `saas_charge_update_guard` (`saas_charge_addon_coverage`): nenhuma cobrança
+  é paga com extra ativo sem a linha dele — contado **por chave**;
+- índices únicos `SaasSubscriptionAddon_live_key` (um vivo por chave) e
+  `SaasSubscriptionChange_one_scheduled_addon` (uma contratação agendada por
+  chave);
+- `SaasCharge @@unique([subscriptionId, periodStart])`: uma cobrança por
+  período (por isso a parte proporcional não pode ser outra `SaasCharge`).
 
-### 042.3a — unidades do mesmo extra
+### O que mudou
 
-- Catálogo: `AddonOffer.maxUnits` (padrão 1; "OAB adicional" = 4), validado
-  em `parseAddons`; editor ganha o campo.
-- Banco (migration nova, sem editar as antigas): coluna `unit` (1..maxUnits)
-  em `SaasSubscriptionAddon`; o índice vivo passa a ser
-  `(organizationId, productId, addonKey, unit)`; os triggers de ativação e de
-  cobertura contam unidades (`quantity` na linha da cobrança ≥ unidades vivas).
-- Preço: uma linha por chave com `quantity` e `amountCents = unitário ×
-  quantity` (linhas antigas sem `quantity` valem 1, compatível com o gravado).
-- Idempotência: a unidade entra na chave do pedido; corrida é barrada pelo
-  índice único (P2002 → resposta idempotente).
-- Resolvedor: cada unidade é um `AddonGrant` (`applyAddons` já soma).
+Migration `20261206120000_saas_addon_units_immediate` (aditiva; as funções
+são as versões vigentes — 20261204, 20261110, 20261108 — com só os trechos
+marcados "042.3" alterados):
 
-### 042.3b — cobrança imediata proporcional
+- `SaasSubscriptionAddon.unit` (1..10) e `.activation`
+  (`renewal`|`immediate`); índice vivo por **unidade**; índice de contratação
+  agendada por chave removido.
+- `SaasServiceOrder.addonId` (único, FK): o pedido avulso da parte
+  proporcional da unidade; "um pedido aberto por serviço" só vale sem
+  `addonId`.
+- Insert do extra: `immediate` só em extra com `immediate: true` no snapshot e
+  começando em `currentPeriodStart`; `unit` ≤ `maxUnits`.
+- Ativação: `immediate` exige o pedido da unidade **pago**; `renewal` exige
+  cobrança paga do período com `quantity` ≥ unidade.
+- Cobrança: linha de extra aceita `quantity` (1..10); valor = unitário ×
+  quantidade; unidades contratadas ≥ quantidade; cobertura conta unidades.
 
-- Nova cobrança avulsa ligada à assinatura, para o restante do período
-  vigente: `valor = unitário × dias restantes / dias do período`, arredondado
-  para baixo em centavos (decisão adotada; o dono pode trocar por mês cheio).
-- Pagamento pelo mesmo checkout (Pix ou cartão); a baixa no webhook ativa a
-  unidade com `startedAt = pago em`, e a renovação seguinte já traz a linha.
-- Os triggers aceitam `effectiveFromPeriodStart` = início da cobrança avulsa
-  só quando ela existe e está paga (D26 continua valendo para o resto).
-- Falha de pagamento: a unidade fica `scheduled` para a renovação ou é
-  cancelada, sem direito sem cobrança.
+Código:
 
-### Validação obrigatória
-
-Integração no Postgres real para cada trigger (ativar sem pagar, pagar sem
-cobrir, corrida de duas unidades, replay do webhook, estorno); `make check`
-completo antes do PR.
+- Catálogo: `maxUnits` (só extra de cota) e `immediate`; editor com "Máximo
+  por cliente" e "Cobrar proporcional e liberar na hora"; oferta pública expõe
+  os dois. Chave `addon_proration` reservada.
+- Preço: `priceChargeWithAddons` agrupa unidades numa linha com `quantity`
+  (uma unidade continua sem o campo); `prorateAddonCents` (BigInt, para baixo,
+  mínimo R$ 1,00).
+- Cotação (hash v2): `activation` e `immediateCents` entram no que o cliente
+  aceita; o servidor refaz e confere.
+- `scheduleAddon`: próxima unidade livre até `maxUnits`; com a parte
+  proporcional, cria a unidade `immediate` e o pedido avulso na mesma
+  transação; duplo clique devolve o mesmo pedido.
+- Baixa do pedido (`settleSaasServiceOrderFromApprovedPayment`): na mesma
+  transação ativa a unidade e aplica a contratação; depois do commit avisa o
+  LegisPro (limite novo de OABs).
+- Renovação: soma as unidades vivas em quantidade; cancela a unidade imediata
+  não paga (com o pedido e a contratação); paga ativa por unidade; unidade
+  ativa sem cobertura é encerrada a partir da de número mais alto.
+- Remoção: tira primeiro a unidade ainda não paga (cancela o pedido aberto),
+  senão agenda a saída da ativa de número mais alto.
+- Tela do cliente (`FlowExtras`): "Contratado × N", "Contratar mais um" até o
+  máximo, "Vale já" com o valor proporcional e ida ao pagamento.

@@ -8,7 +8,7 @@ import type {
   SaasPricedPackageCode,
   ServiceOffer,
 } from "./types";
-import { AI_CREDIT_SERVICE_KEY } from "./types";
+import { ADDON_PRORATION_SERVICE_KEY, AI_CREDIT_SERVICE_KEY } from "./types";
 
 export const PROMOTION_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -214,6 +214,12 @@ function parseServices(value: unknown): Record<string, ServiceOffer> {
         `${key} é reservado para a recarga de IA`,
       );
     }
+    if (key === ADDON_PRORATION_SERVICE_KEY) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `${key} é reservado para a cobrança proporcional de extras`,
+      );
+    }
     for (const field of Object.keys(raw)) {
       if (!SERVICE_FIELDS.has(field)) {
         throw new SaasCatalogError(
@@ -266,7 +272,12 @@ const ADDON_FIELDS = new Set([
   "packages",
   "monthlyCents",
   "yearlyCents",
+  "maxUnits",
+  "immediate",
 ]);
+
+/** 042.3a: teto técnico de unidades de um mesmo extra (o banco também confere). */
+export const MAX_ADDON_UNITS = 10;
 
 /** Complementos precificados da versão. Campo desconhecido é recusado. */
 function parseAddons(
@@ -340,6 +351,15 @@ function parseAddons(
         `${key}.yearlyCents`,
       );
     }
+    if (raw.immediate !== undefined) {
+      if (typeof raw.immediate !== "boolean") {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `${key}.immediate precisa ser verdadeiro ou falso`,
+        );
+      }
+      if (raw.immediate) addon.immediate = true;
+    }
     if (raw.stack === "add") {
       if (
         typeof raw.metric !== "string" ||
@@ -356,7 +376,27 @@ function parseAddons(
       }
       addon.metric = raw.metric;
       addon.amount = raw.amount;
+      if (raw.maxUnits !== undefined) {
+        if (
+          typeof raw.maxUnits !== "number" ||
+          !Number.isInteger(raw.maxUnits) ||
+          raw.maxUnits < 1 ||
+          raw.maxUnits > MAX_ADDON_UNITS
+        ) {
+          throw new SaasCatalogError(
+            "PRICING_INVALID",
+            `${key}.maxUnits precisa ser inteiro de 1 a ${MAX_ADDON_UNITS}`,
+          );
+        }
+        if (raw.maxUnits > 1) addon.maxUnits = raw.maxUnits;
+      }
     } else {
+      if (raw.maxUnits !== undefined && raw.maxUnits !== 1) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `${key}: módulo avulso se contrata uma vez só`,
+        );
+      }
       if (raw.metric !== undefined || raw.amount !== undefined) {
         throw new SaasCatalogError(
           "PRICING_INVALID",

@@ -60,6 +60,10 @@ export interface PublicOfferAddon {
   packages: SaasPackageCode[];
   monthlyCents: number;
   yearlyCents: number | null;
+  /** 042.3a: quantas vezes o cliente pode contratar o mesmo extra. */
+  maxUnits: number;
+  /** 042.3b: vale já, com a parte proporcional paga na hora. */
+  immediate: boolean;
 }
 
 /** Serviço de cobrança única (029.4), pago à vista. */
@@ -132,6 +136,8 @@ export function toPublicOffer(
       packages: [...addon.packages],
       monthlyCents: addon.monthlyCents,
       yearlyCents: addon.yearlyCents ?? null,
+      maxUnits: addon.maxUnits ?? 1,
+      immediate: addon.immediate === true,
     }),
   );
   const services = Object.entries(pricing.services ?? {}).map(

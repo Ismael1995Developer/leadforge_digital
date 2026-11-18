@@ -23,6 +23,8 @@ const usuario: PublicOfferAddon = {
   packages: ["plus", "premium"],
   monthlyCents: 1900,
   yearlyCents: null,
+  maxUnits: 1,
+  immediate: false,
 };
 
 const quoteBody = {
@@ -109,6 +111,92 @@ describe("FlowExtras", () => {
       consent: { accepted: true, termsVersion: "t1" },
     });
     expect(JSON.stringify(sent)).not.toContain("amountCents");
+  });
+
+  it("042.3: extra imediato mostra a parte proporcional e leva ao pagamento", async () => {
+    const oab: PublicOfferAddon = {
+      ...usuario,
+      key: "oab_adicional",
+      label: "OAB adicional",
+      maxUnits: 4,
+      immediate: true,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ...quoteBody,
+            quote: {
+              ...quoteBody.quote,
+              activation: "immediate",
+              immediateCents: 1234,
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ paymentOrderId: "ord_12345678" }), {
+          status: 201,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    render(
+      <FlowExtras
+        subscriptionId="sub12345678"
+        packageCode="plus"
+        billingCycle="monthly"
+        offerAddons={[oab]}
+        contracted={[
+          {
+            addonKey: "oab_adicional",
+            status: "active",
+            effectiveFromPeriodStart: "2032-01-10T03:00:00.000Z",
+            endsAt: null,
+          },
+        ]}
+        onChanged={() => {}}
+      />,
+    );
+    // Já tem 1 de 4: pode contratar mais uma unidade.
+    fireEvent.click(screen.getByRole("button", { name: "Contratar mais um" }));
+    expect(await screen.findByText(/Vale já/)).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s?12,34/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar contratação" }),
+    );
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("/flow/servico/ord_12345678"),
+    );
+  });
+
+  it("042.3: no máximo de unidades não oferece contratar mais", () => {
+    render(
+      <FlowExtras
+        subscriptionId="sub12345678"
+        packageCode="plus"
+        billingCycle="monthly"
+        offerAddons={[{ ...usuario, maxUnits: 2 }]}
+        contracted={[1, 2].map(() => ({
+          addonKey: "usuario_extra",
+          status: "active",
+          effectiveFromPeriodStart: "2032-01-10T03:00:00.000Z",
+          endsAt: null,
+        }))}
+        onChanged={() => {}}
+      />,
+    );
+    expect(screen.getByText("Contratado × 2")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Contratar mais um" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Cancelar um Usuário extra" }),
+    ).toBeInTheDocument();
   });
 
   it("cancelar abre o aviso e só envia depois da confirmação", async () => {

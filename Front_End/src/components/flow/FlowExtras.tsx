@@ -26,6 +26,9 @@ interface Quote {
     effectivePeriodStart: string;
     lineAmountCents: number;
     nextRenewalCents: number;
+    /** 042.3b: `immediate` = vale já, pagando `immediateCents` agora. */
+    activation?: "immediate" | "renewal";
+    immediateCents?: number | null;
     termsVersion: string;
     issuedAt: string;
   };
@@ -48,7 +51,7 @@ function newKey(): string {
 async function send(
   body: unknown,
   idempotencyKey: string,
-): Promise<{ ok: boolean; status: number }> {
+): Promise<{ ok: boolean; status: number; paymentOrderId: string | null }> {
   try {
     const res = await fetch("/api/saas/assinaturas/alteracoes", {
       method: "POST",
@@ -58,9 +61,17 @@ async function send(
       },
       body: JSON.stringify(body),
     });
-    return { ok: res.ok, status: res.status };
+    const data = (await res.json().catch(() => ({}))) as {
+      paymentOrderId?: unknown;
+    };
+    return {
+      ok: res.ok,
+      status: res.status,
+      paymentOrderId:
+        typeof data.paymentOrderId === "string" ? data.paymentOrderId : null,
+    };
   } catch {
-    return { ok: false, status: 0 };
+    return { ok: false, status: 0, paymentOrderId: null };
   }
 }
 
@@ -76,9 +87,12 @@ function errorText(status: number): string {
 
 /**
  * Recursos extras da assinatura (Feature-029.3): o cliente contrata e cancela
- * quando quiser. O valor é sempre o da cotação do servidor (hash + aceite); a
- * mudança vale a partir do PRÓXIMO período, sem proporcional. Cancelar abre um
- * aviso do que muda antes de confirmar.
+ * quando quiser. O valor é sempre o da cotação do servidor (hash + aceite).
+ * Feature-042.3: o mesmo extra pode ser contratado até `maxUnits` vezes, e,
+ * quando a cotação traz a parte proporcional, ele vale já: o cliente paga a
+ * parte do período atual (Pix ou cartão) e o valor cheio entra somado nas
+ * próximas cobranças. Sem proporcional, vale a partir do próximo período.
+ * Cancelar abre um aviso do que muda antes de confirmar.
  */
 export function FlowExtras({
   subscriptionId,
@@ -114,6 +128,9 @@ export function FlowExtras({
 
   const liveOf = (key: string) =>
     contracted.find((c) => c.addonKey === key && LIVE.has(c.status));
+  // 042.3a: unidades vivas do mesmo extra.
+  const liveCount = (key: string) =>
+    contracted.filter((c) => c.addonKey === key && LIVE.has(c.status)).length;
 
   async function askQuote(addon: PublicOfferAddon) {
     setBusy(true);
@@ -157,6 +174,11 @@ export function FlowExtras({
       return;
     }
     setAdding(null);
+    // 042.3b: vale já depois de pagar a parte proporcional.
+    if (res.paymentOrderId) {
+      window.location.assign(`/flow/servico/${res.paymentOrderId}`);
+      return;
+    }
     setMessage(
       `${addon.label} contratado: começa em ${day(quote.quote.effectivePeriodStart)}.`,
     );
@@ -194,6 +216,8 @@ export function FlowExtras({
       <ul className="grid gap-4 md:grid-cols-2">
         {available.map((addon) => {
           const live = liveOf(addon.key);
+          const units = liveCount(addon.key);
+          const canAddMore = units > 0 && units < (addon.maxUnits ?? 1);
           const cents =
             billingCycle === "yearly" ? addon.yearlyCents : addon.monthlyCents;
           return (
@@ -209,11 +233,13 @@ export function FlowExtras({
                           : "success"
                       }
                     >
-                      {live.status === "scheduled"
-                        ? `Começa em ${day(live.effectiveFromPeriodStart)}`
-                        : live.status === "removal_scheduled"
-                          ? `Termina em ${live.endsAt ? day(live.endsAt) : "breve"}`
-                          : "Contratado"}
+                      {units > 1
+                        ? `Contratado × ${units}`
+                        : live.status === "scheduled"
+                          ? `Começa em ${day(live.effectiveFromPeriodStart)}`
+                          : live.status === "removal_scheduled"
+                            ? `Termina em ${live.endsAt ? day(live.endsAt) : "breve"}`
+                            : "Contratado"}
                     </Badge>
                   ) : null}
                 </CardHeader>
@@ -234,16 +260,30 @@ export function FlowExtras({
                     </p>
                   )}
                   {live ? (
-                    live.status === "removal_scheduled" ? null : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => setRemoving(addon)}
-                      >
-                        Cancelar {addon.label}
-                      </Button>
-                    )
+                    <div className="flex flex-wrap gap-2">
+                      {canAddMore ? (
+                        <Button
+                          type="button"
+                          disabled={busy || cents === null}
+                          onClick={() => void askQuote(addon)}
+                        >
+                          Contratar mais um
+                        </Button>
+                      ) : null}
+                      {live.status === "removal_scheduled" &&
+                      units === 1 ? null : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => setRemoving(addon)}
+                        >
+                          {units > 1
+                            ? `Cancelar um ${addon.label}`
+                            : `Cancelar ${addon.label}`}
+                        </Button>
+                      )}
+                    </div>
                   ) : (
                     <Button
                       type="button"
@@ -268,13 +308,26 @@ export function FlowExtras({
           <DialogHeader>
             <DialogTitle>Contratar {adding?.addon.label}</DialogTitle>
             <DialogDescription>
-              Vale a partir de{" "}
-              {adding ? day(adding.quote.quote.effectivePeriodStart) : ""}, no
-              próximo período, sem cobrança proporcional.
+              {adding?.quote.quote.activation === "immediate" &&
+              adding.quote.quote.immediateCents
+                ? "Vale já, depois do pagamento da parte proporcional deste período."
+                : `Vale a partir de ${
+                    adding ? day(adding.quote.quote.effectivePeriodStart) : ""
+                  }, no próximo período, sem cobrança proporcional.`}
             </DialogDescription>
           </DialogHeader>
           {adding ? (
             <div className="space-y-3 text-sm">
+              {adding.quote.quote.activation === "immediate" &&
+              adding.quote.quote.immediateCents ? (
+                <p>
+                  Agora:{" "}
+                  <strong>{brl(adding.quote.quote.immediateCents)}</strong>{" "}
+                  (proporcional até{" "}
+                  {day(adding.quote.quote.effectivePeriodStart)}), por Pix ou
+                  cartão.
+                </p>
+              ) : null}
               <p>
                 Valor do recurso:{" "}
                 <strong>{brl(adding.quote.quote.lineAmountCents)}</strong>.

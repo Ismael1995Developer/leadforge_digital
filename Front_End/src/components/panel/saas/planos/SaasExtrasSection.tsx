@@ -235,6 +235,59 @@ export function SaasExtrasSection({
                   </p>
                 )}
 
+                {addon.stack === "add" ? (
+                  <div className="max-w-[12rem]">
+                    <label
+                      htmlFor={`${key}-max`}
+                      className="mb-1 block text-xs text-navy-100/60"
+                    >
+                      Máximo por cliente
+                    </label>
+                    <input
+                      id={`${key}-max`}
+                      type="number"
+                      min={1}
+                      max={10}
+                      step={1}
+                      inputMode="numeric"
+                      className={fieldCls}
+                      value={addon.maxUnits ?? 1}
+                      onChange={(e) => {
+                        const n = Math.round(Number(e.target.value));
+                        patchAddon(key, {
+                          maxUnits: Number.isFinite(n)
+                            ? Math.min(10, Math.max(1, n))
+                            : 1,
+                        });
+                      }}
+                    />
+                    <p className="mt-1 text-xs text-navy-100/60">
+                      Quantas vezes o mesmo cliente pode contratar (ex.: OAB
+                      adicional = 4, para chegar a 5 com a inclusa).
+                    </p>
+                  </div>
+                ) : null}
+
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 accent-orange-400"
+                    checked={addon.immediate === true}
+                    onChange={(e) =>
+                      patchAddon(key, { immediate: e.target.checked })
+                    }
+                  />
+                  <span>
+                    Cobrar proporcional e liberar na hora
+                    <span className="block text-xs text-navy-100/60">
+                      Contratado no meio do mês, o cliente paga agora só a parte
+                      que falta (Pix ou cartão) e o extra vale na hora; o valor
+                      cheio entra nas mensalidades seguintes. Desligado, o extra
+                      começa na próxima renovação.
+                    </span>
+                  </span>
+                </label>
+
                 <fieldset className="flex flex-wrap gap-4 text-sm">
                   <legend className="mb-1 text-xs text-navy-100/60">
                     Planos que aceitam

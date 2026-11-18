@@ -22,6 +22,7 @@ import { fmtClock } from "@backend/lib/tarefas/time";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 /** Opções de tempo disponível (min). 0 = "qualquer". */
 const TIME_OPTIONS = [15, 30, 60, 90, 0] as const;
@@ -281,7 +282,7 @@ export function FocoView({ space }: { space: SpaceConfig }) {
 
       {/* Resultado */}
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando tarefas...</p>
+        <PanelSkeleton variant="list" label="Carregando tarefas" />
       ) : list.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 p-8 text-center">
           <p className="text-sm font-medium text-navy-100/60">

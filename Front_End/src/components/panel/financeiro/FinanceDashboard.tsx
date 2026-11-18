@@ -14,6 +14,7 @@ import type { PersonalFinanceDashboard } from "@backend/lib/financeiro/dashboard
 import { brl, MONTH_OPTIONS } from "@backend/lib/financeiro/format";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 const nowUTC = new Date();
 const CURRENT_MONTH = String(nowUTC.getMonth() + 1).padStart(2, "0");
@@ -144,7 +145,7 @@ export function FinanceDashboard({
       </div>
 
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando métricas...</p>
+        <PanelSkeleton variant="cards" label="Carregando métricas" />
       ) : (data?.gastosPorCategoria.length ?? 0) === 0 ? (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center">
           <p className="text-sm text-navy-100/50">

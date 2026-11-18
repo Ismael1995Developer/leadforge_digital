@@ -29,6 +29,7 @@ import { ALL_STAGE_LABELS } from "@backend/lib/projetos/config";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { GoalOverviewItem } from "@backend/lib/goals/overview";
 import { GoalsToday } from "./metas/GoalsToday";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 const PRIORITY_DOT: Record<Priority, string> = {
   LOW: "bg-navy-100/40",
@@ -280,7 +281,7 @@ export function MeuDia({
       </div>
 
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando seu dia...</p>
+        <PanelSkeleton variant="columns" label="Carregando seu dia" />
       ) : (
         <>
           <div

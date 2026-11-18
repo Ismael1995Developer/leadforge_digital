@@ -72,7 +72,7 @@ Usados pelo painel e pelas páginas do Next. Base: Radix UI +
 | Paleta de comandos                 | `Command`                                                     |                                                                    |
 | Campos                             | `Input`, `Textarea`, `AutoResizeTextarea`, `Label`            | use o `Input` de `ui/` (o de `forms/` não tem uso)                 |
 | Atalhos de data                    | `DateShortcuts`                                               |                                                                    |
-| Carregando                         | `Skeleton`, `ProductSkeleton`                                 |                                                                    |
+| Carregando                         | `Skeleton`, `ProductSkeleton`                                 | no painel, `PanelSkeleton` (`panel/shared/`): `list`, `table`, `board`, `columns`, `cards`, `page` |
 | Layout de seção / largura          | `Section`, `Container`                                        | principalmente no site                                             |
 | Número animado / entrada animada   | `AnimatedNumber`, `ScrollReveal`                              |                                                                    |
 | Tema                               | `ThemeToggle`                                                 |                                                                    |

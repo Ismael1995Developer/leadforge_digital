@@ -171,22 +171,30 @@ async function getMeuDiaProjects(
 
 /** Monta a visão do dia — escolhe Task ou Project conforme o espaço. */
 export async function getMeuDia(): Promise<MeuDiaResult> {
-  const space = await getActiveSpace();
-  const tenantId = await getCurrentTenantId();
-  const result = space.showProjects
-    ? await getMeuDiaProjects(tenantId, space.id)
-    : await getMeuDiaTasks(tenantId, space.id, space.board.inactiveStatuses);
+  // Leituras independentes vão em paralelo (Feature-045.1): espaço e tenant;
+  // depois a lista do dia e o radar, que não dependem um do outro.
+  const [space, tenantId] = await Promise.all([
+    getActiveSpace(),
+    getCurrentTenantId(),
+  ]);
 
   // Radar só faz sentido onde há CRM e/ou Financeiro (hoje: marketing).
-  if (space.showCrm || space.showFinance) {
-    // Quem não responde pela conta não recebe lembrete de salário nem de
-    // distribuição de lucro — o radar usa a MESMA régua do Financeiro.
-    result.radar = await getRadar(space.id, {
+  // Quem não responde pela conta não recebe lembrete de salário nem de
+  // distribuição de lucro — o radar usa a MESMA régua do Financeiro.
+  const loadRadar = async () =>
+    getRadar(space.id, {
       crm: space.showCrm,
       finance: space.showFinance,
       sensitive: await canSeeFinanceSensitive(),
       tenantId,
     });
-  }
+
+  const [result, radar] = await Promise.all([
+    space.showProjects
+      ? getMeuDiaProjects(tenantId, space.id)
+      : getMeuDiaTasks(tenantId, space.id, space.board.inactiveStatuses),
+    space.showCrm || space.showFinance ? loadRadar() : undefined,
+  ]);
+  if (radar !== undefined) result.radar = radar;
   return result;
 }

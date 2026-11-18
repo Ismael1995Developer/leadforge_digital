@@ -21,6 +21,7 @@ import {
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import type { ComercialTabStat } from "@backend/lib/comercial/types";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 export function TemplatesList({
   space,
@@ -218,7 +219,7 @@ export function TemplatesList({
       </div>
 
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando...</p>
+        <PanelSkeleton variant="list" label="Carregando templates" />
       ) : templates.length === 0 ? (
         <div className="rounded-xl border border-white/10 p-12 text-center">
           <MessageSquare className="mx-auto mb-3 h-10 w-10 text-navy-100/20" />

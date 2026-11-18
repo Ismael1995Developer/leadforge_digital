@@ -20,6 +20,7 @@ import type {
 } from "@backend/lib/reunioes/types";
 import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
+import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString("pt-BR", {
@@ -165,7 +166,7 @@ export function ReunioesView({
       </div>
 
       {loading ? (
-        <p className="text-sm text-navy-100/40">Carregando…</p>
+        <PanelSkeleton variant="list" label="Carregando reuniões" />
       ) : (
         <div className="space-y-6">
           {/* Em andamento */}

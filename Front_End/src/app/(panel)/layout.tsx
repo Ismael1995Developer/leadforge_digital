@@ -47,16 +47,19 @@ export default async function PanelLayout({
     );
   }
 
-  // `schedule` depende do espaço ativo (Fase 8.4 — jornada por userId+space),
-  // então só pode ser buscada depois que `space` resolver.
-  const [space, allowedIds] = await Promise.all([
-    getActiveSpace(),
-    getAllowedSpaceIds(),
-  ]);
-  const schedule = await getSchedule(user.id, space.id);
+  // Só depois da checagem de acesso: `getAllowedSpaceIds` recusa conta que não
+  // é da agência, e em paralelo com ela a conta SaaS veria erro em vez do
+  // redirecionamento. `isMaster` não depende do espaço e vai junto (045.1).
   // Só decide se o item "Gestão SaaS" aparece; cada página dela exige
   // `requireMasterAdmin()` de novo (esconder link não é controle de acesso).
-  const isMaster = isAdmin ? await isMasterAdmin(user.id) : false;
+  const [space, allowedIds, isMaster] = await Promise.all([
+    getActiveSpace(),
+    getAllowedSpaceIds(),
+    isAdmin ? isMasterAdmin(user.id) : Promise.resolve(false),
+  ]);
+  // `schedule` depende do espaço ativo (Fase 8.4 — jornada por userId+space),
+  // então só pode ser buscada depois que `space` resolver.
+  const schedule = await getSchedule(user.id, space.id);
 
   const spaceOptions = SPACE_OPTIONS.filter((o) => allowedIds.includes(o.id));
 

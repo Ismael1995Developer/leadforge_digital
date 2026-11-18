@@ -20,6 +20,22 @@ configurada) ou mostram "Não foi possível carregar".
 
 Não há migration nesta entrega.
 
+## Feature-043 — SIJ por plano (Basic contrata à parte)
+
+**Atenção: aqui a ordem se inverte. O LegisPro vai ANTES da LeadForge.** Se a
+LeadForge mandar o módulo `sij` para um LegisPro que ainda não o conhece, a
+sincronização de módulos responde 400 e para para todos os escritórios.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Antes de publicar | Contar os escritórios **Basic** que usam o SIJ hoje: eles perdem o acesso (decisão do dono). | Lista em Gestão SaaS › Organizações filtrando Basic. | |
+| 2 | Ordem do deploy | Publicar **primeiro o LegisPro** (conhece o módulo `sij`) e **depois a LeadForge**. | `PUT /api/platform/tenants/<slug>/entitlements` com `sij` responde 200. | |
+| 3 | Catálogo (Master, aba Planos) | Marcar "Publicações SIJ (tribunais)" nos itens do **Plus** e do **Premium**. Para vender ao Basic: ligar o preço do Basic, criar o extra "SIJ" com "Libera o módulo Publicações SIJ", marcar o Basic e definir o valor. Publicar a versão. | A tela "Upgrade e serviços extras" do LegisPro (conta Basic) lista o SIJ com o preço. | |
+| 4 | Clientes atuais | Nada a fazer: versão antiga (sem o SIJ no catálogo) mantém o SIJ para Plus, Premium e promoção. | Escritório Plus antigo continua sincronizando no cron. | |
+
+Sem migration. O módulo é registrado na `SaasModule` sozinho na primeira
+publicação que o usar.
+
 ## Feature-042 — OAB adicional (planejada, ainda não implementada)
 
 Quando a 042 for entregue, entra aqui: cadastrar o extra "OAB adicional" com

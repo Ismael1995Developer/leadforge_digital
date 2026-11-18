@@ -224,6 +224,8 @@ beforeAll(async () => {
       ["jur.processos", "Processos"],
       ["jur.documentos", "Documentos"],
       ["jur.financeiro", "Financeiro"],
+      // Feature-043: o rascunho do Legispro traz o SIJ no Plus/Premium.
+      ["jur.sij", "Publicações SIJ"],
     ] as const) {
       await insertModule(tx, { productId: product.id, key, name });
     }

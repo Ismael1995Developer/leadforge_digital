@@ -19,7 +19,13 @@ vi.mock("@backend/lib/comercial/eventos", () => ({
 vi.mock("@backend/lib/saas-catalog/repository", () => ({
   loadEffectiveRights: vi.fn(async () => ({})),
 }));
-vi.mock("./modules", () => ({ legisproModulesFromRights: () => ["base"] }));
+vi.mock("./modules", () => ({
+  legisproModulesFromRights: () => ["base"],
+  // Feature-043: compatibilidade do SIJ fica fora deste teste (sij-por-plano.test).
+  SIJ_CATALOG_KEY: "jur.sij",
+  offerKnowsModule: () => true,
+  legacySijApplies: () => false,
+}));
 vi.mock("@backend/lib/saas-catalog/scope", () => ({
   AuthorizedOrganizationScope: { fromLoadedRow: () => ({}) },
 }));
@@ -38,6 +44,8 @@ vi.mock("@backend/lib/prisma", () => ({
         user: { name: "Titular", email: "titular@exemplo.test" },
       })),
     },
+    // Feature-043: a ponte lê a versão para saber se ela conhece o SIJ.
+    saasOfferVersion: { findUnique: vi.fn(async () => null) },
   },
 }));
 

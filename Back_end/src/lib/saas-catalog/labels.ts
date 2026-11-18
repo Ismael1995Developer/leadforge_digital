@@ -48,6 +48,8 @@ export const ERP_MODULES: { key: string; label: string; planned?: boolean }[] =
     { key: "jur.processos", label: "Processos" },
     { key: "jur.documentos", label: "Documentos" },
     { key: "jur.financeiro", label: "Financeiro e honorários" },
+    // Feature-043: Plus/Premium; no Basic, extra.
+    { key: "jur.sij", label: "Publicações SIJ (tribunais)" },
   ];
 
 /** Métricas que o cliente do Legispro vê (limites do plano). */

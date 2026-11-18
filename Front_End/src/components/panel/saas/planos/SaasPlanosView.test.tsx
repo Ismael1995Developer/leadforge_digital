@@ -27,6 +27,7 @@ const draft: OfferDraftView = {
   baseVersionId: "ver_00000001",
   baseVersionNumber: 1,
   nextVersionNumber: 2,
+  catalogModules: [],
   addons: {},
   services: {},
   pricing: {

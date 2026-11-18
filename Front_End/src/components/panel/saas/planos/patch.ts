@@ -26,7 +26,8 @@ export interface AddonDraft {
   label?: string;
   metric?: string;
   amount?: number;
-  packages: ("plus" | "premium")[];
+  /** Basic (`free`) só vale com o Basic pago (Feature-043); o servidor confere. */
+  packages: SaasPackageCode[];
   monthlyCents: number | null;
   yearlyCents: number | null;
 }
@@ -37,12 +38,7 @@ export function addonsOf(draft: OfferDraftView): DraftAddons {
     Object.fromEntries(
       Object.entries(draft.addons ?? {}).map(([key, addon]) => [
         key,
-        {
-          ...addon,
-          packages: addon.packages.filter(
-            (code): code is "plus" | "premium" => code !== "free",
-          ),
-        },
+        { ...addon, packages: [...addon.packages] },
       ]),
     ),
   );
@@ -76,18 +72,23 @@ export function pricingOf(draft: OfferDraftView): DraftPricing {
   };
 }
 
-/** Definição de um módulo em outro pacote da MESMA versão (cópia para incluir). */
+/**
+ * Definição de um módulo em outro pacote da MESMA versão (cópia para incluir)
+ * ou, na falta, a definição-modelo do catálogo do produto (Feature-043, ex.: o
+ * SIJ em versões que ainda não o têm em nenhum pacote).
+ */
 export function sourceModule(
   original: DraftPackages,
   pkg: SaasPackageCode,
   moduleKey: string,
+  catalog: OfferDraftView["catalogModules"] = [],
 ): DraftPackages[SaasPackageCode][number] | undefined {
   for (const code of SOURCE_ORDER) {
     if (code === pkg) continue;
     const found = original[code].find((m) => m.moduleKey === moduleKey);
     if (found) return found;
   }
-  return undefined;
+  return catalog.find((m) => m.moduleKey === moduleKey);
 }
 
 export interface WorkingState {
@@ -208,7 +209,12 @@ export function buildOfferPatch(
     for (const mod of after) {
       const base =
         before.find((b) => b.moduleKey === mod.moduleKey) ??
-        sourceModule(original.packages, pkg, mod.moduleKey);
+        sourceModule(
+          original.packages,
+          pkg,
+          mod.moduleKey,
+          original.catalogModules,
+        );
       for (const [metric, amount] of Object.entries(mod.limits)) {
         if (base?.limits[metric] === amount) continue;
         patch.limits = {

@@ -94,6 +94,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [040](Feature-040-gate-ci-deploy.md) | Gate local em 3 etapas, CI na branch e deploy automático na `main` | infra + docs + `.claude` | Entregue | `feat/feature-040-gate-ci-deploy` |
 | [041](Feature-041-legispro-plano-extras-por-api.md) | Plano e extras do LegisPro por API (telas dentro de Configurações) | Front_End + Back_end + legispro | Em execução | `feat/feature-041-legispro-plano-extras-api` |
 | [042](Feature-042-legispro-oab-adicional.md) | OAB adicional no LegisPro, cobrada como recurso extra | Back_end + legispro | Planejada | `feat/feature-042-legispro-oab-adicional` |
+| [043](Feature-043-legispro-sij-por-plano.md) | SIJ incluído no Plus e Premium; no Basic, extra contratado à parte | Back_end + legispro | Aprovada | `feat/feature-043-legispro-sij-por-plano` |
 
 ## Antes deste padrão
 

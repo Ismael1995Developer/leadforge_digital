@@ -48,8 +48,13 @@ export interface OfferSnapshot {
 /** R$ 100.000,00 em centavos: teto contra erro de unidade (reais × 100). */
 export const MAX_PRICE_CENTS = 10_000_000;
 const PRICED_PACKAGES = ["free", "plus", "premium"] as const;
-/** Complemento só se contrata sobre pacote pago clássico. */
+/**
+ * Complemento se contrata sobre pacote pago. Plus e Premium sempre; o Basic
+ * (`free`) só quando a versão dá preço a ele (028.2, Feature-043): sem preço o
+ * Basic não tem assinatura onde somar o extra.
+ */
 const ADDON_PACKAGES = ["plus", "premium"] as const;
+const ADDON_PACKAGES_WITH_PAID_BASIC = ["free", "plus", "premium"] as const;
 const PRICING_STAGES = ["internal_test", "approved"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -174,7 +179,13 @@ export function parseOfferPricing(value: unknown): OfferPricing {
     stage,
     currency: "BRL",
     packages,
-    ...(value.addons == null ? {} : { addons: parseAddons(value.addons) }),
+    ...(value.addons == null
+      ? {}
+      : {
+          addons: parseAddons(value.addons, {
+            basicPaid: packages.free !== undefined,
+          }),
+        }),
     ...(value.services == null
       ? {}
       : { services: parseServices(value.services) }),
@@ -258,7 +269,13 @@ const ADDON_FIELDS = new Set([
 ]);
 
 /** Complementos precificados da versão. Campo desconhecido é recusado. */
-function parseAddons(value: unknown): Record<string, AddonOffer> {
+function parseAddons(
+  value: unknown,
+  options: { basicPaid: boolean },
+): Record<string, AddonOffer> {
+  const allowed: readonly string[] = options.basicPaid
+    ? ADDON_PACKAGES_WITH_PAID_BASIC
+    : ADDON_PACKAGES;
   if (!isRecord(value)) {
     throw new SaasCatalogError("PRICING_INVALID", "complementos inválidos");
   }
@@ -288,14 +305,13 @@ function parseAddons(value: unknown): Record<string, AddonOffer> {
       !Array.isArray(raw.packages) ||
       raw.packages.length === 0 ||
       new Set(raw.packages).size !== raw.packages.length ||
-      raw.packages.some(
-        (code) =>
-          !(ADDON_PACKAGES as readonly string[]).includes(code as string),
-      )
+      raw.packages.some((code) => !allowed.includes(code as string))
     ) {
       throw new SaasCatalogError(
         "PRICING_INVALID",
-        `${key}.packages precisa listar Plus e/ou Premium`,
+        options.basicPaid
+          ? `${key}.packages precisa listar Basic, Plus e/ou Premium`
+          : `${key}.packages precisa listar Plus e/ou Premium (o Basic só com preço)`,
       );
     }
     const addon: AddonOffer = {

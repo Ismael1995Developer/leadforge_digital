@@ -36,7 +36,11 @@ import { SaasCatalogError, parseOfferSnapshot } from "./publication";
 import { assertAuthorizedActor } from "./release";
 import { publishOfferVersion } from "./repository";
 import { ensureProductModules } from "./bootstrap";
-import { catalogModuleKeys, catalogModuleTemplate } from "./draft-catalog";
+import {
+  addonOnlyMetrics,
+  catalogModuleKeys,
+  catalogModuleTemplate,
+} from "./draft-catalog";
 import type {
   LimitMap,
   OfferPricingStage,
@@ -119,6 +123,11 @@ export interface OfferDraftView {
    * incluir num plano ou vender como extra.
    */
   catalogModules: { moduleKey: string; write: boolean; limits: LimitMap }[];
+  /**
+   * Cotas que só existem por extra (Feature-042, ex.: OABs do DJEN), para o
+   * Master criar o extra "soma +1" mesmo sem a cota em nenhum pacote.
+   */
+  catalogMetrics: { moduleKey: string; metric: string }[];
 }
 
 /** O que a tela edita: preço e cotas da última versão publicada. Só Master. */
@@ -182,6 +191,7 @@ export async function getOfferDraft(
       plus: pack("plus"),
       premium: pack("premium"),
     },
+    catalogMetrics: addonOnlyMetrics(productKey),
     catalogModules: catalogModuleKeys(productKey)
       .filter(
         (key) =>

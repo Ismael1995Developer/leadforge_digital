@@ -25,6 +25,7 @@ vi.mock("./modules", () => ({
   SIJ_CATALOG_KEY: "jur.sij",
   offerKnowsModule: () => true,
   legacySijApplies: () => false,
+  djenOabsFromRights: () => 1,
 }));
 vi.mock("@backend/lib/saas-catalog/scope", () => ({
   AuthorizedOrganizationScope: { fromLoadedRow: () => ({}) },

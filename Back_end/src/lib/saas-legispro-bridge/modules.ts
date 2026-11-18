@@ -83,3 +83,28 @@ export function legacySijApplies(input: {
   const { packageCode, paidPackageApplies, promotionApplies } = input.rights;
   return (paidPackageApplies && packageCode !== "free") || promotionApplies;
 }
+
+/** Feature-042: OABs do DJEN. Todo plano inclui 1; o teto é 5 por escritório. */
+export const DJEN_OABS_INCLUDED = 1;
+export const DJEN_OABS_MAX = 5;
+
+/**
+ * Quantas OABs o escritório monitora no DJEN: a inclusa mais o que os extras
+ * somaram na cota `djenOabs` do módulo de Processos em operação, até o teto.
+ * O pacote não define essa cota (só o extra), então ela conta apenas extras.
+ * Puro.
+ */
+export function djenOabsFromRights(
+  rights: Pick<EffectiveRights, "modules">,
+): number {
+  const processos = rights.modules.find(
+    (m) =>
+      m.moduleKey === "jur.processos" &&
+      m.access === "operate" &&
+      !m.killedByFlag,
+  );
+  const extras = processos?.limits.djenOabs ?? 0;
+  const total =
+    DJEN_OABS_INCLUDED + (Number.isFinite(extras) ? Math.max(0, extras) : 0);
+  return Math.min(DJEN_OABS_MAX, Math.floor(total));
+}

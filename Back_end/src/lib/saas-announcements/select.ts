@@ -13,6 +13,7 @@
 
 import { buildAnnouncementFrame } from "./html";
 import { announcementImageUrl } from "./media";
+import { scheduleState } from "./schedule";
 import type {
   AnnouncementFormat,
   AnnouncementKind,
@@ -63,8 +64,8 @@ export function isEligible(
 ): boolean {
   if (row.deletedAt !== null || row.status !== "ACTIVE") return false;
   if (row.kind !== (ctx.kind ?? "PROMO")) return false;
-  if (row.startsAt && row.startsAt.getTime() > ctx.now.getTime()) return false;
-  if (row.endsAt && row.endsAt.getTime() <= ctx.now.getTime()) return false;
+  // Mesma regra de datas que o painel administrativo mostra (Bug-036).
+  if (scheduleState(row, ctx.now) !== "LIVE") return false;
   if (row.packages.length > 0 && !row.packages.includes(ctx.packageCode)) {
     return false;
   }

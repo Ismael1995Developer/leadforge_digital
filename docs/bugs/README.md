@@ -146,6 +146,8 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [033](Bug-033-anuncios-nao-chegam-ao-legispro.md) | Anúncios da Gestão SaaS nunca chegam ao LegisPro (só existem no `/flow`; segmento fixo no Flow) | S3 | Corrigido no código | `fix/bug-033-anuncios-legispro` + legispro `fix/anuncios-leadforge` |
 | [034](Bug-034-indicacao-legispro-nunca-converte.md) | Indicação de cadastro do LegisPro nunca converte (conversão procurava só a provisão do Flow) | S3 | Corrigido no código | `feat/feature-038-growth-engine` |
 | [035](Bug-035-crescimento-icones-rsc.md) | Gestão SaaS › Crescimento cai em produção: ícone (componente) passado ao `TabBar`, que é de cliente | S2 | Corrigido no código | `fix/bug-035-crescimento-icones-rsc` |
+| [036](Bug-036-anuncio-no-ar-fora-da-janela.md) | Anúncio "No ar" não aparece no site: cartão ignorava a janela de datas (agendado/encerrado) | S3 | Corrigido (PR aberto) | `fix/bug-036-anuncio-fora-da-janela` |
+| [037](Bug-037-complemento-concorrente-erro-variavel.md) | Teste intermitente: contratação simultânea de complemento devolve QUOTE_MISMATCH ou ADDON_ALREADY_CONTRACTED (uma contratação nos dois casos) | S4 | Aberto (decisão do dono) | — |
 
 ## Antes deste padrão
 

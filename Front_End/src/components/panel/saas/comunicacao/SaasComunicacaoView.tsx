@@ -39,6 +39,7 @@ const PLACEMENT_LABEL: Record<AnnouncementPlacement, string> = {
   LANDING: "Landing",
   PLANS: "Página de planos",
   UPGRADE: "Oferta de upgrade",
+  SITE: "Todas as páginas do site",
 };
 const STATUS_LABEL: Record<AnnouncementStatus, string> = {
   DRAFT: "Rascunho",

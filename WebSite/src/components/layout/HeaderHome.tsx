@@ -12,6 +12,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Menu, X, UserCircle } from "lucide-react";
 import { LeadCtaButton } from "../shared/LeadCtaButton";
+import { SiteAnnouncement } from "../shared/SiteAnnouncement";
 import { SectionLink } from "../shared/SectionLink";
 import { LEGISPRO_LOGIN_URL, painelUrl } from "../../utils/painel-url";
 
@@ -278,173 +279,177 @@ function HeaderHomeComponent() {
   const transparent = pathname === "/" && !scrolled && !mobileMenuOpen;
 
   return (
-    <header
-      className={`fixed top-0 z-50 w-full border-b transition-colors duration-300 ${
-        transparent
-          ? "border-transparent bg-transparent"
-          : "border-navy-900/10 bg-white/80 backdrop-blur-md dark:border-white/10 dark:bg-navy-950/80"
-      }`}
-    >
-      <nav className="container mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
-          {/* Logo */}
-          <Link href="/" className="group flex items-center gap-2.5">
-            {/* alt vazio: o nome "LeadForge Digital" já vem no <span> ao lado.
+    <>
+      <header
+        className={`fixed top-0 z-50 w-full border-b transition-colors duration-300 ${
+          transparent
+            ? "border-transparent bg-transparent"
+            : "border-navy-900/10 bg-white/80 backdrop-blur-md dark:border-white/10 dark:bg-navy-950/80"
+        }`}
+      >
+        <nav className="container mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex h-16 items-center justify-between">
+            {/* Logo */}
+            <Link href="/" className="group flex items-center gap-2.5">
+              {/* alt vazio: o nome "LeadForge Digital" já vem no <span> ao lado.
                 Com alt preenchido, o leitor de tela anunciava o nome duas
                 vezes no mesmo link. */}
-            <Image
-              src="/logo-leadforge.png"
-              alt=""
-              width={40}
-              height={40}
-              priority
-              className="h-10 w-10 object-contain transition-transform group-hover:scale-105"
-            />
-            <span
-              className={`text-lg font-extrabold tracking-tight transition-colors ${
-                transparent ? "text-white" : "text-navy-900 dark:text-white"
-              }`}
-            >
-              LeadForge{" "}
-              <span className="bg-gradient-to-r from-orange-500 to-orange-400 bg-clip-text text-transparent">
-                Digital
-              </span>
-            </span>
-          </Link>
-
-          {/* Desktop Navigation */}
-          <div className="hidden items-center gap-7 md:flex">
-            <InicioMenu transparent={transparent} />
-            {navigation.map((item) => (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={linkClassFor(transparent)}
+              <Image
+                src="/logo-leadforge.png"
+                alt=""
+                width={40}
+                height={40}
+                priority
+                className="h-10 w-10 object-contain transition-transform group-hover:scale-105"
+              />
+              <span
+                className={`text-lg font-extrabold tracking-tight transition-colors ${
+                  transparent ? "text-white" : "text-navy-900 dark:text-white"
+                }`}
               >
-                {item.name}
-              </Link>
-            ))}
-            <EntrarMenu transparent={transparent} />
-            <LeadCtaButton
-              origin="Header"
-              className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.03]"
-            >
-              Fale conosco
-            </LeadCtaButton>
-          </div>
+                LeadForge{" "}
+                <span className="bg-gradient-to-r from-orange-500 to-orange-400 bg-clip-text text-transparent">
+                  Digital
+                </span>
+              </span>
+            </Link>
 
-          {/* Mobile menu button */}
-          <button
-            type="button"
-            aria-label="Abrir menu"
-            className={`rounded-md p-2 md:hidden ${
-              transparent
-                ? "text-white hover:bg-white/10"
-                : "text-navy-800 hover:bg-navy-50 dark:text-zinc-300 dark:hover:bg-white/5"
-            }`}
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          >
-            {mobileMenuOpen ? (
-              <X className="h-6 w-6" />
-            ) : (
-              <Menu className="h-6 w-6" />
-            )}
-          </button>
-        </div>
-
-        {/* Mobile Navigation */}
-        {mobileMenuOpen && (
-          <div className="border-t border-navy-900/10 py-4 dark:border-white/10 md:hidden">
-            <div className="flex flex-col space-y-4">
-              <div>
-                <button
-                  type="button"
-                  aria-expanded={mobileInicioOpen}
-                  aria-controls="menu-inicio-mobile"
-                  onClick={() => setMobileInicioOpen((v) => !v)}
-                  className="flex w-full items-center justify-between text-base font-medium text-navy-800 transition-colors hover:text-cyan-600 dark:text-zinc-300 dark:hover:text-cyan-400"
-                >
-                  Início
-                  <ChevronDown
-                    className={`h-5 w-5 transition-transform ${mobileInicioOpen ? "rotate-180" : ""}`}
-                    aria-hidden
-                  />
-                </button>
-                {mobileInicioOpen && (
-                  <div
-                    id="menu-inicio-mobile"
-                    className="mt-3 flex flex-col space-y-3 border-l-2 border-orange-400/60 pl-4"
-                  >
-                    <Link
-                      href="/"
-                      onClick={irParaInicioMobile}
-                      className="text-base text-navy-700 transition-colors hover:text-cyan-600 dark:text-zinc-400 dark:hover:text-cyan-400"
-                    >
-                      Página inicial
-                    </Link>
-                    {homeSections.map((item) => (
-                      <SectionLink
-                        key={item.section}
-                        href="/"
-                        section={item.section}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="text-base text-navy-700 transition-colors hover:text-cyan-600 dark:text-zinc-400 dark:hover:text-cyan-400"
-                      >
-                        {item.name}
-                      </SectionLink>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {/* Desktop Navigation */}
+            <div className="hidden items-center gap-7 md:flex">
+              <InicioMenu transparent={transparent} />
               {navigation.map((item) => (
                 <Link
                   key={item.name}
                   href={item.href}
-                  className="text-base font-medium text-navy-800 transition-colors hover:text-cyan-600 dark:text-zinc-300 dark:hover:text-cyan-400"
-                  onClick={() => setMobileMenuOpen(false)}
+                  className={linkClassFor(transparent)}
                 >
                   {item.name}
                 </Link>
               ))}
-              <div className="rounded-lg border border-navy-200 p-2">
-                <p className="flex items-center gap-2 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-navy-600">
-                  <UserCircle className="h-4 w-4" aria-hidden />
-                  Entrar
-                </p>
-                {entradas.map((e) => (
-                  <EntradaLink
-                    key={e.nome}
-                    href={e.href}
-                    externo={e.externo}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="block rounded-md px-2 py-2 text-sm font-semibold text-navy-800 hover:bg-navy-50"
-                  >
-                    {e.nome}
-                    <span className="block text-xs font-normal text-navy-600">
-                      {e.detalhe}
-                    </span>
-                  </EntradaLink>
-                ))}
-                <Link
-                  href={ENTRADA_EQUIPE.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="block px-2 py-1.5 text-xs text-navy-600 hover:text-navy-900"
-                >
-                  {ENTRADA_EQUIPE.nome}
-                </Link>
-              </div>
+              <EntrarMenu transparent={transparent} />
               <LeadCtaButton
-                origin="Header (mobile)"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-center text-sm font-semibold text-white"
+                origin="Header"
+                className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:scale-[1.03]"
               >
                 Fale conosco
               </LeadCtaButton>
             </div>
+
+            {/* Mobile menu button */}
+            <button
+              type="button"
+              aria-label="Abrir menu"
+              className={`rounded-md p-2 md:hidden ${
+                transparent
+                  ? "text-white hover:bg-white/10"
+                  : "text-navy-800 hover:bg-navy-50 dark:text-zinc-300 dark:hover:bg-white/5"
+              }`}
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            >
+              {mobileMenuOpen ? (
+                <X className="h-6 w-6" />
+              ) : (
+                <Menu className="h-6 w-6" />
+              )}
+            </button>
           </div>
-        )}
-      </nav>
-    </header>
+
+          {/* Mobile Navigation */}
+          {mobileMenuOpen && (
+            <div className="border-t border-navy-900/10 py-4 dark:border-white/10 md:hidden">
+              <div className="flex flex-col space-y-4">
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={mobileInicioOpen}
+                    aria-controls="menu-inicio-mobile"
+                    onClick={() => setMobileInicioOpen((v) => !v)}
+                    className="flex w-full items-center justify-between text-base font-medium text-navy-800 transition-colors hover:text-cyan-600 dark:text-zinc-300 dark:hover:text-cyan-400"
+                  >
+                    Início
+                    <ChevronDown
+                      className={`h-5 w-5 transition-transform ${mobileInicioOpen ? "rotate-180" : ""}`}
+                      aria-hidden
+                    />
+                  </button>
+                  {mobileInicioOpen && (
+                    <div
+                      id="menu-inicio-mobile"
+                      className="mt-3 flex flex-col space-y-3 border-l-2 border-orange-400/60 pl-4"
+                    >
+                      <Link
+                        href="/"
+                        onClick={irParaInicioMobile}
+                        className="text-base text-navy-700 transition-colors hover:text-cyan-600 dark:text-zinc-400 dark:hover:text-cyan-400"
+                      >
+                        Página inicial
+                      </Link>
+                      {homeSections.map((item) => (
+                        <SectionLink
+                          key={item.section}
+                          href="/"
+                          section={item.section}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="text-base text-navy-700 transition-colors hover:text-cyan-600 dark:text-zinc-400 dark:hover:text-cyan-400"
+                        >
+                          {item.name}
+                        </SectionLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {navigation.map((item) => (
+                  <Link
+                    key={item.name}
+                    href={item.href}
+                    className="text-base font-medium text-navy-800 transition-colors hover:text-cyan-600 dark:text-zinc-300 dark:hover:text-cyan-400"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    {item.name}
+                  </Link>
+                ))}
+                <div className="rounded-lg border border-navy-200 p-2">
+                  <p className="flex items-center gap-2 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-navy-600">
+                    <UserCircle className="h-4 w-4" aria-hidden />
+                    Entrar
+                  </p>
+                  {entradas.map((e) => (
+                    <EntradaLink
+                      key={e.nome}
+                      href={e.href}
+                      externo={e.externo}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="block rounded-md px-2 py-2 text-sm font-semibold text-navy-800 hover:bg-navy-50"
+                    >
+                      {e.nome}
+                      <span className="block text-xs font-normal text-navy-600">
+                        {e.detalhe}
+                      </span>
+                    </EntradaLink>
+                  ))}
+                  <Link
+                    href={ENTRADA_EQUIPE.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block px-2 py-1.5 text-xs text-navy-600 hover:text-navy-900"
+                  >
+                    {ENTRADA_EQUIPE.nome}
+                  </Link>
+                </div>
+                <LeadCtaButton
+                  origin="Header (mobile)"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-4 py-2 text-center text-sm font-semibold text-white"
+                >
+                  Fale conosco
+                </LeadCtaButton>
+              </div>
+            </div>
+          )}
+        </nav>
+      </header>
+      {/* Feature-044: anúncio "Todas as páginas do site" (Gestão SaaS). */}
+      <SiteAnnouncement />
+    </>
   );
 }
 

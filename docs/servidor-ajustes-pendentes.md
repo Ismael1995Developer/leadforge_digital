@@ -49,6 +49,18 @@ antiga não o envia, e o LegisPro novo cai em 1 OAB).
 Até a 042.3, o extra vale uma unidade (+1 OAB, até 2 no total) e começa na
 renovação seguinte, cobrado na própria mensalidade.
 
+## Feature-044 — Suporte, sugestões e indicações no LegisPro; anúncio no site
+
+Sem migration e sem variável nova (usa a ponte que já existe:
+`LEADFORGE_BRIDGE_URL` e `LEGISPRO_PLATFORM_SECRET` no LegisPro).
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Ordem do deploy | Publicar **primeiro a LeadForge** (rotas da ponte) e **depois o LegisPro**. | No LegisPro, Configurações mostra "Suporte e sugestões" e "Programa de indicações". | |
+| 2 | Titular do escritório | O chamado do LegisPro entra em nome do titular da organização na LeadForge (a resposta vai para o e-mail dele). Escritório sem titular ativo recebe aviso e o chamado não é aberto. | Abrir um chamado de teste e ver o ticket na fila. | |
+| 3 | Programa de indicações | Em Gestão SaaS › Crescimento › Indicações, deixar o programa do LegisPro ativo com as regras desejadas. | A tela do LegisPro mostra as mesmas regras. | |
+| 4 | Anúncio no site | Para usar: em Crescimento › Anúncios, marcar "Todas as páginas do site" no anúncio e deixar no ar. | O aviso aparece abaixo do cabeçalho em qualquer página pública. | |
+
 ## Feature-042.3 — unidades e cobrança imediata
 
 **Esta entrega tem migration** (`20261206120000_saas_addon_units_immediate`):

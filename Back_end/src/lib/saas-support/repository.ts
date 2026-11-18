@@ -108,6 +108,11 @@ export async function createSupportRequest(
   input: {
     organizationId: string;
     userId: string;
+    /**
+     * Chave do limite de envios; padrão = o usuário. Feature-044: o chamado do
+     * LegisPro limita por escritório e por quem abriu lá.
+     */
+    rateKey?: string;
     data: SupportRequestInput;
   },
 ): Promise<{ request: SupportRequestDTO; created: boolean }> {
@@ -123,7 +128,7 @@ export async function createSupportRequest(
   }
 
   const allowed = await consumeSharedRateLimit(
-    `saas-support:${input.userId}`,
+    `saas-support:${input.rateKey ?? input.userId}`,
     RATE_MAX,
     RATE_WINDOW_MS,
   );

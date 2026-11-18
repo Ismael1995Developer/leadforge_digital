@@ -93,6 +93,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [039](Feature-039-comunicacao-html.md) | Comunicação em HTML (cor e movimento) nos anúncios, isolada em iframe sem JavaScript | Back_end + Front_End + database + legispro | Entregue | `feat/feature-039-comunicacao-html` |
 | [040](Feature-040-gate-ci-deploy.md) | Gate local em 3 etapas, CI na branch e deploy automático na `main` | infra + docs + `.claude` | Entregue | `feat/feature-040-gate-ci-deploy` |
 | [041](Feature-041-legispro-plano-extras-por-api.md) | Plano e extras do LegisPro por API (telas dentro de Configurações) | Front_End + Back_end + legispro | Entregue (#594, legispro#39) | `feat/feature-041-legispro-plano-extras-api` |
+| [044](Feature-044-legispro-suporte-indicacoes-anuncio-site.md) | LegisPro: Suporte e sugestões e Programa de indicações em Configurações; anúncio em todas as páginas do site | Front_End + Back_end + WebSite + legispro | Entregue no código | `feat/feature-044-legispro-suporte-indicacoes` |
 | [042](Feature-042-legispro-oab-adicional.md) | OAB adicional no LegisPro, cobrada como recurso extra | Back_end + legispro | Em execução (042.3 planejada) | `feat/feature-042-legispro-oab-adicional` |
 | [043](Feature-043-legispro-sij-por-plano.md) | SIJ incluído no Plus e Premium; no Basic, extra contratado à parte | Back_end + legispro | Entregue (falta publicar) | `feat/feature-043-legispro-sij-por-plano` |
 

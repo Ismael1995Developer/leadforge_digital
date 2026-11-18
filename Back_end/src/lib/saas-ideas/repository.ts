@@ -86,21 +86,30 @@ export async function listFlowIdeas(
     .sort((a, b) => b.votes - a.votes);
 }
 
-/** Até 5 sugestões por pessoa em 24 h. */
+/**
+ * Até 5 sugestões por pessoa em 24 h. Sem usuário da LeadForge (sugestão que
+ * vem do LegisPro pela ponte, Feature-044): até 10 por organização em 24 h.
+ */
 export async function createIdea(
   db: Db,
   input: {
     organizationId: string;
-    userId: string;
+    userId: string | null;
     data: z.infer<typeof ideaCreateSchema>;
     now?: Date;
   },
 ): Promise<{ id: string }> {
   const since = new Date((input.now ?? new Date()).getTime() - DAY);
   const recent = await db.saasFeatureIdea.count({
-    where: { authorUserId: input.userId, createdAt: { gte: since } },
+    where: input.userId
+      ? { authorUserId: input.userId, createdAt: { gte: since } }
+      : {
+          organizationId: input.organizationId,
+          authorUserId: null,
+          createdAt: { gte: since },
+        },
   });
-  if (recent >= 5) {
+  if (recent >= (input.userId ? 5 : 10)) {
     throw new TooManyRequestsError("Limite de sugestões por dia atingido.");
   }
   const row = await db.saasFeatureIdea.create({

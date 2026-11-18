@@ -1,7 +1,7 @@
 /**
- * GET /api/public/saas/anuncios/[produto]?posicao=LANDING|PLANS|UPGRADE —
- * anúncios PÚBLICOS de um produto SaaS (Feature-038.4), para a landing e as
- * páginas de contratar.
+ * GET /api/public/saas/anuncios/[produto]?posicao=LANDING|PLANS|UPGRADE|SITE —
+ * anúncios PÚBLICOS de um produto SaaS (Feature-038.4), para a landing, as
+ * páginas de contratar e (Feature-044, `SITE`) todas as páginas do site.
  *
  * Rota pública DE PROPÓSITO (sem sessão; a landing do LegisPro mora em outro
  * domínio). Por isso: só leitura; só produto e posição de listas fechadas; só

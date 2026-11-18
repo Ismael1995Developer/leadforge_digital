@@ -13,7 +13,13 @@ export function announcementImageUrl(id: string): string {
 }
 
 /** Posições que a rota pública atende (o painel do cliente usa `DASHBOARD`). */
-export const PUBLIC_POSITIONS = ["LANDING", "PLANS", "UPGRADE"] as const;
+export const PUBLIC_POSITIONS = [
+  "LANDING",
+  "PLANS",
+  "UPGRADE",
+  // Feature-044: todas as páginas públicas do site da LeadForge.
+  "SITE",
+] as const;
 export type PublicPosition = (typeof PUBLIC_POSITIONS)[number];
 
 export function parsePublicPosition(value: unknown): PublicPosition | null {

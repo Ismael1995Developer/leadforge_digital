@@ -84,6 +84,8 @@ export async function getOrCreateOrganizationCode(
 export async function getFlowReferral(
   db: Db,
   organizationId: string,
+  /** Feature-044: o LegisPro pede o programa dele (`erp_juridico`). */
+  productKey: string = "leadforge_flow",
 ): Promise<FlowReferralDTO> {
   const code = await getOrCreateOrganizationCode(db, organizationId);
   const row = await db.saasReferralCode.findUniqueOrThrow({
@@ -104,8 +106,8 @@ export async function getFlowReferral(
       where: { organizationId },
       _sum: { balanceCents: true },
     }),
-    // Benefício vigente do produto do cliente (Flow é a tela de hoje).
-    getProgram(db, "leadforge_flow"),
+    // Benefício vigente do produto do cliente.
+    getProgram(db, productKey),
   ]);
   return {
     code,

@@ -62,7 +62,9 @@ const rawShape = {
   title: plain(80),
   body: plain(280, true),
   bodyHtml: htmlBody.nullable(),
-  placements: z.array(z.enum(ANNOUNCEMENT_PLACEMENTS)).max(4),
+  placements: z
+    .array(z.enum(ANNOUNCEMENT_PLACEMENTS))
+    .max(ANNOUNCEMENT_PLACEMENTS.length),
   couponCode: z
     .string()
     .trim()

@@ -20,6 +20,8 @@ export const ANNOUNCEMENT_PLACEMENTS = [
   "LANDING",
   "PLANS",
   "UPGRADE",
+  // Feature-044: todas as páginas públicas do site da LeadForge.
+  "SITE",
 ] as const;
 export type AnnouncementPlacement = (typeof ANNOUNCEMENT_PLACEMENTS)[number];
 

@@ -8162,6 +8162,12 @@ enum SaasReferralKind {
   AFFILIATE
 }
 
+/// Feature-047: tipo da campanha do afiliado (por mensalidade paga).
+enum SaasCommissionType {
+  PERCENT
+  FIXED
+}
+
 /// Estados da indicação (Feature-038). `CONVERTED` é o legado e vale como
 /// `APPROVED`. Fluxo: PENDING → ELIGIBLE (pagamento confirmado) → APPROVED
 /// (carência vencida e cobrança ainda paga); CANCELED (estorno antes de
@@ -8253,21 +8259,28 @@ enum SaasCommissionStatus {
 /// por atribuição. O pagamento é manual e fora do sistema; aqui só se registra.
 /// `REVERSED` com `paidAt` preenchido = estorno depois de paga (recuperar fora).
 model SaasAffiliateCommission {
-  id            String               @id @default(cuid())
-  attributionId String               @unique
-  codeId        String
-  amountCents   Int
-  status        SaasCommissionStatus @default(AVAILABLE)
-  availableAt   DateTime
-  paidAt        DateTime?
-  paidById      String?
-  paymentNote   String?
-  reversedAt    DateTime?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  id              String               @id @default(cuid())
+  attributionId   String
+  codeId          String
+  amountCents     Int
+  status          SaasCommissionStatus @default(AVAILABLE)
+  availableAt     DateTime
+  paidAt          DateTime?
+  paidById        String?
+  paymentNote     String?
+  /// Feature-047: uma comissão POR COBRANÇA paga (mensalidade), até o fim da
+  /// campanha. `monthsCovered` = meses comissionados nesta cobrança (anual pode
+  /// cobrir vários); `installmentFrom` = mensalidade em que começa a contar.
+  chargeId        String?
+  monthsCovered   Int                  @default(1)
+  installmentFrom Int                  @default(1)
+  reversedAt      DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   attribution SaasReferralAttribution @relation(fields: [attributionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
+  @@unique([attributionId, chargeId])
   @@index([status, availableAt])
   @@index([codeId])
 }
@@ -8288,19 +8301,46 @@ model SaasReferralClick {
 /// (um por organização). `AFFILIATE`: de um afiliado externo, com comissão em
 /// pontos-base (`commissionBps`, 100 = 1%).
 model SaasReferralCode {
-  id             String           @id @default(cuid())
-  code           String           @unique
-  kind           SaasReferralKind
-  organizationId String?          @unique
-  affiliateName  String?
-  affiliateEmail String?
-  commissionBps  Int?
-  active         Boolean          @default(true)
-  createdAt      DateTime         @default(now())
+  id                   String             @id @default(cuid())
+  code                 String             @unique
+  kind                 SaasReferralKind
+  organizationId       String?            @unique
+  affiliateName        String?
+  affiliateEmail       String?
+  commissionBps        Int?
+  /// Feature-047: campanha do afiliado. PERCENT usa `commissionBps`, FIXED usa
+  /// `commissionFixedCents` (por mensalidade). `commissionMonths` = quantas
+  /// mensalidades comissionar; null = enquanto for cliente.
+  commissionType       SaasCommissionType @default(PERCENT)
+  commissionFixedCents Int?
+  commissionMonths     Int?               @default(1)
+  active               Boolean            @default(true)
+  createdAt            DateTime           @default(now())
 
   organization SaasOrganization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   attributions SaasReferralAttribution[]
   clicks       SaasReferralClick[]
+  demoGrants   SaasAffiliateDemoGrant[]
+}
+
+/// Feature-047: liberação do acesso de demonstração (LegisPro) a um afiliado.
+/// Um link pessoal por liberação; todos entram na MESMA conta de demonstração.
+/// O token do link só existe em hash; validade e revogação são conferidas a
+/// cada uso.
+model SaasAffiliateDemoGrant {
+  id          String    @id @default(cuid())
+  codeId      String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdById String
+  lastUsedAt  DateTime?
+  useCount    Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([codeId])
 }
 
 /// Quem chegou por qual código. Uma por pessoa que se cadastrou. Vira
@@ -8331,7 +8371,7 @@ model SaasReferralAttribution {
 
   code SaasReferralCode @relation(fields: [codeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
-  commission SaasAffiliateCommission?
+  commissions SaasAffiliateCommission[]
 
   @@index([codeId, status])
   @@index([status, createdAt])

@@ -12,6 +12,36 @@ export interface CommissionDTO {
   reversedAt: string | null;
   /** Estornada depois de paga: recuperar o valor fora do sistema. */
   needsRecovery: boolean;
+  /** Feature-047: mensalidade(s) desta comissão ("2" ou "1 a 3"). */
+  installmentFrom: number;
+  monthsCovered: number;
+}
+
+/** Afiliado na aba Afiliação (Feature-047.3): campanha, funil e ganhos. */
+export interface AffiliateDTO {
+  id: string;
+  code: string;
+  name: string;
+  email: string;
+  active: boolean;
+  commissionType: "PERCENT" | "FIXED";
+  commissionBps: number | null;
+  commissionFixedCents: number | null;
+  /** null = enquanto for cliente. */
+  commissionMonths: number | null;
+  campaignLabel: string;
+  clicks30d: number;
+  /** Cadastros que vieram pelo link. */
+  referred: number;
+  /** Clientes que pagaram (em carência ou aprovados). */
+  paying: number;
+  /** Comissões por situação, em centavos (estornadas fora). */
+  accruedCents: number;
+  availableCents: number;
+  paidCents: number;
+  createdAt: string;
+  /** Feature-047.4: demonstração liberada e válida até (null = sem acesso). */
+  demoExpiresAt: string | null;
 }
 
 /** Frase do benefício para a tela do cliente (a tela não calcula nada). */
@@ -63,6 +93,13 @@ export interface AdminReferralDTO {
   kind: "REFERRAL" | "AFFILIATE";
   label: string;
   commissionBps: number | null;
+  /** Feature-047: campanha do afiliado. */
+  commissionType: "PERCENT" | "FIXED";
+  commissionFixedCents: number | null;
+  /** null = enquanto for cliente. */
+  commissionMonths: number | null;
+  /** A campanha em palavras ("10% por 3 mensalidades"). */
+  campaignLabel: string;
   active: boolean;
   referred: number;
   converted: number;

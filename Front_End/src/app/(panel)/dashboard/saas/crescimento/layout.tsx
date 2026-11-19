@@ -2,6 +2,7 @@ import {
   BarChart3,
   LayoutGrid,
   Lightbulb,
+  Handshake,
   Megaphone,
   Tag,
   TrendingUp,
@@ -46,6 +47,12 @@ const ABAS = [
     href: "/dashboard/saas/crescimento/ideias",
     label: "Ideias",
     icon: <Lightbulb className={ICONE} aria-hidden="true" />,
+  },
+  {
+    // Feature-047.3: afiliados, campanhas, links e comissões.
+    href: "/dashboard/saas/crescimento/afiliacao",
+    label: "Afiliação",
+    icon: <Handshake className={ICONE} aria-hidden="true" />,
   },
 ];
 

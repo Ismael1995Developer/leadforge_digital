@@ -98,6 +98,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [043](Feature-043-legispro-sij-por-plano.md) | SIJ incluído no Plus e Premium; no Basic, extra contratado à parte | Back_end + legispro | Entregue (falta publicar) | `feat/feature-043-legispro-sij-por-plano` |
 | [045](Feature-045-performance-painel-site.md) | Velocidade do painel, do backend e do site (31 etapas conferidas, 14 entregas) | Front_End + Back_end + WebSite + database + infra | Em execução (045.1–045.7B feitas) | `feat/feature-045-performance` |
 | [046](Feature-046-legispro-performance.md) | Velocidade do LegisPro (as mesmas 31 etapas, 9 entregas) | legispro | Aprovada | `feat/feature-046-performance` (legispro) |
+| [047](Feature-047-programa-afiliados.md) | Programa de afiliados: link, campanhas de comissão (% ou fixo, N mensalidades ou enquanto for cliente) e demo do LegisPro | Back_end + Front_End + database + legispro | Em revisão (047.1–047.6 feitas; PRs abertos) | `feat/feature-047-programa-afiliados` |
 
 ## Antes deste padrão
 

@@ -168,6 +168,8 @@ Modelo para copiar a forma (não o conteúdo): `Back_end/src/propostas/` +
 | E-mail                                       | `lib/email/` (`sendEmail` nunca lança: confira o retorno)            |
 | Variáveis de ambiente                        | `lib/env.ts`                                                         |
 | Flags de módulo por espaço                   | `SpaceConfig` (`lib/spaces/config.ts`)                               |
+| Comissão de afiliado (% ou fixo, N mensalidades, anual = mensal × meses) | `quoteCommission`, `campaignOf`, `describeCampaign` (`lib/saas-referral/commission.ts`); por mensalidade paga: `lib/saas-referral/installments.ts` |
+| Entrada assinada no LegisPro (suporte do Master ou demo do afiliado) | `signLegisproSupportToken` (`lib/saas-master-access/session.ts`); link pessoal revogável com só o hash no banco: `lib/saas-referral/demo.ts` |
 
 Lista completa e mecanismos de reuso entre espaços: `docs/FEATURES.md`
 ("Como a reutilização funciona") e `docs/architecture.md` ("Helpers

@@ -9,6 +9,7 @@ import { META_VERIFICATIONS } from "@backend/lib/tracking";
 import { GoogleAnalytics } from "@website/components/tracking/GoogleAnalytics";
 import { MetaPixel } from "@website/components/tracking/MetaPixel";
 import { UmamiAnalytics } from "@website/components/tracking/UmamiAnalytics";
+import { WebVitalsReporter } from "@website/components/tracking/WebVitalsReporter";
 import { CookieBanner } from "@website/features/cookies/components";
 import { PublicOnly } from "@website/components/tracking/PublicOnly";
 import {
@@ -164,6 +165,7 @@ export default function RootLayout({
           <GoogleAnalytics />
           <MetaPixel />
           <UmamiAnalytics />
+          <WebVitalsReporter />
           <CookieBanner />
         </PublicOnly>
         <PendingSectionScroll />

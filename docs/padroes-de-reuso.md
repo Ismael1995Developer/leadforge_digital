@@ -168,6 +168,11 @@ Modelo para copiar a forma (não o conteúdo): `Back_end/src/propostas/` +
 | E-mail                                       | `lib/email/` (`sendEmail` nunca lança: confira o retorno)            |
 | Variáveis de ambiente                        | `lib/env.ts`                                                         |
 | Flags de módulo por espaço                   | `SpaceConfig` (`lib/spaces/config.ts`)                               |
+| Cliente da Anthropic com tempo-limite (60 s curto / 300 s longo, 1 repetição) | `createAnthropicClient` (`lib/shared/anthropic-client.ts`) — nunca `new Anthropic()` solto |
+| Cache em memória com validade (sem Redis)    | `withCache`, `clearTtlCache` (`lib/shared/ttl-cache.ts`); leituras públicas do site em `lib/public-site/cached.ts` |
+| Cancelar chamada longa quando o cliente desiste (Nest) | `clientAbortSignal(res)` (`platform/client-abort.ts`) + `signal` na chamada (Ollama, Anthropic) |
+| Rota/consulta lenta no log técnico           | `lib/observability/slow.ts` (limiar e controle de repetição); já ligado no Nest e no `prisma.ts` |
+| Tempo-limite em `fetch` externo              | `signal: AbortSignal.timeout(ms)` na chamada (padrão de 19+ módulos); erro de tempo vira mensagem clara, e envio não se repete sozinho |
 | Comissão de afiliado (% ou fixo, N mensalidades, anual = mensal × meses) | `quoteCommission`, `campaignOf`, `describeCampaign` (`lib/saas-referral/commission.ts`); por mensalidade paga: `lib/saas-referral/installments.ts` |
 | Entrada assinada no LegisPro (suporte do Master ou demo do afiliado) | `signLegisproSupportToken` (`lib/saas-master-access/session.ts`); link pessoal revogável com só o hash no banco: `lib/saas-referral/demo.ts` |
 

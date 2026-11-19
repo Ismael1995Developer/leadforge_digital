@@ -107,5 +107,11 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image).*)"],
+  // Bug-039: fora também as mídias estáticas de `public/`. O `auth()` grava os
+  // cookies `authjs.*` em toda resposta que passa por aqui, e resposta com
+  // `Set-Cookie` o Cloudflare não guarda (BYPASS) — o cache da Feature-045.13
+  // não tinha efeito. Nenhuma regra deste arquivo vale para esses arquivos.
+  matcher: [
+    "/((?!_next/static|_next/image|imgs/|brand/|portfolio/|icon/|favicon\\.ico|favicon-32\\.png|favicon-192\\.png|apple-touch-icon\\.png|icon\\.svg|og-image\\.jpg|logo-leadforge\\.png).*)",
+  ],
 };

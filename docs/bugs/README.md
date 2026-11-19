@@ -149,6 +149,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [036](Bug-036-anuncio-no-ar-fora-da-janela.md) | Anúncio "No ar" não aparece no site: cartão ignorava a janela de datas (agendado/encerrado) | S3 | Corrigido (PR aberto) | `fix/bug-036-anuncio-fora-da-janela` |
 | [037](Bug-037-complemento-concorrente-erro-variavel.md) | Teste intermitente: contratação simultânea de complemento devolve QUOTE_MISMATCH ou ADDON_ALREADY_CONTRACTED (uma contratação nos dois casos) | S4 | Corrigido (opção B) | `fix/bug-037-complemento-concorrente` |
 | [038](Bug-038-financeiro-lista-ignora-mes.md) | A lista do Financeiro ignorava o filtro de mês/ano (só os cartões usavam) | S3 | Corrigido no código | `feat/feature-045-performance-2` |
+| [039](Bug-039-estaticos-com-cookie-sem-cache.md) | Imagens do site saem com cookie do NextAuth e o Cloudflare não guarda (BYPASS) | S3 | Corrigido (PR aberto) | `fix/bug-039-estaticos-com-cookie` |
 
 ## Antes deste padrão
 

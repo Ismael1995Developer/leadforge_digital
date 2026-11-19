@@ -4,6 +4,22 @@ Lista do que precisa ser feito na VPS para cada entrega funcionar em
 produção. Quem aplica marca a data na coluna "Feito em". Segredo nunca é
 escrito aqui: só o nome da variável.
 
+## Feature-047 — Programa de afiliados e demonstração do LegisPro
+
+As comissões por campanha e a aba Afiliação funcionam só com o deploy (as
+migrations `20261207120000_affiliate_campaign_demo` e
+`20261208120000_affiliate_commission_per_charge` rodam no deploy da
+LeadForge). Os ajustes abaixo são só para o **acesso de demonstração**; sem
+eles, o botão "Liberar demo" gera o link, mas o afiliado cai na página
+"Demonstração indisponível".
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Ordem do deploy | Publicar **primeiro o LegisPro** (migration `20261118120000_support_entry_kind` e a rota `/api/platform/demo/enter`) e **depois a LeadForge**. | `curl -s -o /dev/null -w "%{http_code}" https://<legispro>/api/platform/demo/enter` dá **503** antes do passo 2 e **401** depois. | |
+| 2 | `.env` do LegisPro (`deploy/legispro/.env`) e `.env` da LeadForge | `LEGISPRO_DEMO_TENANT_SLUG=demo-afiliados` (ou outro slug só de letras minúsculas, números e hífen), **o mesmo nos dois**. O compose do LegisPro já repassa a variável. `LEGISPRO_PLATFORM_SECRET` e `LEGISPRO_PUBLIC_URL` já existem (Features 030/041). | `printenv LEGISPRO_DEMO_TENANT_SLUG` nos dois containers mostra o mesmo slug. | |
+| 3 | Escritório de demonstração (uma vez, no LegisPro) | Na pasta do compose do LegisPro: `docker compose -f docker-compose.yml run --rm demo_tenant` (serviço avulso, profile `manual`, mesmo entrypoint do `bootstrap_master`; lê o slug do `.env` do passo 2). Idempotente; recusa um slug que já seja de escritório real (`NOT_A_DEMO_TENANT`). Cria o escritório, o visitante (e-mail `.invalid`, sem senha conhecida) e 6 clientes e 6 processos fictícios. | Imprime `PROVISIONED`; rodar de novo diz "já existia". | |
+| 4 | Teste de ponta a ponta (Master, na LeadForge) | Gestão SaaS › Crescimento › Afiliação: cadastrar um afiliado de teste, "Liberar demo", abrir o link numa janela anônima. Depois "Revogar demo" e abrir de novo. | Abre o LegisPro com a faixa "Modo demonstração"; depois de revogar, cai em "Demonstração indisponível". | |
+
 ## Feature-041 — Plano e extras do LegisPro por API
 
 Sem estes ajustes as telas "Plano e cobrança" e "Upgrade e serviços extras"

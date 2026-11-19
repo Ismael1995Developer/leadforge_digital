@@ -142,6 +142,12 @@ export function FlowExtras({
         )}&action=addon_add&target=${encodeURIComponent(addon.key)}`,
         { cache: "no-store" },
       );
+      // Bug-037: extra já contratado (tela desatualizada, outra aba) é 409
+      // na própria cotação: pede para atualizar, não para tentar de novo.
+      if (res.status === 403 || res.status === 409) {
+        setMessage(errorText(res.status));
+        return;
+      }
       if (!res.ok) throw new Error("quote");
       idem.current = newKey();
       setAccepted(false);

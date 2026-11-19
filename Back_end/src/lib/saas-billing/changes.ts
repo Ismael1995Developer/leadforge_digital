@@ -39,6 +39,42 @@ const sha256 = (text: string) =>
 
 const LIVE_ADDON = ["scheduled", "active", "removal_scheduled"] as const;
 
+/**
+ * Unidades vivas de um complemento (042.3a) e recusa quando ele já está no
+ * máximo. Usada dentro da transação, com a trava da assinatura, E na
+ * conferência da cotação (Bug-037): o segundo clique de uma contratação
+ * simultânea recebe sempre `ADDON_ALREADY_CONTRACTED`, nunca "cotação não
+ * confere" por a renovação já incluir o complemento do primeiro.
+ */
+export async function liveAddonUnits(
+  db: Pick<Tx, "saasSubscriptionAddon">,
+  input: {
+    organizationId: string;
+    productId: string;
+    addonKey: string;
+    maxUnits: number;
+  },
+): Promise<number[]> {
+  const live = await db.saasSubscriptionAddon.findMany({
+    where: {
+      organizationId: input.organizationId,
+      productId: input.productId,
+      addonKey: input.addonKey,
+      status: { in: [...LIVE_ADDON] },
+    },
+    select: { unit: true },
+  });
+  if (live.length >= input.maxUnits) {
+    throw new SaasBillingError(
+      "ADDON_ALREADY_CONTRACTED",
+      input.maxUnits > 1
+        ? `o complemento já está contratado no máximo (${input.maxUnits})`
+        : "o complemento já está contratado ou agendado",
+    );
+  }
+  return live.map((row) => row.unit);
+}
+
 interface ChangeInput {
   subscriptionId: string;
   organizationId: string;
@@ -436,25 +472,14 @@ export async function scheduleAddon(
     now: input.now,
   });
   // 042.3a: unidades vivas desta chave e a próxima livre, até o máximo.
-  const maxUnits = snapshot.pricing?.addons?.[input.addonKey]?.maxUnits ?? 1;
-  const live = await tx.saasSubscriptionAddon.findMany({
-    where: {
+  const used = new Set(
+    await liveAddonUnits(tx, {
       organizationId: sub.organizationId,
       productId: sub.productId,
       addonKey: input.addonKey,
-      status: { in: [...LIVE_ADDON] },
-    },
-    select: { unit: true },
-  });
-  if (live.length >= maxUnits) {
-    throw new SaasBillingError(
-      "ADDON_ALREADY_CONTRACTED",
-      maxUnits > 1
-        ? `o complemento já está contratado no máximo (${maxUnits})`
-        : "o complemento já está contratado ou agendado",
-    );
-  }
-  const used = new Set(live.map((row) => row.unit));
+      maxUnits: snapshot.pricing?.addons?.[input.addonKey]?.maxUnits ?? 1,
+    }),
+  );
   let unit = 1;
   while (used.has(unit)) unit += 1;
 

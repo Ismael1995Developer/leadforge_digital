@@ -62,6 +62,8 @@ export function PostChip({ post, onClick }: PostChipProps) {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={coverUrl}
+            loading="lazy"
+            decoding="async"
             alt=""
             className="h-3.5 w-3.5 shrink-0 rounded-sm object-cover"
           />

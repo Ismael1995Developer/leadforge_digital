@@ -22,9 +22,10 @@ import {
 // Montserrat self-hosted (OFL). `next/font/google` baixa o CSS no `next build`
 // e o loader quebra com TypeError (null[1]) quando o Google devolve URL de
 // fonte sem extensão — flaky no CI. Arquivos locais evitam essa rede.
+// Feature-045.12: só os pesos usados (o 300/`font-light` não aparece no
+// código e era pré-carregado em toda página).
 const montserrat = localFont({
   src: [
-    { path: "./fonts/montserrat-latin-300-normal.woff2", weight: "300" },
     { path: "./fonts/montserrat-latin-400-normal.woff2", weight: "400" },
     { path: "./fonts/montserrat-latin-500-normal.woff2", weight: "500" },
     { path: "./fonts/montserrat-latin-600-normal.woff2", weight: "600" },

@@ -776,6 +776,8 @@ export function ClienteDetail({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={caseImageUrl}
+                  loading="lazy"
+                  decoding="async"
                   alt={`Case ${client.companyName}`}
                   className="mb-3 h-40 w-full rounded-lg object-cover"
                 />

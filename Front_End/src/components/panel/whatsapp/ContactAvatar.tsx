@@ -40,6 +40,8 @@ export function ContactAvatar({
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={url}
+        loading="lazy"
+        decoding="async"
         alt={name}
         style={{ width: dim, height: dim }}
         className="shrink-0 rounded-full object-cover"

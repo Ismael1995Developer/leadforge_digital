@@ -25,6 +25,8 @@ import type {
 } from "../types";
 
 const ENDPOINT = "https://places.googleapis.com/v1/places:searchText";
+/** Feature-045.9: tempo-limite de cada busca no Google Places. */
+export const GOOGLE_PLACES_TIMEOUT_MS = 15_000;
 
 /** Teto imposto pela própria API. */
 export const MAX_RESULTADOS = 60;
@@ -221,19 +223,31 @@ export class GooglePlacesConnector implements ConectorEmpresas {
     };
     if (pagina) corpo.pageToken = pagina;
 
-    const resposta = await this.fetchImpl(ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": this.apiKey,
-        "X-Goog-FieldMask": [
-          ...CAMPOS_BASE,
-          ...CAMPOS_ENTERPRISE,
-          "nextPageToken",
-        ].join(","),
-      },
-      body: JSON.stringify(corpo),
-    });
+    let resposta: Response;
+    try {
+      resposta = await this.fetchImpl(ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": this.apiKey,
+          "X-Goog-FieldMask": [
+            ...CAMPOS_BASE,
+            ...CAMPOS_ENTERPRISE,
+            "nextPageToken",
+          ].join(","),
+        },
+        body: JSON.stringify(corpo),
+        // Feature-045.9: sem repetir sozinho (cada chamada é cobrada).
+        signal: AbortSignal.timeout(GOOGLE_PLACES_TIMEOUT_MS),
+      });
+    } catch (err) {
+      const nome = err instanceof Error ? err.name : "";
+      throw new Error(
+        nome === "TimeoutError" || nome === "AbortError"
+          ? "O Google Places não respondeu a tempo. Tente a pesquisa de novo em instantes."
+          : "Não foi possível falar com o Google Places. Verifique a conexão do servidor.",
+      );
+    }
 
     if (!resposta.ok) {
       // Não repassa o corpo bruto: pode conter a chave em mensagens de erro.

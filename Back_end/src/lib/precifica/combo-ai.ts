@@ -10,6 +10,10 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  AI_SHORT_TIMEOUT_MS,
+  createAnthropicClient,
+} from "@backend/lib/shared/anthropic-client";
 import { isAiGloballyEnabled } from "@backend/lib/ai/policy";
 
 const MODEL = "claude-haiku-4-5-20251001";
@@ -114,7 +118,7 @@ export async function generateCombos(
     throw new Error("Cadastre ao menos 2 serviços antes de gerar combos.");
   }
 
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+  const client = createAnthropicClient(AI_SHORT_TIMEOUT_MS);
   const response = await client.messages.create({
     model: MODEL,
     max_tokens: 2000,

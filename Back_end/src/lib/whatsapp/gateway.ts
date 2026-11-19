@@ -65,6 +65,33 @@ async function errorFromResponse(res: Response): Promise<GatewayError> {
   );
 }
 
+/**
+ * Feature-045.9: tempo-limite das chamadas ao gateway. Sem ele, um gateway
+ * travado prendia a requisição do painel até o proxy cortar. O REST é curto;
+ * mídia e voz esperam o gateway subir o arquivo ao WhatsApp. Stream (SSE) e
+ * repasse de mídia seguem o sinal de quem chama. Nada é repetido sozinho.
+ */
+export const GATEWAY_TIMEOUT_MS = 30_000;
+export const GATEWAY_MEDIA_TIMEOUT_MS = 120_000;
+
+function isTimeout(err: unknown): boolean {
+  const name = err instanceof Error ? err.name : "";
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+/** Falha de rede ou tempo esgotado, com a mensagem certa para cada caso. */
+function unreachable(err: unknown, sending: boolean): GatewayError {
+  if (!isTimeout(err)) {
+    return new GatewayError(502, "Gateway de WhatsApp indisponível.");
+  }
+  return new GatewayError(
+    504,
+    sending
+      ? "O WhatsApp demorou a responder. Confira a conversa antes de reenviar: a mensagem pode ter saído."
+      : "O gateway de WhatsApp não respondeu a tempo. Tente de novo em instantes.",
+  );
+}
+
 function withAuth(extra?: HeadersInit, hasBody = false): HeadersInit {
   const headers: Record<string, string> = { "x-gateway-token": TOKEN };
   // Só declara JSON quando há corpo — senão o Fastify recusa um POST vazio (400).
@@ -80,9 +107,11 @@ export async function gwJson<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: withAuth(init?.headers, init?.body != null),
       cache: "no-store",
+      signal: init?.signal ?? AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });
-  } catch {
-    throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
+  } catch (err) {
+    const method = (init?.method ?? "GET").toUpperCase();
+    throw unreachable(err, method !== "GET" && /\/send$|\/forward$/.test(path));
   }
   if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as T;
@@ -140,9 +169,10 @@ export async function gwSendMedia(
       headers,
       body: new Uint8Array(buffer),
       cache: "no-store",
+      signal: AbortSignal.timeout(GATEWAY_MEDIA_TIMEOUT_MS),
     });
-  } catch {
-    throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
+  } catch (err) {
+    throw unreachable(err, true);
   }
   if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as { message: WaMessage };
@@ -169,9 +199,10 @@ export async function gwSendVoice(
       headers,
       body: new Uint8Array(buffer),
       cache: "no-store",
+      signal: AbortSignal.timeout(GATEWAY_MEDIA_TIMEOUT_MS),
     });
-  } catch {
-    throw new GatewayError(502, "Gateway de WhatsApp indisponível.");
+  } catch (err) {
+    throw unreachable(err, true);
   }
   if (!res.ok) throw await errorFromResponse(res);
   return (await res.json()) as { message: WaMessage };

@@ -57,9 +57,21 @@ export class WhatsAppCloudApiProvider implements ChannelProvider<WaMessage> {
               : {}),
           }),
           cache: "no-store",
+          // Feature-045.9: a Meta travada não prende o envio indefinidamente.
+          signal: AbortSignal.timeout(15_000),
         },
       );
-    } catch {
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      if (name === "TimeoutError" || name === "AbortError") {
+        // Resultado desconhecido: a mensagem pode ter saído. Não repetir.
+        throw new GatewayError(
+          504,
+          "A WhatsApp Cloud API demorou a responder. Confira a conversa antes de reenviar.",
+          "WA_CLOUD_TIMEOUT",
+          false,
+        );
+      }
       throw new GatewayError(
         502,
         "WhatsApp Cloud API indisponível.",

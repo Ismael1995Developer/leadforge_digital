@@ -269,6 +269,8 @@ async function dispatchMetaCapiEvent(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
+      // Feature-045.9: evento de conversão é acessório; não segura a ação.
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {

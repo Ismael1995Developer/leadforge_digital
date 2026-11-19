@@ -7,6 +7,10 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  AI_SHORT_TIMEOUT_MS,
+  createAnthropicClient,
+} from "@backend/lib/shared/anthropic-client";
 import { isAiGloballyEnabled } from "@backend/lib/ai/policy";
 import { NETWORK_LABELS } from "./types";
 
@@ -84,7 +88,7 @@ function buildPrompt(input: PostAiInput): string {
 export async function generatePostText(
   input: PostAiInput,
 ): Promise<PostAiResult> {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const client = createAnthropicClient(AI_SHORT_TIMEOUT_MS);
 
   const message = await client.messages.create({
     model: MODEL,

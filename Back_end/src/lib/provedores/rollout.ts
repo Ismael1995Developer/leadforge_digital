@@ -128,17 +128,31 @@ export async function previewProviderRollout(
   const pipeline = await resolveLifecyclePipeline(scope.space);
   if (!pipeline) return preview;
 
-  for (const provider of preview.providers) {
+  // Feature-045.8: pendências de todos os provedores numa consulta só (antes,
+  // uma contagem por provedor).
+  const platforms = preview.providers.flatMap((provider) => {
     const platform = asIntegrationPlatform(provider.platform);
-    if (!platform) continue;
-    provider.pendingNow = await prisma.providerOperation.count({
+    return platform ? [platform] : [];
+  });
+  if (platforms.length > 0) {
+    const pending = await prisma.providerOperation.groupBy({
+      by: ["platform"],
       where: {
         tenantId: scope.tenantId,
         space: scope.space,
-        platform,
+        platform: { in: platforms },
         status: "PENDING",
       },
+      _count: { _all: true },
     });
+    const pendingByPlatform = new Map(
+      pending.map((row) => [String(row.platform), row._count._all]),
+    );
+    for (const provider of preview.providers) {
+      const platform = asIntegrationPlatform(provider.platform);
+      if (!platform) continue;
+      provider.pendingNow = pendingByPlatform.get(String(platform)) ?? 0;
+    }
   }
 
   const ctx = {

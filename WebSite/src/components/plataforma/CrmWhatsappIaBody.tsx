@@ -43,12 +43,12 @@ import {
   FAQ_PLATAFORMA,
   type Recurso,
 } from "../../content/plataforma";
-import { listPublicSitePackages } from "@backend/lib/sitePackages/repository";
-import type { PublicSitePackageDTO } from "@backend/lib/sitePackages/types";
 import {
-  getVideoDemoConfig,
-  getPlatformVideosConfig,
-} from "@backend/lib/provaSocial/repository";
+  cachedPlatformVideosConfig,
+  cachedPublicSitePackages,
+  cachedVideoDemoConfig,
+} from "@backend/lib/public-site/cached";
+import type { PublicSitePackageDTO } from "@backend/lib/sitePackages/types";
 import { AREA_ATENDIDA, EMPRESA } from "@backend/lib/site";
 
 /**
@@ -154,7 +154,7 @@ export async function CrmWhatsappIaBody({
   ctaOrigin = "crm-whatsapp-ia",
   notaFlow = false,
 }: CrmWhatsappIaBodyProps) {
-  const sitePackages = await listPublicSitePackages({
+  const sitePackages = await cachedPublicSitePackages({
     placement: "WHATSAPP_AI",
     category: "WHATSAPP_IA",
   });
@@ -167,8 +167,8 @@ export async function CrmWhatsappIaBody({
     .filter((price): price is number => price != null);
   const lowestPrice = activePrices.length ? Math.min(...activePrices) : null;
   const faqItems = buildPlatformFaq(sitePackages);
-  const videoDemo = await getVideoDemoConfig();
-  const platformVideos = await getPlatformVideosConfig();
+  const videoDemo = await cachedVideoDemoConfig();
+  const platformVideos = await cachedPlatformVideosConfig();
 
   // JSON-LD: produto de software + ofertas (planos) — SEO/GEO/IAO.
   const softwareSchema = {

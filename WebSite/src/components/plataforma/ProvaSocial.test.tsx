@@ -3,15 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
-vi.mock("@backend/lib/provaSocial/repository", () => ({
-  getProvaSocialStatsForDisplay: async () => ({
+// Feature-045.13: o componente lê pelo cache das páginas públicas.
+vi.mock("@backend/lib/public-site/cached", () => ({
+  cachedProvaSocialStats: async () => ({
     negociosAtendidos: "—",
     leadsProcessados: "—",
     tempoRespostaMedio: "—",
   }),
-}));
-vi.mock("@backend/lib/clientLogos/repository", () => ({
-  listActiveClientLogosForDisplay: async () => [],
+  cachedClientLogos: async () => [],
 }));
 
 import { ProvaSocial } from "./ProvaSocial";

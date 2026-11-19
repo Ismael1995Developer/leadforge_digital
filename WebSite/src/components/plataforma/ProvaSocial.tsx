@@ -5,8 +5,10 @@ import {
   CASES_AGENCIA_SLUGS,
 } from "../../content/provaSocial";
 import { projects } from "../../content/projects";
-import { getProvaSocialStatsForDisplay } from "@backend/lib/provaSocial/repository";
-import { listActiveClientLogosForDisplay } from "@backend/lib/clientLogos/repository";
+import {
+  cachedClientLogos,
+  cachedProvaSocialStats,
+} from "@backend/lib/public-site/cached";
 
 const casesAgencia = projects.filter((p) =>
   (CASES_AGENCIA_SLUGS as readonly string[]).includes(p.slug),
@@ -23,8 +25,8 @@ const casesAgencia = projects.filter((p) =>
  * componente é async.
  */
 export async function ProvaSocial() {
-  const stats = await getProvaSocialStatsForDisplay();
-  const logosClientes = await listActiveClientLogosForDisplay();
+  const stats = await cachedProvaSocialStats();
+  const logosClientes = await cachedClientLogos();
   const indicadores = [
     { valor: stats.negociosAtendidos, label: "negócios atendidos" },
     { valor: stats.leadsProcessados, label: "leads processados pela IA" },

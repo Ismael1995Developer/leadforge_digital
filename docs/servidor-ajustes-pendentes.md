@@ -4,6 +4,28 @@ Lista do que precisa ser feito na VPS para cada entrega funcionar em
 produção. Quem aplica marca a data na coluna "Feito em". Segredo nunca é
 escrito aqui: só o nome da variável.
 
+## Feature-045.10 — Pool de conexões, CPU do banco e lentidão
+
+Nada aqui é obrigatório para o deploy funcionar. São medições (todas somente
+leitura) para decidir o próximo ajuste com número na mão. Depois do deploy da
+045.10, rota acima de 1 s e consulta acima de 1 s aparecem em **Observabilidade**
+(ações `slow_route` e `slow_query`, nível WARN), e `/health/ready` passa a
+devolver `dbMs`, o tempo de ida e volta até o banco.
+
+Ponto de atenção encontrado no compose: o `leadforge_postgres` roda com
+`mem_limit: 256m` e **`cpus: "0.25"`** (um quarto de núcleo). Com isso, a CPU do
+banco tende a ser o gargalo antes do número de conexões.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | CPU do Postgres | `docker stats --no-stream leadforge_postgres` em horário de uso. CPU colada em ~25% significa que o banco está no teto: subir `cpus` do `postgres` para `"0.5"` ou `"1.0"` (a VPS tem folga, como já se fez no prospect-worker). | CPU% abaixo do teto em horário de pico. | |
+| 2 | Conexões abertas | `docker exec leadforge_postgres psql -U leadforge -d leadforge -c "SELECT application_name, state, count(*) FROM pg_stat_activity WHERE datname = 'leadforge' GROUP BY 1,2 ORDER BY 3 DESC;"` e `-c "SHOW max_connections;"`. | Total bem abaixo de `max_connections` (padrão 100). | |
+| 3 | Limite por processo (só se o passo 2 mostrar muitas conexões ou erro de pool) | O Prisma abre por padrão `núcleos×2+1` conexões **por processo** (`frontcode` e `leadforge_api` contam cada um). Para fixar: `?connection_limit=8&pool_timeout=10` no fim do `DATABASE_URL` do `.env` (os dois containers o leem). | O passo 2 de novo; nenhum `Timed out fetching a new connection` nos logs. | |
+| 4 | Ida e volta até o banco | `docker exec leadforge_api wget -qO- http://127.0.0.1:4000/health/ready` | `dbMs` de poucos ms (API e banco no mesmo host); dezenas de ms indicam banco sobrecarregado (passo 1). | |
+| 5 | Lentidão real | Uma semana depois do deploy: Observabilidade → filtrar `slow_route` e `slow_query`. Cada rota/tabela aparece no máximo 1 vez por minuto. | Lista das rotas e consultas a atacar na próxima rodada. | |
+
+Para desligar só o aviso de consulta lenta: `SLOW_QUERY_LOG=off` no `.env`.
+
 ## Feature-047 — Programa de afiliados e demonstração do LegisPro
 
 As comissões por campanha e a aba Afiliação funcionam só com o deploy (as

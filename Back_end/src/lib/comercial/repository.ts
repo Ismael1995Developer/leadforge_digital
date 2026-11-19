@@ -451,21 +451,25 @@ export async function importServices(
   let created = 0;
   let skipped = 0;
 
+  // Feature-045.8: os nomes já usados saem numa consulta só (antes, uma por
+  // item). A comparação continua sem diferenciar maiúsculas, e o nome criado
+  // entra no conjunto: item repetido na mesma planilha é pulado, como antes.
+  const taken = new Set(
+    (
+      await prisma.service.findMany({
+        where: { tenantId: TENANT_ID, space, deletedAt: null },
+        select: { name: true },
+      })
+    ).map((s) => s.name.toLocaleLowerCase("pt-BR")),
+  );
   for (const item of items) {
-    const existing = await prisma.service.findFirst({
-      where: {
-        tenantId: TENANT_ID,
-        space,
-        deletedAt: null,
-        name: { equals: item.name, mode: "insensitive" },
-      },
-      select: { id: true },
-    });
-    if (existing) {
+    const key = item.name.toLocaleLowerCase("pt-BR");
+    if (taken.has(key)) {
       skipped++;
       continue;
     }
     await createService(item, userId);
+    taken.add(key);
     created++;
   }
   return { created, skipped };

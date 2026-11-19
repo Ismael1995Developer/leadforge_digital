@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles, Check } from "lucide-react";
 import { Modal } from "@frontend/components/panel/Modal";
 
@@ -36,16 +36,26 @@ export function ComboIAModal({ serviceRefs, onClose, onCreated }: Props) {
   const [creatingIdx, setCreatingIdx] = useState<number | null>(null);
   const [createdIdx, setCreatedIdx] = useState<Set<number>>(new Set());
 
+  // Feature-045.11: a chamada em andamento pode ser cancelada (botão ou
+  // fechar o modal) — o servidor também interrompe a IA.
+  const controllerRef = useRef<AbortController | null>(null);
+  useEffect(() => () => controllerRef.current?.abort(), []);
+  const cancel = () => controllerRef.current?.abort();
+
   const nameOf = (id: string) =>
     serviceRefs.find((s) => s.id === id)?.name ?? id;
 
   const generate = async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setLoading(true);
     setError(null);
     setSuggestions(null);
     try {
       const res = await fetch("/api/painel/precifica/combos-ia", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           segment,
@@ -64,8 +74,10 @@ export function ComboIAModal({ serviceRefs, onClose, onCreated }: Props) {
       if (!res.ok) throw new Error(json.error || "Erro ao gerar combos");
       setSuggestions(json.suggestions ?? []);
     } catch (e) {
+      if (controller.signal.aborted) return; // cancelado: sem mensagem de erro
       setError(e instanceof Error ? e.message : "Erro ao gerar combos");
     } finally {
+      if (controllerRef.current === controller) controllerRef.current = null;
       setLoading(false);
     }
   };
@@ -174,6 +186,15 @@ export function ComboIAModal({ serviceRefs, onClose, onCreated }: Props) {
           )}
           {loading ? "Gerando…" : "Gerar sugestões"}
         </button>
+        {loading ? (
+          <button
+            type="button"
+            onClick={cancel}
+            className="w-full rounded-lg border border-white/10 px-4 py-2 text-sm text-navy-100/70 hover:bg-white/5"
+          >
+            Cancelar
+          </button>
+        ) : null}
 
         {suggestions && suggestions.length === 0 && (
           <p className="text-sm text-navy-100/40">

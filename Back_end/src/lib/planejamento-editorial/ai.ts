@@ -7,6 +7,10 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  AI_LONG_TIMEOUT_MS,
+  createAnthropicClient,
+} from "@backend/lib/shared/anthropic-client";
 import { isAiGloballyEnabled } from "@backend/lib/ai/policy";
 import {
   buildCorrectiveMessage,
@@ -380,7 +384,7 @@ function extractToolUse(message: Anthropic.Message): Anthropic.ToolUseBlock {
 export async function generateEditorialPlanDraft(
   input: GeneratePlanInput,
 ): Promise<EditorialPlanDraftResult> {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const client = createAnthropicClient(AI_LONG_TIMEOUT_MS);
   const tool = buildPlanTool(input.quotas);
   const prompt = buildPlanPrompt(input);
 

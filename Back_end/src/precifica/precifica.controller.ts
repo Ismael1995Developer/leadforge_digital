@@ -27,8 +27,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from "@nestjs/common";
+import type { Response } from "express";
 import { z } from "zod";
+import { clientAbortSignal } from "../platform/client-abort";
 import { ServiceUnavailableError } from "@backend/lib/api";
 import { UnauthorizedError } from "@backend/lib/api-errors";
 import { getTenantAiPolicy } from "@backend/lib/ai/policy";
@@ -337,8 +340,13 @@ export class PrecificaController {
 
   @Post("combos-ia")
   @HttpCode(200)
-  async combosIa(@Body() body: unknown) {
+  async combosIa(
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     await this.usuarioAutenticado();
+    // Feature-045.11: "Cancelar" (ou fechar o modal) interrompe a IA.
+    const signal = clientAbortSignal(res);
     const aiPolicy = await getTenantAiPolicy();
     if (!aiPolicy.enabled || !aiConfigured()) {
       throw new ServiceUnavailableError(
@@ -347,17 +355,27 @@ export class PrecificaController {
     }
     const parsed = combosIaSchema.parse(body);
     const services = await listServices({ active: true });
-    const suggestions = await generateCombos({
-      segment: parsed.segment,
-      audience: parsed.audience,
-      level: parsed.level,
-      count: parsed.count,
-      services: services.map((s) => ({
-        id: s.id,
-        name: s.name,
-        description: s.description,
-      })),
-    });
+    let suggestions: Awaited<ReturnType<typeof generateCombos>>;
+    try {
+      suggestions = await generateCombos(
+        {
+          segment: parsed.segment,
+          audience: parsed.audience,
+          level: parsed.level,
+          count: parsed.count,
+          services: services.map((s) => ({
+            id: s.id,
+            name: s.name,
+            description: s.description,
+          })),
+        },
+        signal,
+      );
+    } catch (erro) {
+      // Cancelado pelo usuário: ninguém lê a resposta; não é falha.
+      if (signal.aborted) return { suggestions: [], cancelled: true };
+      throw erro;
+    }
     return { suggestions };
   }
 

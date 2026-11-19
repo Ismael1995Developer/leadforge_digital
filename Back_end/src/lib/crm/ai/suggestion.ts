@@ -84,12 +84,29 @@ interface RespostaOllama {
   response?: string;
 }
 
+/** Pedido cancelado por quem chamou (Feature-045.11): não é falha da IA. */
+export class SuggestionCancelledError extends Error {
+  constructor() {
+    super("Sugestão cancelada.");
+    this.name = "SuggestionCancelledError";
+  }
+}
+
 export async function suggestNextAction(
   input: DealSuggestionInput,
+  /** Feature-045.11: o cliente desistiu → o Ollama para de gerar. */
+  signal?: AbortSignal,
 ): Promise<DealSuggestion> {
   const timeout = timeoutMs();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  let cancelledByClient = false;
+  const onClientAbort = () => {
+    cancelledByClient = true;
+    controller.abort();
+  };
+  if (signal?.aborted) onClientAbort();
+  else signal?.addEventListener("abort", onClientAbort, { once: true });
 
   let prompt = montarPrompt(input);
   const truncated = prompt.length > MAX_PROMPT_CHARS;
@@ -143,6 +160,8 @@ export async function suggestNextAction(
     return { suggestion: dados.response.trim() };
   } catch (erro) {
     const durationMs = Date.now() - startedAt;
+    // Cancelado pelo usuário: nada a registrar como falha.
+    if (cancelledByClient) throw new SuggestionCancelledError();
     const isTimeout = erro instanceof Error && erro.name === "AbortError";
     // WARN persiste no TechnicalLogEvent — lentidão/erro de IA merece ficar
     // consultável (Fase 7), não só no console do processo.
@@ -167,5 +186,6 @@ export async function suggestNextAction(
     throw erro;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onClientAbort);
   }
 }

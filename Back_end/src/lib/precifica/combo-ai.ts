@@ -10,6 +10,10 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  AI_SHORT_TIMEOUT_MS,
+  createAnthropicClient,
+} from "@backend/lib/shared/anthropic-client";
 import { isAiGloballyEnabled } from "@backend/lib/ai/policy";
 
 const MODEL = "claude-haiku-4-5-20251001";
@@ -106,6 +110,8 @@ Responda usando a ferramenta return_combos.`;
 
 export async function generateCombos(
   input: ComboAiInput,
+  /** Feature-045.11: o cliente desistiu → a chamada à Anthropic é cancelada. */
+  signal?: AbortSignal,
 ): Promise<ComboAiSuggestion[]> {
   if (!aiConfigured()) {
     throw new Error("ANTHROPIC_API_KEY não configurada");
@@ -114,14 +120,17 @@ export async function generateCombos(
     throw new Error("Cadastre ao menos 2 serviços antes de gerar combos.");
   }
 
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
-  const response = await client.messages.create({
-    model: MODEL,
-    max_tokens: 2000,
-    tools: [RETURN_COMBOS_TOOL],
-    tool_choice: { type: "tool", name: "return_combos" },
-    messages: [{ role: "user", content: buildPrompt(input) }],
-  });
+  const client = createAnthropicClient(AI_SHORT_TIMEOUT_MS);
+  const response = await client.messages.create(
+    {
+      model: MODEL,
+      max_tokens: 2000,
+      tools: [RETURN_COMBOS_TOOL],
+      tool_choice: { type: "tool", name: "return_combos" },
+      messages: [{ role: "user", content: buildPrompt(input) }],
+    },
+    { signal },
+  );
 
   const toolUse = response.content.find((c) => c.type === "tool_use");
   if (!toolUse || toolUse.type !== "tool_use") {

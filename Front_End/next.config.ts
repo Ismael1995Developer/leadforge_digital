@@ -152,6 +152,32 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // Feature-045.13: mídia estática de `public/` (sem hash no nome) saía com
+      // `max-age=0` — o Cloudflare não guardava (BYPASS) e cada visita baixava
+      // de novo da VPS (33 MB só em /imgs, vídeos de até 17 MB). Um dia de
+      // cache + 7 de `stale-while-revalidate`: arquivo trocado aparece em até
+      // 1 dia (ou na hora, com outro nome). `/_next/static` já tem o próprio.
+      ...[
+        "/imgs/:path*",
+        "/brand/:path*",
+        "/portfolio/:path*",
+        "/icon/:path*",
+        "/favicon.ico",
+        "/favicon-32.png",
+        "/favicon-192.png",
+        "/apple-touch-icon.png",
+        "/icon.svg",
+        "/og-image.jpg",
+        "/logo-leadforge.png",
+      ].map((source) => ({
+        source,
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      })),
     ];
   },
   // Redireciona URLs antigas (portfólio/e-commerce/serviços-dev) para as

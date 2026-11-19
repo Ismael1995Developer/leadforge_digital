@@ -1352,6 +1352,8 @@ model Task {
   @@index([projectPlanStageId])
   @@index([meetingId])
   @@index([retestOfTaskId])
+  // Feature-045.8: listas por cliente, vencimento e data (ver a migration).
+  @@index([tenantId, space, clientId])
 }
 
 enum TaskType {
@@ -2270,6 +2272,8 @@ model Deal {
   @@index([sitePackageId])
   @@index([trialEndsAt])
   @@index([tagNames], type: Gin)
+  // Feature-045.8: listas por cliente, vencimento e data (ver a migration).
+  @@index([tenantId, space, clientId])
 }
 
 // ---------- CRM: PIPELINES E ETAPAS CONFIGURÁVEIS (LeadForge OS — CRM Fase 2) ----------
@@ -2641,6 +2645,9 @@ model Proposal {
 
   @@index([tenantId, space, status])
   @@index([tenantId, space, dealId])
+  // Feature-045.8: listas por cliente, vencimento e data (ver a migration).
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, createdAt])
 }
 
 // Versões da proposta (§24 versionamento obrigatório): a cada mudança relevante
@@ -2745,6 +2752,9 @@ model Contract {
   externalAddonsSnapshot Json?
 
   @@index([tenantId, space, status])
+  // Feature-045.8: listas por cliente, vencimento e data (ver a migration).
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, createdAt])
 }
 
 // SENT é o "AGUARDANDO_ASSINATURA" do fluxo comercial (contrato gerado e
@@ -3376,6 +3386,9 @@ model Invoice {
   @@index([recurringGroupId])
   // Achar o que falta revisar sem varrer a tabela inteira.
   @@index([tenantId, confidential])
+  // Feature-045.8: listas por cliente, vencimento e data (ver a migration).
+  @@index([tenantId, space, clientId])
+  @@index([tenantId, space, dueDate])
 }
 
 /// Por que um lançamento é confidencial — para auditoria e para a tela
@@ -5751,6 +5764,8 @@ model Payment {
 
   @@index([tenantId, status])
   @@index([externalId])
+  // Feature-045.8: pagamentos de uma fatura são achados por `reference` (invoice:<id>).
+  @@index([reference])
 }
 
 // ---------- GERADOR DE BIO PARA INSTAGRAM (ferramenta paga, IA) ----------

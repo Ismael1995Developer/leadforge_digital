@@ -16,7 +16,7 @@ import { FAQ } from "@website/components/sections/FAQ";
 import { Contact } from "@website/components/sections/Contact";
 import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
 import { NewsletterPopup } from "@website/components/shared/NewsletterPopup";
-import { listPublicSitePackages } from "@backend/lib/sitePackages/repository";
+import { cachedPublicSitePackages } from "@backend/lib/public-site/cached";
 import { buildHomeItems, produtosDaHome } from "@website/content/produtos";
 import { ProdutosHome } from "@website/components/sections/ProdutosHome";
 
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const sitePackages = await listPublicSitePackages({
+  const sitePackages = await cachedPublicSitePackages({
     placement: "PACKAGES",
     category: "PACOTES_DIGITAIS",
   });
@@ -44,7 +44,7 @@ export default async function HomePage() {
   const produtosHome = produtosDaHome();
   const produtoPlans =
     produtosHome.length > 0
-      ? await listPublicSitePackages({
+      ? await cachedPublicSitePackages({
           slugs: [...new Set(produtosHome.flatMap((p) => p.planSlugs))],
         })
       : [];

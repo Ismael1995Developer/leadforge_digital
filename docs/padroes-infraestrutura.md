@@ -177,6 +177,26 @@ Caso que motivou este documento: `docs/bugs/Bug-004-painel-sem-dados-api-nest-in
     - migration já aplicada não volta com a imagem: o rollback de schema é
       outra migration, nunca edição da aplicada.
 
+## Mais de uma instância: o que impede hoje (Feature-045.14)
+
+Hoje roda **uma** instância de cada serviço numa VPS. Antes de pôr dois `api`
+ou dois `website` atrás de um balanceador, ou de espalhar por mais de uma
+máquina, estes pontos precisam ser resolvidos ou aceitos:
+
+| Peça | Como está | Com 2+ instâncias |
+| --- | --- | --- |
+| Agendador (`lib/agendador/runner.ts`) | `setInterval` no processo, mas cada rotina é reivindicada no banco (`claimJob`: `lockedUntil` + `lockedBy`) | **Já é seguro**: cada rotina roda uma vez, mesmo com várias instâncias ligadas. |
+| Limite de requisições `rateLimit` (`lib/rate-limit.ts`) | Em memória, por processo; 32 arquivos usam | O limite efetivo multiplica pelo número de instâncias. Trocar os pontos sensíveis (login, recuperação de senha, rotas públicas) por `consumeSharedRateLimit`, que já existe e grava no banco (19 arquivos usam). |
+| Uploads (`UPLOAD_DIR=/app/uploads`) | Volume `leadforge_uploads` no disco da VPS, compartilhado por `website` e `api` | Funciona com várias instâncias **na mesma máquina**. Em mais de uma máquina, precisa de armazenamento de objetos (S3 ou similar). |
+| WhatsApp (`wpp-gateway`, Baileys) | Sessões no volume `wpp_sessions`, um container | **Precisa continuar com uma instância só**: duas abrindo a mesma sessão derrubam uma à outra. |
+| Cache em memória (`lib/shared/ttl-cache.ts`, aviso de lentidão da 045.10) | Por processo | Aceitável: cada instância tem o seu, e só se perde eficiência, nunca correção. |
+| Log em arquivo (`LOG_DIR`) | Volume `leadforge_logs` por container | Cada instância grava o seu; a tela de Observabilidade lê o banco (`TechnicalLogEvent`), que é único. |
+| Postgres | Um container, `cpus: "0.25"`, 256 MB | Antes de multiplicar a aplicação, subir CPU e memória do banco (ver a seção Feature-045.10 em `servidor-ajustes-pendentes.md`). Mais instâncias também significam mais conexões (`connection_limit`). |
+
+Em resumo: o caminho mais barato para aguentar mais carga **hoje** é dar mais
+CPU ao Postgres e à aplicação na mesma VPS. Multiplicar instâncias exige antes
+o limite de requisições compartilhado e manter o gateway do WhatsApp único.
+
 ## Recomendações futuras (não bloqueiam entrega)
 
 - **Alinhar o compose da VPS ao do repositório** (pendência do Bug-004),

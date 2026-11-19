@@ -56,6 +56,8 @@ export function TicketAttachments({
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={hrefDe(a.id)}
+                loading="lazy"
+                decoding="async"
                 alt={a.fileName}
                 className="h-12 w-12 shrink-0 rounded object-cover"
               />

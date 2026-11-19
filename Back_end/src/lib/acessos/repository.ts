@@ -107,18 +107,34 @@ export async function importAccesses(
   let created = 0;
   let updated = 0;
 
-  for (const row of rows) {
-    const { password, ...rest } = row.data;
-    const existing = await prisma.clientAccess.findFirst({
+  // Feature-045.8: os existentes saem numa consulta só (antes, uma por linha).
+  // O mapa também recebe o que esta importação cria: linha repetida na mesma
+  // planilha atualiza o registro recém-criado, como antes.
+  const keyOf = (platform: string, identifier: string | null) =>
+    JSON.stringify([platform, identifier]);
+  const platforms = [...new Set(rows.map((r) => r.data.platform))];
+  const existingByKey = new Map<string, string>();
+  if (platforms.length > 0) {
+    const found = await prisma.clientAccess.findMany({
       where: {
         tenantId: TENANT_ID,
         space,
-        platform: row.data.platform,
-        identifier: row.data.identifier ?? null,
+        platform: { in: platforms },
         deletedAt: null,
       },
-      select: { id: true },
+      select: { id: true, platform: true, identifier: true },
     });
+    for (const f of found) {
+      const k = keyOf(f.platform, f.identifier);
+      if (!existingByKey.has(k)) existingByKey.set(k, f.id);
+    }
+  }
+
+  for (const row of rows) {
+    const { password, ...rest } = row.data;
+    const key = keyOf(row.data.platform, row.data.identifier ?? null);
+    const existingId = existingByKey.get(key);
+    const existing = existingId ? { id: existingId } : null;
 
     const baseData = {
       ...(rest as Prisma.ClientAccessUncheckedCreateInput),
@@ -139,12 +155,14 @@ export async function importAccesses(
       continue;
     }
 
-    await prisma.clientAccess.create({
+    const novo = await prisma.clientAccess.create({
       data: {
         ...baseData,
         ...(password ? { secretEnc: encryptSecret(password) } : {}),
       },
+      select: { id: true },
     });
+    existingByKey.set(key, novo.id);
     created += 1;
   }
 

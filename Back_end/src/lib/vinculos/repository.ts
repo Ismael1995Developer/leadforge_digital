@@ -213,23 +213,29 @@ export async function generatePartnerPayouts(
       ? `${PARTNER_PAYOUT_CATEGORY} — ${pad2(base.month)}/${base.year}`
       : `${PARTNER_PAYOUT_CATEGORY} — acumulado ${todayStr()}`;
 
+  // Feature-045.8: quem já recebeu neste período sai numa consulta só (antes,
+  // uma por sócio).
+  const alreadyPaid = new Set(
+    (
+      await prisma.invoice.findMany({
+        where: {
+          userSpaceRoleId: { in: socios.map((role) => role.id) },
+          category: PARTNER_PAYOUT_CATEGORY,
+          deletedAt: null,
+          description: { startsWith: periodMarker },
+        },
+        select: { userSpaceRoleId: true },
+      })
+    ).map((row) => row.userSpaceRoleId),
+  );
+
   let created = 0;
   for (const role of socios) {
     const percent = role.profitSharePercent
       ? Number(role.profitSharePercent)
       : 0;
     if (percent <= 0) continue;
-
-    const existing = await prisma.invoice.findFirst({
-      where: {
-        userSpaceRoleId: role.id,
-        category: PARTNER_PAYOUT_CATEGORY,
-        deletedAt: null,
-        description: { startsWith: periodMarker },
-      },
-      select: { id: true },
-    });
-    if (existing) continue;
+    if (alreadyPaid.has(role.id)) continue;
 
     await createInvoice(
       {

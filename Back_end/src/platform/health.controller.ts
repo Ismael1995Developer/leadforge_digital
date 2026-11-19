@@ -19,11 +19,15 @@ export class HealthController {
 
   @Get("ready")
   async pronto() {
+    // Feature-045.10: o tempo do SELECT 1 mede a ida e volta até o banco
+    // (API e Postgres no mesmo host: deve ficar em poucos ms).
+    const start = process.hrtime.bigint();
     try {
       await prisma.$queryRaw`SELECT 1`;
     } catch {
       throw new ServiceUnavailableError("Banco indisponível.");
     }
-    return { status: "ok" };
+    const dbMs = Number(process.hrtime.bigint() - start) / 1e6;
+    return { status: "ok", dbMs: Math.round(dbMs * 10) / 10 };
   }
 }

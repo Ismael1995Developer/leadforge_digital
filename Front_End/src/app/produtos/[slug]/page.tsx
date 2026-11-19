@@ -10,7 +10,7 @@ import { Container } from "@frontend/components/ui/Container";
 import { Section } from "@frontend/components/ui/Section";
 import { Pacotes } from "@website/components/sections/Pacotes";
 import { getProduto, plansOf, produtoPath } from "@website/content/produtos";
-import { listPublicSitePackages } from "@backend/lib/sitePackages/repository";
+import { cachedPublicSitePackages } from "@backend/lib/public-site/cached";
 import { EMPRESA } from "@backend/lib/site";
 
 /**
@@ -51,7 +51,7 @@ export default async function ProdutoPage({ params }: Params) {
   const produto = getProduto(slug);
   if (!produto) notFound();
 
-  const packages = await listPublicSitePackages({ slugs: produto.planSlugs });
+  const packages = await cachedPublicSitePackages({ slugs: produto.planSlugs });
   const plans = plansOf(produto, packages);
   const path = produtoPath(produto.slug);
 

@@ -55,6 +55,7 @@ import { AuthGuard } from "./platform/auth.guard";
 import { HealthController } from "./platform/health.controller";
 import { HttpErrorFilter } from "./platform/http-error.filter";
 import { requestContextMiddleware } from "./platform/request-context.middleware";
+import { slowRequestMiddleware } from "./platform/slow-request.middleware";
 
 @Module({
   imports: [
@@ -108,6 +109,8 @@ import { requestContextMiddleware } from "./platform/request-context.middleware"
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(requestContextMiddleware).forRoutes("*");
+    consumer
+      .apply(slowRequestMiddleware, requestContextMiddleware)
+      .forRoutes("*");
   }
 }

@@ -34,7 +34,11 @@ import {
   convertDealToAcquisition,
   startTrialForAcquisitionDeal,
 } from "@backend/lib/crm/acquisition-conversion";
-import { suggestNextAction } from "@backend/lib/crm/ai/suggestion";
+import {
+  SuggestionCancelledError,
+  suggestNextAction,
+} from "@backend/lib/crm/ai/suggestion";
+import { clientAbortSignal } from "../platform/client-abort";
 import { commercialDiagnosisPatchSchema } from "@backend/lib/crm/commercial-diagnosis";
 import {
   previewDealCommercialEmailDispatch,
@@ -253,8 +257,13 @@ export class CrmDealsController {
   /** Sugestão de próxima ação via Ollama local. */
   @Post(":id/sugestao")
   @HttpCode(200)
-  async sugestao(@Param("id") id: string) {
+  async sugestao(
+    @Param("id") id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     await usuarioAutenticado();
+    // Feature-045.11: "Cancelar" (ou fechar a aba) interrompe o Ollama.
+    const signal = clientAbortSignal(res);
     const deal = await getDeal(id);
     if (!deal) throw new NotFoundError("Negócio não encontrado");
 
@@ -263,15 +272,24 @@ export class CrmDealsController {
       (Date.now() - new Date(deal.updatedAt).getTime()) / 86_400_000,
     );
 
-    return suggestNextAction({
-      title: deal.title,
-      stageName: deal.stageName ?? DEAL_STAGE_LABELS[deal.stage],
-      temperature: deal.temperature,
-      daysInStage,
-      clientName: deal.clientName,
-      objectionName: deal.objectionName,
-      recentEvents: timeline.slice(0, 5).map((e) => e.message),
-    });
+    try {
+      return await suggestNextAction(
+        {
+          title: deal.title,
+          stageName: deal.stageName ?? DEAL_STAGE_LABELS[deal.stage],
+          temperature: deal.temperature,
+          daysInStage,
+          clientName: deal.clientName,
+          objectionName: deal.objectionName,
+          recentEvents: timeline.slice(0, 5).map((e) => e.message),
+        },
+        signal,
+      );
+    } catch (erro) {
+      // Ninguém mais espera a resposta: não é falha (nem 500 no log).
+      if (erro instanceof SuggestionCancelledError) return { cancelled: true };
+      throw erro;
+    }
   }
 
   /** Serviços/combos do catálogo recomendados pelo `needsProfile` salvo. */

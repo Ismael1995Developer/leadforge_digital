@@ -783,6 +783,8 @@ export function SaasComunicacaoView({
                     // eslint-disable-next-line @next/next/no-img-element -- imagem pública servida pela API, tamanho livre
                     <img
                       src={row.imageUrl}
+                      loading="lazy"
+                      decoding="async"
                       alt=""
                       className="max-h-24 rounded-md border border-white/10"
                     />

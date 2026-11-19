@@ -593,6 +593,8 @@ function Bubble({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={message.linkPreview.thumbnail}
+                    loading="lazy"
+                    decoding="async"
                     alt=""
                     className="h-14 w-14 shrink-0 rounded-md object-cover"
                   />

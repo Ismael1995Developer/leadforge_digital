@@ -122,9 +122,12 @@ describe("rotas públicas e formato de erro", () => {
     await request(app.getHttpServer())
       .get("/health")
       .expect(200, { status: "ok" });
-    await request(app.getHttpServer())
+    const ready = await request(app.getHttpServer())
       .get("/health/ready")
-      .expect(200, { status: "ok" });
+      .expect(200);
+    // Feature-045.10: o tempo do SELECT 1 vem junto.
+    expect(ready.body).toMatchObject({ status: "ok" });
+    expect(typeof ready.body.dbMs).toBe("number");
   });
 
   it("rota inexistente: 404 no formato { error }", async () => {

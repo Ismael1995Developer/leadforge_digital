@@ -6,6 +6,10 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  AI_SHORT_TIMEOUT_MS,
+  createAnthropicClient,
+} from "@backend/lib/shared/anthropic-client";
 import { isAiGloballyEnabled } from "@backend/lib/ai/policy";
 import type { BioAiInput, BioAiResult, BioVariant } from "./types";
 
@@ -98,7 +102,7 @@ Use a ferramenta return_bios para responder — não escreva texto fora dela.`;
 }
 
 export async function generateBios(input: BioAiInput): Promise<BioAiResult> {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+  const client = createAnthropicClient(AI_SHORT_TIMEOUT_MS);
 
   const message = await client.messages.create({
     model: MODEL,

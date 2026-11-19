@@ -11,13 +11,12 @@
  * Referer é o da página onde o link foi clicado, nunca esta URL com o token.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@backend/lib/prisma";
 import { getClientIp } from "@backend/lib/api";
 import { rateLimit } from "@backend/lib/rate-limit";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { ANNOUNCEMENT_OWNER } from "@backend/lib/saas-announcements/owner";
-import { enterAffiliateDemo } from "@backend/lib/saas-referral/demo";
+import { openAffiliateDemoLink } from "@backend/lib/saas-referral/demo-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +39,7 @@ export async function GET(
   if (!limit.ok) return indisponivel("limite");
 
   const { token } = await params;
-  const result = await enterAffiliateDemo(prisma, { token });
+  const result = await openAffiliateDemoLink(token);
   if (!result.ok) return indisponivel(result.reason);
 
   await logCommercialEvent({

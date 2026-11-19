@@ -5,6 +5,7 @@
 
 import {
   Body,
+  Delete,
   Controller,
   Get,
   HttpCode,
@@ -20,6 +21,11 @@ import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { ANNOUNCEMENT_OWNER } from "@backend/lib/saas-announcements/owner";
+import {
+  DEMO_MAX_DAYS,
+  grantAffiliateDemo,
+  revokeAffiliateDemo,
+} from "@backend/lib/saas-referral/demo";
 import {
   GROWTH_PRODUCTS,
   listPrograms,
@@ -43,6 +49,10 @@ import {
   listAdminReferrals,
   setCodeActive,
 } from "@backend/lib/saas-referral/repository";
+
+const demoGrantSchema = z
+  .object({ days: z.number().int().min(1).max(DEMO_MAX_DAYS).optional() })
+  .strict();
 
 const paySchema = z
   .object({ note: z.string().trim().max(200).nullable().optional() })
@@ -119,6 +129,52 @@ export class SaasReferralController {
       metadata: { commissionId: id, actorId: admin.id },
     });
     return { ok: true };
+  }
+
+  /**
+   * Feature-047.4: libera a demonstração do LegisPro para o afiliado. O token
+   * do link volta UMA vez (a tela monta o link); liberar de novo revoga o
+   * anterior.
+   */
+  @Post("afiliados/:id/demo")
+  @HttpCode(201)
+  async liberarDemo(@Param("id") id: string, @Body() body: unknown) {
+    const admin = await requireMasterAdmin();
+    if (id.length < 5 || id.length > 40) {
+      throw new NotFoundError("afiliado inexistente");
+    }
+    const parsed = demoGrantSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const result = await grantAffiliateDemo(prisma, {
+      codeId: id,
+      actorId: admin.id,
+      days: parsed.data.days,
+    });
+    await logCommercialEvent({
+      tenantId: ANNOUNCEMENT_OWNER.tenantId,
+      space: ANNOUNCEMENT_OWNER.space,
+      type: "saas.affiliate_demo_granted",
+      message: "Demonstração do LegisPro liberada para afiliado.",
+      metadata: { codeId: id, actorId: admin.id, expiresAt: result.expiresAt },
+    });
+    return result;
+  }
+
+  @Delete("afiliados/:id/demo")
+  async revogarDemo(@Param("id") id: string) {
+    const admin = await requireMasterAdmin();
+    if (id.length < 5 || id.length > 40) {
+      throw new NotFoundError("afiliado inexistente");
+    }
+    const revoked = await revokeAffiliateDemo(prisma, { codeId: id });
+    await logCommercialEvent({
+      tenantId: ANNOUNCEMENT_OWNER.tenantId,
+      space: ANNOUNCEMENT_OWNER.space,
+      type: "saas.affiliate_demo_revoked",
+      message: "Demonstração do LegisPro revogada para afiliado.",
+      metadata: { codeId: id, actorId: admin.id, revoked },
+    });
+    return { ok: true, revoked };
   }
 
   /** Feature-047.3: aba Afiliação (campanha, funil e ganhos de cada um). */

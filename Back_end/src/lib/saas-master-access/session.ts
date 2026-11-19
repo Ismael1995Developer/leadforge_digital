@@ -241,6 +241,8 @@ export function signLegisproSupportToken(
     masterEmail: string;
     iat: number;
     exp: number;
+    /** Feature-047.4: entrada de demonstração de afiliado (o LegisPro confere). */
+    purpose?: "demo";
   },
   secret: string,
 ): string {

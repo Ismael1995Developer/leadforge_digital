@@ -40,6 +40,8 @@ export interface AffiliateDTO {
   availableCents: number;
   paidCents: number;
   createdAt: string;
+  /** Feature-047.4: demonstração liberada e válida até (null = sem acesso). */
+  demoExpiresAt: string | null;
 }
 
 /** Frase do benefício para a tela do cliente (a tela não calcula nada). */

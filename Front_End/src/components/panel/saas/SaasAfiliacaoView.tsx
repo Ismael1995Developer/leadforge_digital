@@ -241,6 +241,10 @@ export function SaasAfiliacaoView() {
   const [editando, setEditando] = useState<AffiliateDTO | null>(null);
   const [campanhaEdit, setCampanhaEdit] =
     useState<CampanhaForm>(CAMPANHA_PADRAO);
+  // Feature-047.4: demonstração do LegisPro (link pessoal com validade).
+  const [demoDe, setDemoDe] = useState<AffiliateDTO | null>(null);
+  const [demoDias, setDemoDias] = useState("30");
+  const [demoLink, setDemoLink] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -333,6 +337,49 @@ export function SaasAfiliacaoView() {
       await carregar();
     } catch {
       toast.error("Não foi possível alterar o afiliado.");
+    }
+  };
+
+  const liberarDemo = async () => {
+    if (!demoDe) return;
+    setOcupado(true);
+    try {
+      const res = await fetch(
+        `/api/painel/saas/indicacoes/afiliados/${demoDe.id}/demo`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ days: Number(demoDias) }),
+        },
+      );
+      if (!res.ok) throw new Error("api");
+      const { token } = (await res.json()) as { token: string };
+      setDemoLink(`${window.location.origin}/afiliados/demo/${token}`);
+      await carregar();
+    } catch {
+      toast.error("Não foi possível liberar a demonstração.");
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const revogarDemo = async (a: AffiliateDTO) => {
+    if (
+      !window.confirm(
+        `Revogar a demonstração de ${a.name}? O link dele para de funcionar na hora.`,
+      )
+    )
+      return;
+    try {
+      const res = await fetch(
+        `/api/painel/saas/indicacoes/afiliados/${a.id}/demo`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) throw new Error("api");
+      toast.success("Demonstração revogada.");
+      await carregar();
+    } catch {
+      toast.error("Não foi possível revogar a demonstração.");
     }
   };
 
@@ -512,8 +559,37 @@ export function SaasAfiliacaoView() {
                   carência {brl(a.accruedCents)} · a pagar{" "}
                   {brl(a.availableCents)} · pago {brl(a.paidCents)})
                 </p>
+                <p className="text-xs text-navy-100/70">
+                  {a.demoExpiresAt
+                    ? `Demonstração do LegisPro liberada até ${new Date(a.demoExpiresAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`
+                    : "Sem acesso de demonstração"}
+                </p>
                 {a.active ? (
                   <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setDemoDe(a);
+                        setDemoDias("30");
+                        setDemoLink(null);
+                      }}
+                    >
+                      {a.demoExpiresAt
+                        ? "Gerar novo link de demo"
+                        : "Liberar demo"}
+                    </Button>
+                    {a.demoExpiresAt ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => revogarDemo(a)}
+                      >
+                        Revogar demo
+                      </Button>
+                    ) : null}
                     {LINKS.map((l) => (
                       <Button
                         key={l.produto}
@@ -536,6 +612,90 @@ export function SaasAfiliacaoView() {
       </section>
 
       <SaasComissoesAfiliados />
+
+      {demoDe ? (
+        <Modal
+          title={`Demonstração para ${demoDe.name}`}
+          onClose={() => setDemoDe(null)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDemoDe(null)}
+              >
+                {demoLink ? "Fechar" : "Cancelar"}
+              </Button>
+              {demoLink ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={ocupado}
+                  onClick={liberarDemo}
+                >
+                  Gerar link
+                </Button>
+              )}
+            </div>
+          }
+        >
+          {demoLink ? (
+            <div className="space-y-3">
+              <p className="text-sm text-navy-100/80">
+                Envie este link ao afiliado. Ele entra no escritório de
+                demonstração do LegisPro, só para ver (nada pode ser alterado).
+                O link aparece <strong>só agora</strong>: copie antes de fechar.
+              </p>
+              <input
+                readOnly
+                aria-label="Link de demonstração"
+                className={campo}
+                value={demoLink}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => copiar(demoLink)}
+              >
+                <Copy className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                Copiar link
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-navy-100/80">
+                Todos os afiliados usam a mesma conta de demonstração; o link é
+                pessoal e pode ser revogado a qualquer momento.
+                {demoDe.demoExpiresAt
+                  ? " Gerar um novo link desativa o anterior."
+                  : ""}
+              </p>
+              <label htmlFor="afil-demo-dias" className="block text-sm">
+                Validade do link
+              </label>
+              <select
+                id="afil-demo-dias"
+                className={campo}
+                value={demoDias}
+                onChange={(e) => setDemoDias(e.target.value)}
+              >
+                <option value="7" className="bg-navy-950">
+                  7 dias
+                </option>
+                <option value="30" className="bg-navy-950">
+                  30 dias
+                </option>
+                <option value="90" className="bg-navy-950">
+                  90 dias
+                </option>
+              </select>
+            </div>
+          )}
+        </Modal>
+      ) : null}
 
       {editando ? (
         <Modal

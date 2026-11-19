@@ -398,6 +398,12 @@ export async function listAffiliates(db: Db): Promise<AffiliateDTO[]> {
           where: { day: { gte: new Date(Date.now() - 30 * DAY_MS) } },
           select: { count: true },
         },
+        demoGrants: {
+          where: { revokedAt: null, expiresAt: { gt: new Date() } },
+          select: { expiresAt: true },
+          orderBy: { expiresAt: "desc" },
+          take: 1,
+        },
       },
     }),
     db.saasAffiliateCommission.groupBy({
@@ -423,6 +429,7 @@ export async function listAffiliates(db: Db): Promise<AffiliateDTO[]> {
     availableCents: sumOf(c.id, "AVAILABLE"),
     paidCents: sumOf(c.id, "PAID"),
     createdAt: c.createdAt.toISOString(),
+    demoExpiresAt: c.demoGrants[0]?.expiresAt.toISOString() ?? null,
   }));
 }
 

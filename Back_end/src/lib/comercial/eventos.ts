@@ -44,6 +44,9 @@ export type CommercialEventType =
   | "saas.referral_conversion_failed"
   | "saas.growth_program_updated"
   | "saas.affiliate_commission_paid"
+  | "saas.affiliate_demo_granted"
+  | "saas.affiliate_demo_revoked"
+  | "saas.affiliate_demo_used"
   | "saas.coupon_changed"
   // Ponte com o Legispro (Feature-024.9): escritório criado/sincronizado ou falha.
   | "saas.legispro_sync"

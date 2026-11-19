@@ -1577,7 +1577,8 @@ describe("complementos (D26)", () => {
       }),
     ).toMatchObject({ status: "applied" });
 
-    // duplicar o mesmo complemento é recusado
+    // duplicar o mesmo complemento é recusado — desde o Bug-037, já na
+    // cotação (antes ela saía e só a contratação recusava)
     await expect(
       changeQuoteFor(
         h.userId,
@@ -1586,19 +1587,7 @@ describe("complementos (D26)", () => {
         "extra_cases",
         NOW_RENEW,
       ),
-    ).resolves.toBeDefined();
-    const dup = await commercialChange(
-      h.userId,
-      h.subscriptionId,
-      "addon_add",
-      "extra_cases",
-      NOW_RENEW,
-    );
-    await expect(
-      change(h.userId, dup.body, nextKey("dup"), NOW_RENEW),
-    ).rejects.toMatchObject({
-      code: "ADDON_ALREADY_CONTRACTED",
-    });
+    ).rejects.toMatchObject({ code: "ADDON_ALREADY_CONTRACTED" });
 
     // remoção: segue valendo até o fim do período pago, sai da próxima cobrança
     await change(
@@ -1719,6 +1708,33 @@ describe("complementos (D26)", () => {
         },
       }),
     ).toBe(1);
+  });
+
+  it("Bug-037: 2º clique com a cotação de antes recebe 'já contratado', não 'cotação não confere'", async () => {
+    // O desfecho da corrida que fazia o teste acima falhar 1 em 5, sem sorte:
+    // as duas cotações saem antes; a 1ª contratação grava; só então a 2ª
+    // confirma. Antes da correção: QUOTE_MISMATCH (a renovação já mudou).
+    const h = await activeHolder("addon-bug037", "plus");
+    const a = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    const b = await commercialChange(
+      h.userId,
+      h.subscriptionId,
+      "addon_add",
+      "extra_cases",
+    );
+    await change(h.userId, a.body, nextKey("b37a"));
+    await expect(
+      change(h.userId, b.body, nextKey("b37b")),
+    ).rejects.toMatchObject({ code: "ADDON_ALREADY_CONTRACTED" });
+    // e a cotação nova também já diz que está contratado
+    await expect(
+      commercialChange(h.userId, h.subscriptionId, "addon_add", "extra_cases"),
+    ).rejects.toMatchObject({ code: "ADDON_ALREADY_CONTRACTED" });
   });
 
   it("mudar de plano com complemento incompatível exige remover antes", async () => {
@@ -3125,17 +3141,10 @@ describe("042.3: unidades do mesmo extra e cobrança imediata proporcional", () 
     expect((await unitsOf(h.subscriptionId)).map((u) => u.unit)).toEqual([
       1, 2, 3,
     ]);
-    // Máximo de 3 na oferta: a quarta é recusada no pedido (a cotação responde,
-    // como sempre).
-    const fourth = await commercialChange(
-      h.userId,
-      h.subscriptionId,
-      "addon_add",
-      OAB,
-      NOW_MID,
-    );
+    // Máximo de 3 na oferta: a quarta é recusada já na cotação (Bug-037; antes
+    // a cotação saía e só o pedido recusava).
     await expect(
-      change(h.userId, fourth.body, nextKey("u4"), NOW_MID),
+      commercialChange(h.userId, h.subscriptionId, "addon_add", OAB, NOW_MID),
     ).rejects.toMatchObject({ code: "ADDON_ALREADY_CONTRACTED" });
     expect(await unitsOf(h.subscriptionId)).toHaveLength(3);
 

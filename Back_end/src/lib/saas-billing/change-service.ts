@@ -17,6 +17,7 @@ import { parseOfferSnapshot } from "../saas-catalog/publication";
 import {
   cancelPlanChange,
   findRecordedChange,
+  liveAddonUnits,
   scheduleAddon,
   scheduleAddonRemoval,
   schedulePlanChange,
@@ -232,6 +233,14 @@ async function buildChangeQuote(
       charged,
     ).amountCents;
   } else {
+    // Bug-037: complemento já no máximo é recusado aqui também, antes do hash
+    // (na corrida, o 1º clique já gravou e a renovação mudou).
+    await liveAddonUnits(db, {
+      organizationId,
+      productId: sub.productId,
+      addonKey: query.target,
+      maxUnits: snapshot.pricing?.addons?.[query.target]?.maxUnits ?? 1,
+    });
     const effective = sub.pendingPackageCode ?? sub.packageCode;
     line = priceAddonLine(
       snapshot,

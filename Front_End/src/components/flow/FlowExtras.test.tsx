@@ -252,6 +252,23 @@ describe("FlowExtras", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it("Bug-037: extra já contratado (409 na cotação) pede para atualizar a página", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "ADDON_ALREADY_CONTRACTED" }), {
+          status: 409,
+        }),
+      ),
+    );
+    setup();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Contratar Usuário extra" }),
+    );
+    expect(await screen.findByText(/Atualize a página/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("remoção já agendada mostra o fim e não oferece cancelar de novo", () => {
     setup([
       {

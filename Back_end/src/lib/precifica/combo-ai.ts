@@ -110,6 +110,8 @@ Responda usando a ferramenta return_combos.`;
 
 export async function generateCombos(
   input: ComboAiInput,
+  /** Feature-045.11: o cliente desistiu → a chamada à Anthropic é cancelada. */
+  signal?: AbortSignal,
 ): Promise<ComboAiSuggestion[]> {
   if (!aiConfigured()) {
     throw new Error("ANTHROPIC_API_KEY não configurada");
@@ -119,13 +121,16 @@ export async function generateCombos(
   }
 
   const client = createAnthropicClient(AI_SHORT_TIMEOUT_MS);
-  const response = await client.messages.create({
-    model: MODEL,
-    max_tokens: 2000,
-    tools: [RETURN_COMBOS_TOOL],
-    tool_choice: { type: "tool", name: "return_combos" },
-    messages: [{ role: "user", content: buildPrompt(input) }],
-  });
+  const response = await client.messages.create(
+    {
+      model: MODEL,
+      max_tokens: 2000,
+      tools: [RETURN_COMBOS_TOOL],
+      tool_choice: { type: "tool", name: "return_combos" },
+      messages: [{ role: "user", content: buildPrompt(input) }],
+    },
+    { signal },
+  );
 
   const toolUse = response.content.find((c) => c.type === "tool_use");
   if (!toolUse || toolUse.type !== "tool_use") {

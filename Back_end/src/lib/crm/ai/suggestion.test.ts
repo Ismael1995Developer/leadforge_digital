@@ -12,7 +12,11 @@ vi.mock("@backend/lib/observability/logger", () => ({
   logWarn: vi.fn(async () => {}),
 }));
 
-import { suggestNextAction, type DealSuggestionInput } from "./suggestion";
+import {
+  SuggestionCancelledError,
+  suggestNextAction,
+  type DealSuggestionInput,
+} from "./suggestion";
 import { logInfo, logWarn } from "@backend/lib/observability/logger";
 
 function respostaFake(body: unknown, ok = true, status = 200) {
@@ -137,5 +141,29 @@ describe("suggestNextAction", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(suggestNextAction(INPUT)).rejects.toThrow(/90s/);
+  });
+
+  it("Feature-045.11: o cliente cancela → o Ollama é interrompido e não vira falha no log", async () => {
+    let ollamaSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          ollamaSignal = init?.signal ?? undefined;
+          ollamaSignal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(logWarn).mockClear();
+
+    const cliente = new AbortController();
+    const pedido = suggestNextAction(INPUT, cliente.signal);
+    await Promise.resolve();
+    cliente.abort();
+
+    await expect(pedido).rejects.toBeInstanceOf(SuggestionCancelledError);
+    expect(ollamaSignal?.aborted).toBe(true);
+    expect(logWarn).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,70 @@ Lista do que precisa ser feito na VPS para cada entrega funcionar em
 produção. Quem aplica marca a data na coluna "Feito em". Segredo nunca é
 escrito aqui: só o nome da variável.
 
+## Roteiro único (atualizado em 2026-11-19)
+
+Tudo o que está pendente no servidor e nas configurações do sistema, numa
+ordem só. Todas as entregas abaixo **já estão publicadas**: as notas de
+"ordem do deploy" das seções de cada feature ficaram só como histórico. O
+detalhe de cada item está na seção da feature indicada entre parênteses.
+
+### 1. Variáveis de ambiente
+
+Conferir que existem (`printenv NOME` no container, **sem imprimir o valor
+dos segredos**: use `printenv NOME | wc -c` para ver só o tamanho).
+
+| Onde | Variável | Valor esperado | Para quê | Feito em |
+| ---- | -------- | -------------- | -------- | -------- |
+| `.env` da LeadForge | `LEGISPRO_PLATFORM_SECRET` | o **mesmo** do LegisPro, 32+ caracteres | ponte LeadForge ↔ LegisPro (041, 044, 047) | |
+| `.env` da LeadForge | `LEGISPRO_BRIDGE_URL` | URL do LegisPro que o container alcança, sem barra final | sincronizar módulos e plano | |
+| `.env` da LeadForge | `LEGISPRO_PUBLIC_URL` | `https://<domínio público do LegisPro>` | "Entrar no LegisPro" e link de demo | |
+| `.env` da LeadForge | `LEGISPRO_DEMO_TENANT_SLUG` | `demo-afiliados` (igual ao LegisPro) | demonstração dos afiliados (047) | |
+| `.env` da LeadForge | `SLOW_QUERY_LOG` | vazio (ligado) ou `off` | aviso de consulta lenta (045.10), opcional | |
+| `deploy/legispro/.env` | `LEGISPRO_PLATFORM_SECRET` | o **mesmo** da LeadForge | ponte | |
+| `deploy/legispro/.env` | `LEADFORGE_BRIDGE_URL` | URL da LeadForge que o container alcança | IA, suporte, plano (041, 044) | |
+| `deploy/legispro/.env` | `LEADFORGE_PLANO_URL` | `https://leadforgedigital.com.br/conta/plano?produto=erp_juridico` | cartão "Plano e cobrança" (041) | |
+| `deploy/legispro/.env` | `LEGISPRO_DEMO_TENANT_SLUG` | `demo-afiliados` (igual à LeadForge) | demonstração dos afiliados (047) | |
+| `deploy/legispro/.env` | `PLATFORM_ADMIN_USER_IDS` | id(s) do Master no LegisPro | entrada de suporte do Master (030) | |
+
+Depois de mudar um `.env`: recriar o container (`docker compose up -d <serviço>`)
+para ele ler o valor novo.
+
+### 2. Comandos (uma vez)
+
+| # | Onde | Comando | Como conferir | Feito em |
+| - | ---- | ------- | ------------- | -------- |
+| 1 | Pasta do compose do LegisPro | `docker compose -f docker-compose.yml run --rm demo_tenant` (cria o escritório de demonstração com dados fictícios; pode rodar de novo sem duplicar) (047) | imprime `PROVISIONED` | |
+| 2 | Banco da LeadForge | `prisma migrate status` no container da API: as migrations `…_saas_addon_units_immediate`, `…_affiliate_campaign_demo`, `…_affiliate_commission_per_charge` e `…_perf_indexes_045_8` aplicadas (042.3, 047, 045.8) | "Database schema is up to date" | |
+
+### 3. Desempenho do servidor (o ganho mais barato hoje)
+
+| # | O que fazer | Como conferir | Feito em |
+| - | ----------- | ------------- | -------- |
+| 1 | Medir a CPU do banco: `docker stats --no-stream leadforge_postgres` em horário de uso. Se ficar colada em ~25%, subir `cpus` do `postgres` de `"0.25"` para `"0.5"` ou `"1.0"` (e `mem_limit` de `256m` para `512m`) no compose da VPS (045.10) | CPU abaixo do teto no pico | |
+| 2 | Contar conexões e, só se precisar, fixar `?connection_limit=8&pool_timeout=10` no `DATABASE_URL` (045.10) | sem erro de pool nos logs | |
+| 3 | `docker exec leadforge_api wget -qO- http://127.0.0.1:4000/health/ready` (045.10) | `dbMs` de poucos ms | |
+| 4 | Uma semana depois: Observabilidade → filtrar `slow_route` e `slow_query` (045.10) | lista do que atacar | |
+
+### 4. Configurações no painel (Master, LeadForge)
+
+| # | Onde | O que fazer | Feito em |
+| - | ---- | ----------- | -------- |
+| 1 | Gestão SaaS › Planos › Recursos extras | "OAB adicional": soma **OABs monitoradas (DJEN)**, quantidade 1, **máximo por cliente 4**, ligar **"Cobrar proporcional e liberar na hora"**, marcar os planos e o valor; publicar a versão (042, 042.3) | |
+| 2 | Gestão SaaS › Planos | "Publicações SIJ" nos itens do Plus e do Premium; para vender ao Basic, o extra "SIJ" com preço; publicar (043) | |
+| 3 | Gestão SaaS › Planos | Recursos extras e serviços com preço, para a tela "Upgrade e serviços extras" do LegisPro listar algo (041) | |
+| 4 | Gestão SaaS › Crescimento › Indicações | Programa do LegisPro ativo, com as regras desejadas (044) | |
+| 5 | Gestão SaaS › Crescimento › Anúncios | Opcional: "Todas as páginas do site" para o aviso aparecer no site (044) | |
+
+### 5. Conferências depois de tudo
+
+| # | Teste | Resultado esperado | Feito em |
+| - | ----- | ------------------ | -------- |
+| 1 | No LegisPro, como ADMIN: Configurações | aparecem "Plano e cobrança", "Upgrade e serviços extras", "Suporte e sugestões" e "Programa de indicações" (041, 044) | |
+| 2 | Afiliação: cadastrar afiliado de teste, "Liberar demo", abrir o link em janela anônima, depois "Revogar demo" | abre o LegisPro com "Modo demonstração"; revogado, cai em "Demonstração indisponível" (047) | |
+| 3 | Abrir um chamado pelo LegisPro | o chamado entra na fila da LeadForge (044) | |
+| 4 | Depois do deploy do Bug-039: `curl -sI https://leadforgedigital.com.br/imgs/crm-whatsapp-ia/poster-funil.png` duas vezes | sem `Set-Cookie`; na 2ª, `cf-cache-status: HIT` | |
+| 5 | Backup do banco de produção antes de qualquer migration do livro financeiro | arquivo de backup com a data | |
+
 ## Feature-045.10 — Pool de conexões, CPU do banco e lentidão
 
 Nada aqui é obrigatório para o deploy funcionar. São medições (todas somente

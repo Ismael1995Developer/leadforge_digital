@@ -24,6 +24,8 @@ Caso que motivou este documento: `docs/bugs/Bug-004-painel-sem-dados-api-nest-in
 | Build e publish | `.github/workflows/main.yml` (push na `main` + manual)        | tags `:latest` e `:<sha>`                           |
 | Atualização     | Watchtower na VPS, pelos rótulos dos containers               | —                                                   |
 
+Na VPS, desde a reorganização de 23/11/2026, o compose de produção (site, API, Postgres, wpp-gateway, worker, umami) fica em `/srv/sistemas/leadforge` (antes `/opt/projects/static-sites/personal-portfolio/frontcode`). O n8n fica em `/srv/sistemas/leadforge/n8n`. Os projetos Compose têm `name:` fixo; rode `docker compose` a partir da pasta nova. Backups em `/srv/backups` (manuais em `/srv/backups/manual/<app>/`, antigos em `/srv/backups/antigos/`). O Watchtower global permanece em `/opt/projects/watchtower`.
+
 ## Obrigatório
 
 ### Imagens e build

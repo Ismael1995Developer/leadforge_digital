@@ -38,6 +38,7 @@ para ele ler o valor novo.
 | - | ---- | ------- | ------------- | -------- |
 | 1 | Pasta do compose do LegisPro | `docker compose -f docker-compose.yml run --rm demo_tenant` (cria o escritório de demonstração com dados fictícios; pode rodar de novo sem duplicar) (047) | imprime `PROVISIONED` | |
 | 2 | Banco da LeadForge | `prisma migrate status` no container da API: as migrations `…_saas_addon_units_immediate`, `…_affiliate_campaign_demo`, `…_affiliate_commission_per_charge` e `…_perf_indexes_045_8` aplicadas (042.3, 047, 045.8) | "Database schema is up to date" | |
+| 3 | Pasta do compose do LegisPro, a cada deploy com migration | `docker compose -f docker-compose.yml run --rm migrate` **antes** de subir a imagem nova: aplica `20261118120000_support_entry_kind` (047) e, depois do merge da Feature-046, `20261123120000_web_vital_sample` (046.9). As duas só acrescentam | sai com código 0; `prisma migrate status` sem pendências | |
 
 ### 3. Desempenho do servidor (o ganho mais barato hoje)
 
@@ -67,6 +68,8 @@ para ele ler o valor novo.
 | 3 | Abrir um chamado pelo LegisPro | o chamado entra na fila da LeadForge (044) | |
 | 4 | Depois do deploy do Bug-039: `curl -sI https://leadforgedigital.com.br/imgs/crm-whatsapp-ia/poster-funil.png` duas vezes | sem `Set-Cookie`; na 2ª, `cf-cache-status: HIT` | |
 | 5 | Backup do banco de produção antes de qualquer migration do livro financeiro | arquivo de backup com a data | |
+| 6 | LegisPro, uma semana depois da Feature-046: como Master, abrir `https://legispro.leadforgedigital.com.br/api/painel/vitals?dias=7` | p75 de LCP, INP e CLS por página (meta: LCP < 2500 ms, INP < 200 ms, CLS < 100, ou seja, 0,1) | |
+| 7 | LegisPro: `docker logs legispro_app 2>&1 \| grep "Consulta lenta"` | consultas acima de 1 s, só com tabela e tempo (046.6); o pool fica em 10 conexões por processo (troca com `LEGISPRO_DB_CONNECTION_LIMIT`; `SLOW_QUERY_LOG=off` desliga o aviso) | |
 
 ## Feature-045.10 — Pool de conexões, CPU do banco e lentidão
 

@@ -163,3 +163,49 @@ describe("boas-vindas com plano e oferta (Feature-037)", () => {
     expect(payload.plan).toBeNull();
   });
 });
+
+describe("ponte do LegisPro × maioridade (Feature-049)", () => {
+  it("titular que declarou aqui vai com o momento e a versão, sem a data de nascimento", async () => {
+    const { prisma } = await import("@backend/lib/prisma");
+    vi.mocked(prisma.tenantMembership.findFirst).mockResolvedValueOnce({
+      user: {
+        name: "Titular",
+        email: "titular@exemplo.test",
+        adultDeclaredAt: new Date("2026-11-20T10:00:00.000Z"),
+        adultDeclarationVersion: "2026-11",
+        birthDate: new Date("1990-05-07T00:00:00.000Z"),
+      },
+    } as never);
+    const push = vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+    await run(push);
+    const payload = (push.mock.calls[0] as unknown[])[2] as {
+      owner: Record<string, unknown>;
+    };
+    expect(payload.owner).toEqual({
+      name: "Titular",
+      email: "titular@exemplo.test",
+      adultDeclaredAt: "2026-11-20T10:00:00.000Z",
+      adultDeclarationVersion: "2026-11",
+    });
+  });
+
+  it("titular sem declaração vai só com nome e e-mail", async () => {
+    const push = vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+    await run(push);
+    const payload = (push.mock.calls[0] as unknown[])[2] as {
+      owner: Record<string, unknown>;
+    };
+    expect(payload.owner).toEqual({
+      name: "Titular",
+      email: "titular@exemplo.test",
+    });
+  });
+});

@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { publicSignupEnabled, signupTurnstileConfigured } from "./access";
 import { provisionIdempotencyKey } from "./key";
 import { resolveSignupProduct, SIGNUP_PRODUCT_KEYS } from "./products";
-import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
+import {
+  ADULT_DECLARATION_VERSION,
+  SIGNUP_PRIVACY_VERSION,
+  SIGNUP_TERMS_VERSION,
+} from "./terms";
 import { concludeBodySchema, signupBodySchema } from "./validation";
 
 const contact = {
@@ -27,6 +31,9 @@ const base = {
   acceptTerms: true as const,
   termsVersion: SIGNUP_TERMS_VERSION,
   privacyVersion: SIGNUP_PRIVACY_VERSION,
+  birthDate: "1990-05-07",
+  adultDeclaration: true as const,
+  adultDeclarationVersion: ADULT_DECLARATION_VERSION,
 };
 
 describe("cadastro público — entrada", () => {
@@ -82,6 +89,27 @@ describe("cadastro público — entrada", () => {
     expect(
       signupBodySchema.safeParse({ ...base, privacyVersion: "x" }).success,
     ).toBe(false);
+  });
+
+  it("exige data de nascimento de 18+ e a declaração do ECA Digital (Feature-049)", () => {
+    for (const patch of [
+      { birthDate: "2015-01-01" },
+      { birthDate: "2999-01-01" },
+      { birthDate: "1990-02-30" },
+      { birthDate: 19900507 },
+      { birthDate: undefined },
+      { adultDeclaration: false },
+      { adultDeclarationVersion: "2020-01" },
+    ]) {
+      expect(signupBodySchema.safeParse({ ...base, ...patch }).success).toBe(
+        false,
+      );
+    }
+    const minor = signupBodySchema.safeParse({
+      ...base,
+      birthDate: "2015-01-01",
+    });
+    expect(minor.error?.issues[0]?.message).toContain("18 anos ou mais");
   });
 
   it("exige os dados cadastrais e normaliza a UF", () => {

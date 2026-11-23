@@ -6,7 +6,7 @@
 
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@backend/lib/email/sender", () => ({
@@ -18,6 +18,7 @@ import { sendEmail } from "@backend/lib/email/sender";
 import { generateReferralCode } from "@backend/lib/saas-referral/code";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import {
+  ADULT_DECLARATION_VERSION,
   SIGNUP_PRIVACY_VERSION,
   SIGNUP_TERMS_VERSION,
 } from "@backend/lib/saas-signup/terms";
@@ -29,11 +30,30 @@ requireTestDatabaseUrl();
 const ids: string[] = [];
 const referralCodeIds: string[] = [];
 
+// Feature-049: maioridade declarada (nascida em 1990, sempre 18+).
+const maioridade = {
+  birthDate: "1990-05-07",
+  adultDeclaration: true,
+  adultDeclarationVersion: ADULT_DECLARATION_VERSION,
+};
+
 const aceite = {
   acceptTerms: true,
   termsVersion: SIGNUP_TERMS_VERSION,
   privacyVersion: SIGNUP_PRIVACY_VERSION,
+  ...maioridade,
 };
+
+/** Data de quem faz 18 anos daqui a `days` dias (fuso de São Paulo). */
+function birthDateTurning18In(days: number): string {
+  const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  const [y, m, day] = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  })
+    .format(d)
+    .split("-");
+  return `${Number(y) - 18}-${m}-${day}`;
+}
 
 const contact = {
   fullName: "Maria da Silva",
@@ -74,6 +94,23 @@ function enable() {
   process.env.TRUSTED_PROXY = "cloudflare";
   process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
 }
+
+// Os contadores de tentativa por IP vivem no banco por 15 min: rodar a suíte
+// de novo nesse prazo estourava o limite (429) nos IPs de teste
+// (203.0.113.0/24 e 198.51.100.0/24, faixas de documentação). Cada execução
+// começa zerada.
+beforeAll(async () => {
+  await prisma.rateLimitBucket.deleteMany({
+    where: {
+      OR: [
+        { key: { startsWith: "signup-ip:203.0.113." } },
+        { key: { startsWith: "signup-ip:198.51.100." } },
+        // Sem proxy confiável o IP vira "direct"/"untrusted" (uma chave só).
+        { key: { in: ["signup-ip:direct", "signup-ip:untrusted"] } },
+      ],
+    },
+  });
+});
 
 afterEach(async () => {
   if (previousAuthSecret === undefined) delete process.env.AUTH_SECRET;
@@ -156,6 +193,71 @@ describe("POST /api/auth/cadastro", () => {
     expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
   });
 
+  it("menor de 18 (inclusive quem faz 18 em 2 dias) recusa e não grava nada (Feature-049)", async () => {
+    enable();
+    for (const [i, birthDate] of [
+      birthDateTurning18In(2),
+      "2015-01-01",
+      "2999-01-01",
+      "2001-02-29",
+      "07/05/1990",
+    ].entries()) {
+      const email = `${randomUUID()}@cadastro.test`;
+      const res = await post(
+        {
+          organizationName: "Oficina",
+          contact,
+          email,
+          password: "senha-longa",
+          ...aceite,
+          birthDate,
+        },
+        `203.0.113.${40 + i}`,
+      );
+      expect(res.status).toBe(400);
+      expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    }
+    const minor = await post(
+      {
+        organizationName: "Oficina",
+        contact,
+        email: `${randomUUID()}@cadastro.test`,
+        password: "senha-longa",
+        ...aceite,
+        birthDate: "2015-01-01",
+      },
+      "203.0.113.50",
+    );
+    expect(await minor.json()).toEqual({
+      error:
+        "Este aplicativo é destinado exclusivamente a pessoas com 18 anos ou mais. Não é possível concluir seu cadastro.",
+    });
+  });
+
+  it("sem a declaração de maioridade, ou com versão antiga, recusa e não grava (Feature-049)", async () => {
+    enable();
+    for (const [i, patch] of [
+      { adultDeclaration: false },
+      { adultDeclarationVersion: "2020-01" },
+      { birthDate: undefined },
+    ].entries()) {
+      const email = `${randomUUID()}@cadastro.test`;
+      const res = await post(
+        {
+          organizationName: "Oficina",
+          contact,
+          email,
+          password: "senha-longa",
+          ...aceite,
+          ...patch,
+        },
+        `203.0.113.${60 + i}`,
+      );
+      expect(res.status).toBe(400);
+      expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
+    }
+  });
+
   it("recusa organizationId e não grava", async () => {
     enable();
     const email = `${randomUUID()}@cadastro.test`;
@@ -232,8 +334,13 @@ describe("POST /api/auth/cadastro", () => {
     expect(aceiteGravado).toMatchObject({
       termsVersion: SIGNUP_TERMS_VERSION,
       privacyVersion: SIGNUP_PRIVACY_VERSION,
+      adultDeclarationVersion: ADULT_DECLARATION_VERSION,
       ipTruncated: "203.0.113.0",
     });
+    // Feature-049: data de nascimento e declaração gravadas com a conta.
+    expect(user.birthDate?.toISOString()).toBe("1990-05-07T00:00:00.000Z");
+    expect(user.adultDeclaredAt).toBeInstanceOf(Date);
+    expect(user.adultDeclarationVersion).toBe(ADULT_DECLARATION_VERSION);
     expect(sendEmail).toHaveBeenCalledTimes(2);
     const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
     expect(html).toContain(

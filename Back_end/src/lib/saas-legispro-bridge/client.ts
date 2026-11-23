@@ -50,7 +50,17 @@ export function resetBridgeWarningForTests(): void {
 export interface ProvisionPayload {
   name: string;
   modules: string[];
-  owner: { name: string; email: string };
+  owner: {
+    name: string;
+    email: string;
+    /**
+     * Feature-049 (ECA Digital): quando o titular declarou maioridade aqui.
+     * Só o momento e a versão — a data de nascimento não sai da LeadForge.
+     * LegisPro antigo ignora.
+     */
+    adultDeclaredAt?: string;
+    adultDeclarationVersion?: string;
+  };
   /** Feature-042: limites do plano (OABs do DJEN, 1..5). LegisPro antigo ignora. */
   limits?: { djenOabs: number };
   /**

@@ -116,7 +116,16 @@ export async function syncOrganizationToLegispro(
           active: true,
           user: { active: true },
         },
-        select: { user: { select: { name: true, email: true } } },
+        select: {
+          user: {
+            select: {
+              name: true,
+              email: true,
+              adultDeclaredAt: true,
+              adultDeclarationVersion: true,
+            },
+          },
+        },
       })
     : null;
   if (!owner) return { kind: "skipped", reason: "no_owner" };
@@ -162,7 +171,18 @@ export async function syncOrganizationToLegispro(
     name: org.name,
     modules,
     limits: { djenOabs },
-    owner: { name: owner.user.name, email: owner.user.email },
+    owner: {
+      name: owner.user.name,
+      email: owner.user.email,
+      // Feature-049: o titular que já declarou aqui não declara de novo lá.
+      ...(owner.user.adultDeclaredAt
+        ? {
+            adultDeclaredAt: owner.user.adultDeclaredAt.toISOString(),
+            adultDeclarationVersion:
+              owner.user.adultDeclarationVersion ?? undefined,
+          }
+        : {}),
+    },
     plan: await deps.welcomePlan(org.id, packageCode),
   });
   if (result.kind !== "ok") {

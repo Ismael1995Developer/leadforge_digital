@@ -99,6 +99,8 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [045](Feature-045-performance-painel-site.md) | Velocidade do painel, do backend e do site (31 etapas conferidas, 14 entregas) | Front_End + Back_end + WebSite + database + infra | Concluída (mergeada: #601, #602, #605, #606) | `feat/feature-045-performance-3` |
 | [046](Feature-046-legispro-performance.md) | Velocidade do LegisPro (as mesmas 31 etapas, 9 entregas) | legispro | Em revisão (046.1–046.9 feitas; legispro#46) | `feat/feature-046-performance` (legispro) |
 | [047](Feature-047-programa-afiliados.md) | Programa de afiliados: link, campanhas de comissão (% ou fixo, N mensalidades ou enquanto for cliente) e demo do LegisPro | Back_end + Front_End + database + legispro | Concluída (mergeada: #603, legispro#43, legispro#44) | `feat/feature-047-programa-afiliados` |
+| [048](Feature-048-trial-configuravel-e-isencao.md) | Trial ligado/desligado e com dias por produto, cancelamento pelo cliente, conta suspensa após reembolso e isenção de cobrança | Back_end + Front_End + database + legispro | Aprovada | — |
+| [049](Feature-049-maioridade-eca-digital.md) | Só maiores de 18: data de nascimento e declaração do ECA Digital em cadastro, checkout, convite e usuários existentes | Back_end + Front_End + database + legispro | Entregue no código (sem commit) | `feat/feature-049-maioridade-eca-digital` |
 
 ## Antes deste padrão
 

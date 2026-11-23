@@ -22,6 +22,13 @@ import {
 } from "@backend/lib/saas-signup/products";
 import { ResumoContratacao } from "./ResumoContratacao";
 import { TurnstileWidget } from "@frontend/components/TurnstileWidget";
+import {
+  EMPTY_MAIORIDADE,
+  MaioridadeCampos,
+  maioridadeCompleta,
+  maioridadePayload,
+  type MaioridadeValue,
+} from "@frontend/components/forms/MaioridadeCampos";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
@@ -98,6 +105,8 @@ export function CadastroWizard({
   >("loading");
   const [turnstileSlow, setTurnstileSlow] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [maioridade, setMaioridade] =
+    useState<MaioridadeValue>(EMPTY_MAIORIDADE);
   const [cepStatus, setCepStatus] = useState<
     "idle" | "searching" | "notfound" | "unavailable"
   >("idle");
@@ -206,6 +215,7 @@ export function CadastroWizard({
           acceptTerms: acceptedTerms,
           termsVersion: SIGNUP_TERMS_VERSION,
           privacyVersion: SIGNUP_PRIVACY_VERSION,
+          ...maioridadePayload(maioridade),
           ...(turnstileToken ? { turnstileToken } : {}),
           ...(ref ? { ref } : {}),
           ...(produto !== SIGNUP_PRODUCT_KEY ? { produto } : {}),
@@ -359,6 +369,7 @@ export function CadastroWizard({
                 className="space-y-4"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (!maioridadeCompleta(maioridade)) return;
                   setStep(3);
                 }}
               >
@@ -431,6 +442,11 @@ export function CadastroWizard({
                     required
                   />
                 </div>
+                <MaioridadeCampos
+                  idPrefix="cadastro"
+                  value={maioridade}
+                  onChange={setMaioridade}
+                />
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
@@ -439,7 +455,11 @@ export function CadastroWizard({
                   >
                     Voltar
                   </Button>
-                  <Button type="submit" variant="primaryContrast">
+                  <Button
+                    type="submit"
+                    variant="primaryContrast"
+                    disabled={!maioridadeCompleta(maioridade)}
+                  >
                     Continuar
                   </Button>
                 </div>
@@ -696,7 +716,8 @@ export function CadastroWizard({
                       loading ||
                       siteKeyState !== "ready" ||
                       !turnstileToken ||
-                      !acceptedTerms
+                      !acceptedTerms ||
+                      !maioridadeCompleta(maioridade)
                     }
                   >
                     {loading ? "Enviando…" : "Criar conta"}

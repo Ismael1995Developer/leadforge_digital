@@ -20,6 +20,7 @@
 
 import { prisma } from "@backend/lib/prisma";
 import { tokenRevoked } from "@backend/lib/monitoramento/revocation";
+import { adultDeclarationPending } from "./adult-gate";
 
 export interface SessionToken {
   id?: unknown;
@@ -29,6 +30,8 @@ export interface SessionToken {
   spaces?: unknown;
   whatsappSpaces?: unknown;
   tenantId?: unknown;
+  /** Feature-049: conta sem declaração de maioridade (relida do banco). */
+  adultPending?: unknown;
   [key: string]: unknown;
 }
 
@@ -51,6 +54,8 @@ export async function revalidateSessionToken<T extends SessionToken>(
       role: true,
       spaces: true,
       whatsappSpaces: true,
+      kind: true,
+      adultDeclaredAt: true,
       tenantMemberships: {
         where: { active: true, tenant: { active: true } },
         orderBy: { createdAt: "asc" },
@@ -73,6 +78,8 @@ export async function revalidateSessionToken<T extends SessionToken>(
   token.role = record.role;
   token.spaces = record.spaces;
   token.whatsappSpaces = record.whatsappSpaces;
+  // Feature-049: a pendência de maioridade segue o banco (completou → some).
+  token.adultPending = adultDeclarationPending(record);
   // Só troca o tenant quando há vínculo ativo; sem vínculo (conta legada) o
   // token segue como está — nunca ganha um tenant que não tinha.
   const membership = record.tenantMemberships[0];

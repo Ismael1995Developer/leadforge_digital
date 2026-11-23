@@ -34,6 +34,7 @@ import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { sendExistingAccountEmail } from "@backend/lib/saas-signup/existing-account-email";
 import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
 import { truncateIpForConsent } from "@backend/lib/saas-signup/terms";
+import { checkBirthDate } from "@backend/lib/saas-signup/age";
 import { signupBodySchema } from "@backend/lib/saas-signup/validation";
 
 export const runtime = "nodejs";
@@ -51,6 +52,15 @@ export async function POST(req: NextRequest) {
     const message =
       parsed.error.issues[0]?.message ?? "Revise os dados e tente de novo.";
     return NextResponse.json({ error: message }, { status: 400 });
+  }
+
+  // Feature-049: a idade já foi conferida no schema; aqui sai a data
+  // canônica com o mesmo relógio. Menor de 18 nunca chega até aqui, e nada
+  // da tentativa recusada é gravado (nem o contador de tentativas).
+  const now = new Date();
+  const age = checkBirthDate(parsed.data.birthDate, now);
+  if (!age.ok) {
+    return NextResponse.json({ error: age.message }, { status: 400 });
   }
 
   const email = parsed.data.email;
@@ -122,6 +132,7 @@ export async function POST(req: NextRequest) {
           ? `${parsed.data.plano}.${parsed.data.ciclo}`
           : null,
       ),
+      adult: { birthDate: age.birthDate, declaredAt: now },
       consent: {
         ipTruncated: truncateIpForConsent(ip),
         userAgent: req.headers.get("user-agent"),

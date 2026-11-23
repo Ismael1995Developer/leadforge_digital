@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { BadRequestError, ConflictError } from "@backend/lib/api-errors";
+import { checkBirthDate } from "@backend/lib/saas-signup/age";
 import { trustedClientIp } from "@backend/lib/public-origin";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 import {
@@ -62,8 +63,21 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
+  // Feature-049: menor de 18 nunca cria conta (o schema já recusou; aqui sai
+  // a data canônica com o mesmo relógio).
+  const now = new Date();
+  const age = checkBirthDate(parsed.data.birthDate, now);
+  if (!age.ok) {
+    return NextResponse.json({ error: age.message }, { status: 400 });
+  }
   try {
-    const { email } = await acceptMemberInvite(parsed.data);
+    const { email } = await acceptMemberInvite({
+      token: parsed.data.token,
+      name: parsed.data.name,
+      password: parsed.data.password,
+      adult: { birthDate: age.birthDate },
+      now,
+    });
     return NextResponse.json({ ok: true, email }, { status: 201 });
   } catch (e) {
     if (e instanceof BadRequestError || e instanceof ConflictError) {

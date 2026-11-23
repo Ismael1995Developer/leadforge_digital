@@ -9,30 +9,30 @@ datasource db {
 }
 
 model User {
-  id                   String    @id @default(cuid())
-  email                String    @unique
-  password             String
-  name                 String    @default("Admin")
-  role                 String    @default("admin") // "admin" | "colaborador"
+  id                      String    @id @default(cuid())
+  email                   String    @unique
+  password                String
+  name                    String    @default("Admin")
+  role                    String    @default("admin") // "admin" | "colaborador"
   // Espaços que o colaborador pode acessar (marketing|solar|myfamily).
   // Admin ignora esta lista (vê todos). Vazio + colaborador = sem acesso.
-  spaces               String[]  @default([])
+  spaces                  String[]  @default([])
   // Espaços cujo WhatsApp o colaborador pode ver/usar — subconjunto de
   // `spaces`, liberado à parte pelo admin (ver Back_end/src/lib/whatsapp/guard.ts).
   // Admin ignora esta lista (vê o WhatsApp de todos). Vazio = nenhum.
-  whatsappSpaces       String[]  @default([])
+  whatsappSpaces          String[]  @default([])
   // Notificações que o usuário recebe por E-MAIL — permissão liberada pelo
   // admin, uma a uma (chaves em Back_end/src/lib/notificacoes/email-permissions.ts).
   // Vazio = nenhuma: lembrete automático só chega a quem foi habilitado.
   // Usuário de IA nunca recebe, mesmo com chave gravada. Não cobre e-mail de
   // chamado, que segue a configuração própria de Tickets.
-  emailNotifications   String[]  @default([])
-  active               Boolean   @default(true) // desligar acesso sem apagar o usuário
+  emailNotifications      String[]  @default([])
+  active                  Boolean   @default(true) // desligar acesso sem apagar o usuário
   // Pessoa ou agente de IA (decisão do proprietário, 2026-10-02). Definido na
   // criação e nunca trocado depois: decide o cronômetro liberado nas tarefas
   // da conta. IA nunca entra pela tela de login (senha inutilizável) nem é
   // admin; o acesso dela é por chave de API.
-  kind                 UserKind  @default(HUMAN)
+  kind                    UserKind  @default(HUMAN)
   // Administrador Master (Fase 7 — observabilidade): nível acima de `role`,
   // não um terceiro valor de role (isso quebraria requireAdmin() e todo guard
   // que checa role === "admin"). SEMPRE default false; o CRUD de usuários
@@ -40,30 +40,37 @@ model User {
   // só é ligado por escrita direta no banco. `requireMasterAdmin()` faz
   // leitura própria deste campo (não confia no JWT da sessão) — ver
   // Back_end/src/lib/auth-guard.ts.
-  isMasterAdmin        Boolean   @default(false)
+  isMasterAdmin           Boolean   @default(false)
   // Verificação em duas etapas (TOTP). Opt-in: vazio = login só com senha.
-  twoFactorEnabled     Boolean   @default(false)
-  twoFactorSecret      String? // segredo TOTP CRIPTOGRAFADO (AES-256-GCM)
-  twoFactorBackupCodes String[]  @default([]) // códigos de recuperação (bcrypt)
+  twoFactorEnabled        Boolean   @default(false)
+  twoFactorSecret         String? // segredo TOTP CRIPTOGRAFADO (AES-256-GCM)
+  twoFactorBackupCodes    String[]  @default([]) // códigos de recuperação (bcrypt)
   // Identidade do Telegram vinculada (Fase 14) — SEMPRE gravada pelo fluxo
   // de vínculo com prova de posse (ver TelegramLinkToken/lib/telegram/link.ts),
   // nunca aceita direto de um payload externo. Único: um chatId nunca aponta
   // pra mais de um User. Nome/@username do Telegram NUNCA são a identidade —
   // só este id numérico da conversa.
-  telegramChatId       String?   @unique
-  lastLoginAt          DateTime? // último login bem-sucedido (null = nunca logou)
+  telegramChatId          String?   @unique
+  lastLoginAt             DateTime? // último login bem-sucedido (null = nunca logou)
   /// Marco de revogação de sessão. Todo JWT emitido ANTES deste instante é
   /// recusado no callback `jwt` (ver src/auth.ts). É o que torna "encerrar
   /// sessões" uma revogação de verdade num modelo sem tabela de sessão:
   /// mexer só num status visual deixaria o cookie continuar valendo.
   /// Revoga TODAS as sessões do usuário — o JWT não carrega dispositivo.
-  sessionsValidFrom    DateTime?
+  sessionsValidFrom       DateTime?
   /// Posse do e-mail confirmada. Sem default no banco: uma conta nova nasce
   /// sem confirmação. O backfill das contas antigas (createdAt) permanece.
   /// O painel grava a data ao criar a conta. Login recusa null.
-  emailVerifiedAt      DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+  emailVerifiedAt         DateTime?
+  /// Feature-049 (ECA Digital): só maiores de 18. Data de nascimento (dia
+  /// civil) e a declaração de maioridade com a versão do texto. Nulos =
+  /// conta anterior à regra, que completa no próximo login. Dado pessoal:
+  /// nunca vai para log, trilha comercial nem para a ponte do LegisPro.
+  birthDate               DateTime? @db.Date
+  adultDeclaredAt         DateTime?
+  adultDeclarationVersion String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   passwordResetTokens        PasswordResetToken[]
   emailVerificationTokens    EmailVerificationToken[]
@@ -7212,13 +7219,16 @@ model SaasProvision {
 /// Aceite dos Termos de Uso e da Política de Privacidade no cadastro público
 /// (Feature-033.C3): quem, quando, quais versões. IP já truncado (LGPD).
 model SignupTermsAcceptance {
-  id             String   @id @default(cuid())
-  userId         String
-  termsVersion   String
-  privacyVersion String
-  acceptedAt     DateTime @default(now())
-  ipTruncated    String?
-  userAgent      String?
+  id                      String   @id @default(cuid())
+  userId                  String
+  termsVersion            String
+  privacyVersion          String
+  /// Feature-049: versão da declaração de maioridade/ECA Digital aceita junto.
+  /// Nula nos aceites anteriores à regra.
+  adultDeclarationVersion String?
+  acceptedAt              DateTime @default(now())
+  ipTruncated             String?
+  userAgent               String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 

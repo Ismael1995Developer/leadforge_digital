@@ -1,11 +1,29 @@
 # 🚀 Guia de Deploy - WordPress CMS
 
-> **Guia legado do WordPress CMS, não do LeadForge.** O deploy do LeadForge
-> (imagens, Watchtower, healthcheck, rollback) está em
+> **Guia legado do WordPress CMS, não do LeadForge.** O WordPress CMS foi
+> **desativado** na reorganização da VPS de 23/11/2026: os arquivos estão em
+> `/srv/deletar/wordpress` (pasta real antiga:
+> `/opt/projects/static-sites/personal-portfolio/wordpress`; este guia citava
+> `/opt/projects/wordpress-cms`). Os serviços estão parados; não os recrie.
+> Os caminhos abaixo foram atualizados só para não apontar para pastas que
+> já não existem.
+>
+> O deploy do LeadForge (imagens, Watchtower, healthcheck, rollback) está em
 > [`docs/padroes-infraestrutura.md`](padroes-infraestrutura.md) e no
-> `.github/workflows/main.yml`. Conteúdo abaixo preservado sem alteração.
+> `.github/workflows/main.yml`.
 
-Guia rápido para fazer deploy do WordPress CMS no servidor.
+## Layout atual da VPS (23/11/2026)
+
+Sem symlink; os caminhos antigos não existem mais. Os projetos Compose têm
+`name:` fixo — rode `docker compose` a partir da pasta nova.
+
+- LeadForge (site, API, Postgres, wpp-gateway, worker, umami): `/srv/sistemas/leadforge` (antes `/opt/projects/static-sites/personal-portfolio/frontcode`)
+- n8n: `/srv/sistemas/leadforge/n8n` (antes `/opt/projects/infra/n8n`)
+- Backups: `/srv/backups` (manuais em `/srv/backups/manual/<app>/`, antigos em `/srv/backups/antigos/`). `/home/deployer/backups` e `/opt/backups` não são mais usados.
+- WordPress CMS (desativado): `/srv/deletar/wordpress`
+- Nginx Proxy Manager permanece em `/opt/npm`; Watchtower global permanece em `/opt/projects/watchtower`.
+
+Guia rápido (histórico) para o WordPress CMS no servidor — não usar para subir o serviço de novo.
 
 ## 📋 Pré-requisitos
 
@@ -25,8 +43,8 @@ ssh usuario@seu-servidor.com
 ### 2. Criar Estrutura de Pastas
 
 ```bash
-sudo mkdir -p /opt/projects/wordpress-cms
-cd /opt/projects/wordpress-cms
+sudo mkdir -p /srv/deletar/wordpress
+cd /srv/deletar/wordpress
 ```
 
 ### 3. Transferir Arquivos
@@ -35,7 +53,7 @@ No seu computador local:
 
 ```bash
 # Via SCP
-scp -r wordpress-cms/* usuario@seu-servidor.com:/opt/projects/wordpress-cms/
+scp -r wordpress-cms/* usuario@seu-servidor.com:/srv/deletar/wordpress/
 
 # Ou via Git (recomendado)
 # Primeiro, commite os arquivos do wordpress-cms
@@ -44,9 +62,8 @@ git commit -m "Add WordPress CMS Docker setup"
 git push
 
 # No servidor
-cd /opt/projects
-git clone seu-repositorio.git
-cd wordpress-cms
+cd /srv/deletar
+# (histórico) o WordPress já está em /srv/deletar/wordpress; não clonar de novo
 ```
 
 ### 4. Configurar Variáveis de Ambiente
@@ -202,11 +219,11 @@ docker exec wordpress_db mysql -u wp_user -pwp_pass wp_db
 
 ## 📦 Backup Automático (Opcional)
 
-Crie um script de backup em `/opt/projects/wordpress-cms/backup.sh`:
+Crie um script de backup em `/srv/deletar/wordpress/backup.sh`:
 
 ```bash
 #!/bin/bash
-BACKUP_DIR="/opt/backups/wordpress-$(date +%Y%m%d)"
+BACKUP_DIR="/srv/backups/antigos/wordpress-$(date +%Y%m%d)"
 mkdir -p $BACKUP_DIR
 
 # Backup do banco
@@ -221,5 +238,5 @@ echo "Backup concluído em $BACKUP_DIR"
 Adicione ao crontab para executar diariamente:
 
 ```bash
-0 2 * * * /opt/projects/wordpress-cms/backup.sh
+0 2 * * * /srv/deletar/wordpress/backup.sh
 ```

@@ -4,6 +4,13 @@ Lista do que precisa ser feito na VPS para cada entrega funcionar em
 produção. Quem aplica marca a data na coluna "Feito em". Segredo nunca é
 escrito aqui: só o nome da variável.
 
+**Pastas na VPS** (reorganização de 23/11/2026; caminhos antigos não existem mais, sem symlink). Os projetos Compose têm `name:` fixo; rode `docker compose` a partir da pasta nova.
+
+- LeadForge (compose e `.env`): `/srv/sistemas/leadforge`
+- n8n: `/srv/sistemas/leadforge/n8n`
+- LegisPro (compose em `infra/`, secrets em `secrets/`): `/srv/sistemas/legispro`
+- Backups: `/srv/backups` (manuais em `/srv/backups/manual/<app>/`, antigos em `/srv/backups/antigos/`)
+
 ## Roteiro único (atualizado em 2026-11-19)
 
 Tudo o que está pendente no servidor e nas configurações do sistema, numa

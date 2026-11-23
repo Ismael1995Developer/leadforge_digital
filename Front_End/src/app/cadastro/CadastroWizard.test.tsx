@@ -47,6 +47,12 @@ function type(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
+/** Feature-049: data de nascimento de adulto + declaração do ECA Digital. */
+function fillAdult(birthDate = "1990-05-07") {
+  type("Data de nascimento", birthDate);
+  fireEvent.click(screen.getByLabelText(/Declaro, sob minha responsabilidade/));
+}
+
 async function reachAccessStep() {
   await screen.findByLabelText("Nome da organização");
   type("Nome da organização", "Escritório Teste");
@@ -54,6 +60,7 @@ async function reachAccessStep() {
   type("Nome completo", "Maria da Silva");
   type("CPF", "52998224725");
   type(/Telefone/, "51999990000");
+  fillAdult();
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   type("CEP", "90010000");
   await screen.findByLabelText("Rua");
@@ -73,6 +80,27 @@ describe("CadastroWizard", () => {
     await screen.findByLabelText("Nome da organização");
     expect(screen.getByText("Etapa 1 de 5")).toBeInTheDocument();
     expect(screen.getByText("Endereço")).toBeInTheDocument();
+  });
+
+  it("menor de 18 não avança e vê a mensagem; a declaração nunca vem marcada (Feature-049)", async () => {
+    stubFetch({ "/api/turnstile": () => json({ siteKey: "k" }) });
+    render(<CadastroWizard />);
+    await screen.findByLabelText("Nome da organização");
+    type("Nome da organização", "Escritório Teste");
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(
+      screen.getByLabelText(/Declaro, sob minha responsabilidade/),
+    ).not.toBeChecked();
+    type("Nome completo", "Maria da Silva");
+    type("CPF", "52998224725");
+    type(/Telefone/, "51999990000");
+    fillAdult("2015-01-01");
+    expect(
+      screen.getByText(/destinado exclusivamente a pessoas com 18 anos/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    type("Data de nascimento", "1990-05-07");
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
   });
 
   it("preenche o endereço pelo CEP e a UF é uma lista", async () => {
@@ -97,6 +125,7 @@ describe("CadastroWizard", () => {
     type("Nome completo", "Maria da Silva");
     type("CPF", "52998224725");
     type(/Telefone/, "51999990000");
+    fillAdult();
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     type("CEP", "90010000");
     await waitFor(() =>
@@ -121,6 +150,7 @@ describe("CadastroWizard", () => {
     type("Nome completo", "Maria da Silva");
     type("CPF", "52998224725");
     type(/Telefone/, "51999990000");
+    fillAdult();
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     type("CEP", "99999999");
     expect(await screen.findByText(/CEP não encontrado/)).toBeInTheDocument();
@@ -140,6 +170,7 @@ describe("CadastroWizard", () => {
     type("Nome completo", "Maria da Silva");
     type("CPF", "52998224725");
     type(/Telefone/, "51999990000");
+    fillAdult();
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
     type("CEP", "95080330");
     expect(
@@ -209,6 +240,9 @@ describe("CadastroWizard", () => {
       acceptTerms: true,
       termsVersion: expect.any(String),
       privacyVersion: expect.any(String),
+      birthDate: "1990-05-07",
+      adultDeclaration: true,
+      adultDeclarationVersion: expect.any(String),
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Trocar e-mail" }));

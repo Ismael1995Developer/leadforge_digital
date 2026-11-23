@@ -27,6 +27,7 @@ import { recordActivity } from "@backend/lib/auditoria/repository";
 import { signupSessionBlocksAgencyTenant } from "@backend/lib/saas-signup/isolation";
 import { getDefaultTenantId } from "@backend/lib/tenant/context";
 import { canLoginWithPassword } from "@backend/lib/usuarios/types";
+import { adultDeclarationPending } from "@backend/lib/auth/adult-gate";
 import {
   CHECKOUT_TICKET_COOKIE,
   canEnterWithCheckoutTicket,
@@ -71,7 +72,7 @@ function readCookie(
  */
 const REVOCATION_CACHE_MS = 60_000;
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   ...authConfig,
   callbacks: {
     ...authConfig.callbacks,
@@ -101,6 +102,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (params.user) {
         token.checkedAt = Date.now();
         return token;
+      }
+
+      // Feature-049: depois de completar a maioridade, a tela pede
+      // `update()`; relê o banco na hora em vez de esperar a janela.
+      if (params.trigger === "update") {
+        return revalidateSessionToken(token, Date.now());
       }
 
       const agora = Date.now();
@@ -278,6 +285,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           spaces: user.spaces,
           whatsappSpaces: user.whatsappSpaces,
           ...(tenantId ? { tenantId } : { saasSignup: true as const }),
+          // Feature-049: conta anterior à regra completa a maioridade antes de usar.
+          adultPending: adultDeclarationPending(user),
           stayConnected: parsed.data.stayConnected !== "false",
         };
       },
@@ -318,6 +327,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             emailVerifiedAt: true,
             twoFactorEnabled: true,
             isMasterAdmin: true,
+            adultDeclaredAt: true,
             tenantMemberships: {
               where: { active: true, tenant: { active: true } },
               orderBy: { createdAt: "asc" },
@@ -352,6 +362,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           spaces: user.spaces,
           whatsappSpaces: user.whatsappSpaces,
           ...(tenantId ? { tenantId } : { saasSignup: true as const }),
+          adultPending: adultDeclarationPending(user),
           stayConnected: true,
         };
       },

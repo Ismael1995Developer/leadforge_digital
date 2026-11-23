@@ -42,6 +42,9 @@ export const authConfig: NextAuthConfig = {
         token.tenantId = (user as { tenantId?: string }).tenantId;
         token.saasSignup =
           (user as { saasSignup?: boolean }).saasSignup === true;
+        // Feature-049: maioridade a completar (conta anterior à regra).
+        token.adultPending =
+          (user as { adultPending?: boolean }).adultPending === true;
         // "Permanecer conectado" desmarcado → prazo fixo gravado no token.
         // Fica aqui, e não em `auth.ts`, para o middleware aplicar a mesma
         // régua. Sem a informação, vale a sessão longa (comportamento antigo).
@@ -72,6 +75,8 @@ export const authConfig: NextAuthConfig = {
         token.tenantId as string;
       (session.user as { saasSignup?: boolean }).saasSignup =
         token.saasSignup === true;
+      (session.user as { adultPending?: boolean }).adultPending =
+        token.adultPending === true;
       return session;
     },
   },

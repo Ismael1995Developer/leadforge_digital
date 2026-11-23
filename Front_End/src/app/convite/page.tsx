@@ -3,6 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import {
+  EMPTY_MAIORIDADE,
+  MaioridadeCampos,
+  maioridadeCompleta,
+  maioridadePayload,
+  type MaioridadeValue,
+} from "@frontend/components/forms/MaioridadeCampos";
 
 type Preview = { organizationName: string; email: string; role: string };
 
@@ -19,6 +26,8 @@ export default function ConvitePage() {
   );
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [maioridade, setMaioridade] =
+    useState<MaioridadeValue>(EMPTY_MAIORIDADE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,13 +50,19 @@ export default function ConvitePage() {
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!maioridadeCompleta(maioridade)) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/auth/convite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, name, password }),
+        body: JSON.stringify({
+          token,
+          name,
+          password,
+          ...maioridadePayload(maioridade),
+        }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -129,6 +144,11 @@ export default function ConvitePage() {
                 required
               />
             </div>
+            <MaioridadeCampos
+              idPrefix="convite"
+              value={maioridade}
+              onChange={setMaioridade}
+            />
             {error ? (
               <p role="alert" className="text-sm text-orange-200">
                 {error}
@@ -136,7 +156,7 @@ export default function ConvitePage() {
             ) : null}
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || !maioridadeCompleta(maioridade)}
               className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

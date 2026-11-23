@@ -57,6 +57,8 @@ const origemOriginal = process.env.NEXT_PUBLIC_BASE_URL;
 const BASE = "/api/painel/equipe";
 const RUN = `cv${Date.now()}`;
 const SENHA = "senha-forte-123";
+/** Feature-049: maioridade conferida na borda (nascida em 1990). */
+const ADULTO = { birthDate: { year: 1990, month: 5, day: 7 } };
 
 let app: INestApplication;
 const userIds: string[] = [];
@@ -254,7 +256,12 @@ describe("convites da equipe (021.1)", () => {
     const dono = await pessoa("dono", t, "owner");
     const r = await convidar(dono.cookie, emailNovo(), "manager").expect(201);
     const token = ultimoToken();
-    await acceptMemberInvite({ token, name: "Nova Pessoa", password: SENHA });
+    await acceptMemberInvite({
+      token,
+      name: "Nova Pessoa",
+      password: SENHA,
+      adult: ADULTO,
+    });
     const user = await prisma.user.findUniqueOrThrow({
       where: { email: r.body.invite.email },
       include: { tenantMemberships: true },
@@ -264,8 +271,17 @@ describe("convites da equipe (021.1)", () => {
       role: "manager",
     });
     expect(user.emailVerifiedAt).not.toBeNull();
+    // Feature-049: data de nascimento e declaração gravadas no aceite.
+    expect(user.birthDate?.toISOString()).toBe("1990-05-07T00:00:00.000Z");
+    expect(user.adultDeclaredAt).toBeInstanceOf(Date);
+    expect(user.adultDeclarationVersion).not.toBeNull();
     await expect(
-      acceptMemberInvite({ token, name: "Outra Pessoa", password: SENHA }),
+      acceptMemberInvite({
+        token,
+        name: "Outra Pessoa",
+        password: SENHA,
+        adult: ADULTO,
+      }),
     ).rejects.toThrow();
 
     const r2 = await convidar(dono.cookie, emailNovo()).expect(201);
@@ -275,8 +291,35 @@ describe("convites da equipe (021.1)", () => {
       .set("Cookie", dono.cookie)
       .expect(200);
     await expect(
-      acceptMemberInvite({ token: t2, name: "Xis Ypsilon", password: SENHA }),
+      acceptMemberInvite({
+        token: t2,
+        name: "Xis Ypsilon",
+        password: SENHA,
+        adult: ADULTO,
+      }),
     ).rejects.toThrow();
+  });
+
+  it("menor de 18 não aceita convite: nada é gravado e o convite segue aberto (Feature-049)", async () => {
+    const t = await tenant("m");
+    const dono = await pessoa("dono", t, "owner");
+    const r = await convidar(dono.cookie, emailNovo()).expect(201);
+    const token = ultimoToken();
+    await expect(
+      acceptMemberInvite({
+        token,
+        name: "Pessoa Jovem",
+        password: SENHA,
+        adult: { birthDate: { year: 2015, month: 1, day: 1 } },
+      }),
+    ).rejects.toThrow(/18 anos ou mais/);
+    expect(
+      await prisma.user.findUnique({ where: { email: r.body.invite.email } }),
+    ).toBeNull();
+    const aberto = await prisma.saasMemberInvite.findUniqueOrThrow({
+      where: { id: r.body.invite.id },
+    });
+    expect(aberto.acceptedAt).toBeNull();
   });
 
   it("assento só é consumido ao aceitar: convite pendente não ocupa vaga; lotado barra o aceite", async () => {
@@ -288,9 +331,19 @@ describe("convites da equipe (021.1)", () => {
     const t1 = ultimoToken();
     const r2 = await convidar(dono.cookie, emailNovo()).expect(201);
     const t2 = ultimoToken();
-    await acceptMemberInvite({ token: t1, name: "Um Dois", password: SENHA });
+    await acceptMemberInvite({
+      token: t1,
+      name: "Um Dois",
+      password: SENHA,
+      adult: ADULTO,
+    });
     await expect(
-      acceptMemberInvite({ token: t2, name: "Tres Quatro", password: SENHA }),
+      acceptMemberInvite({
+        token: t2,
+        name: "Tres Quatro",
+        password: SENHA,
+        adult: ADULTO,
+      }),
     ).rejects.toThrow();
     // O convite barrado segue aberto (a transação desfez o uso).
     const aberto = await prisma.saasMemberInvite.findUniqueOrThrow({
@@ -305,8 +358,18 @@ describe("convites da equipe (021.1)", () => {
     const r = await convidar(dono.cookie, emailNovo()).expect(201);
     const token = ultimoToken();
     const res = await Promise.allSettled([
-      acceptMemberInvite({ token, name: "Aa Bb", password: SENHA }),
-      acceptMemberInvite({ token, name: "Cc Dd", password: SENHA }),
+      acceptMemberInvite({
+        token,
+        name: "Aa Bb",
+        password: SENHA,
+        adult: ADULTO,
+      }),
+      acceptMemberInvite({
+        token,
+        name: "Cc Dd",
+        password: SENHA,
+        adult: ADULTO,
+      }),
     ]);
     expect(res.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     const n = await prisma.user.count({

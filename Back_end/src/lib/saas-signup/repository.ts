@@ -5,7 +5,12 @@ import { prisma } from "@backend/lib/prisma";
 
 import { SIGNUP_PRODUCT_KEY, type SignupProductKey } from "./key";
 import type { SignupPlanChoice } from "./destination";
-import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
+import { birthDateToDbValue, type BirthDate } from "./age";
+import {
+  ADULT_DECLARATION_VERSION,
+  SIGNUP_PRIVACY_VERSION,
+  SIGNUP_TERMS_VERSION,
+} from "./terms";
 import { normalizeReferralCode } from "../saas-referral/code";
 import { attributeSignup } from "../saas-referral/repository";
 import { saasTransaction } from "../saas-billing/transaction";
@@ -52,6 +57,11 @@ export async function registerPublicSignup(input: {
    * confirmação do e-mail em outro aparelho (o cookie é só atalho).
    */
   planChoice?: SignupPlanChoice | null;
+  /**
+   * Feature-049: maioridade já conferida por `checkBirthDate` na borda. Sem
+   * ela a conta nasce pendente de declaração (completa no primeiro login).
+   */
+  adult?: { birthDate: BirthDate; declaredAt: Date };
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
@@ -76,6 +86,13 @@ export async function registerPublicSignup(input: {
           active: true,
           isMasterAdmin: false,
           emailVerifiedAt: null,
+          ...(input.adult
+            ? {
+                birthDate: birthDateToDbValue(input.adult.birthDate),
+                adultDeclaredAt: input.adult.declaredAt,
+                adultDeclarationVersion: ADULT_DECLARATION_VERSION,
+              }
+            : {}),
         },
         select: { id: true },
       });
@@ -105,6 +122,9 @@ export async function registerPublicSignup(input: {
             userId: user.id,
             termsVersion: SIGNUP_TERMS_VERSION,
             privacyVersion: SIGNUP_PRIVACY_VERSION,
+            adultDeclarationVersion: input.adult
+              ? ADULT_DECLARATION_VERSION
+              : null,
             ipTruncated: input.consent.ipTruncated,
             userAgent: input.consent.userAgent?.slice(0, 200) ?? null,
           },

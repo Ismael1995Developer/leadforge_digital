@@ -44,6 +44,13 @@ import {
 } from "@frontend/components/flow/billing-client";
 import { checkoutErrorMessage, type ApiFailure } from "./checkout-messages";
 import { CouponField, couponFromLocation } from "./CouponField";
+import {
+  EMPTY_MAIORIDADE,
+  MaioridadeCampos,
+  maioridadeCompleta,
+  maioridadePayload,
+  type MaioridadeValue,
+} from "@frontend/components/forms/MaioridadeCampos";
 
 const PRODUCT = "erp_juridico" as const;
 
@@ -227,6 +234,8 @@ function ContaFase({
   const [cep, setCep] = useState<CepState>("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [maioridade, setMaioridade] =
+    useState<MaioridadeValue>(EMPTY_MAIORIDADE);
   const lastCep = useRef("");
 
   const set = <K extends keyof ContaForm>(key: K, value: ContaForm[K]) =>
@@ -282,7 +291,9 @@ function ContaFase({
           : null;
 
   const ready =
-    form.accept && (siteKey === null || (Boolean(siteKey) && Boolean(token)));
+    form.accept &&
+    maioridadeCompleta(maioridade) &&
+    (siteKey === null || (Boolean(siteKey) && Boolean(token)));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -315,6 +326,7 @@ function ContaFase({
         acceptTerms: true,
         termsVersion: SIGNUP_TERMS_VERSION,
         privacyVersion: SIGNUP_PRIVACY_VERSION,
+        ...maioridadePayload(maioridade),
       },
     );
     setBusy(false);
@@ -514,6 +526,11 @@ function ContaFase({
       </Section>
 
       <div className="space-y-3">
+        <MaioridadeCampos
+          idPrefix="checkout"
+          value={maioridade}
+          onChange={setMaioridade}
+        />
         <label className="flex items-start gap-2 text-sm text-zinc-700">
           <input
             type="checkbox"

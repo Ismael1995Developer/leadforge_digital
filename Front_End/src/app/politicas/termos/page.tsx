@@ -49,6 +49,40 @@ export default function TermosDeUso() {
             </div>
           </div>
 
+          {/* Feature-049 (ECA Digital): texto para revisão jurídica. */}
+          <section
+            id="idade-minima"
+            className="mb-8 rounded-lg border-l-4 border-zinc-400 bg-zinc-50 p-6 dark:bg-zinc-900/40"
+          >
+            <h2 className="text-2xl font-semibold text-zinc-900 dark:text-white mb-4">
+              Idade mínima: somente maiores de 18 anos
+            </h2>
+            <ul className="list-disc pl-6 mb-4 text-zinc-700 dark:text-zinc-300">
+              <li>
+                Nossas plataformas (LeadForge Flow, LegisPro e o painel) são
+                destinadas exclusivamente a pessoas com 18 anos completos ou
+                mais. Não é permitido criar conta, aceitar convite de equipe nem
+                usar o sistema antes dessa idade.
+              </li>
+              <li>
+                No cadastro, pedimos a data de nascimento e uma declaração, sob
+                responsabilidade de quem se cadastra, de que tem 18 anos ou mais
+                e conhece o Estatuto Digital da Criança e do Adolescente (Lei
+                15.211/2025).
+              </li>
+              <li>
+                Contas criadas antes desta regra informam a data de nascimento
+                no próximo acesso. Se a data indicar menos de 18 anos, a conta é
+                bloqueada, os dados são preservados e o responsável pela
+                organização é avisado.
+              </li>
+              <li>
+                A data de nascimento é usada apenas para conferir a idade
+                mínima. Não pedimos documento de identidade para isso.
+              </li>
+            </ul>
+          </section>
+
           <section className="mb-8">
             <h2 className="text-2xl font-semibold text-zinc-900 dark:text-white mb-4">
               1. Definições

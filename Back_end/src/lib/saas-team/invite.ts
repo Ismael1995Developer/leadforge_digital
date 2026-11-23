@@ -27,6 +27,15 @@ import { INVITE_TTL_MS, hashInviteToken } from "@backend/lib/client-hub/invite";
 import { countTenantSeats } from "@backend/lib/saas-quota/seats";
 import { withQuota } from "@backend/lib/saas-quota/with-quota";
 import { canInviteRole, type InvitableRole, type TeamRole } from "./roles";
+import {
+  ADULT_AGE,
+  ageOn,
+  birthDateToDbValue,
+  civilToday,
+  type BirthDate,
+  UNDERAGE_MESSAGE,
+} from "@backend/lib/saas-signup/age";
+import { ADULT_DECLARATION_VERSION } from "@backend/lib/saas-signup/terms";
 
 type Tx = Prisma.TransactionClient;
 
@@ -182,9 +191,15 @@ export async function acceptMemberInvite(input: {
   token: string;
   name: string;
   password: string;
+  /** Feature-049: maioridade conferida na borda; obrigatória em todo aceite. */
+  adult: { birthDate: BirthDate };
   now?: Date;
 }): Promise<{ email: string }> {
   const now = input.now ?? new Date();
+  // Defesa em profundidade: nenhum chamador cria conta de menor de 18.
+  if (ageOn(input.adult.birthDate, civilToday(now)) < ADULT_AGE) {
+    throw new BadRequestError(UNDERAGE_MESSAGE);
+  }
   const invite = await findUsable(input.token, now);
   if (!invite) throw new BadRequestError(INVITE_INVALID_MESSAGE);
   const passwordHash = await bcrypt.hash(input.password, 10);
@@ -235,6 +250,9 @@ export async function acceptMemberInvite(input: {
           active: true,
           // O convite chegou ao e-mail: posse comprovada.
           emailVerifiedAt: now,
+          birthDate: birthDateToDbValue(input.adult.birthDate),
+          adultDeclaredAt: now,
+          adultDeclarationVersion: ADULT_DECLARATION_VERSION,
         },
       });
       await tx.tenantMembership.create({

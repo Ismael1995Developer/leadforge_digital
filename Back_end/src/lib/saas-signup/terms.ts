@@ -6,8 +6,17 @@
  * Ao mudar o texto de uma das páginas (`/politicas/termos`, `/politicas/privacidade`),
  * suba a versão aqui: quem se cadastrar depois aceita a nova.
  */
-export const SIGNUP_TERMS_VERSION = "2026-11";
+// 2026-11-23 (Feature-049): seção de idade mínima e ECA Digital.
+export const SIGNUP_TERMS_VERSION = "2026-11-23";
 export const SIGNUP_PRIVACY_VERSION = "2026-11";
+
+/**
+ * Declaração de maioridade e ciência do ECA Digital (Feature-049). Mudou o
+ * texto, sobe a versão: quem declarar depois grava a nova.
+ */
+export const ADULT_DECLARATION_VERSION = "2026-11";
+export const ADULT_DECLARATION_TEXT =
+  "Declaro, sob minha responsabilidade, que tenho 18 anos ou mais e que conheço o Estatuto Digital da Criança e do Adolescente (Lei 15.211/2025).";
 
 export const SIGNUP_TERMS_PATH = "/politicas/termos";
 export const SIGNUP_PRIVACY_PATH = "/politicas/privacidade";

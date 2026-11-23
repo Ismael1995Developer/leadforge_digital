@@ -31,6 +31,10 @@ import { authConfig } from "@/auth.config";
 import { spaceForTicketsVanityPath } from "@backend/lib/spaces/config";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import {
+  ADULT_PENDING_API_MESSAGE,
+  adultGate,
+} from "@backend/lib/auth/adult-gate";
+import {
   SUPPORT_COOKIE,
   supportWriteBlocked,
 } from "@backend/lib/saas-master-access/write-guard";
@@ -73,6 +77,35 @@ export function signupDashboardRedirect(
   return NextResponse.redirect(new URL("/cadastro/painel", origin));
 }
 
+/**
+ * Feature-049 (ECA Digital): conta anterior à regra completa data de
+ * nascimento e declaração antes de usar o painel. Página autenticada vai
+ * para a tela de completar; API do painel responde 403.
+ */
+export function adultPendingResponse(
+  pending: boolean,
+  request: NextRequest,
+): NextResponse | null {
+  const decision = adultGate(
+    pending,
+    request.nextUrl.pathname,
+    request.nextUrl.search,
+  );
+  if (decision.kind === "forbid") {
+    return NextResponse.json(
+      { error: ADULT_PENDING_API_MESSAGE },
+      { status: 403 },
+    );
+  }
+  if (decision.kind === "redirect") {
+    // Mesmo critério de host do redirect da conta Free: só origem conhecida.
+    const origin = authorizedRedirectOrigin(request.headers.get("host"));
+    if (!origin) return new NextResponse(null, { status: 404 });
+    return NextResponse.redirect(new URL(decision.to, origin));
+  }
+  return null;
+}
+
 const { auth } = NextAuth(authConfig);
 
 /**
@@ -99,6 +132,11 @@ export default auth((req) => {
   if (readOnly) return readOnly;
   const vanity = ticketsVanityPathResponse(req);
   if (vanity) return vanity;
+  const adultPending = (
+    req.auth?.user as { adultPending?: boolean } | undefined
+  )?.adultPending;
+  const adult = adultPendingResponse(adultPending === true, req);
+  if (adult) return adult;
   const signup = (req.auth?.user as { saasSignup?: boolean } | undefined)
     ?.saasSignup;
   const signupRedirect = signupDashboardRedirect(signup === true, req);

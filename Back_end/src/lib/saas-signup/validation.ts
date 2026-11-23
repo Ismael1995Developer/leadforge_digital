@@ -8,8 +8,13 @@ import {
   MIN_PASSWORD_MESSAGE,
 } from "@backend/lib/auth/password-policy";
 
+import { checkBirthDate } from "./age";
 import { resolveSignupProduct } from "./products";
-import { SIGNUP_PRIVACY_VERSION, SIGNUP_TERMS_VERSION } from "./terms";
+import {
+  ADULT_DECLARATION_VERSION,
+  SIGNUP_PRIVACY_VERSION,
+  SIGNUP_TERMS_VERSION,
+} from "./terms";
 
 const digits = (value: string) => value.replace(/\D/g, "");
 
@@ -60,6 +65,44 @@ const signupContactSchema = z
       });
     }
   });
+
+/**
+ * Maioridade (Feature-049, ECA Digital): data de nascimento + declaração.
+ * Reusado no cadastro, no checkout, no convite e na tela de completar o
+ * cadastro. A idade é conferida no servidor com o relógio da requisição.
+ */
+export const adultDeclarationFields = {
+  birthDate: z
+    .string({ message: "Informe a data de nascimento." })
+    .max(10)
+    .superRefine((value, ctx) => {
+      const check = checkBirthDate(value, new Date());
+      if (!check.ok) ctx.addIssue({ code: "custom", message: check.message });
+    }),
+  adultDeclaration: z.literal(true, {
+    message: "Confirme que tem 18 anos ou mais e que conhece o ECA Digital.",
+  }),
+  adultDeclarationVersion: z.literal(ADULT_DECLARATION_VERSION, {
+    message: "A declaração mudou. Atualize a página e confirme de novo.",
+  }),
+};
+
+export const adultDeclarationSchema = z.object(adultDeclarationFields).strict();
+
+export type AdultDeclarationBody = z.infer<typeof adultDeclarationSchema>;
+
+/**
+ * Completar o cadastro de conta antiga (Feature-049.4): aqui a idade NÃO é
+ * recusada no schema — quem informa menos de 18 tem a conta bloqueada pelo
+ * serviço (`completeAdultDeclaration`), não só recebe um 400.
+ */
+export const adultCompletionSchema = z
+  .object({
+    birthDate: z.string({ message: "Informe a data de nascimento." }).max(10),
+    adultDeclaration: adultDeclarationFields.adultDeclaration,
+    adultDeclarationVersion: adultDeclarationFields.adultDeclarationVersion,
+  })
+  .strict();
 
 export const signupBodySchema = z
   .object({
@@ -114,6 +157,7 @@ export const signupBodySchema = z
     privacyVersion: z.literal(SIGNUP_PRIVACY_VERSION, {
       message: "A Política mudou. Atualize a página e aceite de novo.",
     }),
+    ...adultDeclarationFields,
   })
   .strict();
 

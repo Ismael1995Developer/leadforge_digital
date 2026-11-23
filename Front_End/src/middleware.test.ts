@@ -23,6 +23,7 @@ vi.mock("next-auth", () => ({
 }));
 
 import {
+  adultPendingResponse,
   signupDashboardRedirect,
   ticketsVanityPathResponse,
 } from "./middleware";
@@ -219,6 +220,47 @@ describe("signupDashboardRedirect", () => {
     ).toBeNull();
     expect(
       signupDashboardRedirect(true, req(MAIN_HOST, "/cadastro")),
+    ).toBeNull();
+  });
+});
+
+describe("adultPendingResponse (Feature-049.4)", () => {
+  const savedBase = process.env.NEXT_PUBLIC_BASE_URL;
+
+  afterEach(() => {
+    if (savedBase === undefined) delete process.env.NEXT_PUBLIC_BASE_URL;
+    else process.env.NEXT_PUBLIC_BASE_URL = savedBase;
+  });
+
+  it("sem pendência não interfere", () => {
+    expect(
+      adultPendingResponse(false, req(MAIN_HOST, "/dashboard")),
+    ).toBeNull();
+  });
+
+  it("página do painel vai para a tela de completar na origem conhecida", () => {
+    process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
+    const res = adultPendingResponse(true, req(MAIN_HOST, "/dashboard/crm"));
+    expect(res?.headers.get("location")).toBe(
+      "https://leadforgedigital.com.br/conta/completar-cadastro?next=%2Fdashboard%2Fcrm",
+    );
+  });
+
+  it("API do painel responde 403 com a orientação", async () => {
+    const res = adultPendingResponse(true, req(MAIN_HOST, "/api/painel/crm"));
+    expect(res?.status).toBe(403);
+    expect(await res?.json()).toEqual({
+      error:
+        "Complete seu cadastro (data de nascimento e declaração de maioridade) para continuar.",
+    });
+  });
+
+  it("a tela de completar e a API de completar passam", () => {
+    expect(
+      adultPendingResponse(true, req(MAIN_HOST, "/conta/completar-cadastro")),
+    ).toBeNull();
+    expect(
+      adultPendingResponse(true, req(MAIN_HOST, "/api/auth/maioridade")),
     ).toBeNull();
   });
 });

@@ -96,9 +96,9 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [044](Feature-044-legispro-suporte-indicacoes-anuncio-site.md) | LegisPro: Suporte e sugestões e Programa de indicações em Configurações; anúncio em todas as páginas do site | Front_End + Back_end + WebSite + legispro | Entregue no código | `feat/feature-044-legispro-suporte-indicacoes` |
 | [042](Feature-042-legispro-oab-adicional.md) | OAB adicional no LegisPro, cobrada como recurso extra (unidades e cobrança imediata) | Back_end + legispro + database | Entregue no código (042.3 em PR) | `feat/feature-042-legispro-oab-adicional` |
 | [043](Feature-043-legispro-sij-por-plano.md) | SIJ incluído no Plus e Premium; no Basic, extra contratado à parte | Back_end + legispro | Entregue (falta publicar) | `feat/feature-043-legispro-sij-por-plano` |
-| [045](Feature-045-performance-painel-site.md) | Velocidade do painel, do backend e do site (31 etapas conferidas, 14 entregas) | Front_End + Back_end + WebSite + database + infra | Concluída (045.1–045.14; PR aberto) | `feat/feature-045-performance-3` |
-| [046](Feature-046-legispro-performance.md) | Velocidade do LegisPro (as mesmas 31 etapas, 9 entregas) | legispro | Aprovada | `feat/feature-046-performance` (legispro) |
-| [047](Feature-047-programa-afiliados.md) | Programa de afiliados: link, campanhas de comissão (% ou fixo, N mensalidades ou enquanto for cliente) e demo do LegisPro | Back_end + Front_End + database + legispro | Em revisão (047.1–047.6 feitas; PRs abertos) | `feat/feature-047-programa-afiliados` |
+| [045](Feature-045-performance-painel-site.md) | Velocidade do painel, do backend e do site (31 etapas conferidas, 14 entregas) | Front_End + Back_end + WebSite + database + infra | Concluída (mergeada: #601, #602, #605, #606) | `feat/feature-045-performance-3` |
+| [046](Feature-046-legispro-performance.md) | Velocidade do LegisPro (as mesmas 31 etapas, 9 entregas) | legispro | Em revisão (046.1–046.9 feitas; legispro#46) | `feat/feature-046-performance` (legispro) |
+| [047](Feature-047-programa-afiliados.md) | Programa de afiliados: link, campanhas de comissão (% ou fixo, N mensalidades ou enquanto for cliente) e demo do LegisPro | Back_end + Front_End + database + legispro | Concluída (mergeada: #603, legispro#43, legispro#44) | `feat/feature-047-programa-afiliados` |
 
 ## Antes deste padrão
 

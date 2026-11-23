@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------- |
-| Status       | Em revisão (PRs abertos)                                                                                |
+| Status       | Concluída (mergeada)                                                                                    |
 | Área         | Back_end + Front_End + database + legispro                                                              |
 | Branch       | `feat/feature-047-programa-afiliados` (LeadForge) e `feat/feature-047-demo-afiliado` (legispro)         |
 | Criado em    | 2026-11-18                                                                                              |

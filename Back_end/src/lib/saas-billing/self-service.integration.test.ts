@@ -18,6 +18,12 @@ import {
   it,
   vi,
 } from "vitest";
+// Nenhum e-mail real: o remetente é simulado (trava de SMTP).
+vi.mock("@backend/lib/email/sender", () => ({
+  sendEmail: vi.fn(async () => ({ success: true })),
+}));
+
+import { sendEmail } from "@backend/lib/email/sender";
 import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import {
@@ -4872,5 +4878,64 @@ describe("fidelidade: vínculo e quebra de sequência (058.1)", () => {
       NOW_RENEW,
     );
     expect(await enrollmentsOf(h.organizationId)).toHaveLength(0);
+  });
+});
+
+describe("cancelamento: e-mail de confirmação ao titular (058.3)", () => {
+  const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
+  const cancel = (userId: string, key: string) =>
+    cancelSubscriptionAsHolder(
+      userId,
+      { productKey: KEY, idempotencyKey: key },
+      { ...ctx, now: NOW0 },
+    );
+  const emailOf = async (userId: string) =>
+    (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email;
+
+  beforeEach(() => {
+    send.mockClear();
+    send.mockImplementation(async () => ({ success: true }));
+  });
+
+  it("confirma o cancelamento só ao titular e uma vez por pedido", async () => {
+    const h = await activeHolder("cm-a", "plus");
+    const key = nextKey("cm-cancel");
+    await cancel(h.userId, key);
+    const calls = send.mock.calls.map(
+      (c) => c[0] as { to: string; subject: string },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.to).toBe(await emailOf(h.userId));
+    expect(calls[0]!.subject).toMatch(/cancelamento/i);
+
+    // Repetir o mesmo pedido não reenvia (idempotente).
+    await cancel(h.userId, key);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("desfazer o cancelamento também avisa", async () => {
+    const h = await activeHolder("cm-b", "plus");
+    await cancel(h.userId, nextKey("cm-c2"));
+    send.mockClear();
+    await revokeCancellationAsHolder(
+      h.userId,
+      { productKey: KEY, idempotencyKey: nextKey("cm-r") },
+      { ...ctx, now: NOW0 },
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0]![0] as { subject: string }).subject).toMatch(
+      /desfeito/i,
+    );
+  });
+
+  it("falha de SMTP não derruba o cancelamento e fica registrada", async () => {
+    const h = await activeHolder("cm-c", "plus");
+    send.mockImplementation(async () => ({ success: false }));
+    const result = await cancel(h.userId, nextKey("cm-f"));
+    expect(result.outcome).toBe("cancelled");
+    const failed = await prisma.saasBillingEvent.count({
+      where: { subscriptionId: h.subscriptionId, type: "email_failed" },
+    });
+    expect(failed).toBe(1);
   });
 });

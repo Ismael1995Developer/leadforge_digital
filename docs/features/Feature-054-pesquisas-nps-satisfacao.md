@@ -1,0 +1,110 @@
+# Feature-054 — Pesquisas NPS e satisfação dos clientes SaaS
+
+| Campo        | Valor |
+| ------------ | ----- |
+| Status       | Planejada |
+| Área         | Back_end + Front_End + database + legispro |
+| Branch       | `feat/feature-054-pesquisas-nps` |
+| Criado em    | 2026-11-24 |
+| Responsável  | dono (pedido) / Claude (execução) |
+| Relacionados | Feature-021.3 (NPS trimestral), 021.4 (risco), 052 (onboarding), 053 (central) |
+
+## 1. Objetivo
+
+A LeadForge configura pesquisas NPS e de satisfação por produto, disparadas
+por período ou por evento (depois do suporte, depois do onboarding), sem
+excesso de pedidos. O administrador acompanha a evolução da nota, filtra por
+período, produto e plano, lê comentários e exporta com autorização.
+
+## 2. Escopo
+
+- **Entra:** configuração de pesquisas; gatilhos por evento; controle de
+  frequência; retrato do produto e plano na resposta; painel com filtros;
+  exportação auditada; pesquisa no LegisPro pela ponte.
+- **Fica de fora:** recompensa por responder (proibida); IA para analisar
+  comentários; envio por e-mail.
+
+## 3. Fluxo atual
+
+`npsStatus` (`lib/saas-nps/repository.ts:33`) decide se a pesquisa aparece
+(conta com 14 dias, uma por pessoa e trimestre) → `FlowNps.tsx` (cartão de
+canto) → `submitNps` (`:54`) grava `SaasNpsResponse` (`@@unique([userId,
+quarter])`). Só o risco usa a nota (`saas-risk/repository.ts:80`). Não há
+painel nem LegisPro. A nota 1–5 de chamados existe à parte
+(`tickets/closure-repository.ts:1146`).
+
+## 4. O que já existe e será reutilizado
+
+| Necessidade | Existente | Decisão |
+| --- | --- | --- |
+| Cálculo | `npsScore`, `npsCategory` (`quarter.ts`) | Usar (promotor 9–10, neutro 7–8, detrator 0–6) |
+| Resposta | `SaasNpsResponse` | Estender com colunas aditivas |
+| Cartão | `FlowNps.tsx` | Estender (texto da pesquisa, tipo) |
+| CSAT de chamado | `summarizeRatings` | Referência de agregação; não muda |
+| Exportação | `toCsv`/`buildExportFile` (`faturamento-horas/export.ts`) | Mover para `lib/shared/export.ts` (2º uso) |
+| Auditoria | `recordActivity` | Registrar cada exportação |
+| Gráfico | `ReportCharts`/`chart-format.ts` | Usar |
+
+## 5. Arquitetura escolhida
+
+- `lib/saas-nps/` ganha `surveys.ts` (configuração), `eligibility.ts`
+  (regra pura de frequência e gatilho) e `report.ts` (agregações).
+- **Tabela nova** `SaasSurvey`: `productKey`, `kind` (NPS | CSAT),
+  `trigger` (QUARTERLY | AFTER_SUPPORT | AFTER_ONBOARDING), pergunta,
+  `minDaysBetween`, ativo. Não existia configuração.
+- **Colunas aditivas** em `SaasNpsResponse`: `surveyId?`, `kind`, `trigger`,
+  `periodKey`, `productKey`, `packageCode` (retrato no momento da resposta).
+- Rotas: Nest `api/painel/saas/pesquisas` (Master: configurar, relatório,
+  exportar). Next `api/flow/nps` (estendida) e `api/platform/legispro/pesquisas`.
+- Tela: Experiência do Cliente › NPS.
+
+## 6. Regras de negócio
+
+- NPS = % promotores − % detratores, arredondado; sem respostas = "sem dados".
+- Frequência: no máximo uma pesquisa por pessoa a cada N dias (global,
+  padrão 30), além do intervalo de cada pesquisa.
+- Resposta nunca é editada nem apagada; o filtro por plano usa o retrato.
+- Sem incentivo ligado à nota, nem texto sugerindo nota.
+- Comentários visíveis só ao Master; exportação pode sair sem identificação.
+
+## 7. Dados e migrations
+
+Migration aditiva: `SaasSurvey` + colunas nulas. Backfill das respostas
+antigas (`kind = NPS`, `trigger = QUARTERLY`, `periodKey = quarter`, produto
+pela organização e plano **desconhecido**, nunca inferido do plano atual). A
+unicidade nova (`userId`, `surveyId`, `periodKey`) entra depois do backfill;
+a antiga continua.
+
+## 8. Segurança
+
+Master com 2FA no painel e na exportação; trilha da exportação sem conteúdo.
+Resposta do cliente: organização da sessão ou do slug; nota validada 0–10
+(Zod + `CHECK` existente); comentário texto puro limitado. A×B.
+
+## 8.1 UX/UI e performance
+
+Painel: NPS atual, evolução mensal, distribuição, comentários paginados,
+filtros. Agregação por SQL com índices (`organizationId`, `createdAt`);
+paginação nos comentários.
+
+## 9. Etapas de entrega
+
+| Etapa | Objetivo | Arquivos prováveis | Risco | Critério de aceite |
+| --- | --- | --- | --- | --- |
+| 054.1 | Pesquisas, gatilhos, frequência, retrato, LegisPro | `lib/saas-nps/*`, migration, `api/flow/nps`, ponte, legispro | Médio | NPS trimestral antigo continua; frequência respeitada; retrato gravado |
+| 054.2 | Painel, filtros e exportação | `report.ts`, controller, `experiencia/nps`, `lib/shared/export.ts` | Baixo | Cálculo correto por teste; exportação auditada |
+
+## 10. Validação
+
+Unitários: cálculo com casos de borda, elegibilidade. Integração: backfill,
+unicidade, A×B. Navegador.
+
+## 11. Riscos e pontos em aberto
+
+- Mover o helper de exportação: conferir os usos atuais de faturamento-horas.
+
+## 12. Andamento
+
+| Data | Etapa | Entregue | PR | Observação |
+| ---- | ----- | -------- | -- | ---------- |
+| 2026-11-24 | Plano | Auditoria e plano | — | Aguarda aprovação |

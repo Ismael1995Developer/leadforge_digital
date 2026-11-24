@@ -17,6 +17,9 @@ export interface BillingPolicy {
   firstChargeDueDays: number;
 }
 
+/** Dias do primeiro pagamento em que o reembolso integral é direito (não pode ser negado). */
+export const WITHDRAWAL_WINDOW_DAYS = 7;
+
 export const DEFAULT_BILLING_POLICY: Readonly<BillingPolicy> = Object.freeze({
   readOnlyFromDay: 4,
   suspendedFromDay: 6,

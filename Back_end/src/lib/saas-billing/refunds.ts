@@ -25,7 +25,11 @@ import { lockSubscription } from "./repository";
 import { SaasBillingError } from "./types";
 import { saasTransaction } from "./transaction";
 
-export const WITHDRAWAL_WINDOW_DAYS = 7;
+import { WITHDRAWAL_WINDOW_DAYS } from "./policy";
+
+// Reexporta: a constante mora em `policy.ts` (folha) para o quadro de renovação
+// usá-la sem importar o módulo de reembolso inteiro.
+export { WITHDRAWAL_WINDOW_DAYS };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_TEXT = 10;
 

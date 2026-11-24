@@ -15,14 +15,19 @@ import type { PrismaClient } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
 import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
 import { assertChargeConsistent, priceCharge } from "./pricing";
+import { SAAS_RENEWAL_TERMS_VERSION } from "./renewal-terms";
 import { SaasBillingError } from "./types";
 import type { SubscribeInput } from "./validation";
 
 export const QUOTE_TTL_MS = 15 * 60 * 1000;
 /** Tolerância de relógio para uma emissão que parece estar no futuro. */
 const CLOCK_SKEW_MS = 60 * 1000;
-/** Termos de teste interno. Não é texto comercial nem jurídico publicado. */
-export const SUBSCRIPTION_TERMS_VERSION = "internal-test-2026-11";
+/**
+ * Termos de teste interno + o quadro de renovação (048.3, regra 12b). Não é texto
+ * comercial nem jurídico publicado. A versão do quadro faz parte desta string, que
+ * já entra no hash da cotação e no consentimento: mudar o quadro invalida o aceite.
+ */
+export const SUBSCRIPTION_TERMS_VERSION = `internal-test-2026-11+${SAAS_RENEWAL_TERMS_VERSION}`;
 
 export interface Quote {
   organizationId: string;

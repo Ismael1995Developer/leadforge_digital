@@ -43,6 +43,7 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
   verifyPresentedQuote,
 } from "./quote";
+import { buildRenewalTerms } from "./renewal-terms";
 import { requestRefund } from "./refunds";
 import { assertTwoFactorUnlessFirstPurchase } from "./first-purchase";
 import { notifyRefundRequested } from "../saas-notifications/events";
@@ -287,6 +288,8 @@ export async function getQuote(
       expiresAt: quote.expiresAt,
     },
     quoteHash: hash,
+    // Regras de renovação mostradas antes de pagar (048.3): calculadas aqui.
+    renewalTerms: buildRenewalTerms(quote.billingCycle, context.now),
     // Prévia do abatimento (cupom + crédito). A cotação em si segue o preço de lista.
     adjustments: await previewChargeAdjustments(prisma, {
       organizationId: holder.organizationId,

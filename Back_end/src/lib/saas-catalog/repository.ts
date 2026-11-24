@@ -1123,6 +1123,23 @@ export async function listCatalog(db: Db): Promise<SaasAdminCatalog> {
   };
 }
 
+/** Isenção em vigor do produto (pacote concedido sem cobrança, ainda válido). */
+function exemptionOf(
+  assignments: { productId: string; periodEndsAt: Date | null }[],
+  productId: string,
+  now: Date,
+): { exempt: boolean; exemptEndsAt: string | null } {
+  const row = assignments.find(
+    (a) =>
+      a.productId === productId &&
+      (a.periodEndsAt === null || a.periodEndsAt > now),
+  );
+  return {
+    exempt: Boolean(row),
+    exemptEndsAt: row?.periodEndsAt?.toISOString() ?? null,
+  };
+}
+
 /** Lista organizações com a versão concedida e o fim da promoção gravada. */
 export async function listOrganizations(
   db: Db,
@@ -1169,9 +1186,14 @@ export async function listOrganizations(
           orderBy: { endsAt: "desc" },
           select: { productId: true, endsAt: true },
         },
+        packageAssignments: {
+          where: { simulated: true, standing: "active" },
+          select: { productId: true, periodEndsAt: true },
+        },
       },
     }),
   ]);
+  const now = new Date();
   return {
     page: query.page,
     pageSize: query.pageSize,
@@ -1189,6 +1211,7 @@ export async function listOrganizations(
           row.promotions
             .find((promotion) => promotion.productId === binding.productId)
             ?.endsAt.toISOString() ?? null,
+        ...exemptionOf(row.packageAssignments, binding.productId, now),
       })),
     })),
   };

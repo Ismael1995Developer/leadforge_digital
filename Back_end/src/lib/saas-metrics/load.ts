@@ -99,12 +99,16 @@ export async function loadSaasMetrics(
       standing: true,
       periodEndsAt: true,
       createdAt: true,
+      reason: true,
       organization: { select: { name: true } },
       offerVersion: { select: { snapshot: true } },
     },
   });
   const rows: AssignmentRow[] = assignments.flatMap((a) => {
     if (!PAID.has(a.packageCode)) return [];
+    // Feature-048.8: isenção (concessão com motivo gravado) é cliente sem
+    // cobrança: não entra no MRR, na receita por organização nem no churn.
+    if (a.reason) return [];
     // O resolvedor não admite assinatura real e concessão ao mesmo tempo:
     // com assinatura real na organização, a concessão não vira contrato.
     if (realOrgProducts.has(a.organizationId)) return [];

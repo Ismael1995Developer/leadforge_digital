@@ -9,6 +9,7 @@ import { Skeleton } from "@frontend/components/ui/Skeleton";
 import { Modal } from "@frontend/components/panel/Modal";
 import { EntrarComoSuporte } from "./EntrarComoSuporte";
 import { OrganizacaoCobrancas } from "./OrganizacaoCobrancas";
+import { OrganizacaoIsencao } from "./OrganizacaoIsencao";
 import { metricLabel, moduleLabel } from "@backend/lib/saas-catalog/labels";
 import type {
   OrganizationHistoryPage,
@@ -655,6 +656,14 @@ export function OrganizacaoGestao({
         organizationId={organizationId}
         organizationName={detail.name}
         detail={detail}
+        onChanged={() => {
+          setReload((n) => n + 1);
+          onChanged();
+        }}
+      />
+      <OrganizacaoIsencao
+        organizationId={organizationId}
+        products={detail.products.map((p) => ({ key: p.key, name: p.name }))}
         onChanged={() => {
           setReload((n) => n + 1);
           onChanged();

@@ -67,6 +67,7 @@ import {
 } from "./cancellation";
 import type { FakeSaasBillingProvider } from "./provider/fake";
 import { loadProductAccess } from "./access";
+import { loadSaasMetrics } from "../saas-metrics/load";
 import { setExemption } from "../saas-catalog/exemption";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
@@ -3766,5 +3767,29 @@ describe("isenção de cobrança (048.7)", () => {
         where: { organizationId: h.organizationId },
       }),
     ).toBe(0);
+  });
+});
+
+describe("isenção fora das métricas de receita (048.8)", () => {
+  it("o isento não entra no MRR nem na receita por organização", async () => {
+    const h = await holder("ex-mrr");
+    await setExemption({
+      organizationId: h.organizationId,
+      actorId: `u-mrr-${RUN}-${h.organizationId}`,
+      now: NOW0,
+      mode: "simulated",
+      body: {
+        productKey: KEY,
+        action: "enable",
+        packageCode: "premium",
+        reason: "cortesia fora das métricas",
+      },
+    });
+    const metrics = await loadSaasMetrics(prisma, NOW0);
+    expect(
+      metrics.revenuePerOrganization.some(
+        (r) => r.organizationId === h.organizationId,
+      ),
+    ).toBe(false);
   });
 });

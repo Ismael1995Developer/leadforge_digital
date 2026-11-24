@@ -169,7 +169,25 @@ export function SaasConsultaView({
         id: "products",
         header: "Produtos",
         cell: ({ row }) =>
-          row.original.products.map((item) => item.name).join(", ") || "—",
+          row.original.products.length === 0 ? (
+            "—"
+          ) : (
+            <span className="flex flex-wrap items-center gap-1">
+              {row.original.products.map((item) => (
+                <span key={item.key} className="inline-flex items-center gap-1">
+                  {item.name}
+                  {item.exempt ? (
+                    <Badge variant="success">
+                      Isento
+                      {item.exemptEndsAt
+                        ? ` até ${formatWhen(item.exemptEndsAt)}`
+                        : " (sem prazo)"}
+                    </Badge>
+                  ) : null}
+                </span>
+              ))}
+            </span>
+          ),
       },
       {
         id: "version",
@@ -386,7 +404,7 @@ export function SaasConsultaView({
                             {item.products
                               .map(
                                 (productRow) =>
-                                  `${productRow.name} · versão ${productRow.versionNumber}`,
+                                  `${productRow.name} · versão ${productRow.versionNumber}${productRow.exempt ? " · Isento" : ""}`,
                               )
                               .join(" · ") || "Sem produto"}
                           </p>

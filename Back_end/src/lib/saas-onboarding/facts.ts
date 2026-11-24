@@ -20,6 +20,7 @@ export const LEGISPRO_FACT_KEYS = [
   "lp.client",
   "lp.process",
   "lp.monitoring",
+  "lp.profile",
 ] as const;
 
 export type FlowFactKey = (typeof FLOW_FACT_KEYS)[number];
@@ -55,7 +56,7 @@ export function isFactDone(factKey: string, f: OnboardingFacts): boolean {
 /**
  * Regra pura sobre a foto de uso do LegisPro (Feature-052.4). Processo conta
  * cadastrado ou importado; monitoramento = OAB cadastrada (sem ela o robô de
- * publicações não busca nada).
+ * publicações não busca nada); perfil = contato do escritório + OAB.
  */
 export function isLegisproFactDone(factKey: string, f: LegisproFacts): boolean {
   switch (factKey) {
@@ -67,6 +68,11 @@ export function isLegisproFactDone(factKey: string, f: LegisproFacts): boolean {
       return f.processes > 0 || f.importsCompleted > 0;
     case "lp.monitoring":
       return f.oabConfigured;
+    // Perfil ideal (decisão do dono, 2026-11-24): o escritório pronto para usar
+    // tudo, o que exige contato preenchido E OAB cadastrada (sem a OAB o
+    // monitoramento de publicações não funciona).
+    case "lp.profile":
+      return f.officeContactFilled && f.oabConfigured;
     default:
       return false;
   }

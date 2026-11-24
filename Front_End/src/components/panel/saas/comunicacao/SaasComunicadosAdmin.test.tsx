@@ -30,6 +30,7 @@ const item = (id: string, title: string, state: string) => ({
   endsAt: null,
   priority: 0,
   critical: false,
+  sendEmail: false,
   state,
   delivered: 3,
 });

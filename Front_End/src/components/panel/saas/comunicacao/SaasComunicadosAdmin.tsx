@@ -64,6 +64,7 @@ const VAZIO = {
   endsAt: "",
   priority: 0,
   critical: false,
+  sendEmail: false,
 };
 
 async function enviar(url: string, method: string, body?: unknown) {
@@ -138,6 +139,7 @@ export function SaasComunicadosAdmin() {
         endsAt: toIso(form.endsAt),
         priority: form.priority,
         critical: form.critical,
+        sendEmail: form.sendEmail,
       });
       setForm(VAZIO);
     });
@@ -321,6 +323,16 @@ export function SaasComunicadosAdmin() {
               />
               Crítico (ignora o desligar do cliente)
             </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.sendEmail}
+                onChange={(e) =>
+                  setForm({ ...form, sendEmail: e.target.checked })
+                }
+              />
+              Enviar também por e-mail ao titular
+            </label>
           </div>
           <Button type="button" disabled={!pronto} onClick={() => void criar()}>
             Salvar como rascunho
@@ -349,6 +361,7 @@ export function SaasComunicadosAdmin() {
                     {STATE_LABEL[b.state]}
                   </Badge>
                   {b.critical && <Badge variant="warning">Crítico</Badge>}
+                  {b.sendEmail && <Badge variant="default">E-mail</Badge>}
                 </div>
                 <div className="flex gap-2">
                   {b.state === "DRAFT" && (

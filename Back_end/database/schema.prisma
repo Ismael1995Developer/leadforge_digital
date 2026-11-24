@@ -8796,6 +8796,8 @@ model SaasBroadcast {
   endsAt          DateTime?
   priority        Int                            @default(0)
   critical        Boolean                        @default(false)
+  /// Também por e-mail ao titular (Feature-058.3).
+  sendEmail       Boolean                        @default(false)
   /// DRAFT | PUBLISHED | CANCELED.
   status          String                         @default("DRAFT")
   createdById     String?

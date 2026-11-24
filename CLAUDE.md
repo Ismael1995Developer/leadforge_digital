@@ -81,10 +81,12 @@ pasta como skill; a leitura é por este caminho.
 - Não altere funcionalidade que está funcionando sem necessidade.
 - Preserve compatibilidade com os dados já gravados — os módulos usam soft
   delete (`deletedAt`) e snapshots congelados (itens de proposta, cálculo,
-  versões); não quebre nem "limpe" esses registros. Única exceção, decidida
-  pelo proprietário (2026-10-06): pesquisa de prospecção pode ser excluída de
-  vez por admin — escopo e garantias em `docs/architecture.md` ("Exclusão
-  definitiva na Prospecção").
+  versões); não quebre nem "limpe" esses registros. Exceções, decididas
+  pelo proprietário: pesquisa de prospecção pode ser excluída de vez por admin
+  (2026-10-06) e o reset único das versões de oferta do LegisPro
+  (2026-11-23, Feature-050) — escopo e garantias em `docs/architecture.md`
+  ("Exclusão definitiva na Prospecção" e "Reset das versões de oferta do
+  LegisPro").
 - Trabalhe em features e prompts pequenos: uma mudança coerente por vez, que
   caiba numa revisão. Tarefa grande vira etapas encadeadas, não um commit único.
 

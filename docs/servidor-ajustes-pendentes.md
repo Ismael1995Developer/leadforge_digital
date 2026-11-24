@@ -190,3 +190,23 @@ migration do livro financeiro.
 
 Os outros extras não mudam: sem a opção ligada, continuam começando na
 próxima renovação.
+
+## Feature-050 — Recomeçar as versões de oferta do LegisPro (uma vez)
+
+Decisão do dono (2026-11-23): a versão de oferta em vigor do LegisPro passa a
+ser a **versão 1** e as versões antigas sem cliente são apagadas. Conteúdo,
+preço e etapa (comercial) da versão em vigor não mudam, nem o `id` dela, então
+quem está nela não é afetado. A próxima publicação no painel será a 2.
+
+Os dois scripts estão no repositório, em `Back_end/database/sql/`. Copie-os
+para a VPS (ex.: `scp` para `/tmp/`) antes dos passos 2 e 3.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Backup (obrigatório) | `docker exec leadforge_postgres pg_dump -U leadforge -d leadforge -Fc > ~/backup-antes-reset-versoes-$(date +%Y%m%d-%H%M).dump` | Arquivo com tamanho maior que zero (`ls -lh ~/backup-antes-reset-versoes-*`). | |
+| 2 | Inventário (só leitura) | `docker exec -i leadforge_postgres psql -U leadforge -d leadforge -v ON_ERROR_STOP=1 < /tmp/saas-reset-versoes-oferta.inventario.sql` | Na **Q05**: `bloqueiosCliente = 0` e `liberacaoEmVersaoAntiga = f`. Na **Q04**: `podeDesligarTrigger = t` nas duas tabelas. Se algo der diferente, **pare** e mande a saída (a Q02 diz qual versão e tabela bloqueiam). | |
+| 3 | Aplicar | `docker exec -i leadforge_postgres psql -U leadforge -d leadforge -v ON_ERROR_STOP=1 < /tmp/saas-reset-versoes-oferta.aplicar.sql` | `NOTICE: reset_concluido: erp_juridico versão N -> 1; ...`. Erro `reset_abortado` = nada foi alterado; a mensagem diz o motivo. Rodar de novo diz `reset_nada_a_fazer`. | |
+| 4 | Conferir | Rodar o passo 2 de novo e abrir Gestão SaaS › Planos › LegisPro. | Q01 com uma linha só, `numero = 1`, `emVigor = t`. No painel, os mesmos preços e itens de antes; "Publicar versão 2" na próxima alteração. | |
+
+Para voltar atrás (só se o passo 4 mostrar algo errado): restaurar o backup do
+passo 1 com `pg_restore`, com a aplicação parada.

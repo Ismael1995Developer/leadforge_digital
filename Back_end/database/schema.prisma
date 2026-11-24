@@ -8940,9 +8940,33 @@ model SaasLoyaltyProgram {
   updatedAt          DateTime  @updatedAt
   deletedAt          DateTime?
 
-  rewards SaasLoyaltyReward[]
+  rewards     SaasLoyaltyReward[]
+  enrollments SaasLoyaltyEnrollment[]
 
   @@index([productKey, status])
+}
+
+/// Vínculo da organização com um programa de fidelidade (Feature-058.1). Nasce
+/// quando a organização paga com o programa ATIVO; programa pausado só vale
+/// para quem já tem o vínculo. `code` identifica o vínculo para o cliente.
+model SaasLoyaltyEnrollment {
+  id              String    @id @default(cuid())
+  programId       String
+  organizationId  String
+  productKey      String
+  code            String    @unique
+  enrolledAt      DateTime
+  /// Última cobrança paga em atraso que quebrou a sequência (e quando).
+  brokenChargeId  String?
+  brokenAt        DateTime?
+  /// Quando o cliente foi avisado da quebra (nulo = aviso pendente).
+  breakNotifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  program SaasLoyaltyProgram @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([programId, organizationId])
+  @@index([organizationId])
 }
 
 /// Marco atingido por uma organização (Feature-056). Único por programa,
@@ -8982,25 +9006,25 @@ model SaasLoyaltyReward {
 /// produto. O canal é só INTERNO (central de notificações do cliente): e-mail,
 /// WhatsApp e Telegram automáticos dependem de autorização do dono.
 model SaasRecoveryRule {
-  id          String    @id @default(cuid())
-  productKey  String
+  id           String    @id @default(cuid())
+  productKey   String
   /// TRIAL_ENDING | TRIAL_ENDED | PAYMENT_PENDING | CANCELED | INACTIVE | ONBOARDING_ABANDONED.
-  reason      String
+  reason       String
   /// Dias depois do início do motivo até a 1ª mensagem.
-  delayDays   Int       @default(0)
-  maxAttempts Int       @default(1)
+  delayDays    Int       @default(0)
+  maxAttempts  Int       @default(1)
   /// Dias mínimos entre duas mensagens do mesmo episódio.
-  intervalDays Int      @default(7)
-  channel     String    @default("INTERNAL")
-  title       String
-  body        String
+  intervalDays Int       @default(7)
+  channel      String    @default("INTERNAL")
+  title        String
+  body         String
   /// Cupom já cadastrado e ativo (validado ao salvar a regra).
-  couponCode  String?
-  active      Boolean   @default(true)
-  createdById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  couponCode   String?
+  active       Boolean   @default(true)
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
 
   attempts SaasRecoveryAttempt[]
 

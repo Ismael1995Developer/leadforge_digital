@@ -408,9 +408,10 @@ export function SaasFidelidadeAdmin() {
                 </p>
                 {r ? (
                   <p className="text-xs">
-                    {r.eligible} aguardando · {r.approved} aprovado(s) ·{" "}
-                    {r.reversed} revertido(s) · {r.expired} expirado(s) ·{" "}
-                    {r.canceled} cancelado(s) · emitido {brl(r.issuedCents)}
+                    {r.enrolled} vinculado(s) · {r.eligible} aguardando ·{" "}
+                    {r.approved} aprovado(s) · {r.reversed} revertido(s) ·{" "}
+                    {r.expired} expirado(s) · {r.canceled} cancelado(s) ·
+                    emitido {brl(r.issuedCents)}
                     {r.returnedCents > 0
                       ? ` (devolvido ${brl(r.returnedCents)})`
                       : ""}

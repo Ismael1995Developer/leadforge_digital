@@ -3871,6 +3871,9 @@ describe("fidelidade: marco elegível pelo pagamento confirmado (056.1)", () => 
       select: { id: true },
     });
     const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
     await prisma.saasLoyaltyReward.deleteMany({
       where: { programId: { in: ids } },
     });
@@ -4062,6 +4065,9 @@ describe("fidelidade: dinheiro (056.2)", () => {
       select: { id: true },
     });
     const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
     await prisma.saasLoyaltyReward.deleteMany({
       where: { programId: { in: ids } },
     });
@@ -4262,6 +4268,9 @@ describe("fidelidade: leituras (056.3)", () => {
       select: { id: true },
     });
     const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
     await prisma.saasLoyaltyReward.deleteMany({
       where: { programId: { in: ids } },
     });
@@ -4724,5 +4733,144 @@ describe("recuperação: excluir regra", () => {
     expect(
       await prisma.saasRecoveryAttempt.count({ where: { ruleId: a.id } }),
     ).toBe(1);
+  });
+});
+
+describe("fidelidade: vínculo e quebra de sequência (058.1)", () => {
+  const newProgram = (
+    label: string,
+    over: Partial<Parameters<typeof createProgram>[1]> = {},
+  ) =>
+    createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} v-${label}`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 1000,
+        graceDays: 7,
+        maxPerOrganization: 2,
+        ...over,
+      }),
+      "u-master-loyalty",
+    );
+  const hook = (organizationId: string, chargeId: string, now: Date) =>
+    prisma.$transaction((tx) =>
+      onLoyaltyChargePaid(tx, { organizationId, chargeId, now }),
+    );
+  const initialCharge = (subscriptionId: string) =>
+    prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId, status: "paid" },
+      orderBy: { periodStart: "asc" },
+    });
+  const enrollmentsOf = (organizationId: string) =>
+    prisma.saasLoyaltyEnrollment.findMany({ where: { organizationId } });
+  const rewardsOf = (organizationId: string) =>
+    prisma.saasLoyaltyReward.findMany({ where: { organizationId } });
+
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("programa ativo vincula quem paga: um vínculo com código, replay não duplica", async () => {
+    const h = await activeHolder("lv-a", "plus");
+    const { id } = await newProgram("ativo");
+    const first = await initialCharge(h.subscriptionId);
+    for (let i = 0; i < 3; i += 1)
+      await hook(h.organizationId, first.id, NOW_RENEW);
+    const rows = await enrollmentsOf(h.organizationId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ programId: id, productKey: KEY });
+    expect(rows[0]!.code).toMatch(/^FID-[0-9A-F]{10}$/);
+  });
+
+  it("pausado: quem já era vinculado continua; quem chega depois não entra nem ganha", async () => {
+    const old = await activeHolder("lv-b1", "plus");
+    const recent = await activeHolder("lv-b2", "plus");
+    const { id } = await newProgram("pausa");
+    await hook(
+      old.organizationId,
+      (await initialCharge(old.subscriptionId)).id,
+      NOW_RENEW,
+    );
+    await prisma.saasLoyaltyProgram.update({
+      where: { id },
+      data: { status: "PAUSED" },
+    });
+
+    for (const h of [old, recent]) {
+      await jobAt(h.subscriptionId, NOW_RENEW);
+      await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    }
+    expect(await enrollmentsOf(old.organizationId)).toHaveLength(1);
+    expect(await rewardsOf(old.organizationId)).toHaveLength(1);
+    expect(await enrollmentsOf(recent.organizationId)).toHaveLength(0);
+    expect(await rewardsOf(recent.organizationId)).toHaveLength(0);
+  });
+
+  it("pagamento em atraso quebra a sequência e o cliente é avisado uma vez", async () => {
+    const h = await activeHolder("lv-c", "plus");
+    const { id } = await newProgram("quebra", {
+      milestoneType: "CONSECUTIVE_MONTHS",
+      milestoneValue: 12,
+    });
+    const first = await initialCharge(h.subscriptionId);
+    await hook(h.organizationId, first.id, NOW_RENEW);
+
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    await simulate(h.userId, h.subscriptionId, "approved", AFTER_START);
+
+    const [e] = await enrollmentsOf(h.organizationId);
+    expect(e!.brokenAt).not.toBeNull();
+    expect(e!.breakNotifiedAt).toBeNull();
+
+    const notices = () =>
+      prisma.saasClientNotification.findMany({
+        where: {
+          organizationId: h.organizationId,
+          dedupKey: { startsWith: "loyalty-break:" },
+        },
+      });
+    expect(await notices()).toHaveLength(0);
+    await processLoyalty(prisma, AFTER_START);
+    await processLoyalty(prisma, AFTER_START);
+    expect(await notices()).toHaveLength(1);
+    const after = await prisma.saasLoyaltyEnrollment.findUniqueOrThrow({
+      where: { id: e!.id },
+    });
+    expect(after.breakNotifiedAt).not.toBeNull();
+    expect(after.programId).toBe(id);
+  });
+
+  it("programa encerrado não vincula nem avisa", async () => {
+    const h = await activeHolder("lv-d", "plus");
+    const { id } = await newProgram("encerrado");
+    await setProgramStatus(prisma, id, "ENDED");
+    await hook(
+      h.organizationId,
+      (await initialCharge(h.subscriptionId)).id,
+      NOW_RENEW,
+    );
+    expect(await enrollmentsOf(h.organizationId)).toHaveLength(0);
   });
 });

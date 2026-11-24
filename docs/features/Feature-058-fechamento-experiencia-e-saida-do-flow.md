@@ -1,0 +1,90 @@
+# Feature-058 — Fechamento da Experiência do Cliente e saída do Flow
+
+| Campo        | Valor                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| Status       | Planejada (decisões do dono de 2026-11-24; aguarda aprovação da etapa 058.7 antes de executar) |
+| Área         | Back_end / Front_End / WebSite / database / legispro                                          |
+| Branch       | `feat/feature-058-fechamento-experiencia`                                                     |
+| Criado em    | 2026-11-24                                                                                    |
+| Responsável  | dono (decisões) / Claude (execução)                                                           |
+| Relacionados | Features 048 e 052–057 (mescladas: #613, #614, legispro#50), `docs/features/pendencias-…`      |
+
+## 1. Objetivo
+
+Fechar as pendências deixadas pelas Features 048 e 052–057 com as decisões do
+dono, liberar os e-mails ao cliente (agora autorizados) e **tirar o LeadForge
+Flow do produto**, deixando só o LegisPro. Cada etapa é uma entrega pequena,
+com teste, e nenhuma faz push sem pedido.
+
+## 2. Escopo
+
+Dentro: etapas 058.1 a 058.9 abaixo. Fora: preço, cobrança e gatilho
+`saas_charge_insert_guard` (nenhuma etapa mexe neles); exclusão física de
+tabelas e dados do Flow (só com plano, backup e aprovação próprios — 058.7).
+
+## 3. Decisões que viram regra
+
+| Assunto | Regra decidida |
+| ------- | -------------- |
+| Fidelidade | Programa ATIVO cria um **vínculo** com cada cliente que entra. Programa pausado: só os vinculados continuam, novos não entram. Encerrado: cancela o pendente. Atraso **quebra** a sequência e **avisa** o cliente |
+| Validade do crédito | Já é configurável por programa (`expiresAfterDays`); sem trabalho novo |
+| Lista de espera | Conversão = concluir o cadastro; descadastro por e-mail; **anonimizar 3 meses** depois |
+| Onboarding LegisPro | "Perfil completo" = perfil ideal para usar todas as funcionalidades (ex.: OAB para liberar o monitoramento) |
+| Remarketing | O cupom é criado na aba Cupons e **vinculado a um remarketing** (quem vai cancelar ou deixou de pagar) |
+| E-mails | Autorizados: confirmação de cancelamento, convite da lista de espera, recuperação, comunicado. Embed aprovado |
+| Flow | Excluir 100% do código, rotas, telas e do site; a seção da home vira LegisPro |
+
+## 4. O que já existe e será reutilizado
+
+| Necessidade | Existente | Decisão |
+| ----------- | --------- | ------- |
+| Marcos e recompensa | `saas-loyalty/{milestones,repository,rewards}.ts`, `onLoyaltyChargePaid` | Estender: vínculo e aviso de quebra |
+| Aviso ao cliente | `notifyOrganization` (central) | Usar para o aviso de quebra |
+| Envio de e-mail | `lib/email/sender`, `sendAutomaticEmail`, `runBillingNotices` | Usar; padrão de efeito que nunca lança. Teste mocka `@/lib/email/sender` (trava de SMTP) |
+| Cupom | `saas-coupons/*`, aba Cupons (Crescimento › Promoções) | Estender: remarketing como vínculo cupom × regra de recuperação |
+| Regras de recuperação | `saas-recovery/*` (057) | Estender: canal e-mail e cupom por remarketing |
+| Fatos do LegisPro | `saas-onboarding/facts`, foto `SaasProductUsageSnapshot` | Estender: fato `lp.profile` |
+| Anonimização | padrão de anonimização da lista de espera (055) | Estender com job |
+| Embed | `WaitlistPublic`, página `/lista-espera/[slug]` | Estender: `/embed` com `frame-ancestors` |
+| Aviso de processo | `EntityReminder`, `ReminderBell` (legispro) | Estender no legispro |
+
+## 5. Etapas de entrega
+
+| Etapa | Objetivo | Risco | Critério de aceite |
+| ----- | -------- | ----- | ------------------ |
+| 058.1 | Fidelidade com vínculo: tabela `SaasLoyaltyEnrollment` (programa × organização, código, único); entra só com programa ATIVO; pausado não gera marco para quem não está vinculado; atraso quebra a sequência e emite aviso; encerrado cancela | Alto (dinheiro) | Replay e concorrência não duplicam vínculo nem recompensa; quem entrou antes da pausa continua; quem chegou depois não recebe; quebra gera 1 aviso |
+| 058.2 | Perfil ideal do LegisPro (`lp.profile`): fato completo quando o escritório tem o necessário para usar tudo (OAB para o monitoramento etc.); passo de onboarding usa o fato | Médio (2 repositórios) | Passo conclui sozinho; falha da ponte não derruba o sync |
+| 058.3 | E-mails autorizados: confirmação de cancelamento/desistência (titular), comunicado por e-mail; envio nunca derruba a ação; trilha | Médio | Mock do remetente; falha de SMTP vira pendência registrada; nenhum teste alcança SMTP real |
+| 058.4 | Remarketing: vínculo cupom × regra de recuperação (criado na aba Cupons), canal e-mail na recuperação, e-mail só para o titular da organização | Alto (desconto) | Cupom só se ativo e do produto; desconto calculado no servidor; recuperação cancela ao regularizar |
+| 058.5 | Lista de espera: convite por e-mail em lote (botão manual), embed (`/embed`, `frame-ancestors` com lista de domínios), anonimização 3 meses (job) | Alto (PII, rota pública) | Resposta uniforme mantida; domínio não listado não incorpora; dado anonimizado some do export |
+| 058.6 | Textos jurídicos sugeridos (finalidade, aceite, pesquisa) em arquivo único versionado, com versão do consentimento | Baixo | Versão do aceite gravada; troca de texto sobe a versão |
+| 058.7 | **Saída do Flow:** (a) remover do site e da home (seção vira LegisPro), do menu, do SEO e do catálogo público; (b) remover rotas `api/flow/*`, telas `/flow/*`, `/leadforge-flow`, componentes e testes; (c) tabelas e dados do Flow **permanecem** até aprovação própria com backup | **Alto** | Nenhum link ou rota do Flow; build, arquitetura e `jobs.test` verdes; LegisPro e cobrança intactos |
+| 058.8 | Candidatas aprovadas: aviso de processo ao advogado responsável (legispro), cancelar pelo painel do LegisPro, recriar recorrência do cartão, pesquisa pós-suporte (cada uma com sub-plano curto antes do código) | Médio–alto | Por sub-plano |
+| 058.9 | Dívidas pequenas: status "mesclada" nas Features 048 e 052–057, `toCsv` para `lib/shared/`, teste dos assentos | Baixo | Docs e testes verdes |
+
+## 6. Segurança
+
+E-mail sempre pelo remetente central, só ao titular, sem dado pessoal em log;
+embed só em domínios da lista; exclusão do Flow sem apagar dado de cliente;
+nenhuma etapa lê organização por id do corpo da requisição.
+
+## 7. Validação
+
+`check-rapido` por etapa, testes de arquitetura e de tenant em toda etapa;
+`make check` completo uma vez ao fim, antes do push. UI só vale depois de vista
+no navegador (o dono confere ao final).
+
+## 8. Riscos e pontos em aberto
+
+- **Flow (058.7):** o catálogo, a indicação, a cobrança e o site têm menções ao
+  produto `leadforge_flow`; a remoção do código não pode quebrar organizações já
+  gravadas. Decisão pendente: o que fazer com tabelas e dados (manter, exportar
+  ou apagar com backup).
+- Cupom e e-mail (058.4) mexem em desconto: revisão do dono antes de ligar.
+
+## 9. Andamento
+
+| Data | Etapa | Entregue | PR | Observação |
+| ---- | ----- | -------- | -- | ---------- |
+| 2026-11-24 | Plano | Plano escrito a partir das decisões do dono | — | Aguarda aprovação para executar |
+| 2026-11-24 | 058.1 | Migration `20261215120000_loyalty_enrollment_058` (+`down.sql`, só no `leadforge_test`, diff vazio): `SaasLoyaltyEnrollment` (único programa × organização, código `FID-…`). `onLoyaltyChargePaid`: programa ATIVO vincula quem paga (`createMany skipDuplicates`); PAUSADO só vale para quem já é vinculado; pagamento em atraso de quem mantinha a sequência marca a quebra no vínculo; o job `saas-fidelidade-processar` avisa o cliente (categoria Financeiro, 1 aviso por quebra, fora da transação do pagamento). Admin mostra "N vinculado(s)"; o cliente vê o próprio código | — | 4 testes de integração novos (vínculo + replay, pausa, quebra com aviso único, encerrado) e 22 de fidelidade verdes; tsc, eslint, arquitetura, tenant e cron verdes. Premissa: quem já era cliente entra no programa no próximo pagamento confirmado (não há vínculo retroativo em massa). `FidelidadeCliente` mora em `components/flow`: mover na 058.7 |

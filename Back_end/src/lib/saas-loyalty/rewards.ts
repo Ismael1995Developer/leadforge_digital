@@ -209,6 +209,7 @@ export interface LoyaltyRunResult {
   canceled: number;
   rejected: number;
   expired: number;
+  breakNotices: number;
 }
 
 /** Job `saas-fidelidade-processar`: aprova o que venceu a carência e expira o que passou da validade. */
@@ -227,6 +228,7 @@ export async function processLoyalty(
     canceled: 0,
     rejected: 0,
     expired: 0,
+    breakNotices: 0,
   };
   for (const { id } of due) {
     const outcome = await approveLoyaltyReward(db, id, now);
@@ -245,7 +247,50 @@ export async function processLoyalty(
       result.expired += 1;
     }
   }
+  result.breakNotices = await notifyBrokenSequences(db);
   return result;
+}
+
+/**
+ * Avisa o cliente de que um pagamento em atraso quebrou a sequência da
+ * fidelidade (uma vez por quebra: a chave leva o id da cobrança). Só avisa
+ * vínculos de programa que ainda vale (não encerrado).
+ */
+export async function notifyBrokenSequences(db: PrismaClient): Promise<number> {
+  const pending = await db.saasLoyaltyEnrollment.findMany({
+    where: {
+      brokenAt: { not: null },
+      breakNotifiedAt: null,
+      program: { status: { in: ["ACTIVE", "PAUSED"] }, deletedAt: null },
+    },
+    orderBy: { brokenAt: "asc" },
+    take: 200,
+    select: {
+      id: true,
+      organizationId: true,
+      productKey: true,
+      brokenChargeId: true,
+    },
+  });
+  let sent = 0;
+  for (const e of pending) {
+    const outcome = await notifyOrganization(db, {
+      organizationId: e.organizationId,
+      productKey: e.productKey as "leadforge_flow" | "erp_juridico",
+      category: "FINANCIAL",
+      title: "Sua sequência de fidelidade foi reiniciada",
+      body: "O último pagamento foi feito depois do vencimento, então a contagem de meses em dia da fidelidade recomeça. Pagando até o vencimento, você volta a acumular.",
+      dedupKey: `loyalty-break:${e.id}:${e.brokenChargeId ?? "x"}`,
+    });
+    if (outcome.kind === "created" || outcome.kind === "duplicate") {
+      await db.saasLoyaltyEnrollment.update({
+        where: { id: e.id },
+        data: { breakNotifiedAt: new Date() },
+      });
+      if (outcome.kind === "created") sent += 1;
+    }
+  }
+  return sent;
 }
 
 /**

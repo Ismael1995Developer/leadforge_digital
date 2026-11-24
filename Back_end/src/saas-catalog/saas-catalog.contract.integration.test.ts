@@ -900,6 +900,57 @@ describe("Nest saas — oferta: preço e cotas por nova versão (018.4)", () => 
       antes,
     );
   });
+
+  // Bug-040: a borda recusava `free` nos planos do extra e os campos
+  // `maxUnits`/`immediate` da 042.3, mesmo com o Essencial pago.
+  it("extra no Essencial pago, com unidades e cobrança imediata, publica pela API", async () => {
+    const b = await base();
+    const extra = {
+      stack: "add",
+      moduleKey: "flow.crm",
+      metric: "openDeals",
+      amount: 5,
+      packages: ["free", "plus"],
+      monthlyCents: 1900,
+      maxUnits: 4,
+      immediate: true,
+    };
+    const antes = await prisma.saasOfferVersion.count({ where: { productId } });
+
+    // Essencial gratuito: o núcleo recusa o extra nele, e nada grava.
+    const gratuito = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      addons: { crm_extra: extra },
+    });
+    expect(gratuito.status).toBe(400);
+    expect(JSON.stringify(gratuito.body)).toMatch(/Basic só com preço/);
+    expect(await prisma.saasOfferVersion.count({ where: { productId } })).toBe(
+      antes,
+    );
+
+    const res = await publicar({
+      baseVersionId: b.baseVersionId,
+      reason: MOTIVO,
+      pricing: { free: { monthlyCents: 990 } },
+      addons: { crm_extra: extra },
+    }).expect(200);
+    const nova = await prisma.saasOfferVersion.findFirstOrThrow({
+      where: { productId, versionNumber: res.body.versionNumber },
+    });
+    expect(nova.snapshot).toMatchObject({
+      pricing: {
+        packages: { free: { monthlyCents: 990 } },
+        addons: {
+          crm_extra: {
+            packages: ["free", "plus"],
+            maxUnits: 4,
+            immediate: true,
+          },
+        },
+      },
+    });
+  });
 });
 
 // ── 019.4 — liga/desliga do cadastro Free ──────────────────────────────────

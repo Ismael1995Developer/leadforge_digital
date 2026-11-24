@@ -62,11 +62,38 @@ describe("patch da oferta — recursos extras (029)", () => {
     expect(ok({ usuario_extra: null })).toBe(true);
   });
 
-  it("recusa chave inválida, campo desconhecido, preço zero e pacote free", () => {
+  it("recusa chave inválida, campo desconhecido, preço zero e pacote vazio ou repetido", () => {
     expect(ok({ "Usuario Extra": extra })).toBe(false);
     expect(ok({ usuario_extra: { ...extra, desconto: 1 } })).toBe(false);
     expect(ok({ usuario_extra: { ...extra, monthlyCents: 0 } })).toBe(false);
-    expect(ok({ usuario_extra: { ...extra, packages: ["free"] } })).toBe(false);
     expect(ok({ usuario_extra: { ...extra, packages: [] } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, packages: ["gold"] } })).toBe(false);
+    expect(
+      ok({
+        usuario_extra: {
+          ...extra,
+          packages: ["free", "plus", "premium", "plus"],
+        },
+      }),
+    ).toBe(false);
+  });
+
+  // Bug-040: o Essencial (free) pago aceita extra (028.2) e a tela manda
+  // "Máximo por cliente" e "Cobrar proporcional" (042.3); a borda recusava os três.
+  it("aceita o Essencial (free) nos planos do extra — a regra do Basic pago fica no núcleo", () => {
+    expect(
+      ok({
+        usuario_extra: { ...extra, packages: ["free", "plus", "premium"] },
+      }),
+    ).toBe(true);
+  });
+
+  it("aceita maxUnits (1 a 10) e immediate", () => {
+    expect(ok({ usuario_extra: { ...extra, maxUnits: 4 } })).toBe(true);
+    expect(ok({ usuario_extra: { ...extra, immediate: true } })).toBe(true);
+    expect(ok({ usuario_extra: { ...extra, maxUnits: 0 } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, maxUnits: 11 } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, maxUnits: 1.5 } })).toBe(false);
+    expect(ok({ usuario_extra: { ...extra, immediate: "sim" } })).toBe(false);
   });
 });

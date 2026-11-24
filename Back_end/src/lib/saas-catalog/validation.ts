@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { MAX_ADDON_UNITS } from "./publication";
 
 const PRODUCT_KEYS = ["leadforge_flow", "erp_juridico"] as const;
 
@@ -186,10 +187,12 @@ const offerPatchObjectSchema = z
             label: z.string().trim().min(2).max(60).optional(),
             metric: PLAIN_KEY.optional(),
             amount: z.number().int().min(1).max(1_000_000_000).optional(),
-            packages: z
-              .array(z.enum(["plus", "premium"]))
-              .min(1)
-              .max(2),
+            // 042.3: unidades por cliente e cobrança proporcional imediata.
+            maxUnits: z.number().int().min(1).max(MAX_ADDON_UNITS).optional(),
+            immediate: z.boolean().optional(),
+            // Essencial (`free`) entra quando é pago (028.2); quem decide é o
+            // núcleo (`parseAddons`), que conhece o preço da versão (Bug-040).
+            packages: z.array(PACKAGE_KEY).min(1).max(3),
             monthlyCents: CENTS,
             yearlyCents: CENTS.nullable().optional(),
           })

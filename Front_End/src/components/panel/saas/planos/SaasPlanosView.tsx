@@ -43,6 +43,18 @@ const toMasked = (cents: number | null) =>
 const toCents = (masked: string): number | null =>
   masked.trim() === "" ? null : Math.round(currencyToNumber(masked) * 100);
 
+/** Motivo que o servidor deu para recusar (`{ error }`); genérico não ajuda. */
+async function serverReason(res: Response): Promise<string | null> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    return typeof body.error === "string" && body.error !== "dados inválidos"
+      ? body.error
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function initialWorking(draft: OfferDraftView): WorkingState {
   return structuredClone({
     packages: draft.packages,
@@ -300,8 +312,11 @@ export function SaasPlanosView() {
           "Outra versão foi publicada enquanto você editava. Recarregue a oferta e refaça a alteração.",
         );
       } else if (res.status === 400) {
+        const refusal = await serverReason(res);
         setSaveError(
-          "O servidor recusou a alteração (valor, item ou cota inválidos).",
+          refusal
+            ? `O servidor recusou a alteração: ${refusal}.`
+            : "O servidor recusou a alteração (valor, item ou cota inválidos).",
         );
       } else {
         setSaveError("Não foi possível publicar agora. Tente de novo.");
@@ -337,10 +352,13 @@ export function SaasPlanosView() {
         setRefreshKey((n) => n + 1);
         return;
       }
+      const refusal = res.status === 400 ? await serverReason(res) : null;
       setSaveError(
         res.status === 409
           ? "Outra versão foi publicada. Recarregue a oferta e refaça a alteração."
-          : "O servidor recusou o rascunho (valores, itens ou etapa inválidos).",
+          : refusal
+            ? `O servidor recusou o rascunho: ${refusal}.`
+            : "O servidor recusou o rascunho (valores, itens ou etapa inválidos).",
       );
     } catch {
       setSaveError("Não foi possível salvar o rascunho agora.");

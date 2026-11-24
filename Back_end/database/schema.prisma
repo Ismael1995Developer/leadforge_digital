@@ -8908,3 +8908,72 @@ model SaasTrialPolicy {
 
   @@index([productId, seq])
 }
+
+/// Programa de fidelidade por produto e plano (Feature-056). Recompensa por TEMPO
+/// de assinatura (meses pagos em dia seguidos ou renovações pagas), nunca por
+/// indicação (decisão do dono, 2026-11-24). Nasce só quando o Master cria.
+model SaasLoyaltyProgram {
+  id                 String    @id @default(cuid())
+  productKey         String
+  name               String
+  /// Vazio = todos os planos pagos do produto.
+  packages           String[]
+  /// CONSECUTIVE_MONTHS | PAID_RENEWALS.
+  milestoneType      String
+  /// A cada N (meses ou renovações) um marco é atingido.
+  milestoneValue     Int
+  /// CREDIT_FIXED (centavos) | CREDIT_PERCENT (pontos-base da cobrança) | SEATS.
+  rewardType         String
+  rewardAmount       Int
+  /// Validade dos assentos, em meses (só SEATS).
+  rewardMonths       Int?
+  /// Dias entre o pagamento do marco e a aprovação.
+  graceDays          Int       @default(7)
+  /// Dias de validade do crédito não usado; nulo = não expira.
+  expiresAfterDays   Int?
+  /// Quantos marcos cada organização pode receber neste programa.
+  maxPerOrganization Int       @default(1)
+  /// ACTIVE | PAUSED | ENDED.
+  status             String    @default("ACTIVE")
+  createdById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  rewards SaasLoyaltyReward[]
+
+  @@index([productKey, status])
+}
+
+/// Marco atingido por uma organização (Feature-056). Único por programa,
+/// organização e número do marco: repetir o pagamento nunca duplica.
+model SaasLoyaltyReward {
+  id              String    @id @default(cuid())
+  programId       String
+  organizationId  String
+  productKey      String
+  /// 1 = primeiro marco (N meses), 2 = segundo (2N), etc.
+  milestoneNumber Int
+  /// Cobrança paga que fechou o marco.
+  chargeId        String
+  /// ELIGIBLE | APPROVED | CANCELED | REVERSED | EXPIRED | REJECTED.
+  status          String    @default("ELIGIBLE")
+  eligibleAt      DateTime
+  graceEndsAt     DateTime
+  approvedAt      DateTime?
+  /// Crédito emitido (centavos); nulo em assentos.
+  amountCents     Int?
+  ledgerEntryId   String?
+  grantId         String?
+  expiresAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  program SaasLoyaltyProgram @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([programId, organizationId, milestoneNumber])
+  @@index([organizationId, createdAt])
+  @@index([status, graceEndsAt])
+  @@index([chargeId])
+}

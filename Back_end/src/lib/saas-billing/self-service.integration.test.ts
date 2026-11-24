@@ -12,6 +12,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -67,6 +68,12 @@ import {
 } from "./cancellation";
 import type { FakeSaasBillingProvider } from "./provider/fake";
 import { loadProductAccess } from "./access";
+import {
+  createProgram,
+  onLoyaltyChargePaid,
+  programCreateSchema,
+  setProgramStatus,
+} from "../saas-loyalty/repository";
 import { loadSaasMetrics } from "../saas-metrics/load";
 import { setExemption } from "../saas-catalog/exemption";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
@@ -3790,6 +3797,182 @@ describe("isenção fora das métricas de receita (048.8)", () => {
       metrics.revenuePerOrganization.some(
         (r) => r.organizationId === h.organizationId,
       ),
+    ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fidelidade: marcos elegíveis (Feature-056.1)
+// ---------------------------------------------------------------------------
+
+describe("fidelidade: marco elegível pelo pagamento confirmado (056.1)", () => {
+  const programName = (label: string) => `${RUN} ${label}`;
+  const newProgram = (
+    label: string,
+    over: Partial<Parameters<typeof createProgram>[1]> = {},
+  ) =>
+    createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: programName(label),
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 1000,
+        graceDays: 7,
+        maxPerOrganization: 2,
+        ...over,
+      }),
+      "u-master-loyalty",
+    );
+  const payRenewal = async (h: { userId: string; subscriptionId: string }) => {
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    return prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "paid" },
+      orderBy: { periodStart: "desc" },
+    });
+  };
+  const rewardsOf = (organizationId: string) =>
+    prisma.saasLoyaltyReward.findMany({
+      where: { organizationId },
+      orderBy: { milestoneNumber: "asc" },
+    });
+
+  // Cada caso começa sem programa ativo: os de casos anteriores não premiam este.
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("a renovação paga fecha o marco: fica ELIGIBLE com a carência correndo; a 1ª cobrança não conta", async () => {
+    const h = await activeHolder("lo-a", "plus");
+    const { id } = await newProgram("renov-1");
+    // Antes de qualquer renovação paga não há marco (a 1ª cobrança não é renovação).
+    expect(await rewardsOf(h.organizationId)).toHaveLength(0);
+
+    const renewal = await payRenewal(h);
+    const [r] = await rewardsOf(h.organizationId);
+    expect(r).toMatchObject({
+      programId: id,
+      milestoneNumber: 1,
+      chargeId: renewal.id,
+      status: "ELIGIBLE",
+      productKey: KEY,
+    });
+    expect(r!.graceEndsAt.getTime() - r!.eligibleAt.getTime()).toBe(7 * DAY);
+    // Nada virou dinheiro ainda.
+    expect(r!.ledgerEntryId).toBeNull();
+    expect(r!.amountCents).toBeNull();
+  });
+
+  it("repetir o gancho (replay) não duplica o marco", async () => {
+    const h = await activeHolder("lo-b", "plus");
+    await newProgram("replay");
+    const renewal = await payRenewal(h);
+    for (let i = 0; i < 3; i += 1) {
+      await prisma.$transaction((tx) =>
+        onLoyaltyChargePaid(tx, {
+          organizationId: h.organizationId,
+          chargeId: renewal.id,
+          now: NOW_RENEW,
+        }),
+      );
+    }
+    expect(await rewardsOf(h.organizationId)).toHaveLength(1);
+  });
+
+  it("cobrança em aberto (sem pagamento confirmado) não gera marco", async () => {
+    const h = await activeHolder("lo-c", "plus");
+    await newProgram("sem-pagamento");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const open = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    const r = await prisma.$transaction((tx) =>
+      onLoyaltyChargePaid(tx, {
+        organizationId: h.organizationId,
+        chargeId: open.id,
+        now: NOW_RENEW,
+      }),
+    );
+    expect(r.eligible).toBe(0);
+    expect(await rewardsOf(h.organizationId)).toHaveLength(0);
+  });
+
+  it("programa pausado, de outro plano ou de outro produto não gera marco", async () => {
+    const h = await activeHolder("lo-d", "plus");
+    const paused = await newProgram("pausado");
+    await setProgramStatus(prisma, paused.id, "PAUSED");
+    await newProgram("so-premium", { packages: ["premium"] });
+    await newProgram("outro-produto", { productKey: "leadforge_flow" });
+    await payRenewal(h);
+    expect(await rewardsOf(h.organizationId)).toHaveLength(0);
+  });
+
+  it("encerrar o programa cancela o marco que ainda espera a carência; reabrir é recusado", async () => {
+    const h = await activeHolder("lo-e", "plus");
+    const p = await newProgram("encerra");
+    await payRenewal(h);
+    expect((await rewardsOf(h.organizationId))[0]!.status).toBe("ELIGIBLE");
+    expect((await setProgramStatus(prisma, p.id, "ENDED")).changed).toBe(true);
+    expect((await rewardsOf(h.organizationId))[0]!.status).toBe("CANCELED");
+    expect((await setProgramStatus(prisma, p.id, "ENDED")).changed).toBe(false);
+    await expect(setProgramStatus(prisma, p.id, "ACTIVE")).rejects.toThrow();
+  });
+
+  it("validação do programa: assentos só no Flow, desconto até 50%, campo extra recusado", () => {
+    const base = {
+      productKey: KEY,
+      name: "Programa",
+      milestoneType: "PAID_RENEWALS",
+      milestoneValue: 3,
+      rewardType: "CREDIT_FIXED",
+      rewardAmount: 500,
+    };
+    expect(programCreateSchema.safeParse(base).success).toBe(true);
+    expect(
+      programCreateSchema.safeParse({
+        ...base,
+        rewardType: "SEATS",
+        rewardMonths: 12,
+      }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({
+        ...base,
+        productKey: "leadforge_flow",
+        rewardType: "SEATS",
+      }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({
+        ...base,
+        rewardType: "CREDIT_PERCENT",
+        rewardAmount: 5001,
+      }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({ ...base, indicacao: true }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({ ...base, milestoneType: "REFERRALS" })
+        .success,
     ).toBe(false);
   });
 });

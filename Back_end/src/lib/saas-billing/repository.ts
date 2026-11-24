@@ -10,6 +10,7 @@
  * secundária nunca desfaz a ação principal do cliente.
  */
 
+import { onLoyaltyChargePaid } from "../saas-loyalty/repository";
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
@@ -725,6 +726,13 @@ export async function applySubscriptionEvent(
     });
     // Feature-038.1: a indicação da organização vira elegível (replay seguro).
     await onChargePaid(tx, {
+      organizationId: sub.organizationId,
+      chargeId: charge.id,
+      now: input.now,
+    });
+    // Feature-056.1: os marcos de fidelidade que esta cobrança fechou ficam
+    // elegíveis (a aprovação e o crédito vêm depois da carência, em outro job).
+    await onLoyaltyChargePaid(tx, {
       organizationId: sub.organizationId,
       chargeId: charge.id,
       now: input.now,

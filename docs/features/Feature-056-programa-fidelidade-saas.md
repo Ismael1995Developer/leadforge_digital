@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Planejada |
+| Status       | Em execução (056.1 feita; sem push) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-056-fidelidade` |
 | Criado em    | 2026-11-24 |
@@ -120,3 +120,4 @@ estorno, validade, A×B. Navegador.
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-24 | Plano | Auditoria e plano; fidelidade sem indicação (decisão do dono) | — | Aguarda aprovação |
+| 2026-11-24 | 056.1 | Migration `20261213120000_loyalty_056` (+`down.sql`, só no `leadforge_test`, diff vazio): `SaasLoyaltyProgram` e `SaasLoyaltyReward` (único programa × organização × marco) e as restrições do livro de crédito recriadas só com mais valores (`loyalty_reward` +, `loyalty_reversal` −, `loyalty_expired` −). `saas-loyalty/milestones.ts` (pura): meses pagos EM DIA e seguidos, renovações pagas, `newlyReached` (só o marco que ESTA cobrança fecha; não retroativo). `saas-loyalty/repository.ts`: schema Zod do programa (assentos só Flow, desconto até 50%, sem indicação), criar, listar, ativar/pausar/encerrar (encerrar é definitivo e cancela o marco que ainda espera a carência) e `onLoyaltyChargePaid`, chamado dentro da transação do pagamento logo depois de `onChargePaid`: só cobrança `paid`, só programa ACTIVE do plano, `createMany skipDuplicates` (nunca aborta a transação do pagamento, replay não duplica). NADA vira dinheiro ainda | — | 9 testes puros + 6 de integração (a 1ª cobrança não é renovação; renovação paga deixa ELIGIBLE com a carência correndo; replay 3× = 1 linha; cobrança aberta não gera marco; pausado/outro plano/outro produto não gera; encerrar cancela pendente e não reabre; validação). 688 testes de billing/indicação/arquitetura/tenant verdes. **Premissas conservadoras registradas** (o dono pode mudar): atraso no pagamento quebra a sequência de meses consecutivos; programa encerrado cancela o que ainda não foi aprovado. Falta: aprovação, crédito, assentos, reversão e validade (056.2) e as telas (056.3) |

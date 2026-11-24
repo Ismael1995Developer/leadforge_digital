@@ -7,6 +7,9 @@ export interface SignupHome {
   /** Só a quantidade; os hashes nunca saem do servidor. */
   backupCodesRemaining: number;
   deferred: boolean;
+  /** A organização já foi criada (com ou sem período de teste). */
+  provisioned: boolean;
+  /** Fim do teste; nulo quando não há teste (política desligada) ou ainda não criou. */
   endsAt: string | null;
   promotionApplies: boolean;
   services: [];

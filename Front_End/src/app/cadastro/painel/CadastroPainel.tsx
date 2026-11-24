@@ -57,14 +57,13 @@ export function CadastroPainel({
         window.location.assign(json.next);
         return;
       }
-      if (json.endsAt) {
-        setHome((current) => ({
-          ...current,
-          endsAt: json.endsAt ?? null,
-          promotionApplies: true,
-          organizationName: json.organizationName ?? current.organizationName,
-        }));
-      }
+      setHome((current) => ({
+        ...current,
+        provisioned: true,
+        endsAt: json.endsAt ?? null,
+        promotionApplies: Boolean(json.endsAt),
+        organizationName: json.organizationName ?? current.organizationName,
+      }));
     } catch {
       setError("Não foi possível continuar.");
     } finally {
@@ -148,10 +147,11 @@ export function CadastroPainel({
                 {home.deferred ? (
                   <p className="text-sm">
                     A verificação em duas etapas foi adiada uma vez. Isso não
-                    inicia os 90 dias.
+                    inicia o período de teste.
                   </p>
                 ) : null}
-                {(home.twoFactorEnabled || home.deferred) && !home.endsAt ? (
+                {(home.twoFactorEnabled || home.deferred) &&
+                !home.provisioned ? (
                   <Button
                     type="button"
                     variant="primaryContrast"
@@ -170,11 +170,16 @@ export function CadastroPainel({
               </p>
             ) : null}
 
+            {home.provisioned && !home.endsAt ? (
+              <p className="text-sm">
+                Organização criada. Este produto não tem período de teste: o uso
+                começa depois da contratação de um plano.
+              </p>
+            ) : null}
             {home.endsAt && home.promotionApplies ? (
               <p className="text-sm">
-                Organização criada. Seus 90 dias de benefícios adicionais
-                começaram e não geram cobrança. O benefício vai até{" "}
-                {formatEnds(home.endsAt)}.
+                Organização criada. Seu período de teste começou e não gera
+                cobrança. O benefício vai até {formatEnds(home.endsAt)}.
               </p>
             ) : null}
             {home.endsAt && !home.promotionApplies ? (
@@ -193,7 +198,7 @@ export function CadastroPainel({
           <CardContent className="space-y-3">
             <ul aria-label="Serviços contratados" className="min-h-8" />
             <p className="text-sm text-muted-foreground">
-              Serviço da agência não faz parte do Free nem dos 90 dias.
+              Serviço da agência não faz parte do Free nem do período de teste.
             </p>
             <a
               href="/hub"

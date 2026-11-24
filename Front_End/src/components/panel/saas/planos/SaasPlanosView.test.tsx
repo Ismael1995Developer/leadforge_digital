@@ -58,6 +58,22 @@ function stubApi(get: { status: number; body?: unknown }, post = 200) {
         }),
       };
     }
+    if (String(url).endsWith("/trial")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          productKey: "leadforge_flow",
+          enabled: true,
+          durationDays: null,
+          versionDays: 90,
+          effectiveDays: 90,
+          source: "default",
+          pending: null,
+          history: [],
+        }),
+      };
+    }
     if (init?.method !== "POST" && String(url).endsWith("/rascunho")) {
       return {
         ok: true,

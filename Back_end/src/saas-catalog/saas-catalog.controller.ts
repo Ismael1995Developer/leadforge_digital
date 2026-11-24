@@ -20,6 +20,10 @@ import {
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { ConflictError } from "@backend/lib/api-errors";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
+import {
+  getTrialPolicyView,
+  setTrialPolicy,
+} from "@backend/lib/saas-catalog/trial-policy-admin";
 import { prisma } from "@backend/lib/prisma";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import {
@@ -92,6 +96,7 @@ import {
   organizationIdSchema,
   organizationListQuerySchema,
   signupAccessBodySchema,
+  trialPolicyBodySchema,
 } from "@backend/lib/saas-catalog/validation";
 
 @Controller("api/painel/saas")
@@ -340,6 +345,44 @@ export class SaasCatalogController {
     const key = offerProductKeySchema.safeParse(productKey);
     if (!key.success) throw new NotFoundError("produto inexistente");
     return getSignupAccess(prisma, key.data).catch(mapCatalogError);
+  }
+
+  /** Política de período de teste do produto (048.3). Só leitura, só Master. */
+  @Get("ofertas/:productKey/trial")
+  async trial(@Param("productKey") productKey: string) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    return getTrialPolicyView(prisma, key.data).catch(mapCatalogError);
+  }
+
+  /**
+   * Liga, desliga ou muda os dias do trial (1 a 90, limitado à versão). Vale
+   * para cadastros NOVOS: trial em andamento não muda. Idempotente; histórico
+   * só de inserção; motivo obrigatório.
+   */
+  @Post("ofertas/:productKey/trial")
+  @HttpCode(200)
+  async alterarTrial(
+    @Param("productKey") productKey: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success) throw new NotFoundError("produto inexistente");
+    const parsed = trialPolicyBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const result = await setTrialPolicy({
+      productKey: key.data,
+      actorId: actor.id,
+      enabled: parsed.data.enabled,
+      durationDays: parsed.data.durationDays ?? null,
+      reason: parsed.data.reason,
+      effectiveFrom: parsed.data.effectiveFrom
+        ? new Date(parsed.data.effectiveFrom)
+        : null,
+    }).catch(mapCatalogError);
+    return { ok: true, ...result };
   }
 
   /**

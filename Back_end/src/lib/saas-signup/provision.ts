@@ -262,6 +262,7 @@ export async function loadSignupHome(
     twoFactorEnabled: user.twoFactorEnabled,
     backupCodesRemaining: user.twoFactorBackupCodes.length,
     deferred: draft.twoFactorDeferredAt != null,
+    provisioned: provision != null,
     endsAt,
     promotionApplies,
     services: [],

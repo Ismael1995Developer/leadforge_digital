@@ -562,6 +562,15 @@ export async function applySubscriptionEvent(
   }
 
   const next = result.next;
+  // Cancelamento em atraso (048.4): suspensa e, na mesma transação, encerrada.
+  const cancelWhileLate =
+    request.type === "CANCEL_REQUESTED" &&
+    next.status === "suspended" &&
+    (state.status === "past_due" || state.status === "read_only");
+  const finalStatus = cancelWhileLate ? ("ended" as const) : next.status;
+  const effects: typeof result.effects = cancelWhileLate
+    ? [...result.effects, "package_ended"]
+    : result.effects;
   // Reintegração é decisão humana comprovável: autor e motivo gravados antes,
   // e o banco consome a autorização ao reativar (uso único).
   if (event.type === "ADMIN_REINSTATE") {
@@ -609,6 +618,16 @@ export async function applySubscriptionEvent(
       currentPeriodEnd: next.currentPeriodEnd,
     },
   });
+  if (cancelWhileLate) {
+    await tx.saasSubscription.update({
+      where: { id: sub.id },
+      data: {
+        status: "ended",
+        suspensionReason: null,
+        pendingPackageCode: null,
+      },
+    });
+  }
 
   if (charge?.status === "paid") {
     if (event.type === "REFUND_CONFIRMED") {
@@ -644,9 +663,31 @@ export async function applySubscriptionEvent(
       now: input.now,
     });
   }
+  // Cancelamento pelo titular (048.4): a renovação já aberta não pode mais ser
+  // paga (o período seguinte não será cobrado). O crédito e o ciclo de cupom
+  // usados nela voltam, uma vez.
+  if (
+    request.type === "CANCEL_REQUESTED" &&
+    next.status === "cancel_at_period_end"
+  ) {
+    const closing = await tx.saasCharge.findMany({
+      where: { subscriptionId: sub.id, status: "open" },
+      select: { id: true },
+    });
+    if (closing.length > 0) {
+      await tx.saasCharge.updateMany({
+        where: { subscriptionId: sub.id, status: "open" },
+        data: { status: "void" },
+      });
+      await restoreChargeAdjustments(
+        tx,
+        closing.map((row) => row.id),
+      );
+    }
+  }
   // Fim da assinatura: o que ainda estava aberto não pode ser pago depois,
   // e nada fica agendado nem ativo (o histórico permanece).
-  if (isTerminal(next.status)) {
+  if (isTerminal(finalStatus)) {
     // Feature-038.3: o que estava aberto não foi pago; o crédito e o ciclo de
     // cupom usados nessas cobranças voltam (uma vez: só quem saiu de `open`).
     const closing = await tx.saasCharge.findMany({
@@ -708,10 +749,10 @@ export async function applySubscriptionEvent(
       dedupKey: input.dedupKey,
       type: event.type.toLowerCase(),
       fromStatus: sub.status,
-      toStatus: next.status,
+      toStatus: finalStatus,
       actorUserId: input.actorUserId ?? null,
       safeFields: {
-        effects: result.effects,
+        effects,
         packageCode: next.packageCode,
         pendingPackageCode: next.pendingPackageCode,
         periodEnd: next.currentPeriodEnd?.toISOString() ?? null,
@@ -738,7 +779,7 @@ export async function applySubscriptionEvent(
       detail: { addonKey, reason: "line_missing_in_paid_charge" },
     });
   }
-  for (const effect of result.effects) {
+  for (const effect of effects) {
     await tx.saasGrantEvent.create({
       data: {
         organizationId: sub.organizationId,
@@ -752,7 +793,7 @@ export async function applySubscriptionEvent(
       },
     });
   }
-  return { outcome: "applied", status: next.status, eventId: row.id };
+  return { outcome: "applied", status: finalStatus, eventId: row.id };
 }
 
 // ---------------------------------------------------------------------------

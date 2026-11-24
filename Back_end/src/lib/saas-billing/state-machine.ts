@@ -285,12 +285,39 @@ export function transition(
       if (state.status === "pending_payment") {
         return applied(state, { status: "abandoned" });
       }
-      return state.status === "active"
-        ? applied(state, {
-            status: "cancel_at_period_end",
+      if (state.status === "active") {
+        return applied(state, {
+          status: "cancel_at_period_end",
+          pendingPackageCode: null,
+        });
+      }
+      // Em atraso (Feature-048.4): não há período pago a preservar. O banco só
+      // permite atraso -> suspensa -> encerrada; a máquina dá o primeiro passo
+      // e o repositório encadeia o segundo na MESMA transação.
+      if (state.status === "past_due" || state.status === "read_only") {
+        return applied(state, {
+          status: "suspended",
+          suspensionReason: "delinquency",
+          pendingPackageCode: null,
+        });
+      }
+      // Já suspensa por inadimplência: encerra. Chargeback e suspensão
+      // administrativa continuam com decisão humana.
+      if (
+        state.status === "suspended" &&
+        state.suspensionReason === "delinquency"
+      ) {
+        return applied(
+          state,
+          {
+            status: "ended",
+            suspensionReason: null,
             pendingPackageCode: null,
-          })
-        : rejected("invalid_transition");
+          },
+          ["package_ended"],
+        );
+      }
+      return rejected("invalid_transition");
 
     case "CANCEL_REVOKED":
       if (state.status !== "cancel_at_period_end" || !end) {

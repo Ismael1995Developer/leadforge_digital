@@ -61,6 +61,11 @@ import {
   buildServiceReference,
   settleSaasServiceOrderFromApprovedPayment,
 } from "./service-orders";
+import {
+  cancelSubscriptionAsHolder,
+  revokeCancellationAsHolder,
+} from "./cancellation";
+import type { FakeSaasBillingProvider } from "./provider/fake";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
@@ -3382,5 +3387,172 @@ describe("042.3: unidades do mesmo extra e cobrança imediata proporcional", () 
         },
       }),
     ).rejects.toThrow(/saas_charge_addon_price_mismatch/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cancelamento pelo titular (Feature-048.4)
+// ---------------------------------------------------------------------------
+
+describe("cancelamento da assinatura pelo titular (048.4)", () => {
+  const cancel = (userId: string, now = NOW0, key = nextKey("cancel")) =>
+    cancelSubscriptionAsHolder(
+      userId,
+      { productKey: KEY, idempotencyKey: key },
+      { ...ctx, now },
+    );
+  const revoke = (userId: string, now = NOW0) =>
+    revokeCancellationAsHolder(
+      userId,
+      { productKey: KEY, idempotencyKey: nextKey("revoke") },
+      { ...ctx, now },
+    );
+  const fake = () =>
+    getSaasBillingProvider("simulated") as FakeSaasBillingProvider;
+  const events = (subscriptionId: string, type: string) =>
+    prisma.saasBillingEvent.count({ where: { subscriptionId, type } });
+
+  it("ativa: usa até o fim do período, sem nova cobrança; repetir não duplica", async () => {
+    const h = await activeHolder("cn-a", "plus");
+    const periodEnd = (await subRow(h.subscriptionId)).currentPeriodEnd!;
+    const r1 = await cancel(h.userId, NOW0, "chave-fixa-0001");
+    expect(r1).toMatchObject({
+      outcome: "cancelled",
+      status: "cancel_at_period_end",
+      accessUntil: periodEnd.toISOString(),
+    });
+    // Mesma chave e chave nova: o mesmo resultado, um único evento.
+    const r2 = await cancel(h.userId, NOW0, "chave-fixa-0001");
+    const r3 = await cancel(h.userId, NOW0);
+    expect(r2.outcome).toBe("already_cancelled");
+    expect(r3.outcome).toBe("already_cancelled");
+    expect(await events(h.subscriptionId, "cancel_requested")).toBe(1);
+
+    // Perto do fim, a renovação NÃO nasce.
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toBe(0);
+    // O direito continua até o fim e a assinatura encerra depois dele.
+    expect((await rightsOf(h.organizationId, NOW_RENEW)).packageCode).toBe(
+      "plus",
+    );
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+  });
+
+  it("renovação já aberta é anulada ao cancelar", async () => {
+    const h = await activeHolder("cn-b", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const open = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    await cancel(h.userId, NOW_RENEW);
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: open.id } }))
+        .status,
+    ).toBe("void");
+    expect((await subRow(h.subscriptionId)).status).toBe(
+      "cancel_at_period_end",
+    );
+  });
+
+  it("desistir antes do fim volta a ativa; depois do fim não volta", async () => {
+    const h = await activeHolder("cn-c", "plus");
+    await cancel(h.userId);
+    const back = await revoke(h.userId);
+    expect(back).toMatchObject({ outcome: "revoked", status: "active" });
+    expect((await revoke(h.userId)).outcome).toBe("already_active");
+
+    await cancel(h.userId);
+    await expect(revoke(h.userId, AFTER_START)).rejects.toMatchObject({
+      code: "CHANGE_NOT_ALLOWED",
+    });
+  });
+
+  it("em atraso: encerra na hora, anula a cobrança aberta e não cobra mais", async () => {
+    const h = await activeHolder("cn-d", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    // Passa do fim do período sem pagar: entra em atraso.
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+
+    const r = await cancel(h.userId, AFTER_START);
+    expect(r).toMatchObject({ outcome: "cancelled", status: "ended" });
+    expect(r.accessUntil).toBeNull();
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toBe(0);
+    const ev = await prisma.saasBillingEvent.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, type: "cancel_requested" },
+    });
+    expect(ev).toMatchObject({ fromStatus: "past_due", toStatus: "ended" });
+  });
+
+  it("recorrência no provedor: para ao cancelar; se falhar vira conciliação e repetir resolve", async () => {
+    const h = await activeHolder("cn-e", "plus");
+    const provider = fake();
+    await prisma.saasSubscription.update({
+      where: { id: h.subscriptionId },
+      data: {
+        externalProvider: provider.key,
+        externalSubscriptionId: `ext-${h.subscriptionId}`,
+      },
+    });
+    provider.failNext("cancel_subscription");
+    const r1 = await cancel(h.userId);
+    expect(r1).toMatchObject({
+      outcome: "cancelled",
+      status: "cancel_at_period_end",
+      recurrence: "pending",
+    });
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+    // O cliente repete: o pedido continua valendo e a recorrência para.
+    const r2 = await cancel(h.userId);
+    expect(r2).toMatchObject({
+      outcome: "already_cancelled",
+      recurrence: "stopped",
+    });
+    expect(provider.cancelledSubscriptions.has(`ext-${h.subscriptionId}`)).toBe(
+      true,
+    );
+    // Depois de desistir, o cartão passa a renovar por link (sem débito automático).
+    const back = await revoke(h.userId);
+    expect(back).toMatchObject({ outcome: "revoked", manualRenewal: true });
+  });
+
+  it("isolamento: quem não tem assinatura no produto não cancela a de outra organização", async () => {
+    const a = await activeHolder("cn-f", "plus");
+    const b = await holder("cn-g");
+    await expect(cancel(b.userId)).rejects.toMatchObject({
+      code: "SUBSCRIPTION_NOT_FOUND",
+    });
+    expect((await subRow(a.subscriptionId)).status).toBe("active");
+  });
+
+  it("corpo inválido (produto desconhecido, chave curta, campo extra) é recusado", async () => {
+    const h = await activeHolder("cn-h", "plus");
+    for (const body of [
+      { productKey: "outro", idempotencyKey: "chave-valida-1" },
+      { productKey: KEY, idempotencyKey: "curta" },
+      {
+        productKey: KEY,
+        idempotencyKey: "chave-valida-1",
+        subscriptionId: "x",
+      },
+    ]) {
+      await expect(
+        cancelSubscriptionAsHolder(h.userId, body, ctx),
+      ).rejects.toThrow();
+    }
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
   });
 });

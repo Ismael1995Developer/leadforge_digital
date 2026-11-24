@@ -8803,3 +8803,65 @@ model SaasBroadcast {
 
   @@index([status, deletedAt])
 }
+
+/// Lista de espera de um produto, módulo ou plano (Feature-055). Página pública
+/// por `slug`; só entra quem aceita a finalidade (`consentText` + versão).
+model SaasWaitlist {
+  id             String    @id @default(cuid())
+  productKey     String
+  slug           String    @unique
+  /// Nome interno da campanha (não aparece ao público).
+  campaign       String
+  title          String
+  description    String
+  ctaLabel       String    @default("Quero entrar na lista")
+  /// Para que os dados serão usados (mostrado antes do aceite).
+  purpose        String
+  consentText    String
+  /// Muda quando o texto muda: o aceite grava a versão que a pessoa viu.
+  consentVersion Int       @default(1)
+  /// Interesses oferecidos no formulário (vazio = sem pergunta).
+  interests      String[]
+  /// Vagas; nulo = sem limite.
+  capacity       Int?
+  /// DRAFT | OPEN | CLOSED.
+  status         String    @default("DRAFT")
+  noindex        Boolean   @default(true)
+  /// Origens (https://dominio) que podem incorporar o formulário; vazio = ninguém.
+  embedOrigins   String[]
+  closedAt       DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  entries SaasWaitlistEntry[]
+
+  @@index([productKey, status])
+}
+
+/// Inscrito (Feature-055). Só o necessário: nome, e-mail e um interesse.
+/// Único por lista e e-mail canônico: repetir não cria linha nova.
+model SaasWaitlistEntry {
+  id                      String    @id @default(cuid())
+  waitlistId              String
+  name                    String
+  email                   String
+  emailCanonical          String
+  interest                String?
+  consentAt               DateTime
+  consentVersion          Int
+  /// SUBSCRIBED | INVITED | CONVERTED | UNSUBSCRIBED.
+  status                  String    @default("SUBSCRIBED")
+  unsubscribedAt          DateTime?
+  convertedOrganizationId String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  anonymizedAt            DateTime?
+  deletedAt               DateTime?
+
+  waitlist SaasWaitlist @relation(fields: [waitlistId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([waitlistId, emailCanonical])
+  @@index([waitlistId, status, createdAt])
+}

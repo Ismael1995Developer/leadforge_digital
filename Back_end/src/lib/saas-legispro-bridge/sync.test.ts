@@ -6,7 +6,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const upsertSnapshot = vi.fn(async (_args: unknown) => ({}));
+const upsertSnapshot = vi.fn<(args: unknown) => Promise<object>>(
+  async () => ({}),
+);
 const notifyLegisproSync = vi.fn<
   (db: unknown, input: unknown) => Promise<void>
 >(async () => {});

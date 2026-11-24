@@ -559,7 +559,7 @@ describe("catálogo SaaS persistido", () => {
     ).toBe(1);
 
     const grant = await prisma.saasPromotionGrant.findUniqueOrThrow({
-      where: { id: first.promotionId },
+      where: { id: first.promotionId! },
     });
     expect(grant.startsAt.toISOString()).toBe(NOW.toISOString());
     expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(90 * DAY);

@@ -69,6 +69,7 @@ import {
 import type { FakeSaasBillingProvider } from "./provider/fake";
 import { loadProductAccess } from "./access";
 import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
+import { customerLoyaltyView, loyaltyResults } from "../saas-loyalty/views";
 import {
   approveLoyaltyReward,
   expireLoyaltyReward,
@@ -4230,5 +4231,150 @@ describe("fidelidade: dinheiro (056.2)", () => {
     await approveLoyaltyReward(prisma, a.reward.id, DAYS(8));
     expect(await balance(a.h.organizationId)).toBe(1000);
     expect(await balance(b.organizationId)).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fidelidade: leituras do cliente e resultados do Master (Feature-056.3)
+// ---------------------------------------------------------------------------
+
+describe("fidelidade: leituras (056.3)", () => {
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("o cliente vê só o PRÓPRIO progresso, histórico e saldo (A × B)", async () => {
+    const program = await createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} leitura`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 2,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 700,
+        graceDays: 0,
+        maxPerOrganization: 3,
+      }),
+      "u-master-loyalty",
+    );
+    const a = await activeHolder("lv-a", "plus");
+    const b = await activeHolder("lv-b", "plus");
+    await jobAt(a.subscriptionId, NOW_RENEW);
+    await simulate(a.userId, a.subscriptionId, "approved", NOW_RENEW);
+
+    const viewA = await customerLoyaltyView(prisma, a.organizationId, KEY);
+    const mine = viewA.programs.find((p) => p.id === program.id);
+    // Uma renovação paga de duas: faltam 1 para o primeiro marco.
+    expect(mine).toMatchObject({
+      progress: 1,
+      remaining: 1,
+      milestoneValue: 2,
+    });
+    expect(viewA.history).toHaveLength(0);
+
+    const viewB = await customerLoyaltyView(prisma, b.organizationId, KEY);
+    expect(viewB.programs.find((p) => p.id === program.id)).toMatchObject({
+      progress: 0,
+      remaining: 2,
+    });
+    expect(viewB.history).toHaveLength(0);
+    expect(viewB.balanceCents).toBe(0);
+  });
+
+  it("o marco aparece no histórico do dono e não no de outra organização", async () => {
+    await createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} historico`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 700,
+        graceDays: 0,
+        maxPerOrganization: 2,
+      }),
+      "u-master-loyalty",
+    );
+    const a = await activeHolder("lv-c", "plus");
+    const b = await activeHolder("lv-d", "plus");
+    await jobAt(a.subscriptionId, NOW_RENEW);
+    await simulate(a.userId, a.subscriptionId, "approved", NOW_RENEW);
+    const reward = await prisma.saasLoyaltyReward.findFirstOrThrow({
+      where: { organizationId: a.organizationId },
+    });
+    await approveLoyaltyReward(
+      prisma,
+      reward.id,
+      new Date(NOW_RENEW.getTime() + DAY),
+    );
+
+    const viewA = await customerLoyaltyView(prisma, a.organizationId, KEY);
+    expect(viewA.history[0]).toMatchObject({
+      status: "APPROVED",
+      amountCents: 700,
+      milestoneNumber: 1,
+    });
+    expect(viewA.balanceCents).toBe(700);
+    const viewB = await customerLoyaltyView(prisma, b.organizationId, KEY);
+    expect(viewB.history).toHaveLength(0);
+    expect(viewB.balanceCents).toBe(0);
+  });
+
+  it("resultados do Master: contagem por estado e valor emitido/devolvido", async () => {
+    const { id } = await createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} resultados`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 900,
+        graceDays: 0,
+        maxPerOrganization: 2,
+      }),
+      "u-master-loyalty",
+    );
+    const h = await activeHolder("lv-e", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    const reward = await prisma.saasLoyaltyReward.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    const before = await loyaltyResults(prisma);
+    expect(before.programs.find((p) => p.programId === id)).toMatchObject({
+      eligible: 1,
+      approved: 0,
+      issuedCents: 0,
+    });
+    await approveLoyaltyReward(
+      prisma,
+      reward.id,
+      new Date(NOW_RENEW.getTime() + DAY),
+    );
+    const after = await loyaltyResults(prisma);
+    expect(after.programs.find((p) => p.programId === id)).toMatchObject({
+      eligible: 0,
+      approved: 1,
+      issuedCents: 900,
+      returnedCents: 0,
+    });
   });
 });

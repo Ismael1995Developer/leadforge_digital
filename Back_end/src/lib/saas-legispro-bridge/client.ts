@@ -65,6 +65,12 @@ export interface ProvisionPayload {
   /** Feature-042: limites do plano (OABs do DJEN, 1..5). LegisPro antigo ignora. */
   limits?: { djenOabs: number };
   /**
+   * Feature-048.5: acesso do escritório (`active`, `awaiting_payment` ou
+   * `suspended_refund`). Só o servidor da LeadForge decide; o LegisPro aplica no
+   * login (048.6). LegisPro antigo ignora o campo.
+   */
+  access?: "active" | "awaiting_payment" | "suspended_refund";
+  /**
    * Plano contratado e oferta de upgrade para o e-mail de boas-vindas
    * (Feature-037). Opcional: Legispro antigo ignora; `null` = sem bloco.
    */

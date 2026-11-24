@@ -49,6 +49,7 @@ import { organizationIdForUser } from "@backend/lib/client-hub/access";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import { addLegisproToOrganization } from "./add-product";
+import { loadProductAccess } from "../saas-billing/access";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
@@ -715,5 +716,52 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
     } finally {
       await clearPolicies();
     }
+  });
+});
+
+describe("acesso do produto depois do cadastro (048.5)", () => {
+  async function accessAfterSignup(trialOff: boolean) {
+    if (trialOff) {
+      await prisma.saasTrialPolicy.create({
+        data: {
+          productId,
+          enabled: false,
+          actorUserId: "u-master",
+          reason: "teste do acesso do produto",
+        },
+      });
+    }
+    try {
+      const user = await pessoa("erp_juridico");
+      await completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date("2033-03-01T12:00:00.000Z"),
+      });
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      return loadProductAccess(
+        prisma,
+        provision.organizationId,
+        "erp_juridico",
+        new Date("2033-03-02T12:00:00.000Z"),
+      );
+    } finally {
+      await prisma.$transaction(async (tx) => {
+        await enableLedgerCleanup(tx);
+        await tx.saasTrialPolicy.deleteMany({ where: { productId } });
+      });
+    }
+  }
+
+  it("LegisPro nascido sem trial e sem pagar fica aguardando o pagamento", async () => {
+    expect(await accessAfterSignup(true)).toBe("awaiting_payment");
+  });
+
+  it("LegisPro com trial segue ativo", async () => {
+    expect(await accessAfterSignup(false)).toBe("active");
   });
 });

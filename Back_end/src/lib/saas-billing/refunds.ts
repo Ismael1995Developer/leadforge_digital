@@ -19,6 +19,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assertAuthorizedActor } from "../saas-catalog/release";
+import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 import { applyProviderState } from "./payments";
 import type { SaasBillingProvider } from "./provider/types";
 import { lockSubscription } from "./repository";
@@ -382,6 +383,9 @@ export async function executeRefund(
       }
     }
   }
+  // Feature-048.5: reembolso suspende o produto; o LegisPro fica sabendo já,
+  // sem esperar o job (fire-and-forget; nunca lança).
+  notifyLegisproAfterSettlement(fresh.subscriptionId);
   return { outcome: "confirmed", confirmedCents: fresh.amountCents };
 }
 

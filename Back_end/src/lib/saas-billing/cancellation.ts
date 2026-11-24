@@ -19,6 +19,7 @@
 import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import { resolveHolder } from "./holder";
+import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 import { getSaasBillingProvider } from "./provider/registry";
 import { applySubscriptionEvent } from "./repository";
 import { assertEnabled, limit, type BillingContext } from "./self-service";
@@ -167,6 +168,8 @@ export async function cancelSubscriptionAsHolder(
     }
     outcome = "cancelled";
   }
+  // Feature-048.5: encerrar na hora (atraso) muda o acesso no LegisPro.
+  if (outcome === "cancelled") notifyLegisproAfterSettlement(sub.id);
   const recurrence =
     outcome === "already_ended" && !sub.externalSubscriptionId
       ? "none"

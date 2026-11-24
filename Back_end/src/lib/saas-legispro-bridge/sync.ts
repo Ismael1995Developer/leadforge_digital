@@ -8,6 +8,7 @@
  * resultado e linha na trilha (`logCommercialEvent`), e a próxima rodada repete.
  */
 
+import { loadProductAccess } from "../saas-billing/access";
 import { prisma } from "@backend/lib/prisma";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
@@ -171,6 +172,8 @@ export async function syncOrganizationToLegispro(
   if (!owner) return { kind: "skipped", reason: "no_owner" };
 
   let modules: string[];
+  // Nulo = não deu para calcular agora: o sync segue sem mexer no acesso.
+  let access: "active" | "awaiting_payment" | "suspended_refund" | null = null;
   let djenOabs = 1;
   let packageCode: SaasPackageCode | undefined;
   try {
@@ -194,6 +197,12 @@ export async function syncOrganizationToLegispro(
     });
     djenOabs = djenOabsFromRights(rights);
     packageCode = rights.packageCode;
+    access = await loadProductAccess(
+      prisma,
+      org.id,
+      "erp_juridico",
+      deps.now,
+    ).catch(() => null);
   } catch (error) {
     // Oferta sem versão publicada etc.: não dá para saber os módulos; não
     // mexe no Legispro (nem concede, nem retira) e tenta de novo depois.
@@ -211,6 +220,7 @@ export async function syncOrganizationToLegispro(
     name: org.name,
     modules,
     limits: { djenOabs },
+    ...(access ? { access } : {}),
     owner: {
       name: owner.user.name,
       email: owner.user.email,

@@ -6,7 +6,10 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Input } from "@frontend/components/ui/Input";
 import { Label } from "@frontend/components/ui/Label";
-import type { RuleDTO } from "@backend/lib/saas-recovery/repository";
+import type {
+  RemarketingCouponDTO,
+  RuleDTO,
+} from "@backend/lib/saas-recovery/repository";
 import type { RecoveryReport } from "@backend/lib/saas-recovery/report";
 
 const BASE = "/api/painel/saas/experiencia/recuperacao";
@@ -28,6 +31,7 @@ const VAZIO = {
   delayDays: 0,
   maxAttempts: 2,
   intervalDays: 7,
+  channel: "INTERNAL",
   title: "",
   body: "",
   couponCode: "",
@@ -55,6 +59,7 @@ export function SaasRecuperacaoAdmin() {
     rules: RuleDTO[];
     report: RecoveryReport;
     reasons: Record<string, string>;
+    coupons: RemarketingCouponDTO[];
   } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -96,6 +101,7 @@ export function SaasRecuperacaoAdmin() {
         delayDays: form.delayDays,
         maxAttempts: form.maxAttempts,
         intervalDays: form.intervalDays,
+        channel: form.channel,
         title: form.title,
         body: form.body,
         couponCode: form.couponCode.trim() || null,
@@ -122,6 +128,12 @@ export function SaasRecuperacaoAdmin() {
   const pronto =
     form.title.trim().length > 0 && form.body.trim().length > 0 && !ocupado;
   const reasons = data?.reasons ?? {};
+  // Só cupons marcados como remarketing PARA o motivo escolhido (e o produto).
+  const cuponsDoMotivo = (data?.coupons ?? []).filter(
+    (c) =>
+      c.reason === form.reason &&
+      (c.products.length === 0 || c.products.includes(form.productKey)),
+  );
 
   return (
     <section aria-labelledby="rec-titulo" className="space-y-6">
@@ -249,14 +261,42 @@ export function SaasRecuperacaoAdmin() {
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="rec-cupom">Cupom já cadastrado (opcional)</Label>
-              <Input
+              <Label htmlFor="rec-canal">Canal</Label>
+              <select
+                id="rec-canal"
+                className={fieldCls}
+                value={form.channel}
+                onChange={(e) => setForm({ ...form, channel: e.target.value })}
+              >
+                <option value="INTERNAL">Só na central do cliente</option>
+                <option value="INTERNAL_EMAIL">
+                  Central + e-mail ao titular
+                </option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rec-cupom">Cupom de remarketing (opcional)</Label>
+              <select
                 id="rec-cupom"
+                className={fieldCls}
                 value={form.couponCode}
                 onChange={(e) =>
                   setForm({ ...form, couponCode: e.target.value })
                 }
-              />
+              >
+                <option value="">Sem cupom</option>
+                {cuponsDoMotivo.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code}
+                  </option>
+                ))}
+              </select>
+              {cuponsDoMotivo.length === 0 && (
+                <p className="text-xs text-navy-100/60">
+                  Nenhum cupom marcado como remarketing para este motivo. Crie
+                  em Planos › Cupons.
+                </p>
+              )}
             </div>
           </div>
           <div className="space-y-1">
@@ -311,6 +351,9 @@ export function SaasRecuperacaoAdmin() {
                     <span className="text-xs text-navy-100/60">
                       {PRODUTOS.find((p) => p.key === r.productKey)?.label}
                     </span>
+                    {r.channel === "INTERNAL_EMAIL" && (
+                      <Badge variant="default">E-mail</Badge>
+                    )}
                     <Badge variant={r.active ? "success" : "default"}>
                       {r.active ? "Ativa" : "Pausada"}
                     </Badge>

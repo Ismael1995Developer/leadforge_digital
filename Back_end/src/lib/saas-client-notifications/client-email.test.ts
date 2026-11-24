@@ -8,7 +8,7 @@ vi.mock("@backend/lib/public-origin", () => ({
 }));
 
 import { sendEmail } from "@backend/lib/email/sender";
-import { sendBroadcastEmail } from "./broadcast-mail";
+import { sendClientEmail } from "./client-email";
 
 const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
 
@@ -43,7 +43,7 @@ describe("e-mail do comunicado", () => {
   });
 
   it("vai só ao titular, com o texto escapado", async () => {
-    expect(await sendBroadcastEmail(db(), msg)).toBe(true);
+    expect(await sendClientEmail(db(), msg)).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     const mail = send.mock.calls[0]![0] as {
       to: string;
@@ -59,9 +59,9 @@ describe("e-mail do comunicado", () => {
   });
 
   it("sem assinatura ou titular inativo, não envia", async () => {
-    expect(await sendBroadcastEmail(db({ sub: null }), msg)).toBe(false);
+    expect(await sendClientEmail(db({ sub: null }), msg)).toBe(false);
     expect(
-      await sendBroadcastEmail(
+      await sendClientEmail(
         db({ user: { email: "x@exemplo.test", active: false } }),
         msg,
       ),
@@ -71,10 +71,10 @@ describe("e-mail do comunicado", () => {
 
   it("falha de envio devolve falso e nunca lança", async () => {
     send.mockImplementation(async () => ({ success: false }));
-    expect(await sendBroadcastEmail(db(), msg)).toBe(false);
+    expect(await sendClientEmail(db(), msg)).toBe(false);
     send.mockImplementation(async () => {
       throw new Error("smtp");
     });
-    expect(await sendBroadcastEmail(db(), msg)).toBe(false);
+    expect(await sendClientEmail(db(), msg)).toBe(false);
   });
 });

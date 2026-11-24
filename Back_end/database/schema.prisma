@@ -8039,29 +8039,31 @@ enum SaasCouponStatus {
 }
 
 model SaasCoupon {
-  id             String           @id @default(cuid())
+  id                String           @id @default(cuid())
   /// Sempre em maiúsculas; único entre os não apagados.
-  code           String
-  description    String?
-  discountType   SaasCouponType
+  code              String
+  description       String?
+  discountType      SaasCouponType
   /// PERCENT: 1 a 90. FIXED: centavos.
-  discountValue  Int
+  discountValue     Int
   /// plus | premium. Vazio = todos os pacotes pagos.
-  packages       String[]
+  packages          String[]
   /// leadforge_flow | erp_juridico. Vazio = todos.
-  products       String[]
+  products          String[]
   /// Quantos ciclos de cobrança o desconto vale (1 = só o primeiro).
-  durationCycles Int              @default(1)
-  validFrom      DateTime?
-  validUntil     DateTime?
-  usageLimit     Int?
-  usageCount     Int              @default(0)
-  status         SaasCouponStatus @default(ACTIVE)
-  createdById    String?
-  updatedById    String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  deletedAt      DateTime?
+  durationCycles    Int              @default(1)
+  validFrom         DateTime?
+  validUntil        DateTime?
+  usageLimit        Int?
+  usageCount        Int              @default(0)
+  status            SaasCouponStatus @default(ACTIVE)
+  /// Motivo de recuperação a que o cupom serve (remarketing, Feature-058.4); nulo = cupom comum.
+  remarketingReason String?
+  createdById       String?
+  updatedById       String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  deletedAt         DateTime?
 
   redemptions SaasCouponRedemption[]
 

@@ -49,6 +49,8 @@ export interface AdminCouponDTO {
   usageLimit: number | null;
   usageCount: number;
   status: "ACTIVE" | "PAUSED";
+  /** Motivo de recuperação (remarketing) a que o cupom serve; nulo = comum. */
+  remarketingReason: string | null;
   createdAt: string;
 }
 
@@ -77,6 +79,7 @@ function toDTO(row: SaasCoupon): AdminCouponDTO {
     usageLimit: row.usageLimit,
     usageCount: row.usageCount,
     status: row.status,
+    remarketingReason: row.remarketingReason,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -131,6 +134,7 @@ function dataOf(input: CouponCreate) {
     validUntil: date(input.validUntil),
     usageLimit: input.usageLimit ?? null,
     status: input.status,
+    remarketingReason: input.remarketingReason ?? null,
   };
 }
 
@@ -210,6 +214,10 @@ export async function updateCoupon(
     usageLimit:
       patch.usageLimit === undefined ? current.usageLimit : patch.usageLimit,
     status: patch.status ?? current.status,
+    remarketingReason:
+      patch.remarketingReason === undefined
+        ? current.remarketingReason
+        : patch.remarketingReason,
   });
   if (!merged.success) throw new BadRequestError("dados inválidos");
   if (

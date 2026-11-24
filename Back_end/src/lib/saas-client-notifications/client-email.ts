@@ -1,5 +1,5 @@
 /**
- * E-mail do comunicado administrativo (Feature-058.3). Só quando o Master marca
+ * E-mail ao titular a partir da central (Feature-058.3 e 058.4: comunicado e recuperação). Só quando o Master marca
  * "enviar também por e-mail". Vai ao TITULAR da assinatura do produto (e-mail
  * lido do usuário, nunca de entrada), uma vez por comunicado × organização ×
  * produto (o chamador só envia quando a notificação é CRIADA; repetir o job cai
@@ -20,7 +20,7 @@ import { productEmailTheme } from "@backend/lib/saas-billing/email-theme";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export async function sendBroadcastEmail(
+export async function sendClientEmail(
   db: Db,
   input: {
     organizationId: string;

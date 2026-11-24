@@ -42,7 +42,18 @@ interface FormState {
   validUntil: string;
   usageLimit: string;
   status: "ACTIVE" | "PAUSED";
+  /** Motivo de recuperação (remarketing); vazio = cupom comum. */
+  remarketingReason: string;
 }
+
+const REMARKETING_REASONS: Array<[string, string]> = [
+  ["TRIAL_ENDING", "Teste acabando"],
+  ["TRIAL_ENDED", "Teste vencido sem contratar"],
+  ["PAYMENT_PENDING", "Pagamento pendente ou em atraso"],
+  ["CANCELED", "Cancelamento pedido"],
+  ["INACTIVE", "Cliente inativo"],
+  ["ONBOARDING_ABANDONED", "Primeiros passos parados"],
+];
 
 const EMPTY: FormState = {
   code: "",
@@ -57,6 +68,7 @@ const EMPTY: FormState = {
   validUntil: "",
   usageLimit: "",
   status: "ACTIVE",
+  remarketingReason: "",
 };
 
 function fromRow(row: AdminCouponDTO): FormState {
@@ -76,6 +88,7 @@ function fromRow(row: AdminCouponDTO): FormState {
     validUntil: toLocalInput(row.validUntil),
     usageLimit: row.usageLimit === null ? "" : String(row.usageLimit),
     status: row.status,
+    remarketingReason: row.remarketingReason ?? "",
   };
 }
 
@@ -95,6 +108,7 @@ function toBody(form: FormState) {
     validUntil: toIso(form.validUntil),
     usageLimit: form.usageLimit.trim() ? Number(form.usageLimit) : null,
     status: form.status,
+    remarketingReason: form.remarketingReason || null,
   };
 }
 
@@ -390,6 +404,9 @@ export function SaasCuponsSection() {
                     >
                       {row.status === "ACTIVE" ? "Ativo" : "Pausado"}
                     </Badge>
+                    {row.remarketingReason && (
+                      <Badge variant="default">Remarketing</Badge>
+                    )}
                   </div>
                   <p className="text-sm text-navy-100/80">
                     {discountLabel(row)} · {audience(row, packageLabels)}
@@ -689,6 +706,27 @@ export function SaasCuponsSection() {
                   value={form.durationCycles}
                   onChange={(e) => set("durationCycles", e.target.value)}
                 />
+              </div>
+              <div>
+                <label
+                  htmlFor="cp-remarketing"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Remarketing (recuperar cliente)
+                </label>
+                <select
+                  id="cp-remarketing"
+                  className={fieldCls}
+                  value={form.remarketingReason}
+                  onChange={(e) => set("remarketingReason", e.target.value)}
+                >
+                  <option value="">Cupom comum (não é de remarketing)</option>
+                  {REMARKETING_REASONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

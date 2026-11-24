@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { RECOVERY_REASONS } from "../saas-recovery/detect";
 import { normalizeCouponCode } from "./evaluate";
 
 const code = z
@@ -34,6 +35,8 @@ const raw = {
   validUntil: isoDate.nullable(),
   usageLimit: z.number().int().min(1).max(1_000_000).nullable(),
   status: z.enum(["ACTIVE", "PAUSED"]),
+  /** Motivo de recuperação a que o cupom serve (remarketing); nulo = cupom comum. */
+  remarketingReason: z.enum(RECOVERY_REASONS).nullable(),
 };
 
 interface Shape {
@@ -79,6 +82,7 @@ export const couponCreateSchema = z
     validUntil: raw.validUntil.optional(),
     usageLimit: raw.usageLimit.optional(),
     status: raw.status.default("ACTIVE"),
+    remarketingReason: raw.remarketingReason.optional(),
   })
   .strict()
   .superRefine(refineShape);
@@ -96,6 +100,7 @@ export const couponUpdateSchema = z
     validUntil: raw.validUntil.optional(),
     usageLimit: raw.usageLimit.optional(),
     status: raw.status.optional(),
+    remarketingReason: raw.remarketingReason.optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "nada para alterar" })

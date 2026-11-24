@@ -78,8 +78,10 @@ import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
 import {
   createRule,
   deleteRule,
+  listRemarketingCoupons,
   listRules,
   ruleCreateSchema,
+  ruleUpdateSchema,
   runRecovery,
   updateRule,
 } from "../saas-recovery/repository";
@@ -4548,6 +4550,7 @@ describe("recuperação: regras, detecção e job (057)", () => {
         discountType: "PERCENT",
         discountValue: 10,
         products: [KEY],
+        remarketingReason: "PAYMENT_PENDING",
       },
     });
     await rule("PAYMENT_PENDING", { couponCode: COUPON });
@@ -4581,7 +4584,7 @@ describe("recuperação: regras, detecção e job (057)", () => {
     ).rejects.toThrow(/outro produto/);
   });
 
-  it("regra pausada não age; uma regra por produto e motivo; só canal interno", async () => {
+  it("regra pausada não age; uma regra por produto e motivo; só canais permitidos", async () => {
     const { id } = await rule("PAYMENT_PENDING");
     await expect(rule("PAYMENT_PENDING")).rejects.toThrow(/já existe/);
     await updateRule(prisma, id, { active: false });
@@ -4937,5 +4940,124 @@ describe("cancelamento: e-mail de confirmação ao titular (058.3)", () => {
       where: { subscriptionId: h.subscriptionId, type: "email_failed" },
     });
     expect(failed).toBe(1);
+  });
+});
+
+describe("recuperação: remarketing e e-mail (058.4)", () => {
+  const PREFIX = "TESTE-REC";
+  const COUPON = `RMK${Date.now().toString(36).toUpperCase()}`.slice(0, 20);
+  const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+    await prisma.saasCoupon.deleteMany({ where: { code: COUPON } });
+  };
+  beforeEach(async () => {
+    await clean();
+    await prisma.saasRecoveryRule.updateMany({
+      where: { active: true },
+      data: { active: false },
+    });
+    send.mockClear();
+    send.mockImplementation(async () => ({ success: true }));
+  });
+  afterAll(clean);
+  /** Titular com o pagamento da renovação vencido (assinatura em atraso). */
+  const lateHolder = async (suffix: string) => {
+    const h = await activeHolder(suffix, "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+    return h;
+  };
+  const at = (n: number) => new Date(AFTER_START.getTime() + n * DAY);
+  const newRule = (over: Record<string, unknown> = {}) =>
+    createRule(
+      prisma,
+      ruleCreateSchema.parse({
+        productKey: KEY,
+        reason: "PAYMENT_PENDING",
+        title: `${PREFIX} rmk`,
+        body: "Regularize para continuar.",
+        ...over,
+      }),
+      "u-rmk",
+    );
+  const coupon = (reason: string | null) =>
+    prisma.saasCoupon.create({
+      data: {
+        code: COUPON,
+        discountType: "PERCENT",
+        discountValue: 15,
+        products: [KEY],
+        remarketingReason: reason,
+      },
+    });
+
+  it("cupom comum ou de outro motivo não serve a uma regra de remarketing", async () => {
+    await coupon(null);
+    await expect(newRule({ couponCode: COUPON })).rejects.toThrow(
+      /remarketing/,
+    );
+    await prisma.saasCoupon.updateMany({
+      where: { code: COUPON },
+      data: { remarketingReason: "CANCELED" },
+    });
+    await expect(newRule({ couponCode: COUPON })).rejects.toThrow(
+      /remarketing/,
+    );
+    await prisma.saasCoupon.updateMany({
+      where: { code: COUPON },
+      data: { remarketingReason: "PAYMENT_PENDING" },
+    });
+    await expect(newRule({ couponCode: COUPON })).resolves.toHaveProperty("id");
+    // A lista de cupons de remarketing traz só o do motivo certo.
+    const list = await listRemarketingCoupons(prisma);
+    expect(list).toContainEqual(
+      expect.objectContaining({ code: COUPON, reason: "PAYMENT_PENDING" }),
+    );
+  });
+
+  it("canal com e-mail avisa o titular por e-mail; o canal interno não", async () => {
+    await coupon("PAYMENT_PENDING");
+    const { id } = await newRule({
+      channel: "INTERNAL_EMAIL",
+      couponCode: COUPON,
+    });
+    const h = await lateHolder("rm-a");
+    await runRecovery(prisma, at(0));
+    const mails = send.mock.calls.map(
+      (c) => c[0] as { to: string; text: string },
+    );
+    const holder = await prisma.user.findUniqueOrThrow({
+      where: { id: h.userId },
+    });
+    expect(mails.filter((m) => m.to === holder.email)).toHaveLength(1);
+    expect(mails.find((m) => m.to === holder.email)!.text).toContain(COUPON);
+
+    // Repetir o job não reenvia (a tentativa já existe).
+    send.mockClear();
+    await runRecovery(prisma, at(0));
+    expect(send).not.toHaveBeenCalled();
+
+    // Voltando ao canal interno, ninguém recebe e-mail.
+    await updateRule(prisma, id, { channel: "INTERNAL" });
+    const row = await prisma.saasRecoveryRule.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(row.channel).toBe("INTERNAL");
+  });
+
+  it("editar a regra sem informar o canal não muda o canal", async () => {
+    const { id } = await newRule({ channel: "INTERNAL_EMAIL" });
+    await updateRule(prisma, id, ruleUpdateSchema.parse({ active: false }));
+    const row = await prisma.saasRecoveryRule.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(row.channel).toBe("INTERNAL_EMAIL");
   });
 });

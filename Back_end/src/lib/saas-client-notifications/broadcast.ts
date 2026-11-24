@@ -13,7 +13,7 @@ import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
 import type { SaasProductKey } from "@backend/lib/saas-catalog/types";
-import { sendBroadcastEmail } from "./broadcast-mail";
+import { sendClientEmail } from "./client-email";
 import { notifyOrganization } from "./notify";
 import { CLIENT_CATEGORIES, PRODUCTS, type ClientProduct } from "./types";
 import { isSafeNotificationHref } from "./validation";
@@ -378,7 +378,7 @@ export async function materializeBroadcasts(
         result.created += 1;
         if (
           b.sendEmail &&
-          (await sendBroadcastEmail(db, {
+          (await sendClientEmail(db, {
             organizationId: t.organizationId,
             productKey: t.productKey,
             title: b.title,

@@ -32,6 +32,7 @@ import {
   publishBroadcast,
   updateBroadcast,
 } from "@backend/lib/saas-client-notifications/broadcast";
+import { notificationSummary } from "@backend/lib/saas-client-notifications/summary";
 
 async function trail(userId: string, message: string, broadcastId?: string) {
   await logCommercialEvent({
@@ -56,6 +57,12 @@ export class SaasComunicadosController {
   async listar() {
     await requireMasterAdmin();
     return { items: await listBroadcasts(prisma) };
+  }
+
+  @Get("resumo")
+  async resumo() {
+    await requireMasterAdmin();
+    return notificationSummary(prisma);
   }
 
   @Post()

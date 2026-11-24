@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Planejada |
+| Status       | Em execução (054.1 feita; sem push) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-054-pesquisas-nps` |
 | Criado em    | 2026-11-24 |
@@ -108,3 +108,4 @@ unicidade, A×B. Navegador.
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-24 | Plano | Auditoria e plano | — | Aguarda aprovação |
+| 2026-11-24 | 054.1 | Migration `20261212140000_nps_surveys_054` (+`down.sql`, só no `leadforge_test`): tabela `SaasSurvey` e, em `SaasNpsResponse`, `surveyId`, `kind`, `trigger`, `productKey`, `packageCode` (retrato); respostas antigas ficam `productKey = leadforge_flow` e plano **nulo**. `saas-nps/eligibility.ts` (regra pura: 14 dias de conta, uma resposta por período, frequência = maior entre 30 dias globais e o intervalo da pesquisa, prioridade pós-suporte > pós-onboarding > trimestral), `surveys.ts` (`dueSurvey`, `answerSurvey` que REPETE a decisão ao receber a nota). Ponte `api/platform/legispro/pesquisa` (GET/POST, sujeito `lp:`), LegisPro: cartão `PesquisaCard` no painel (só admin, sem incentivo). Pesquisa trimestral do LegisPro semeada. O risco passou a ler só `kind = NPS` | — | 11 testes (6 unitários da regra, 5 de integração: conta nova, resposta única, retrato, período inventado, A×B, sujeito `lf:`). Decisões: a chave do período vai em `quarter` (texto livre), então **não houve índice novo** nem mudança na unicidade legada; a pessoa do LegisPro é `lp:<id>` em `userId` (sem FK); respostas antigas do Flow intactas. Gatilho `AFTER_SUPPORT` existe no modelo mas **ainda sem fonte de evento** (chamado do LegisPro não gera usuário na LeadForge): nunca fica devido até a fonte existir. Flow sem UI nova (decisão do dono). LegisPro `8239741`. Sem navegador |

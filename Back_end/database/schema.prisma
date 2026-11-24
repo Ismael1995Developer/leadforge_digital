@@ -8136,11 +8136,41 @@ model SaasNpsResponse {
   score          Int
   comment        String?
   createdAt      DateTime @default(now())
+  /// Feature-054: pesquisa que originou a resposta (null = trimestral antiga do Flow).
+  surveyId       String?
+  /// NPS (0 a 10) | CSAT (1 a 5). O cálculo do NPS só usa kind = NPS.
+  kind           String   @default("NPS")
+  /// QUARTERLY | AFTER_ONBOARDING | AFTER_SUPPORT.
+  trigger        String   @default("QUARTERLY")
+  /// Retrato no momento da resposta: nunca recalculado pelo plano atual.
+  productKey     String?
+  packageCode    String?
 
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
+  /// `quarter` é a chave do PERÍODO de qualquer gatilho ("2026-Q4", "onboarding"):
+  /// uma resposta por pessoa e período, sem índice novo.
   @@unique([userId, quarter])
   @@index([organizationId, createdAt])
+  @@index([productKey, createdAt])
+}
+
+/// Pesquisa configurável (Feature-054): produto, tipo, gatilho e intervalo.
+model SaasSurvey {
+  id             String    @id @default(cuid())
+  productKey     String
+  /// NPS | CSAT.
+  kind           String
+  /// QUARTERLY | AFTER_ONBOARDING | AFTER_SUPPORT.
+  trigger        String
+  question       String
+  minDaysBetween Int       @default(30)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  @@unique([productKey, kind, trigger])
 }
 
 enum SaasIdeaStatus {

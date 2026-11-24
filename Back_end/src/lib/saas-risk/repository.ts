@@ -84,7 +84,8 @@ export async function listOrganizationRisks(
         select: { organizationId: true, status: true },
       }),
       db.saasNpsResponse.findMany({
-        where: { organizationId: { in: orgIds } },
+        // Feature-054: só NPS (0 a 10); CSAT (1 a 5) não entra no risco.
+        where: { organizationId: { in: orgIds }, kind: "NPS" },
         orderBy: { createdAt: "asc" },
         select: { organizationId: true, score: true },
       }),

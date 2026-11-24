@@ -108,6 +108,7 @@ async function purge() {
     await tx.deal.deleteMany({
       where: { saasOrganizationId: { in: organizationIds } },
     });
+    await tx.saasTrialPolicy.deleteMany({ where: { productId } });
     await tx.saasOfferRelease.deleteMany({ where: { productId } });
     await tx.saasProvision.deleteMany({ where: { productId } });
     await tx.saasGrantEvent.deleteMany({ where: { productId } });
@@ -593,5 +594,126 @@ describe("Adicionar Legispro a organização existente (032.3)", () => {
     await expect(addLegisproToOrganization(stranger.id)).rejects.toMatchObject({
       status: 403,
     });
+  });
+});
+
+describe("política de trial no cadastro e em Adicionar produto (048.2)", () => {
+  async function setPolicy(enabled: boolean, durationDays: number | null) {
+    await prisma.saasTrialPolicy.create({
+      data: {
+        productId,
+        enabled,
+        durationDays,
+        actorUserId: "u-master",
+        reason: "teste da política de trial",
+      },
+    });
+  }
+  async function clearPolicies() {
+    await prisma.$transaction(async (tx) => {
+      await enableLedgerCleanup(tx);
+      await tx.saasTrialPolicy.deleteMany({ where: { productId } });
+    });
+  }
+
+  it("cadastro com trial desligado: organização nasce sem promoção e o resultado diz isso", async () => {
+    await setPolicy(false, null);
+    try {
+      const user = await pessoa("erp_juridico");
+      const result = await completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date("2033-03-01T12:00:00.000Z"),
+      });
+      expect(result.kind).toBe("provisioned");
+      if (result.kind !== "provisioned") return;
+      expect(result.created).toBe(true);
+      expect(result.endsAt).toBeNull();
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: provision.organizationId },
+        }),
+      ).toBe(0);
+      // Repetir devolve o mesmo, sem trial novo mesmo com a política religada.
+      await clearPolicies();
+      const again = await completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date("2033-03-02T12:00:00.000Z"),
+      });
+      expect(again).toMatchObject({
+        kind: "provisioned",
+        created: false,
+        endsAt: null,
+      });
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: provision.organizationId },
+        }),
+      ).toBe(0);
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("cadastro com 7 dias: o trial dura 7 dias", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoa("erp_juridico");
+      const result = await completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date("2033-03-01T12:00:00.000Z"),
+      });
+      expect(result).toMatchObject({
+        kind: "provisioned",
+        endsAt: "2033-03-08T12:00:00.000Z",
+      });
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("Adicionar produto com trial desligado vincula sem promoção; com 14 dias, 14", async () => {
+    await setPolicy(false, null);
+    try {
+      const a = await organizacaoExistente();
+      expect(await addLegisproToOrganization(a.user.id)).toEqual({
+        created: true,
+        organizationId: a.organizationId,
+      });
+      expect(
+        await prisma.saasOrganizationProduct.count({
+          where: { organizationId: a.organizationId, productId },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: a.organizationId, productId },
+        }),
+      ).toBe(0);
+    } finally {
+      await clearPolicies();
+    }
+    await setPolicy(true, 14);
+    try {
+      const b = await organizacaoExistente();
+      await addLegisproToOrganization(b.user.id, {
+        now: new Date("2033-04-01T00:00:00.000Z"),
+      });
+      const grant = await prisma.saasPromotionGrant.findFirstOrThrow({
+        where: { organizationId: b.organizationId, productId },
+      });
+      expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(
+        14 * 24 * 60 * 60 * 1000,
+      );
+    } finally {
+      await clearPolicies();
+    }
   });
 });

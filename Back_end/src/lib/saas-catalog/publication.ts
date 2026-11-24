@@ -492,6 +492,30 @@ export function assertPublishableOffer(input: {
   return parseOfferSnapshot(input.snapshot);
 }
 
+/**
+ * Janela de um trial CONFIGURADO (Feature-048.2): dias inteiros, de 1 até o teto
+ * (a duração congelada na versão). Quem não passa por política continua usando
+ * `assertPromotionWindow`, que exige a duração exata da versão.
+ */
+export function assertTrialWindow(
+  startsAt: Date,
+  endsAt: Date,
+  maxDays: number,
+): void {
+  const diff = endsAt.getTime() - startsAt.getTime();
+  if (
+    Number.isNaN(diff) ||
+    diff < PROMOTION_DAY_MS ||
+    diff > maxDays * PROMOTION_DAY_MS ||
+    diff % PROMOTION_DAY_MS !== 0
+  ) {
+    throw new SaasCatalogError(
+      "PROMOTION_WINDOW",
+      "o trial precisa ter dias inteiros, de 1 até a duração da versão concedida",
+    );
+  }
+}
+
 /** A data final fica na concessão. Não é recalculada quando a versão muda. */
 export function assertPromotionWindow(
   startsAt: Date,

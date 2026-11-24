@@ -16,8 +16,12 @@ import {
 import {
   parseOfferSnapshot,
   PROMOTION_DAY_MS,
-  assertPromotionWindow,
+  assertTrialWindow,
 } from "@backend/lib/saas-catalog/publication";
+import {
+  effectiveTrialDays,
+  resolveTrialPolicy,
+} from "@backend/lib/saas-catalog/trial-policy";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import { resolveHolder } from "@backend/lib/saas-billing/holder";
 import { saasTransaction } from "@backend/lib/saas-billing/transaction";
@@ -67,28 +71,37 @@ export async function addLegisproToOrganization(
         select: { snapshot: true },
       });
       const promotion = parseOfferSnapshot(version.snapshot).promotion;
-      if (!promotion) {
+      // Política do produto (048.2): decide SE há trial e QUANTOS dias.
+      const policy = product
+        ? await resolveTrialPolicy(tx, product.id, now)
+        : { enabled: true, durationDays: null, source: "default" as const };
+      if (policy.enabled && !promotion) {
         throw new SignupFlowError(
           409,
           "A versão publicada ainda não está pronta para criar a organização. Nada foi concedido.",
         );
       }
-      const endsAt = new Date(
-        now.getTime() + promotion.durationDays * PROMOTION_DAY_MS,
+      const trialDays = effectiveTrialDays(
+        policy,
+        promotion?.durationDays ?? 0,
       );
-      assertPromotionWindow(now, endsAt, promotion.durationDays);
+      const endsAt = new Date(now.getTime() + trialDays * PROMOTION_DAY_MS);
+      if (trialDays > 0) assertTrialWindow(now, endsAt, trialDays);
 
       await bindOrganizationProduct(tx, {
         scope: holder.scope,
         productKey: PRODUCT_KEY,
         offerVersionId: release.offerVersionId,
       });
-      await grantInitialPromotion(tx, {
-        scope: holder.scope,
-        productKey: PRODUCT_KEY,
-        startsAt: now,
-        endsAt,
-      });
+      if (trialDays > 0) {
+        await grantInitialPromotion(tx, {
+          scope: holder.scope,
+          productKey: PRODUCT_KEY,
+          startsAt: now,
+          endsAt,
+          allowShorter: true,
+        });
+      }
       return true;
     });
 

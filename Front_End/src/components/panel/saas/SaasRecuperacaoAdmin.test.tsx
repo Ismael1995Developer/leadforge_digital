@@ -90,6 +90,22 @@ describe("SaasRecuperacaoAdmin", () => {
     expect(JSON.parse(patch.body!)).toEqual({ active: false });
   });
 
+  it("excluir pede confirmação e envia DELETE", async () => {
+    const calls = mockApi([rule]);
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<SaasRecuperacaoAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Excluir" }));
+    expect(calls.some((x) => x.method === "DELETE")).toBe(false);
+    confirmar.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Excluir" }));
+    await waitFor(() =>
+      expect(calls.some((x) => x.method === "DELETE")).toBe(true),
+    );
+    expect(calls.find((x) => x.method === "DELETE")!.url).toMatch(
+      /\/regras\/r1$/,
+    );
+  });
+
   it("criar regra exige título e texto", async () => {
     mockApi([]);
     render(<SaasRecuperacaoAdmin />);

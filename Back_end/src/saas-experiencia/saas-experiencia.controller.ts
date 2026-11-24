@@ -7,6 +7,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -25,6 +26,7 @@ import { experienceOverview } from "@backend/lib/saas-experience/overview";
 import { REASON_LABEL } from "@backend/lib/saas-recovery/detect";
 import {
   createRule,
+  deleteRule,
   listRules,
   ruleCreateSchema,
   ruleUpdateSchema,
@@ -86,6 +88,18 @@ export class SaasExperienciaController {
     }
     await updateRule(prisma, id, parsed.data);
     await trail(actor.id, "Regra de recuperação atualizada.", id);
+    return { ok: true };
+  }
+
+  @Delete("recuperacao/regras/:id")
+  @HttpCode(200)
+  async excluirRegra(@Param("id") id: string) {
+    const actor = await requireMasterAdmin();
+    if (id.length < 5 || id.length > 40) {
+      throw new NotFoundError("regra inexistente");
+    }
+    await deleteRule(prisma, id);
+    await trail(actor.id, "Regra de recuperação excluída.", id);
     return { ok: true };
   }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { CancelarAssinatura } from "./CancelarAssinatura";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -492,6 +493,12 @@ export function FlowContratar({
                 </Button>
               )
             ) : null}
+            <CancelarAssinatura
+              productKey={PRODUCT}
+              status={current.status}
+              periodEnd={current.currentPeriodEnd}
+              onDone={load}
+            />
           </CardContent>
         </Card>
       ) : null}

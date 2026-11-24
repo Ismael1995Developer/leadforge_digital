@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
+import { FidelidadeCliente } from "@frontend/components/flow/FidelidadeCliente";
 import { FlowContratar } from "@frontend/components/flow/FlowContratar";
 import { SaldoIaCliente } from "@frontend/components/flow/SaldoIaCliente";
 
@@ -78,6 +79,7 @@ export default async function ContaPlanoPage({
         initialPackage={choice?.plano}
         initialCycle={choice?.ciclo}
       />
+      <FidelidadeCliente product={product} />
       <SaldoIaCliente productKey={product} />
     </main>
   );

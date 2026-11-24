@@ -6,6 +6,7 @@ import {
   Coins,
   LayoutGrid,
   LifeBuoy,
+  Sparkles,
   Megaphone,
   TrendingUp,
   Tags,
@@ -46,6 +47,11 @@ const ABAS = [
     href: "/dashboard/saas/crescimento",
     label: "Crescimento",
     icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+  {
+    href: "/dashboard/saas/experiencia",
+    label: "Experiência do Cliente",
+    icon: <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/ia",

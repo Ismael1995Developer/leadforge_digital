@@ -30,7 +30,8 @@ export type ConcludeResult =
       /** Produto do cadastro: define o destino depois de criar a organização. */
       productKey: SignupProductKey;
       created: boolean;
-      endsAt: string;
+      /** Nulo quando o produto estava com o trial desligado. */
+      endsAt: string | null;
       organizationName: string;
     };
 
@@ -192,18 +193,20 @@ async function concludeInTransaction(
     where: { userId: user.id, consumedAt: null },
     data: { consumedAt: input.now },
   });
-  const promotion = await tx.saasPromotionGrant.findUnique({
-    where: { id: granted.promotionId },
-    select: { endsAt: true },
-  });
-  if (!promotion) {
+  const promotion = granted.promotionId
+    ? await tx.saasPromotionGrant.findUnique({
+        where: { id: granted.promotionId },
+        select: { endsAt: true },
+      })
+    : null;
+  if (granted.promotionId && !promotion) {
     throw new SaasCatalogError("NOT_FOUND", "promoção da concessão ausente");
   }
   return {
     kind: "provisioned",
     productKey,
     created: granted.created,
-    endsAt: promotion.endsAt.toISOString(),
+    endsAt: promotion?.endsAt.toISOString() ?? null,
     organizationName: draft.organizationName,
   };
 }
@@ -259,6 +262,7 @@ export async function loadSignupHome(
     twoFactorEnabled: user.twoFactorEnabled,
     backupCodesRemaining: user.twoFactorBackupCodes.length,
     deferred: draft.twoFactorDeferredAt != null,
+    provisioned: provision != null,
     endsAt,
     promotionApplies,
     services: [],

@@ -583,6 +583,27 @@ apagadas e a versão em vigor passa a ser a número 1.
 
 Fora desse script, versão de oferta continua imutável e nunca é apagada.
 
+## Experiência do Cliente SaaS (Features 048 e 052–057)
+
+Aba **Gestão SaaS › Experiência** (`/dashboard/saas/experiencia`, só Master
+com 2FA). Cada frente é um módulo `Back_end/src/lib/saas-*` com a forma
+padrão (`repository.ts`, `types.ts`, `validation.ts`) e borda Nest fina.
+
+| Frente | Módulo | O que garante |
+| --- | --- | --- |
+| Trial e isenção (048) | `saas-catalog/{trial-policy,exemption}.ts`, `saas-billing/{cancellation,renewal-terms,access}.ts` | Política de trial só por inserção (1–90 dias, com motivo); cancelamento pelo titular (2FA, idempotente); isenção por concessão `reason`, fora do MRR; acesso bloqueado chega ao LegisPro pela ponte |
+| Onboarding e fatos (052) | `saas-onboarding/*`, `SaasProductUsageSnapshot` | Passos configuráveis sobre catálogo FECHADO de fatos verificáveis; fatos do LegisPro vêm numerados pela ponte e alimentam o risco |
+| Notificações do cliente (053) | `saas-client-notifications/*` | `notifyOrganization` idempotente (`dedupKey`), nunca lança; leitura sempre pela organização da sessão/slug; sino do LegisPro só `FINANCIAL` e `SYSTEM` (decisão do dono) |
+| NPS e satisfação (054) | `saas-nps/*` | Retrato de produto/plano gravado na resposta; frequência por pessoa; comentários só Master; exportação auditada; nunca há recompensa pela nota |
+| Lista de espera (055) | `saas-waitlist/*` | Rota pública com Turnstile, limite persistente, resposta uniforme; descadastro; convite só manual |
+| Fidelidade (056) | `saas-loyalty/*` | Marco só com cobrança `paid`; crédito pela carteira (`loyalty_*`), carência, validade FIFO, estorno; sem indicação |
+| Recuperação (057) | `saas-recovery/*`, `saas-experience/overview.ts` | Só canal interno; sem regra nada é enviado; regularizou cancela pendentes; receita recuperada contada uma vez por organização |
+
+Jobs novos (`agendador/jobs.ts`, rota em `api/cron` espelhada no Nest):
+`saas-comunicados`, `saas-fidelidade-processar` (hora em hora) e
+`saas-recuperacao` (diário, 10:15). Plano de cada frente:
+`docs/features/Feature-0NN-*.md`.
+
 ## Helpers estruturais
 
 Usados em todo o sistema. Antes de escrever equivalente, use estes (catálogo

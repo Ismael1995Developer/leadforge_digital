@@ -36,6 +36,10 @@ import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
+import { runRecovery } from "@backend/lib/saas-recovery/repository";
+import { processLoyalty } from "@backend/lib/saas-loyalty/rewards";
+import { anonymizeClosedWaitlists } from "@backend/lib/saas-waitlist/admin";
+import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
 import { syncAllLegisproOrganizations } from "@backend/lib/saas-legispro-bridge/sync";
@@ -345,6 +349,66 @@ export class CronController {
   async saasSuporteMaterializar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await materializeSupportRequests();
+    return { ok: true, ...result };
+  }
+
+  // ── saas-comunicados (Feature-053.2) ─────────────────────────────────────
+
+  /**
+   * Entrega os comunicados publicados à central de cada organização elegível.
+   * Idempotente (chave por comunicado × organização × produto); só grava
+   * notificação interna, nada sai por e-mail ou mensagem.
+   */
+  @Post("saas-comunicados")
+  @HttpCode(200)
+  async saasComunicados(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await materializeBroadcasts(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-lista-espera-retencao (Feature-055.3) ───────────────────────────
+
+  /**
+   * Anonimiza os inscritos de listas fechadas há mais de 12 meses (nome, e-mail
+   * e interesse). Idempotente, em lotes de 500; nada sai para ninguém.
+   */
+  @Post("saas-lista-espera-retencao")
+  @HttpCode(200)
+  async saasListaEsperaRetencao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await anonymizeClosedWaitlists(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-fidelidade-processar (Feature-056.2) ────────────────────────────
+
+  /**
+   * Aprova os marcos de fidelidade que venceram a carência (crédito ou
+   * assentos, só se a cobrança continua paga) e expira o crédito vencido.
+   * Idempotente e seguro de repetir: cada marco tem chave única e trava.
+   */
+  @Post("saas-fidelidade-processar")
+  @HttpCode(200)
+  async saasFidelidadeProcessar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await processLoyalty(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-recuperacao (Feature-057.2) ─────────────────────────────────────
+
+  /**
+   * Detecta oportunidades de recuperação (teste vencendo ou vencido, pagamento
+   * pendente, cancelamento pedido, inatividade, onboarding abandonado), manda a
+   * mensagem pela central do cliente conforme as regras e marca como recuperado
+   * quem regularizou. Canal INTERNO; idempotente por chave de tentativa.
+   */
+  @Post("saas-recuperacao")
+  @HttpCode(200)
+  async saasRecuperacao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runRecovery(prisma);
     return { ok: true, ...result };
   }
 

@@ -113,6 +113,19 @@ export const signupAccessBodySchema = z
   })
   .strict();
 
+/**
+ * Política de trial (048.3): ligar com os dias da versão ou com 1 a 90 dias,
+ * ou desligar; motivo escrito e vigência futura opcional.
+ */
+export const trialPolicyBodySchema = z
+  .object({
+    enabled: z.boolean(),
+    durationDays: z.number().int().min(1).max(90).nullable().optional(),
+    reason: z.string().trim().min(10).max(300),
+    effectiveFrom: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+
 /** Chave de produto na URL. Fora da lista conhecida vira 404 no controller. */
 export const offerProductKeySchema = z.enum(PRODUCT_KEYS);
 

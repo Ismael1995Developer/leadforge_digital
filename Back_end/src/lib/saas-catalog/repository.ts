@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 import {
   assertPromotionWindow,
+  assertTrialWindow,
   assertPublishableOffer,
   moduleKeysOf,
   parseCatalogModule,
@@ -10,6 +11,7 @@ import {
   SaasCatalogError,
   type OfferSnapshot,
 } from "./publication";
+import { effectiveTrialDays, resolveTrialPolicy } from "./trial-policy";
 import {
   NEVER_PAID_STATUSES,
   projectSubscription,
@@ -194,6 +196,8 @@ export async function grantInitialPromotion(
     productKey: SaasProductKey;
     startsAt: Date;
     endsAt: Date;
+    /** Trial configurado (048.2): aceita menos dias que a versão, nunca mais. */
+    allowShorter?: boolean;
   },
 ): Promise<{ id: string }> {
   const bound = await requireBinding(tx, input.scope, input.productKey);
@@ -204,11 +208,19 @@ export async function grantInitialPromotion(
       "a versão concedida não tem promoção",
     );
   }
-  assertPromotionWindow(
-    input.startsAt,
-    input.endsAt,
-    snapshot.promotion.durationDays,
-  );
+  if (input.allowShorter) {
+    assertTrialWindow(
+      input.startsAt,
+      input.endsAt,
+      snapshot.promotion.durationDays,
+    );
+  } else {
+    assertPromotionWindow(
+      input.startsAt,
+      input.endsAt,
+      snapshot.promotion.durationDays,
+    );
+  }
   const grant = await tx.saasPromotionGrant.create({
     data: {
       organizationId: bound.organizationId,
@@ -244,6 +256,8 @@ export async function assignSimulatedPackage(
     periodEndsAt: Date | null;
     /** Quem concedeu (painel). Ausente nos testes e em fluxos sem autor. */
     actorId?: string;
+    /** Motivo escrito da isenção (Feature-048.7). Nulo nas concessões antigas. */
+    reason?: string;
   },
 ): Promise<{ id: string }> {
   const bound = await requireBinding(tx, input.scope, input.productKey);
@@ -256,6 +270,7 @@ export async function assignSimulatedPackage(
       standing: input.standing,
       periodEndsAt: input.periodEndsAt,
       simulated: true,
+      reason: input.reason ?? null,
     },
     select: { id: true },
   });
@@ -270,6 +285,10 @@ export async function assignSimulatedPackage(
         standing: input.standing,
         simulated: true,
         ...(input.actorId ? { actorId: input.actorId } : {}),
+        ...(input.reason ? { reason: input.reason } : {}),
+        ...(input.periodEndsAt
+          ? { periodEndsAt: input.periodEndsAt.toISOString() }
+          : {}),
       },
     },
   });
@@ -375,7 +394,12 @@ export async function provisionFreeOrganization(
     idempotencyKey: string;
     now: Date;
   },
-): Promise<{ organizationId: string; promotionId: string; created: boolean }> {
+): Promise<{
+  organizationId: string;
+  /** Nulo quando a política do produto estava com o trial desligado. */
+  promotionId: string | null;
+  created: boolean;
+}> {
   const idempotencyKey = input.idempotencyKey.trim();
   if (!idempotencyKey) {
     throw new SaasCatalogError("SCOPE_MISMATCH", "idempotência ausente");
@@ -414,7 +438,21 @@ export async function provisionFreeOrganization(
       select: { id: true },
     });
     if (!promotion) {
-      throw new SaasCatalogError("NOT_FOUND", "promoção da concessão ausente");
+      // Concessão feita com o trial desligado: o evento de origem diz `trial: false`.
+      const origin = await tx.saasGrantEvent.findFirst({
+        where: {
+          organizationId: existing.organizationId,
+          productId: existing.productId,
+          kind: "free_organization_provisioned",
+        },
+        select: { payload: true },
+      });
+      if ((origin?.payload as { trial?: unknown } | null)?.trial !== false) {
+        throw new SaasCatalogError(
+          "NOT_FOUND",
+          "promoção da concessão ausente",
+        );
+      }
     }
     const packages = await tx.saasPackageAssignment.count({
       where: {
@@ -430,7 +468,7 @@ export async function provisionFreeOrganization(
     }
     return {
       organizationId: existing.organizationId,
-      promotionId: promotion.id,
+      promotionId: promotion?.id ?? null,
       created: false,
     };
   }
@@ -452,17 +490,21 @@ export async function provisionFreeOrganization(
     );
   }
   const snapshot = parseOfferSnapshot(version.snapshot);
-  if (!snapshot.promotion) {
+  // Política do produto (048.2): decide SE há trial e QUANTOS dias, na hora.
+  const policy = await resolveTrialPolicy(tx, product.id, input.now);
+  if (policy.enabled && !snapshot.promotion) {
     throw new SaasCatalogError(
       "PROMOTION_WINDOW",
       "a versão concedida não tem promoção",
     );
   }
-  const startsAt = input.now;
-  const endsAt = new Date(
-    startsAt.getTime() + snapshot.promotion.durationDays * PROMOTION_DAY_MS,
+  const trialDays = effectiveTrialDays(
+    policy,
+    snapshot.promotion?.durationDays ?? 0,
   );
-  assertPromotionWindow(startsAt, endsAt, snapshot.promotion.durationDays);
+  const startsAt = input.now;
+  const endsAt = new Date(startsAt.getTime() + trialDays * PROMOTION_DAY_MS);
+  if (trialDays > 0) assertTrialWindow(startsAt, endsAt, trialDays);
 
   const organization = await insertOrganization(tx, input.name);
   await tx.saasProvision.create({
@@ -479,12 +521,16 @@ export async function provisionFreeOrganization(
     productKey: input.productKey,
     offerVersionId: version.id,
   });
-  const promotion = await grantInitialPromotion(tx, {
-    scope,
-    productKey: input.productKey,
-    startsAt,
-    endsAt,
-  });
+  const promotion =
+    trialDays > 0
+      ? await grantInitialPromotion(tx, {
+          scope,
+          productKey: input.productKey,
+          startsAt,
+          endsAt,
+          allowShorter: true,
+        })
+      : null;
   await tx.saasGrantEvent.create({
     data: {
       organizationId: organization.id,
@@ -493,15 +539,21 @@ export async function provisionFreeOrganization(
       payload: {
         offerVersionId: version.id,
         idempotencyKey,
-        startsAt: startsAt.toISOString(),
-        endsAt: endsAt.toISOString(),
+        trial: trialDays > 0,
+        ...(trialDays > 0
+          ? {
+              startsAt: startsAt.toISOString(),
+              endsAt: endsAt.toISOString(),
+              trialDays,
+            }
+          : {}),
         packageCode: "free",
       },
     },
   });
   return {
     organizationId: organization.id,
-    promotionId: promotion.id,
+    promotionId: promotion?.id ?? null,
     created: true,
   };
 }
@@ -1071,6 +1123,23 @@ export async function listCatalog(db: Db): Promise<SaasAdminCatalog> {
   };
 }
 
+/** Isenção em vigor do produto (pacote concedido sem cobrança, ainda válido). */
+function exemptionOf(
+  assignments: { productId: string; periodEndsAt: Date | null }[],
+  productId: string,
+  now: Date,
+): { exempt: boolean; exemptEndsAt: string | null } {
+  const row = assignments.find(
+    (a) =>
+      a.productId === productId &&
+      (a.periodEndsAt === null || a.periodEndsAt > now),
+  );
+  return {
+    exempt: Boolean(row),
+    exemptEndsAt: row?.periodEndsAt?.toISOString() ?? null,
+  };
+}
+
 /** Lista organizações com a versão concedida e o fim da promoção gravada. */
 export async function listOrganizations(
   db: Db,
@@ -1117,9 +1186,14 @@ export async function listOrganizations(
           orderBy: { endsAt: "desc" },
           select: { productId: true, endsAt: true },
         },
+        packageAssignments: {
+          where: { simulated: true, standing: "active" },
+          select: { productId: true, periodEndsAt: true },
+        },
       },
     }),
   ]);
+  const now = new Date();
   return {
     page: query.page,
     pageSize: query.pageSize,
@@ -1137,6 +1211,7 @@ export async function listOrganizations(
           row.promotions
             .find((promotion) => promotion.productId === binding.productId)
             ?.endsAt.toISOString() ?? null,
+        ...exemptionOf(row.packageAssignments, binding.productId, now),
       })),
     })),
   };

@@ -16,6 +16,7 @@ const pendente = {
   twoFactorEnabled: false,
   backupCodesRemaining: 0,
   deferred: false,
+  provisioned: false,
   endsAt: null,
   promotionApplies: false,
   services: [] as [],
@@ -102,3 +103,27 @@ function backupLine(): HTMLElement {
       el?.tagName === "P" && /^Você tem \d+ código/.test(el.textContent ?? ""),
   );
 }
+
+describe("CadastroPainel sem período de teste (Feature-048.3)", () => {
+  it("organização criada sem trial explica que o uso começa na contratação e não oferece criar de novo", () => {
+    render(
+      <CadastroPainel
+        initial={{
+          ...pendente,
+          twoFactorEnabled: true,
+          provisioned: true,
+          endsAt: null,
+          promotionApplies: false,
+        }}
+        email="pessoa@example.invalid"
+      />,
+    );
+    expect(
+      screen.queryByText(/Este produto não tem período de teste/),
+    ).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Criar organização" }),
+    ).toBeNull();
+    expect(screen.queryByText(/90 dias/)).toBeNull();
+  });
+});

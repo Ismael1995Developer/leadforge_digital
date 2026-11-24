@@ -10,6 +10,7 @@
 import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@backend/lib/prisma";
+import { enableLedgerCleanup } from "@backend/lib/saas-billing/ledger-test-support";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import { parseOfferSnapshot } from "./publication";
 import {
@@ -558,7 +559,7 @@ describe("catálogo SaaS persistido", () => {
     ).toBe(1);
 
     const grant = await prisma.saasPromotionGrant.findUniqueOrThrow({
-      where: { id: first.promotionId },
+      where: { id: first.promotionId! },
     });
     expect(grant.startsAt.toISOString()).toBe(NOW.toISOString());
     expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(90 * DAY);
@@ -692,5 +693,125 @@ describe("catálogo SaaS persistido", () => {
     expect(blocked?.canCreate).toBe(false);
     expect(blocked?.canRead).toBe(false);
     expect(blocked?.canExport).toBe(false);
+  });
+});
+
+describe("política de trial no cadastro (Feature-048.2)", () => {
+  async function setPolicy(enabled: boolean, durationDays: number | null) {
+    await prisma.saasTrialPolicy.create({
+      data: {
+        productId,
+        enabled,
+        durationDays,
+        actorUserId: "u-master",
+        reason: "teste da política de trial",
+      },
+    });
+  }
+  async function clearPolicies() {
+    await prisma.$transaction(async (tx) => {
+      await enableLedgerCleanup(tx);
+      await tx.saasTrialPolicy.deleteMany({ where: { productId } });
+    });
+  }
+  const provision = (key: string, now = NOW) =>
+    prisma.$transaction((tx) =>
+      provisionFreeOrganization(tx, {
+        name: `${RUN}-pol-${key}`,
+        productKey: "leadforge_flow",
+        offerVersionId: versionId,
+        idempotencyKey: `${RUN}-pol-${key}`,
+        now,
+      }),
+    );
+
+  it("trial desligado: nasce sem promoção, com evento trial=false e replay igual", async () => {
+    await setPolicy(false, null);
+    try {
+      const a = await provision("off");
+      organizationIds.push(a.organizationId);
+      expect(a).toMatchObject({ created: true, promotionId: null });
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: a.organizationId },
+        }),
+      ).toBe(0);
+      const ev = await prisma.saasGrantEvent.findFirstOrThrow({
+        where: {
+          organizationId: a.organizationId,
+          kind: "free_organization_provisioned",
+        },
+      });
+      expect(ev.payload).toMatchObject({ trial: false, packageCode: "free" });
+      // Replay (mesmo com a política religada): devolve o que foi gravado.
+      await clearPolicies();
+      const again = await provision("off");
+      expect(again).toMatchObject({
+        organizationId: a.organizationId,
+        promotionId: null,
+        created: false,
+      });
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: a.organizationId },
+        }),
+      ).toBe(0);
+      const rights = await loadEffectiveRights(
+        prisma,
+        AuthorizedOrganizationScope.fromLoadedRow({ id: a.organizationId }),
+        "leadforge_flow",
+        { now: NOW },
+      );
+      expect(rights.promotionApplies).toBe(false);
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("trial com 14 dias: a janela é a pedida e a mudança posterior não encurta", async () => {
+    await setPolicy(true, 14);
+    try {
+      const a = await provision("14d");
+      organizationIds.push(a.organizationId);
+      const grant = await prisma.saasPromotionGrant.findFirstOrThrow({
+        where: { organizationId: a.organizationId },
+      });
+      expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(14 * DAY);
+      // Política muda depois: o trial em andamento fica como foi gravado.
+      await setPolicy(true, 3);
+      const again = await provision("14d");
+      expect(again).toMatchObject({ created: false, promotionId: grant.id });
+      const after = await prisma.saasPromotionGrant.findUniqueOrThrow({
+        where: { id: grant.id },
+      });
+      expect(after.endsAt.getTime()).toBe(grant.endsAt.getTime());
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("sem política: continua com os 90 dias da versão", async () => {
+    await clearPolicies();
+    const a = await provision("default");
+    organizationIds.push(a.organizationId);
+    const grant = await prisma.saasPromotionGrant.findFirstOrThrow({
+      where: { organizationId: a.organizationId },
+    });
+    expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(90 * DAY);
+  });
+
+  it("política acima da versão é limitada pela versão (nunca dá mais)", async () => {
+    // O banco aceita até 90; a versão deste teste tem 90, então o teto vale 90.
+    await setPolicy(true, 90);
+    try {
+      const a = await provision("teto");
+      organizationIds.push(a.organizationId);
+      const grant = await prisma.saasPromotionGrant.findFirstOrThrow({
+        where: { organizationId: a.organizationId },
+      });
+      expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(90 * DAY);
+    } finally {
+      await clearPolicies();
+    }
   });
 });

@@ -9,6 +9,7 @@ import { SaasPlanoNome } from "./SaasPlanoNome";
 import { SaasExtrasSection } from "./SaasExtrasSection";
 import { SaasServicosSection } from "./SaasServicosSection";
 import { SaasCadastroCard } from "./SaasCadastroCard";
+import { SaasTrialCard } from "./SaasTrialCard";
 import { SaasOfertaRascunho } from "./SaasOfertaRascunho";
 import { Modal } from "@frontend/components/panel/Modal";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
@@ -403,6 +404,12 @@ export function SaasPlanosView() {
 
       <SaasCadastroCard
         key={productKey}
+        productKey={productKey}
+        productLabel={PRODUCTS.find((p) => p.key === productKey)?.label ?? ""}
+      />
+
+      <SaasTrialCard
+        key={`trial-${productKey}`}
         productKey={productKey}
         productLabel={PRODUCTS.find((p) => p.key === productKey)?.label ?? ""}
       />

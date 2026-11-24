@@ -12,6 +12,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -61,6 +62,35 @@ import {
   buildServiceReference,
   settleSaasServiceOrderFromApprovedPayment,
 } from "./service-orders";
+import {
+  cancelSubscriptionAsHolder,
+  revokeCancellationAsHolder,
+} from "./cancellation";
+import type { FakeSaasBillingProvider } from "./provider/fake";
+import { loadProductAccess } from "./access";
+import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
+import {
+  createRule,
+  ruleCreateSchema,
+  runRecovery,
+  updateRule,
+} from "../saas-recovery/repository";
+import { customerLoyaltyView, loyaltyResults } from "../saas-loyalty/views";
+import { recoveryReport } from "../saas-recovery/report";
+import { experienceOverview } from "../saas-experience/overview";
+import {
+  approveLoyaltyReward,
+  expireLoyaltyReward,
+  processLoyalty,
+} from "../saas-loyalty/rewards";
+import {
+  createProgram,
+  onLoyaltyChargePaid,
+  programCreateSchema,
+  setProgramStatus,
+} from "../saas-loyalty/repository";
+import { loadSaasMetrics } from "../saas-metrics/load";
+import { setExemption } from "../saas-catalog/exemption";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
@@ -3382,5 +3412,1253 @@ describe("042.3: unidades do mesmo extra e cobrança imediata proporcional", () 
         },
       }),
     ).rejects.toThrow(/saas_charge_addon_price_mismatch/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cancelamento pelo titular (Feature-048.4)
+// ---------------------------------------------------------------------------
+
+describe("cancelamento da assinatura pelo titular (048.4)", () => {
+  const cancel = (userId: string, now = NOW0, key = nextKey("cancel")) =>
+    cancelSubscriptionAsHolder(
+      userId,
+      { productKey: KEY, idempotencyKey: key },
+      { ...ctx, now },
+    );
+  const revoke = (userId: string, now = NOW0) =>
+    revokeCancellationAsHolder(
+      userId,
+      { productKey: KEY, idempotencyKey: nextKey("revoke") },
+      { ...ctx, now },
+    );
+  const fake = () =>
+    getSaasBillingProvider("simulated") as FakeSaasBillingProvider;
+  const events = (subscriptionId: string, type: string) =>
+    prisma.saasBillingEvent.count({ where: { subscriptionId, type } });
+
+  it("ativa: usa até o fim do período, sem nova cobrança; repetir não duplica", async () => {
+    const h = await activeHolder("cn-a", "plus");
+    const periodEnd = (await subRow(h.subscriptionId)).currentPeriodEnd!;
+    const r1 = await cancel(h.userId, NOW0, "chave-fixa-0001");
+    expect(r1).toMatchObject({
+      outcome: "cancelled",
+      status: "cancel_at_period_end",
+      accessUntil: periodEnd.toISOString(),
+    });
+    // Mesma chave e chave nova: o mesmo resultado, um único evento.
+    const r2 = await cancel(h.userId, NOW0, "chave-fixa-0001");
+    const r3 = await cancel(h.userId, NOW0);
+    expect(r2.outcome).toBe("already_cancelled");
+    expect(r3.outcome).toBe("already_cancelled");
+    expect(await events(h.subscriptionId, "cancel_requested")).toBe(1);
+
+    // Perto do fim, a renovação NÃO nasce.
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toBe(0);
+    // O direito continua até o fim e a assinatura encerra depois dele.
+    expect((await rightsOf(h.organizationId, NOW_RENEW)).packageCode).toBe(
+      "plus",
+    );
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+  });
+
+  it("renovação já aberta é anulada ao cancelar", async () => {
+    const h = await activeHolder("cn-b", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const open = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    await cancel(h.userId, NOW_RENEW);
+    expect(
+      (await prisma.saasCharge.findUniqueOrThrow({ where: { id: open.id } }))
+        .status,
+    ).toBe("void");
+    expect((await subRow(h.subscriptionId)).status).toBe(
+      "cancel_at_period_end",
+    );
+  });
+
+  it("desistir antes do fim volta a ativa; depois do fim não volta", async () => {
+    const h = await activeHolder("cn-c", "plus");
+    await cancel(h.userId);
+    const back = await revoke(h.userId);
+    expect(back).toMatchObject({ outcome: "revoked", status: "active" });
+    expect((await revoke(h.userId)).outcome).toBe("already_active");
+
+    await cancel(h.userId);
+    await expect(revoke(h.userId, AFTER_START)).rejects.toMatchObject({
+      code: "CHANGE_NOT_ALLOWED",
+    });
+  });
+
+  it("em atraso: encerra na hora, anula a cobrança aberta e não cobra mais", async () => {
+    const h = await activeHolder("cn-d", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    // Passa do fim do período sem pagar: entra em atraso.
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+
+    const r = await cancel(h.userId, AFTER_START);
+    expect(r).toMatchObject({ outcome: "cancelled", status: "ended" });
+    expect(r.accessUntil).toBeNull();
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toBe(0);
+    const ev = await prisma.saasBillingEvent.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, type: "cancel_requested" },
+    });
+    expect(ev).toMatchObject({ fromStatus: "past_due", toStatus: "ended" });
+  });
+
+  it("recorrência no provedor: para ao cancelar; se falhar vira conciliação e repetir resolve", async () => {
+    const h = await activeHolder("cn-e", "plus");
+    const provider = fake();
+    await prisma.saasSubscription.update({
+      where: { id: h.subscriptionId },
+      data: {
+        externalProvider: provider.key,
+        externalSubscriptionId: `ext-${h.subscriptionId}`,
+      },
+    });
+    provider.failNext("cancel_subscription");
+    const r1 = await cancel(h.userId);
+    expect(r1).toMatchObject({
+      outcome: "cancelled",
+      status: "cancel_at_period_end",
+      recurrence: "pending",
+    });
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+    // O cliente repete: o pedido continua valendo e a recorrência para.
+    const r2 = await cancel(h.userId);
+    expect(r2).toMatchObject({
+      outcome: "already_cancelled",
+      recurrence: "stopped",
+    });
+    expect(provider.cancelledSubscriptions.has(`ext-${h.subscriptionId}`)).toBe(
+      true,
+    );
+    // Depois de desistir, o cartão passa a renovar por link (sem débito automático).
+    const back = await revoke(h.userId);
+    expect(back).toMatchObject({ outcome: "revoked", manualRenewal: true });
+  });
+
+  it("isolamento: quem não tem assinatura no produto não cancela a de outra organização", async () => {
+    const a = await activeHolder("cn-f", "plus");
+    const b = await holder("cn-g");
+    await expect(cancel(b.userId)).rejects.toMatchObject({
+      code: "SUBSCRIPTION_NOT_FOUND",
+    });
+    expect((await subRow(a.subscriptionId)).status).toBe("active");
+  });
+
+  it("corpo inválido (produto desconhecido, chave curta, campo extra) é recusado", async () => {
+    const h = await activeHolder("cn-h", "plus");
+    for (const body of [
+      { productKey: "outro", idempotencyKey: "chave-valida-1" },
+      { productKey: KEY, idempotencyKey: "curta" },
+      {
+        productKey: KEY,
+        idempotencyKey: "chave-valida-1",
+        subscriptionId: "x",
+      },
+    ]) {
+      await expect(
+        cancelSubscriptionAsHolder(h.userId, body, ctx),
+      ).rejects.toThrow();
+    }
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Isenção de cobrança (Feature-048.7)
+// ---------------------------------------------------------------------------
+
+describe("isenção de cobrança (048.7)", () => {
+  // Um ator por organização: o limite por ator é persistente entre execuções.
+  const ACTOR = `u-master-${RUN}`;
+  const exempt = (
+    organizationId: string,
+    over: Partial<Parameters<typeof setExemption>[0]["body"]> = {},
+    now = NOW0,
+  ) =>
+    setExemption({
+      organizationId,
+      actorId: `${ACTOR}-${organizationId}`,
+      now,
+      mode: "simulated",
+      body: {
+        productKey: KEY,
+        action: "enable",
+        packageCode: "plus",
+        reason: "cortesia combinada com o cliente",
+        ...over,
+      },
+    });
+  const fake = () =>
+    getSaasBillingProvider("simulated") as FakeSaasBillingProvider;
+
+  it("sem assinatura: isenta sem prazo, repetir não duplica, desativa e reativa com novo motivo", async () => {
+    const h = await holder("ex-a");
+    const r1 = await exempt(h.organizationId);
+    expect(r1.changed).toBe(true);
+    expect(r1.view).toMatchObject({
+      exempt: true,
+      packageCode: "plus",
+      periodEndsAt: null,
+      reason: "cortesia combinada com o cliente",
+    });
+    // O direito vale como pacote concedido (sem cobrança) e a leitura não quebra.
+    expect((await rightsOf(h.organizationId, NOW0)).packageCode).toBe("plus");
+    expect(await loadProductAccess(prisma, h.organizationId, KEY, NOW0)).toBe(
+      "active",
+    );
+
+    expect((await exempt(h.organizationId)).changed).toBe(false);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(1);
+
+    const off = await exempt(h.organizationId, {
+      action: "disable",
+      reason: "fim da cortesia combinada",
+    });
+    expect(off.changed).toBe(true);
+    expect(off.view.exempt).toBe(false);
+    expect(
+      (await exempt(h.organizationId, { action: "disable" })).changed,
+    ).toBe(false);
+
+    const again = await exempt(h.organizationId, {
+      reason: "nova cortesia, outro motivo",
+    });
+    expect(again.view).toMatchObject({
+      exempt: true,
+      reason: "nova cortesia, outro motivo",
+    });
+    expect(again.view.history.map((x) => x.standing)).toEqual([
+      "active",
+      "ended",
+      "active",
+    ]);
+  });
+
+  it("com prazo: vale até a data; trocar de plano deixa só uma isenção em vigor", async () => {
+    const h = await holder("ex-b");
+    const end = new Date(NOW0.getTime() + 30 * DAY).toISOString();
+    const r1 = await exempt(h.organizationId, { periodEndsAt: end });
+    expect(r1.view.periodEndsAt).toBe(end);
+    const r2 = await exempt(h.organizationId, {
+      packageCode: "premium",
+      reason: "subimos o plano da cortesia",
+    });
+    expect(r2.view).toMatchObject({
+      exempt: true,
+      packageCode: "premium",
+      periodEndsAt: null,
+    });
+    expect((await rightsOf(h.organizationId, NOW0)).packageCode).toBe(
+      "premium",
+    );
+    // Depois do prazo da isenção antiga, nada muda: só a nova está em vigor.
+    expect(
+      (await rightsOf(h.organizationId, new Date(NOW0.getTime() + 60 * DAY)))
+        .packageCode,
+    ).toBe("premium");
+  });
+
+  it("isentar quem paga: encerra a assinatura na hora e a isenção passa a valer", async () => {
+    const h = await activeHolder("ex-c", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const open = await prisma.saasCharge.count({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(open).toBe(1);
+
+    const r = await exempt(h.organizationId);
+    expect(r.view).toMatchObject({ exempt: true, hasPaidSubscription: false });
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toBe(0);
+    const ev = await prisma.saasBillingEvent.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, type: "admin_end" },
+    });
+    expect(ev).toMatchObject({ fromStatus: "active", toStatus: "ended" });
+    // A leitura do direito não acusa "assinatura real e pacote ao mesmo tempo".
+    expect((await rightsOf(h.organizationId, NOW0)).packageCode).toBe("plus");
+  });
+
+  it("isentar quem está em atraso também encerra", async () => {
+    const h = await activeHolder("ex-d", "plus");
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+    await exempt(h.organizationId, {}, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+  });
+
+  it("recorrência no provedor: cancela antes; se falhar, nada é gravado e vira conciliação", async () => {
+    const h = await activeHolder("ex-e", "plus");
+    const provider = fake();
+    await prisma.saasSubscription.update({
+      where: { id: h.subscriptionId },
+      data: {
+        externalProvider: provider.key,
+        externalSubscriptionId: `ext-ex-${h.subscriptionId}`,
+      },
+    });
+    provider.failNext("cancel_subscription");
+    await expect(exempt(h.organizationId)).rejects.toThrow(/Nada foi alterado/);
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+
+    // Tentar de novo, com o provedor de volta, conclui.
+    const ok = await exempt(h.organizationId);
+    expect(ok.changed).toBe(true);
+    expect(
+      provider.cancelledSubscriptions.has(`ext-ex-${h.subscriptionId}`),
+    ).toBe(true);
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+  });
+
+  it("suspensão administrativa pede revisão manual: recusa e não grava nada", async () => {
+    const h = await activeHolder("ex-f", "plus");
+    await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: h.subscriptionId,
+        event: { type: "ADMIN_SUSPEND" },
+        now: NOW0,
+        source: "admin",
+        dedupKey: nextKey("exempt-suspend"),
+        actorUserId: ACTOR,
+        reason: "suspensão para teste da isenção",
+      }),
+    );
+    await expect(exempt(h.organizationId)).rejects.toThrow(/revisão manual/);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
+  });
+
+  it("validação: motivo curto, fim no passado, plano free, campo extra e organização inexistente", async () => {
+    const h = await holder("ex-g");
+    await expect(
+      exempt(h.organizationId, { reason: "curto" }),
+    ).rejects.toThrow();
+    await expect(
+      exempt(h.organizationId, {
+        periodEndsAt: new Date(NOW0.getTime() - DAY).toISOString(),
+      }),
+    ).rejects.toThrow();
+    await expect(
+      exempt(h.organizationId, { packageCode: "free" as never }),
+    ).rejects.toThrow();
+    await expect(
+      exempt(h.organizationId, { extra: 1 } as never),
+    ).rejects.toThrow();
+    await expect(exempt("org-que-nao-existe")).rejects.toThrow();
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
+  });
+});
+
+describe("isenção fora das métricas de receita (048.8)", () => {
+  it("o isento não entra no MRR nem na receita por organização", async () => {
+    const h = await holder("ex-mrr");
+    await setExemption({
+      organizationId: h.organizationId,
+      actorId: `u-mrr-${RUN}-${h.organizationId}`,
+      now: NOW0,
+      mode: "simulated",
+      body: {
+        productKey: KEY,
+        action: "enable",
+        packageCode: "premium",
+        reason: "cortesia fora das métricas",
+      },
+    });
+    const metrics = await loadSaasMetrics(prisma, NOW0);
+    expect(
+      metrics.revenuePerOrganization.some(
+        (r) => r.organizationId === h.organizationId,
+      ),
+    ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fidelidade: marcos elegíveis (Feature-056.1)
+// ---------------------------------------------------------------------------
+
+describe("fidelidade: marco elegível pelo pagamento confirmado (056.1)", () => {
+  const programName = (label: string) => `${RUN} ${label}`;
+  const newProgram = (
+    label: string,
+    over: Partial<Parameters<typeof createProgram>[1]> = {},
+  ) =>
+    createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: programName(label),
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 1000,
+        graceDays: 7,
+        maxPerOrganization: 2,
+        ...over,
+      }),
+      "u-master-loyalty",
+    );
+  const payRenewal = async (h: { userId: string; subscriptionId: string }) => {
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    return prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "paid" },
+      orderBy: { periodStart: "desc" },
+    });
+  };
+  const rewardsOf = (organizationId: string) =>
+    prisma.saasLoyaltyReward.findMany({
+      where: { organizationId },
+      orderBy: { milestoneNumber: "asc" },
+    });
+
+  // Cada caso começa sem programa ativo: os de casos anteriores não premiam este.
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("a renovação paga fecha o marco: fica ELIGIBLE com a carência correndo; a 1ª cobrança não conta", async () => {
+    const h = await activeHolder("lo-a", "plus");
+    const { id } = await newProgram("renov-1");
+    // Antes de qualquer renovação paga não há marco (a 1ª cobrança não é renovação).
+    expect(await rewardsOf(h.organizationId)).toHaveLength(0);
+
+    const renewal = await payRenewal(h);
+    const [r] = await rewardsOf(h.organizationId);
+    expect(r).toMatchObject({
+      programId: id,
+      milestoneNumber: 1,
+      chargeId: renewal.id,
+      status: "ELIGIBLE",
+      productKey: KEY,
+    });
+    expect(r!.graceEndsAt.getTime() - r!.eligibleAt.getTime()).toBe(7 * DAY);
+    // Nada virou dinheiro ainda.
+    expect(r!.ledgerEntryId).toBeNull();
+    expect(r!.amountCents).toBeNull();
+  });
+
+  it("repetir o gancho (replay) não duplica o marco", async () => {
+    const h = await activeHolder("lo-b", "plus");
+    await newProgram("replay");
+    const renewal = await payRenewal(h);
+    for (let i = 0; i < 3; i += 1) {
+      await prisma.$transaction((tx) =>
+        onLoyaltyChargePaid(tx, {
+          organizationId: h.organizationId,
+          chargeId: renewal.id,
+          now: NOW_RENEW,
+        }),
+      );
+    }
+    expect(await rewardsOf(h.organizationId)).toHaveLength(1);
+  });
+
+  it("cobrança em aberto (sem pagamento confirmado) não gera marco", async () => {
+    const h = await activeHolder("lo-c", "plus");
+    await newProgram("sem-pagamento");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const open = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    const r = await prisma.$transaction((tx) =>
+      onLoyaltyChargePaid(tx, {
+        organizationId: h.organizationId,
+        chargeId: open.id,
+        now: NOW_RENEW,
+      }),
+    );
+    expect(r.eligible).toBe(0);
+    expect(await rewardsOf(h.organizationId)).toHaveLength(0);
+  });
+
+  it("programa pausado, de outro plano ou de outro produto não gera marco", async () => {
+    const h = await activeHolder("lo-d", "plus");
+    const paused = await newProgram("pausado");
+    await setProgramStatus(prisma, paused.id, "PAUSED");
+    await newProgram("so-premium", { packages: ["premium"] });
+    await newProgram("outro-produto", { productKey: "leadforge_flow" });
+    await payRenewal(h);
+    expect(await rewardsOf(h.organizationId)).toHaveLength(0);
+  });
+
+  it("encerrar o programa cancela o marco que ainda espera a carência; reabrir é recusado", async () => {
+    const h = await activeHolder("lo-e", "plus");
+    const p = await newProgram("encerra");
+    await payRenewal(h);
+    expect((await rewardsOf(h.organizationId))[0]!.status).toBe("ELIGIBLE");
+    expect((await setProgramStatus(prisma, p.id, "ENDED")).changed).toBe(true);
+    expect((await rewardsOf(h.organizationId))[0]!.status).toBe("CANCELED");
+    expect((await setProgramStatus(prisma, p.id, "ENDED")).changed).toBe(false);
+    await expect(setProgramStatus(prisma, p.id, "ACTIVE")).rejects.toThrow();
+  });
+
+  it("validação do programa: assentos só no Flow, desconto até 50%, campo extra recusado", () => {
+    const base = {
+      productKey: KEY,
+      name: "Programa",
+      milestoneType: "PAID_RENEWALS",
+      milestoneValue: 3,
+      rewardType: "CREDIT_FIXED",
+      rewardAmount: 500,
+    };
+    expect(programCreateSchema.safeParse(base).success).toBe(true);
+    expect(
+      programCreateSchema.safeParse({
+        ...base,
+        rewardType: "SEATS",
+        rewardMonths: 12,
+      }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({
+        ...base,
+        productKey: "leadforge_flow",
+        rewardType: "SEATS",
+      }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({
+        ...base,
+        rewardType: "CREDIT_PERCENT",
+        rewardAmount: 5001,
+      }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({ ...base, indicacao: true }).success,
+    ).toBe(false);
+    expect(
+      programCreateSchema.safeParse({ ...base, milestoneType: "REFERRALS" })
+        .success,
+    ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fidelidade: aprovação, crédito, estorno e validade (Feature-056.2)
+// ---------------------------------------------------------------------------
+
+describe("fidelidade: dinheiro (056.2)", () => {
+  const DAYS = (n: number) => new Date(NOW_RENEW.getTime() + n * DAY);
+  const mk = (
+    label: string,
+    over: Partial<Parameters<typeof createProgram>[1]> = {},
+  ) =>
+    createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} din-${label}`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 1000,
+        graceDays: 7,
+        maxPerOrganization: 2,
+        ...over,
+      }),
+      "u-master-loyalty",
+    );
+  /** Titular com a 1ª cobrança paga e a renovação paga: marco ELIGIBLE. */
+  const eligible = async (suffix: string) => {
+    const h = await activeHolder(suffix, "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    const reward = await prisma.saasLoyaltyReward.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    const charge = await prisma.saasCharge.findUniqueOrThrow({
+      where: { id: reward.chargeId },
+    });
+    return { h, reward, charge };
+  };
+  const balance = (organizationId: string) =>
+    getCreditBalance(prisma, organizationId, KEY);
+  const ledger = (organizationId: string, kind: string) =>
+    prisma.saasCreditLedgerEntry.findMany({
+      where: { wallet: { organizationId }, kind },
+    });
+  const refund = (subscriptionId: string, chargeId: string) =>
+    prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId,
+        event: { type: "REFUND_CONFIRMED", chargeId },
+        now: DAYS(2),
+        source: "admin",
+        dedupKey: nextKey("loy-refund"),
+      }),
+    );
+
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("antes da carência nada acontece; depois, o crédito entra uma vez e o cliente é avisado", async () => {
+    await mk("aprova");
+    const { h, reward } = await eligible("lp-a");
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(3))).toBe(
+      "skipped",
+    );
+    expect(await balance(h.organizationId)).toBe(0);
+
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(8))).toBe(
+      "approved",
+    );
+    expect(await balance(h.organizationId)).toBe(1000);
+    const after = await prisma.saasLoyaltyReward.findUniqueOrThrow({
+      where: { id: reward.id },
+    });
+    expect(after).toMatchObject({ status: "APPROVED", amountCents: 1000 });
+    expect(after.ledgerEntryId).not.toBeNull();
+    // Repetir não emite de novo.
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(9))).toBe(
+      "skipped",
+    );
+    expect(await ledger(h.organizationId, "loyalty_reward")).toHaveLength(1);
+    expect(await balance(h.organizationId)).toBe(1000);
+    // Aviso interno, na categoria Financeiro, uma vez.
+    const notes = await prisma.saasClientNotification.findMany({
+      where: {
+        organizationId: h.organizationId,
+        dedupKey: `loyalty:${reward.id}`,
+      },
+    });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ category: "FINANCIAL", productKey: KEY });
+  });
+
+  it("quatro aprovações ao mesmo tempo emitem UM crédito", async () => {
+    await mk("concorrencia");
+    const { h, reward } = await eligible("lp-b");
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        approveLoyaltyReward(prisma, reward.id, DAYS(8)),
+      ),
+    );
+    expect(results.filter((r) => r === "approved")).toHaveLength(1);
+    expect(await ledger(h.organizationId, "loyalty_reward")).toHaveLength(1);
+    expect(await balance(h.organizationId)).toBe(1000);
+  });
+
+  it("estorno ANTES da aprovação cancela o marco e nada é emitido", async () => {
+    await mk("estorno-antes");
+    const { h, reward, charge } = await eligible("lp-c");
+    await refund(h.subscriptionId, charge.id);
+    expect(
+      (
+        await prisma.saasLoyaltyReward.findUniqueOrThrow({
+          where: { id: reward.id },
+        })
+      ).status,
+    ).toBe("CANCELED");
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(8))).toBe(
+      "skipped",
+    );
+    expect(await balance(h.organizationId)).toBe(0);
+    expect(await ledger(h.organizationId, "loyalty_reward")).toHaveLength(0);
+  });
+
+  it("estorno DEPOIS da aprovação devolve o crédito até o saldo; o que já foi usado não volta", async () => {
+    await mk("estorno-depois");
+    const { h, reward, charge } = await eligible("lp-d");
+    await approveLoyaltyReward(prisma, reward.id, DAYS(8));
+    // O cliente já usou R$ 4,00 do crédito numa cobrança.
+    await prisma.$transaction((tx) =>
+      applyCreditEntryInTx(tx, {
+        organizationId: h.organizationId,
+        productKey: KEY,
+        kind: "charge_applied",
+        amountCents: -400,
+        idempotencyKey: nextKey("loy-use"),
+      }),
+    );
+    await refund(h.subscriptionId, charge.id);
+    expect(
+      (
+        await prisma.saasLoyaltyReward.findUniqueOrThrow({
+          where: { id: reward.id },
+        })
+      ).status,
+    ).toBe("REVERSED");
+    const rev = await ledger(h.organizationId, "loyalty_reversal");
+    expect(rev).toHaveLength(1);
+    expect(rev[0]!.amountCents).toBe(-600);
+    expect(rev[0]!.reason).toMatch(/400 centavos já usados/);
+    expect(await balance(h.organizationId)).toBe(0); // nunca negativo
+  });
+
+  it("desconto percentual: calculado no servidor sobre a cobrança do marco", async () => {
+    await mk("percent", { rewardType: "CREDIT_PERCENT", rewardAmount: 1000 });
+    const { h, reward, charge } = await eligible("lp-e");
+    await approveLoyaltyReward(prisma, reward.id, DAYS(8));
+    expect(await balance(h.organizationId)).toBe(
+      Math.round(charge.amountCents * 0.1),
+    );
+  });
+
+  it("validade: o crédito não usado expira (FIFO), uma vez, e o saldo nunca fica negativo", async () => {
+    await mk("validade", { expiresAfterDays: 10 });
+    const { h, reward } = await eligible("lp-f");
+    await approveLoyaltyReward(prisma, reward.id, DAYS(8));
+    await prisma.$transaction((tx) =>
+      applyCreditEntryInTx(tx, {
+        organizationId: h.organizationId,
+        productKey: KEY,
+        kind: "charge_applied",
+        amountCents: -400,
+        idempotencyKey: nextKey("loy-use2"),
+      }),
+    );
+    // Ainda dentro da validade: nada expira.
+    expect(await expireLoyaltyReward(prisma, reward.id, DAYS(15))).toBe(
+      "skipped",
+    );
+    expect(await expireLoyaltyReward(prisma, reward.id, DAYS(19))).toBe(
+      "expired",
+    );
+    const exp = await ledger(h.organizationId, "loyalty_expired");
+    expect(exp).toHaveLength(1);
+    expect(exp[0]!.amountCents).toBe(-600);
+    expect(await balance(h.organizationId)).toBe(0);
+    expect(await expireLoyaltyReward(prisma, reward.id, DAYS(20))).toBe(
+      "skipped",
+    );
+    expect(await ledger(h.organizationId, "loyalty_expired")).toHaveLength(1);
+  });
+
+  it("o job aprova o que venceu a carência e expira o que passou da validade", async () => {
+    await mk("job", { expiresAfterDays: 5 });
+    const { h, reward } = await eligible("lp-g");
+    const early = await processLoyalty(prisma, DAYS(2));
+    expect(early.approved).toBe(0);
+    const ok = await processLoyalty(prisma, DAYS(8));
+    expect(ok.approved).toBeGreaterThanOrEqual(1);
+    expect(await balance(h.organizationId)).toBe(1000);
+    const later = await processLoyalty(prisma, DAYS(20));
+    expect(later.expired).toBeGreaterThanOrEqual(1);
+    expect(await balance(h.organizationId)).toBe(0);
+    expect(
+      (
+        await prisma.saasLoyaltyReward.findUniqueOrThrow({
+          where: { id: reward.id },
+        })
+      ).status,
+    ).toBe("EXPIRED");
+  });
+
+  it("programa encerrado antes da aprovação não paga", async () => {
+    const p = await mk("encerrado-antes");
+    const { h, reward } = await eligible("lp-h");
+    await prisma.saasLoyaltyProgram.update({
+      where: { id: p.id },
+      data: { status: "ENDED" },
+    });
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(8))).toBe(
+      "canceled",
+    );
+    expect(await balance(h.organizationId)).toBe(0);
+  });
+
+  it("isolamento: o crédito entra só na carteira da organização do marco", async () => {
+    await mk("isolamento");
+    const a = await eligible("lp-i");
+    const b = await holder("lp-j");
+    await approveLoyaltyReward(prisma, a.reward.id, DAYS(8));
+    expect(await balance(a.h.organizationId)).toBe(1000);
+    expect(await balance(b.organizationId)).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fidelidade: leituras do cliente e resultados do Master (Feature-056.3)
+// ---------------------------------------------------------------------------
+
+describe("fidelidade: leituras (056.3)", () => {
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("o cliente vê só o PRÓPRIO progresso, histórico e saldo (A × B)", async () => {
+    const program = await createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} leitura`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 2,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 700,
+        graceDays: 0,
+        maxPerOrganization: 3,
+      }),
+      "u-master-loyalty",
+    );
+    const a = await activeHolder("lv-a", "plus");
+    const b = await activeHolder("lv-b", "plus");
+    await jobAt(a.subscriptionId, NOW_RENEW);
+    await simulate(a.userId, a.subscriptionId, "approved", NOW_RENEW);
+
+    const viewA = await customerLoyaltyView(prisma, a.organizationId, KEY);
+    const mine = viewA.programs.find((p) => p.id === program.id);
+    // Uma renovação paga de duas: faltam 1 para o primeiro marco.
+    expect(mine).toMatchObject({
+      progress: 1,
+      remaining: 1,
+      milestoneValue: 2,
+    });
+    expect(viewA.history).toHaveLength(0);
+
+    const viewB = await customerLoyaltyView(prisma, b.organizationId, KEY);
+    expect(viewB.programs.find((p) => p.id === program.id)).toMatchObject({
+      progress: 0,
+      remaining: 2,
+    });
+    expect(viewB.history).toHaveLength(0);
+    expect(viewB.balanceCents).toBe(0);
+  });
+
+  it("o marco aparece no histórico do dono e não no de outra organização", async () => {
+    await createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} historico`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 700,
+        graceDays: 0,
+        maxPerOrganization: 2,
+      }),
+      "u-master-loyalty",
+    );
+    const a = await activeHolder("lv-c", "plus");
+    const b = await activeHolder("lv-d", "plus");
+    await jobAt(a.subscriptionId, NOW_RENEW);
+    await simulate(a.userId, a.subscriptionId, "approved", NOW_RENEW);
+    const reward = await prisma.saasLoyaltyReward.findFirstOrThrow({
+      where: { organizationId: a.organizationId },
+    });
+    await approveLoyaltyReward(
+      prisma,
+      reward.id,
+      new Date(NOW_RENEW.getTime() + DAY),
+    );
+
+    const viewA = await customerLoyaltyView(prisma, a.organizationId, KEY);
+    expect(viewA.history[0]).toMatchObject({
+      status: "APPROVED",
+      amountCents: 700,
+      milestoneNumber: 1,
+    });
+    expect(viewA.balanceCents).toBe(700);
+    const viewB = await customerLoyaltyView(prisma, b.organizationId, KEY);
+    expect(viewB.history).toHaveLength(0);
+    expect(viewB.balanceCents).toBe(0);
+  });
+
+  it("resultados do Master: contagem por estado e valor emitido/devolvido", async () => {
+    const { id } = await createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} resultados`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 900,
+        graceDays: 0,
+        maxPerOrganization: 2,
+      }),
+      "u-master-loyalty",
+    );
+    const h = await activeHolder("lv-e", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    const reward = await prisma.saasLoyaltyReward.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    const before = await loyaltyResults(prisma);
+    expect(before.programs.find((p) => p.programId === id)).toMatchObject({
+      eligible: 1,
+      approved: 0,
+      issuedCents: 0,
+    });
+    await approveLoyaltyReward(
+      prisma,
+      reward.id,
+      new Date(NOW_RENEW.getTime() + DAY),
+    );
+    const after = await loyaltyResults(prisma);
+    expect(after.programs.find((p) => p.programId === id)).toMatchObject({
+      eligible: 0,
+      approved: 1,
+      issuedCents: 900,
+      returnedCents: 0,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Recuperação de clientes (Feature-057.1/057.2)
+// ---------------------------------------------------------------------------
+
+describe("recuperação: regras, detecção e job (057)", () => {
+  const PREFIX = "TESTE-REC";
+  const COUPON = `REC${Date.now().toString(36).toUpperCase()}`.slice(0, 20);
+  const rule = (
+    reason: "PAYMENT_PENDING" | "CANCELED" | "TRIAL_ENDED",
+    over: Partial<Parameters<typeof createRule>[1]> = {},
+  ) =>
+    createRule(
+      prisma,
+      ruleCreateSchema.parse({
+        productKey: KEY,
+        reason,
+        delayDays: 0,
+        maxAttempts: 2,
+        intervalDays: 3,
+        title: `${PREFIX} ${reason}`,
+        body: "Regularize para continuar usando.",
+        ...over,
+      }),
+      "u-master-recovery",
+    );
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+    await prisma.saasCoupon.deleteMany({ where: { code: COUPON } });
+  };
+  beforeEach(async () => {
+    await clean();
+    // Outras regras ativas do banco de teste não podem interferir.
+    await prisma.saasRecoveryRule.updateMany({
+      where: { active: true },
+      data: { active: false },
+    });
+  });
+  afterAll(clean);
+
+  const attemptsOf = (organizationId: string) =>
+    prisma.saasRecoveryAttempt.findMany({
+      where: { organizationId },
+      orderBy: { attemptNumber: "asc" },
+    });
+  /** Titular com o pagamento da renovação vencido (assinatura em atraso). */
+  const lateHolder = async (suffix: string) => {
+    const h = await activeHolder(suffix, "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+    return h;
+  };
+  const at = (n: number) => new Date(AFTER_START.getTime() + n * DAY);
+
+  it("pagamento pendente: avisa na central, respeita o intervalo e o máximo, e repetir não duplica", async () => {
+    await rule("PAYMENT_PENDING");
+    const h = await lateHolder("rc-a");
+    const first = await runRecovery(prisma, at(0));
+    expect(first.sent).toBeGreaterThanOrEqual(1);
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+    const note = await prisma.saasClientNotification.findFirstOrThrow({
+      where: { organizationId: h.organizationId, source: "system" },
+    });
+    expect(note).toMatchObject({
+      category: "FINANCIAL",
+      title: `${PREFIX} PAYMENT_PENDING`,
+      productKey: KEY,
+    });
+    // Mesmo dia, de novo: nada. Antes do intervalo (3 dias): nada.
+    await runRecovery(prisma, at(0));
+    await runRecovery(prisma, at(2));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+    // Depois do intervalo: 2ª tentativa. Passou do máximo: nada mais.
+    await runRecovery(prisma, at(4));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(2);
+    await runRecovery(prisma, at(12));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(2);
+    expect(
+      await prisma.saasClientNotification.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(2);
+  });
+
+  it("quem paga depois das mensagens vira RECOVERED e as mensagens param", async () => {
+    await rule("PAYMENT_PENDING");
+    const h = await lateHolder("rc-b");
+    await runRecovery(prisma, at(0));
+    expect((await attemptsOf(h.organizationId))[0]!.status).toBe("SENT");
+
+    await simulate(h.userId, h.subscriptionId, "approved", AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
+    const run = await runRecovery(prisma, at(1));
+    expect(run.recovered).toBeGreaterThanOrEqual(1);
+    const [a] = await attemptsOf(h.organizationId);
+    expect(a).toMatchObject({ status: "RECOVERED" });
+    expect(a!.recoveredAt).toBeInstanceOf(Date);
+    // Depois de regularizar, não há mais mensagem.
+    await runRecovery(prisma, at(10));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+  });
+
+  it("cancelamento pedido gera a mensagem; desistir do cancelamento recupera; nada atrapalha o cancelar", async () => {
+    await rule("CANCELED");
+    const h = await activeHolder("rc-c", "plus");
+    await cancelSubscriptionAsHolder(
+      h.userId,
+      { productKey: KEY, idempotencyKey: nextKey("rc-cancel") },
+      { ...ctx, now: NOW0 },
+    );
+    expect((await subRow(h.subscriptionId)).status).toBe(
+      "cancel_at_period_end",
+    );
+    await runRecovery(prisma, new Date(NOW0.getTime() + DAY));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+    // A mensagem não muda o estado do cancelamento.
+    expect((await subRow(h.subscriptionId)).status).toBe(
+      "cancel_at_period_end",
+    );
+
+    await revokeCancellationAsHolder(
+      h.userId,
+      { productKey: KEY, idempotencyKey: nextKey("rc-revoke") },
+      { ...ctx, now: new Date(NOW0.getTime() + 2 * DAY) },
+    );
+    await runRecovery(prisma, new Date(NOW0.getTime() + 3 * DAY));
+    expect((await attemptsOf(h.organizationId))[0]!.status).toBe("RECOVERED");
+  });
+
+  it("cupom: precisa existir, estar ativo e valer para o produto; entra na mensagem só o código", async () => {
+    await expect(
+      rule("PAYMENT_PENDING", { couponCode: "NAOEXISTE" }),
+    ).rejects.toThrow(/cupom/);
+    await prisma.saasCoupon.create({
+      data: {
+        code: COUPON,
+        discountType: "PERCENT",
+        discountValue: 10,
+        products: [KEY],
+      },
+    });
+    await rule("PAYMENT_PENDING", { couponCode: COUPON });
+    const h = await lateHolder("rc-d");
+    await runRecovery(prisma, at(0));
+    const note = await prisma.saasClientNotification.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    expect(note.body).toContain(`Use o cupom ${COUPON} ao contratar.`);
+    // Cupom de outro produto é recusado.
+    await prisma.saasCoupon.update({
+      where: {
+        id: (
+          await prisma.saasCoupon.findFirstOrThrow({ where: { code: COUPON } })
+        ).id,
+      },
+      data: { products: ["leadforge_flow"] },
+    });
+    await expect(
+      createRule(
+        prisma,
+        ruleCreateSchema.parse({
+          productKey: KEY,
+          reason: "CANCELED",
+          title: `${PREFIX} outra`,
+          body: "x",
+          couponCode: COUPON,
+        }),
+        "u",
+      ),
+    ).rejects.toThrow(/outro produto/);
+  });
+
+  it("regra pausada não age; uma regra por produto e motivo; só canal interno", async () => {
+    const { id } = await rule("PAYMENT_PENDING");
+    await expect(rule("PAYMENT_PENDING")).rejects.toThrow(/já existe/);
+    await updateRule(prisma, id, { active: false });
+    const h = await lateHolder("rc-e");
+    await runRecovery(prisma, at(0));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(0);
+    // Nenhum campo de canal externo existe no schema.
+    expect(
+      ruleCreateSchema.safeParse({
+        productKey: KEY,
+        reason: "CANCELED",
+        title: "t",
+        body: "b",
+        channel: "EMAIL",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("recuperação: indicadores e visão geral (057.3)", () => {
+  const PREFIX = "TESTE-REC";
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+  };
+  beforeEach(async () => {
+    await clean();
+    await prisma.saasRecoveryRule.updateMany({
+      where: { active: true },
+      data: { active: false },
+    });
+  });
+  afterAll(clean);
+  const at = (n: number) => new Date(AFTER_START.getTime() + n * DAY);
+
+  it("receita recuperada: o que foi pago desde a 1ª mensagem, uma vez por organização", async () => {
+    await createRule(
+      prisma,
+      ruleCreateSchema.parse({
+        productKey: KEY,
+        reason: "PAYMENT_PENDING",
+        title: `${PREFIX} receita`,
+        body: "Regularize.",
+        maxAttempts: 1,
+      }),
+      "u",
+    );
+    const before = await recoveryReport(prisma);
+    const h = await activeHolder("rp-a", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    await runRecovery(prisma, at(0));
+    await simulate(h.userId, h.subscriptionId, "approved", AFTER_START);
+    await runRecovery(prisma, at(1));
+    const paid = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "paid" },
+      orderBy: { periodStart: "desc" },
+    });
+
+    const after = await recoveryReport(prisma);
+    expect(after.recoveredOrganizations - before.recoveredOrganizations).toBe(
+      1,
+    );
+    expect(after.recoveredRevenueCents - before.recoveredRevenueCents).toBe(
+      paid.amountCents,
+    );
+    const row = after.byReason.find((r) => r.reason === "PAYMENT_PENDING")!;
+    expect(row.recovered).toBeGreaterThanOrEqual(1);
+    expect(row.sent).toBeGreaterThanOrEqual(row.recovered);
+    // O relatório não traz texto de cliente nem identificação.
+    expect(JSON.stringify(after)).not.toMatch(/organizationId|@/);
+  });
+
+  it("visão geral: um bloco por frente e nenhum texto de cliente", async () => {
+    const o = await experienceOverview(prisma);
+    for (const key of [
+      "nps",
+      "onboarding",
+      "waitlist",
+      "loyalty",
+      "recovery",
+    ] as const) {
+      expect(o[key]).not.toBeUndefined();
+    }
+    expect(o.recovery).toMatchObject({
+      sent: expect.any(Number),
+      recoveredOrganizations: expect.any(Number),
+      recoveredRevenueCents: expect.any(Number),
+    });
+    expect(o.waitlist).toMatchObject({ subscribed: expect.any(Number) });
+    expect(JSON.stringify(o)).not.toMatch(/@|organizationId/);
   });
 });

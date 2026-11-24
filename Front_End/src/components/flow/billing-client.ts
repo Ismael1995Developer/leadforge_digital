@@ -59,6 +59,8 @@ export interface QuoteBody {
     issuedAt: string;
   };
   quoteHash: string;
+  /** Regras de renovação, calculadas no servidor (Feature-048.3). */
+  renewalTerms?: import("@backend/lib/saas-billing/renewal-terms").RenewalTerms;
   /** Prévia do abatimento (cupom + crédito), calculada no servidor. */
   adjustments?: {
     baseCents: number;

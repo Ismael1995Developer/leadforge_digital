@@ -11,6 +11,7 @@
  * a tela só mostra e envia o hash da cotação.
  */
 
+import { RenewalTermsBox } from "./RenewalTermsBox";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
@@ -964,6 +965,9 @@ function PagamentoFase({
           </label>
         ))}
       </fieldset>
+      {quote?.renewalTerms ? (
+        <RenewalTermsBox terms={quote.renewalTerms} />
+      ) : null}
       <label className="flex items-start gap-2 text-sm text-zinc-700">
         <input
           type="checkbox"
@@ -971,7 +975,11 @@ function PagamentoFase({
           checked={accepted}
           onChange={(e) => setAccepted(e.target.checked)}
         />
-        <span>Li e aceito os termos da assinatura.</span>
+        <span>
+          {quote?.renewalTerms
+            ? "Li o quadro “Como funciona a renovação” e aceito os termos da assinatura."
+            : "Li e aceito os termos da assinatura."}
+        </span>
       </label>
       {error ? <Alerta>{error}</Alerta> : null}
       <Button

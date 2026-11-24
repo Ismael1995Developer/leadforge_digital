@@ -249,6 +249,10 @@ export interface SaasAdminOrganizationListItem {
     versionNumber: number;
     published: boolean;
     promotionEndsAt: string | null;
+    /** Isento de cobrança neste produto (Feature-048.8): pacote concedido em vigor. */
+    exempt: boolean;
+    /** Fim da isenção; nulo = sem prazo (só vale com `exempt`). */
+    exemptEndsAt: string | null;
   }[];
 }
 

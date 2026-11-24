@@ -58,6 +58,7 @@ const EVENTS: SubscriptionEvent[] = [
   { type: "REFUND_CONFIRMED" },
   { type: "CHARGEBACK" },
   { type: "ADMIN_SUSPEND" },
+  { type: "ADMIN_END" },
   { type: "ADMIN_REINSTATE" },
 ];
 
@@ -656,6 +657,64 @@ describe("suspensão: inadimplência, chargeback e administrativa (015.3)", () =
       expect(
         transition(suspended(reason), { type: "REFUND_CONFIRMED" }, MID),
       ).toMatchObject({ next: { status: "refunded", suspensionReason: null } });
+    }
+  });
+});
+
+describe("cancelamento pelo titular e encerramento por isenção (048.4 e 048.7)", () => {
+  const suspended = (reason: "delinquency" | "chargeback" | "admin") =>
+    stateOf("suspended", { suspensionReason: reason });
+  it("cancelar em atraso dá o 1º passo legal (suspensa) e inadimplente suspensa encerra", () => {
+    for (const status of ["past_due", "read_only"] as const) {
+      expect(
+        transition(stateOf(status), { type: "CANCEL_REQUESTED" }, MID),
+      ).toMatchObject({
+        outcome: "applied",
+        next: { status: "suspended", suspensionReason: "delinquency" },
+      });
+    }
+    expect(
+      transition(suspended("delinquency"), { type: "CANCEL_REQUESTED" }, MID),
+    ).toMatchObject({ outcome: "applied", next: { status: "ended" } });
+    // Chargeback e suspensão administrativa continuam com decisão humana.
+    for (const reason of ["chargeback", "admin"] as const) {
+      expect(
+        transition(suspended(reason), { type: "CANCEL_REQUESTED" }, MID),
+      ).toMatchObject({ outcome: "rejected" });
+    }
+  });
+
+  it("ADMIN_END: cada estado dá o passo que o banco permite", () => {
+    expect(
+      transition(stateOf("active"), { type: "ADMIN_END" }, MID),
+    ).toMatchObject({
+      outcome: "applied",
+      next: { status: "cancel_at_period_end" },
+    });
+    expect(
+      transition(stateOf("cancel_at_period_end"), { type: "ADMIN_END" }, MID),
+    ).toMatchObject({ outcome: "applied", next: { status: "ended" } });
+    expect(
+      transition(stateOf("past_due"), { type: "ADMIN_END" }, MID),
+    ).toMatchObject({ outcome: "applied", next: { status: "suspended" } });
+    expect(
+      transition(suspended("delinquency"), { type: "ADMIN_END" }, MID),
+    ).toMatchObject({ outcome: "applied", next: { status: "ended" } });
+  });
+
+  it("ADMIN_END não mexe em chargeback, nem em quem não pagou ainda ou já terminou", () => {
+    expect(
+      transition(suspended("chargeback"), { type: "ADMIN_END" }, MID),
+    ).toMatchObject({ outcome: "rejected", reason: "manual_review_required" });
+    for (const status of [
+      "pending_payment",
+      "ended",
+      "refunded",
+      "abandoned",
+    ] as const) {
+      expect(
+        transition(stateOf(status), { type: "ADMIN_END" }, MID),
+      ).toMatchObject({ outcome: "rejected" });
     }
   });
 });

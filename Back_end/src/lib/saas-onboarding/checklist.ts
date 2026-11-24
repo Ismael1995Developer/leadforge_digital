@@ -18,7 +18,8 @@ export interface OnboardingFacts {
 }
 
 export interface OnboardingStep {
-  key: "contact" | "deal" | "task" | "file" | "team";
+  /** Passo fixo (`contact`…) ou id do passo configurado (Feature-052.2). */
+  key: string;
   label: string;
   href: string;
   done: boolean;
@@ -29,6 +30,8 @@ export interface OnboardingDTO {
   done: number;
   total: number;
   complete: boolean;
+  /** "Continuar depois" (052.2): o cartão fica escondido até esta data (ISO). */
+  snoozedUntil?: string | null;
 }
 
 /** Regra pura: fatos → passos. */

@@ -8,6 +8,7 @@
  * resultado e linha na trilha (`logCommercialEvent`), e a próxima rodada repete.
  */
 
+import { loadProductAccess } from "../saas-billing/access";
 import { prisma } from "@backend/lib/prisma";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
@@ -19,6 +20,7 @@ import {
   AGENCY_CRM_TENANT_ID,
 } from "@backend/lib/saas-crm/agency";
 import {
+  fetchLegisproFacts,
   provisionLegisproTenant,
   readBridgeConfig,
   type BridgeConfig,
@@ -49,6 +51,8 @@ export interface SyncDeps {
   config: BridgeConfig | null;
   now: Date;
   push: typeof provisionLegisproTenant;
+  /** Fatos de uso (Feature-052.1); nunca lança. */
+  pullFacts: typeof fetchLegisproFacts;
   /** Plano e oferta do boas-vindas (Feature-037); nunca lança. */
   welcomePlan: (
     organizationId: string,
@@ -61,6 +65,7 @@ function defaultDeps(): SyncDeps {
     config: readBridgeConfig(),
     now: new Date(),
     push: provisionLegisproTenant,
+    pullFacts: fetchLegisproFacts,
     welcomePlan: (organizationId, packageCode) =>
       packageCode
         ? legisproWelcomePlan(prisma, { organizationId, packageCode })
@@ -81,6 +86,42 @@ function describe(result: BridgeResult): string {
   if (result.kind === "rejected") return `${result.status}:${result.error}`;
   if (result.kind === "unreachable") return "unreachable";
   return "ok";
+}
+
+/**
+ * Feature-052.1: guarda a foto dos fatos de uso do escritório. Efeito
+ * secundário: qualquer falha (LegisPro antigo, fora do ar, corpo inválido) é
+ * ignorada e o snapshot anterior fica como está.
+ */
+async function captureUsageSnapshot(
+  organizationId: string,
+  deps: SyncDeps,
+): Promise<void> {
+  try {
+    if (!deps.config) return;
+    const r = await deps.pullFacts(
+      deps.config,
+      organizationTenantSlug(organizationId),
+    );
+    if (r.kind !== "ok") return;
+    await prisma.saasProductUsageSnapshot.upsert({
+      where: {
+        organizationId_productKey: {
+          organizationId,
+          productKey: "erp_juridico",
+        },
+      },
+      create: {
+        organizationId,
+        productKey: "erp_juridico",
+        facts: r.facts as unknown as object,
+        capturedAt: deps.now,
+      },
+      update: { facts: r.facts as unknown as object, capturedAt: deps.now },
+    });
+  } catch {
+    // não derruba o sync
+  }
 }
 
 export async function syncOrganizationToLegispro(
@@ -131,6 +172,8 @@ export async function syncOrganizationToLegispro(
   if (!owner) return { kind: "skipped", reason: "no_owner" };
 
   let modules: string[];
+  // Nulo = não deu para calcular agora: o sync segue sem mexer no acesso.
+  let access: "active" | "awaiting_payment" | "suspended_refund" | null = null;
   let djenOabs = 1;
   let packageCode: SaasPackageCode | undefined;
   try {
@@ -154,6 +197,12 @@ export async function syncOrganizationToLegispro(
     });
     djenOabs = djenOabsFromRights(rights);
     packageCode = rights.packageCode;
+    access = await loadProductAccess(
+      prisma,
+      org.id,
+      "erp_juridico",
+      deps.now,
+    ).catch(() => null);
   } catch (error) {
     // Oferta sem versão publicada etc.: não dá para saber os módulos; não
     // mexe no Legispro (nem concede, nem retira) e tenta de novo depois.
@@ -171,6 +220,7 @@ export async function syncOrganizationToLegispro(
     name: org.name,
     modules,
     limits: { djenOabs },
+    ...(access ? { access } : {}),
     owner: {
       name: owner.user.name,
       email: owner.user.email,
@@ -208,6 +258,7 @@ export async function syncOrganizationToLegispro(
       now: deps.now,
     });
   }
+  await captureUsageSnapshot(org.id, deps);
   return {
     kind: "synced",
     ownerCreated: result.ownerCreated,

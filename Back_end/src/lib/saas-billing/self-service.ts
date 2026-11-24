@@ -43,6 +43,7 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
   verifyPresentedQuote,
 } from "./quote";
+import { buildRenewalTerms } from "./renewal-terms";
 import { requestRefund } from "./refunds";
 import { assertTwoFactorUnlessFirstPurchase } from "./first-purchase";
 import { notifyRefundRequested } from "../saas-notifications/events";
@@ -59,18 +60,18 @@ import {
 import { lockSubscription } from "./locks";
 import { saasTransaction } from "./transaction";
 
-interface Context {
+export interface BillingContext {
   now: Date;
   mode?: SaasBillingMode;
 }
 
-function assertEnabled(mode: SaasBillingMode | undefined): void {
+export function assertEnabled(mode: SaasBillingMode | undefined): void {
   if (effectiveSaasBillingMode(mode) === "off") {
     throw new SaasBillingError("BILLING_DISABLED", "indisponível");
   }
 }
 
-async function limit(key: string, max: number): Promise<void> {
+export async function limit(key: string, max: number): Promise<void> {
   const result = await consumeSharedRateLimit(key, max, 60_000);
   if (!result.ok) {
     throw new HolderError(
@@ -261,7 +262,7 @@ const withProductAndCharges = {
 export async function getQuote(
   userId: string,
   rawRequest: unknown,
-  context: Context,
+  context: BillingContext,
   /** Cupom digitado (Feature-038.3): só para a prévia; o valor é recalculado ao contratar. */
   couponCode?: string | null,
 ) {
@@ -287,6 +288,8 @@ export async function getQuote(
       expiresAt: quote.expiresAt,
     },
     quoteHash: hash,
+    // Regras de renovação mostradas antes de pagar (048.3): calculadas aqui.
+    renewalTerms: buildRenewalTerms(quote.billingCycle, context.now),
     // Prévia do abatimento (cupom + crédito). A cotação em si segue o preço de lista.
     adjustments: await previewChargeAdjustments(prisma, {
       organizationId: holder.organizationId,
@@ -306,7 +309,7 @@ export async function getQuote(
 export async function subscribe(
   userId: string,
   input: { body: unknown; idempotencyKey: unknown },
-  context: Context,
+  context: BillingContext,
 ) {
   assertEnabled(context.mode);
   const body = subscribeRequestSchema.parse(input.body);
@@ -397,7 +400,7 @@ async function rightsSummary(holder: Holder, row: SubscriptionRow, now: Date) {
   }
 }
 
-export async function getStatus(userId: string, context: Context) {
+export async function getStatus(userId: string, context: BillingContext) {
   assertEnabled(context.mode);
   const holder = await resolveHolder(userId, { requireTwoFactor: false });
   const holderUser = await prisma.user.findUnique({
@@ -496,7 +499,7 @@ export function safeCheckoutUrl(raw: string | undefined): string | null {
 export async function getOrganizationOffer(
   userId: string,
   rawQuery: unknown,
-  context: Context,
+  context: BillingContext,
 ) {
   assertEnabled(context.mode);
   const { productKey } = subscribeInputSchema
@@ -619,7 +622,7 @@ export async function switchPaymentMethod(
 export async function startCheckout(
   userId: string,
   rawBody: unknown,
-  context: Context,
+  context: BillingContext,
 ) {
   assertEnabled(context.mode);
   const body = startCheckoutSchema.parse(rawBody);
@@ -765,7 +768,7 @@ async function resumeCheckoutUrl(
 export async function refreshCheckout(
   userId: string,
   rawBody: unknown,
-  context: Context,
+  context: BillingContext,
 ) {
   assertEnabled(context.mode);
   const body = checkoutSubscriptionSchema.parse(rawBody);
@@ -824,7 +827,7 @@ export async function refreshCheckout(
 export async function requestRefundAsHolder(
   userId: string,
   rawBody: unknown,
-  context: Context,
+  context: BillingContext,
 ) {
   assertEnabled(context.mode);
   const body = holderRefundRequestSchema.parse(rawBody);
@@ -855,7 +858,7 @@ export async function requestRefundAsHolder(
 export async function simulatePayment(
   userId: string,
   rawBody: unknown,
-  context: Context,
+  context: BillingContext,
 ) {
   assertEnabled(context.mode);
   const body = simulateRequestSchema.parse(rawBody);

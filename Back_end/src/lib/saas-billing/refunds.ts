@@ -19,13 +19,18 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assertAuthorizedActor } from "../saas-catalog/release";
+import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 import { applyProviderState } from "./payments";
 import type { SaasBillingProvider } from "./provider/types";
 import { lockSubscription } from "./repository";
 import { SaasBillingError } from "./types";
 import { saasTransaction } from "./transaction";
 
-export const WITHDRAWAL_WINDOW_DAYS = 7;
+import { WITHDRAWAL_WINDOW_DAYS } from "./policy";
+
+// Reexporta: a constante mora em `policy.ts` (folha) para o quadro de renovação
+// usá-la sem importar o módulo de reembolso inteiro.
+export { WITHDRAWAL_WINDOW_DAYS };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_TEXT = 10;
 
@@ -378,6 +383,9 @@ export async function executeRefund(
       }
     }
   }
+  // Feature-048.5: reembolso suspende o produto; o LegisPro fica sabendo já,
+  // sem esperar o job (fire-and-forget; nunca lança).
+  notifyLegisproAfterSettlement(fresh.subscriptionId);
   return { outcome: "confirmed", confirmedCents: fresh.amountCents };
 }
 

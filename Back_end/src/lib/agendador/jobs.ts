@@ -49,6 +49,18 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Chamados do cliente SaaS (Feature-019.8): vira o pedido em Ticket na fila
   // da LeadForge. Só grava ticket e avisa a equipe; nada sai para o cliente.
   { key: "saas-suporte-materializar", schedule: { every: 5 } },
+  // Comunicados ao cliente SaaS (Feature-053.2): entrega à central de cada
+  // organização elegível; só notificação interna, nada sai por e-mail.
+  { key: "saas-comunicados", schedule: { every: 15 } },
+  // Lista de espera (Feature-055.3): anonimiza inscritos de listas fechadas há
+  // mais de 12 meses. Só apaga dado pessoal; nada sai para ninguém.
+  { key: "saas-lista-espera-retencao", schedule: { daily: "03:40" } },
+  // Fidelidade (Feature-056.2): aprova marcos que venceram a carência e expira
+  // crédito vencido. Só mexe no crédito do próprio cliente; nada sai por e-mail.
+  { key: "saas-fidelidade-processar", schedule: { every: 60 } },
+  // Recuperação de clientes (Feature-057.2): mensagens internas pela central do
+  // cliente, conforme as regras do Master. Nada sai por e-mail ou mensagem.
+  { key: "saas-recuperacao", schedule: { daily: "10:15" } },
   // Clientes SaaS em risco de cancelar (Feature-021.4): só avisa a equipe.
   { key: "saas-risco-alertar", schedule: { daily: "09:30" } },
   // Assinaturas SaaS (Feature-022.6): régua de atraso e cobrança do próximo

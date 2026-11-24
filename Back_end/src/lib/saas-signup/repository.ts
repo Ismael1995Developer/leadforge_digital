@@ -14,6 +14,7 @@ import {
 import { normalizeReferralCode } from "../saas-referral/code";
 import { attributeSignup } from "../saas-referral/repository";
 import { saasTransaction } from "../saas-billing/transaction";
+import { markWaitlistSignup } from "../saas-waitlist/admin";
 
 const PASSWORD_COST = 12;
 
@@ -139,6 +140,12 @@ export async function registerPublicSignup(input: {
       });
       return user;
     });
+    // Lista de espera (055.3): marca a conversão. Efeito secundário, nunca lança.
+    await markWaitlistSignup(
+      prisma,
+      email,
+      input.productKey ?? SIGNUP_PRODUCT_KEY,
+    );
     return { outcome: "created", userId: created.id };
   } catch (error) {
     if (

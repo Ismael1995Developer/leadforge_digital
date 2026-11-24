@@ -7003,28 +7003,32 @@ model SaasOrganization {
   /// Tenant operacional próprio (Feature-017.2, D33). Nulo até a provisão; único: um tenant por organização.
   tenantId  String?  @unique
 
-  tenant             Tenant?                   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  products           SaasOrganizationProduct[]
-  promotions         SaasPromotionGrant[]
-  packageAssignments SaasPackageAssignment[]
-  creditWallets      SaasCreditWallet[]
-  addonGrants        SaasAddonGrant[]
-  events             SaasGrantEvent[]
-  provisions         SaasProvision[]
-  subscriptions      SaasSubscription[]
-  hubInvites         ClientHubInvite[]
-  hubLinks           ClientHubLink[]
-  versionTransitions SaasVersionTransition[]
-  deals              Deal[]
-  supportRequests    SaasSupportRequest[]
-  npsResponses       SaasNpsResponse[]
-  featureIdeas       SaasFeatureIdea[]
-  referralCode       SaasReferralCode?
-  chatThread         SaasChatThread?
-  serviceOrders      SaasServiceOrder[]
-  supportSessions    SaasSupportSession[]
-  aiWallet           SaasAiWallet?
-  aiTermsAcceptances SaasAiTermsAcceptance[]
+  tenant                  Tenant?                            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  products                SaasOrganizationProduct[]
+  promotions              SaasPromotionGrant[]
+  packageAssignments      SaasPackageAssignment[]
+  creditWallets           SaasCreditWallet[]
+  addonGrants             SaasAddonGrant[]
+  events                  SaasGrantEvent[]
+  provisions              SaasProvision[]
+  subscriptions           SaasSubscription[]
+  hubInvites              ClientHubInvite[]
+  hubLinks                ClientHubLink[]
+  versionTransitions      SaasVersionTransition[]
+  deals                   Deal[]
+  supportRequests         SaasSupportRequest[]
+  npsResponses            SaasNpsResponse[]
+  featureIdeas            SaasFeatureIdea[]
+  referralCode            SaasReferralCode?
+  chatThread              SaasChatThread?
+  serviceOrders           SaasServiceOrder[]
+  supportSessions         SaasSupportSession[]
+  aiWallet                SaasAiWallet?
+  aiTermsAcceptances      SaasAiTermsAcceptance[]
+  usageSnapshots          SaasProductUsageSnapshot[]
+  onboardingProgress      SaasOnboardingProgress[]
+  clientNotifications     SaasClientNotification[]
+  clientNotificationPrefs SaasClientNotificationPreference[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -7045,6 +7049,7 @@ model SaasProduct {
   modules            SaasModule[]
   versions           SaasOfferVersion[]
   bindings           SaasOrganizationProduct[]
+  trialPolicies      SaasTrialPolicy[]
   promotions         SaasPromotionGrant[]
   packageAssignments SaasPackageAssignment[]
   addonGrants        SaasAddonGrant[]
@@ -7143,6 +7148,8 @@ model SaasPackageAssignment {
   standing       SaasPaidStanding
   periodEndsAt   DateTime?
   simulated      Boolean          @default(true)
+  /// Feature-048.7: motivo da isenção (nulo nas concessões antigas).
+  reason         String?
   createdAt      DateTime         @default(now())
 
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -8132,11 +8139,41 @@ model SaasNpsResponse {
   score          Int
   comment        String?
   createdAt      DateTime @default(now())
+  /// Feature-054: pesquisa que originou a resposta (null = trimestral antiga do Flow).
+  surveyId       String?
+  /// NPS (0 a 10) | CSAT (1 a 5). O cálculo do NPS só usa kind = NPS.
+  kind           String   @default("NPS")
+  /// QUARTERLY | AFTER_ONBOARDING | AFTER_SUPPORT.
+  trigger        String   @default("QUARTERLY")
+  /// Retrato no momento da resposta: nunca recalculado pelo plano atual.
+  productKey     String?
+  packageCode    String?
 
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
+  /// `quarter` é a chave do PERÍODO de qualquer gatilho ("2026-Q4", "onboarding"):
+  /// uma resposta por pessoa e período, sem índice novo.
   @@unique([userId, quarter])
   @@index([organizationId, createdAt])
+  @@index([productKey, createdAt])
+}
+
+/// Pesquisa configurável (Feature-054): produto, tipo, gatilho e intervalo.
+model SaasSurvey {
+  id             String    @id @default(cuid())
+  productKey     String
+  /// NPS | CSAT.
+  kind           String
+  /// QUARTERLY | AFTER_ONBOARDING | AFTER_SUPPORT.
+  trigger        String
+  question       String
+  minDaysBetween Int       @default(30)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  @@unique([productKey, kind, trigger])
 }
 
 enum SaasIdeaStatus {
@@ -8616,4 +8653,380 @@ model SaasAiLedgerEntry {
   wallet SaasAiWallet @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([organizationId, createdAt])
+}
+
+/// Foto dos fatos de USO de um produto externo (Feature-052.1): hoje o LegisPro,
+/// lida pela ponte. Só números e datas, sem dado de cliente do escritório. Uma
+/// linha por organização e produto; o sync de 15 min a substitui.
+model SaasProductUsageSnapshot {
+  id             String   @id @default(cuid())
+  organizationId String
+  productKey     String
+  /// Fatos numéricos validados em lib/saas-legispro-bridge/facts.ts.
+  facts          Json
+  capturedAt     DateTime
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([organizationId, productKey])
+}
+
+/// Passo configurável do onboarding (Feature-052.2). Concluído quando o FATO
+/// (`factKey`, catálogo fechado em lib/saas-onboarding/facts.ts) é verdadeiro no
+/// servidor; nunca por clique. Um passo por fato e produto.
+model SaasOnboardingStep {
+  id          String    @id @default(cuid())
+  productKey  String
+  sortOrder   Int       @default(0)
+  title       String
+  description String?
+  /// Caminho interno (começa com "/") ou https de domínio permitido.
+  href        String
+  factKey     String
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  progress SaasOnboardingProgress[]
+
+  @@unique([productKey, factKey])
+  @@index([productKey, active, sortOrder])
+}
+
+/// Progresso por organização e passo: quando o fato foi visto verdadeiro pela
+/// primeira vez (métrica de conclusão) e o "continuar depois".
+model SaasOnboardingProgress {
+  id             String    @id @default(cuid())
+  organizationId String
+  stepId         String
+  firstDoneAt    DateTime?
+  snoozedUntil   DateTime?
+
+  organization SaasOrganization   @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  step         SaasOnboardingStep @relation(fields: [stepId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([organizationId, stepId])
+}
+
+enum SaasClientNotificationCategory {
+  SYSTEM
+  FINANCIAL
+  SUPPORT
+  UPDATES
+  PROMOTIONS
+  LOYALTY
+  ONBOARDING
+}
+
+/// Notificação para o CLIENTE SaaS (Feature-053), por organização. Não usa
+/// `Notification`: aquela exige `User` da LeadForge e o LegisPro tem os
+/// usuários em outro banco. Texto puro; `href` só caminho interno permitido.
+model SaasClientNotification {
+  id             String                         @id @default(cuid())
+  organizationId String
+  /// leadforge_flow | erp_juridico; define de onde o link é válido.
+  productKey     String
+  category       SaasClientNotificationCategory
+  /// Crítica ignora a preferência (vencimento, suspensão, segurança).
+  critical       Boolean                        @default(false)
+  /// 0 normal, 1 alta.
+  priority       Int                            @default(0)
+  title          String
+  body           String
+  href           String?
+  startsAt       DateTime                       @default(now())
+  expiresAt      DateTime?
+  /// system | broadcast
+  source         String                         @default("system")
+  /// Chave única da ocorrência: repetir a emissão não duplica.
+  dedupKey       String                         @unique
+  createdAt      DateTime                       @default(now())
+
+  organization SaasOrganization              @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  states       SaasClientNotificationState[]
+
+  @@index([organizationId, startsAt])
+}
+
+/// Lida/arquivada POR PESSOA (`subjectKey` = `lf:<userId>` | `lp:<userId>`).
+model SaasClientNotificationState {
+  id             String    @id @default(cuid())
+  notificationId String
+  subjectKey     String
+  readAt         DateTime?
+  archivedAt     DateTime?
+
+  notification SaasClientNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([notificationId, subjectKey])
+  @@index([subjectKey])
+}
+
+/// Só a exceção ao padrão da categoria é gravada.
+model SaasClientNotificationPreference {
+  id             String                         @id @default(cuid())
+  organizationId String
+  subjectKey     String
+  category       SaasClientNotificationCategory
+  enabled        Boolean
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([organizationId, subjectKey, category])
+}
+
+/// Comunicado administrativo ao cliente SaaS (Feature-053.2): aviso, manutenção
+/// ou novidade com público (produtos, pacotes, organizações), janela e
+/// prioridade. O job `saas-comunicados` o materializa em SaasClientNotification
+/// por organização elegível. Agendado/encerrado são DERIVADOS das datas.
+model SaasBroadcast {
+  id              String                         @id @default(cuid())
+  kind            String
+  category        SaasClientNotificationCategory
+  title           String
+  body            String
+  /// Caminho interno do produto (lib/saas-client-notifications/validation.ts).
+  href            String?
+  /// Vazio = todos os produtos / pacotes / organizações.
+  products        String[]
+  packages        String[]
+  organizationIds String[]
+  startsAt        DateTime
+  endsAt          DateTime?
+  priority        Int                            @default(0)
+  critical        Boolean                        @default(false)
+  /// DRAFT | PUBLISHED | CANCELED.
+  status          String                         @default("DRAFT")
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime                       @default(now())
+  updatedAt       DateTime                       @updatedAt
+  deletedAt       DateTime?
+
+  @@index([status, deletedAt])
+}
+
+/// Lista de espera de um produto, módulo ou plano (Feature-055). Página pública
+/// por `slug`; só entra quem aceita a finalidade (`consentText` + versão).
+model SaasWaitlist {
+  id             String    @id @default(cuid())
+  productKey     String
+  slug           String    @unique
+  /// Nome interno da campanha (não aparece ao público).
+  campaign       String
+  title          String
+  description    String
+  ctaLabel       String    @default("Quero entrar na lista")
+  /// Para que os dados serão usados (mostrado antes do aceite).
+  purpose        String
+  consentText    String
+  /// Muda quando o texto muda: o aceite grava a versão que a pessoa viu.
+  consentVersion Int       @default(1)
+  /// Interesses oferecidos no formulário (vazio = sem pergunta).
+  interests      String[]
+  /// Vagas; nulo = sem limite.
+  capacity       Int?
+  /// DRAFT | OPEN | CLOSED.
+  status         String    @default("DRAFT")
+  noindex        Boolean   @default(true)
+  /// Origens (https://dominio) que podem incorporar o formulário; vazio = ninguém.
+  embedOrigins   String[]
+  closedAt       DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  entries SaasWaitlistEntry[]
+
+  @@index([productKey, status])
+}
+
+/// Inscrito (Feature-055). Só o necessário: nome, e-mail e um interesse.
+/// Único por lista e e-mail canônico: repetir não cria linha nova.
+model SaasWaitlistEntry {
+  id                      String    @id @default(cuid())
+  waitlistId              String
+  name                    String
+  email                   String
+  emailCanonical          String
+  interest                String?
+  consentAt               DateTime
+  consentVersion          Int
+  /// SUBSCRIBED | INVITED | CONVERTED | UNSUBSCRIBED.
+  status                  String    @default("SUBSCRIBED")
+  unsubscribedAt          DateTime?
+  convertedOrganizationId String?
+  /// Convite em lote (Feature-055.3): marca quando foi chamado, não envia nada.
+  inviteBatchId           String?
+  invitedAt               DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  anonymizedAt            DateTime?
+  deletedAt               DateTime?
+
+  waitlist    SaasWaitlist             @relation(fields: [waitlistId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  inviteBatch SaasWaitlistInviteBatch? @relation(fields: [inviteBatchId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([waitlistId, emailCanonical])
+  @@index([waitlistId, status, createdAt])
+}
+
+/// Lote de convites (Feature-055.3): quem foi chamado e quando. Só registro;
+/// o e-mail, se houver, é decisão do dono e sai fora do sistema.
+model SaasWaitlistInviteBatch {
+  id             String   @id @default(cuid())
+  waitlistId     String
+  size           Int
+  interestFilter String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  entries SaasWaitlistEntry[]
+
+  @@index([waitlistId, createdAt])
+}
+
+/// Política de período de teste por produto (Feature-048.1). Só inserção; vale a
+/// linha de maior `seq` cuja vigência já começou. Sem linha = como sempre foi
+/// (trial ligado, com os dias da versão da oferta): publicar nada muda sozinho.
+model SaasTrialPolicy {
+  id            String    @id @default(cuid())
+  seq           Int       @unique @default(autoincrement())
+  productId     String
+  enabled       Boolean
+  /// 1 a 90, limitado pela duração da versão. Nulo = os dias da versão.
+  durationDays  Int?
+  actorUserId   String
+  reason        String
+  /// Nula = vale na hora; futura = só vale na data.
+  effectiveFrom DateTime?
+  createdAt     DateTime  @default(now())
+
+  product SaasProduct @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([productId, seq])
+}
+
+/// Programa de fidelidade por produto e plano (Feature-056). Recompensa por TEMPO
+/// de assinatura (meses pagos em dia seguidos ou renovações pagas), nunca por
+/// indicação (decisão do dono, 2026-11-24). Nasce só quando o Master cria.
+model SaasLoyaltyProgram {
+  id                 String    @id @default(cuid())
+  productKey         String
+  name               String
+  /// Vazio = todos os planos pagos do produto.
+  packages           String[]
+  /// CONSECUTIVE_MONTHS | PAID_RENEWALS.
+  milestoneType      String
+  /// A cada N (meses ou renovações) um marco é atingido.
+  milestoneValue     Int
+  /// CREDIT_FIXED (centavos) | CREDIT_PERCENT (pontos-base da cobrança) | SEATS.
+  rewardType         String
+  rewardAmount       Int
+  /// Validade dos assentos, em meses (só SEATS).
+  rewardMonths       Int?
+  /// Dias entre o pagamento do marco e a aprovação.
+  graceDays          Int       @default(7)
+  /// Dias de validade do crédito não usado; nulo = não expira.
+  expiresAfterDays   Int?
+  /// Quantos marcos cada organização pode receber neste programa.
+  maxPerOrganization Int       @default(1)
+  /// ACTIVE | PAUSED | ENDED.
+  status             String    @default("ACTIVE")
+  createdById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  rewards SaasLoyaltyReward[]
+
+  @@index([productKey, status])
+}
+
+/// Marco atingido por uma organização (Feature-056). Único por programa,
+/// organização e número do marco: repetir o pagamento nunca duplica.
+model SaasLoyaltyReward {
+  id              String    @id @default(cuid())
+  programId       String
+  organizationId  String
+  productKey      String
+  /// 1 = primeiro marco (N meses), 2 = segundo (2N), etc.
+  milestoneNumber Int
+  /// Cobrança paga que fechou o marco.
+  chargeId        String
+  /// ELIGIBLE | APPROVED | CANCELED | REVERSED | EXPIRED | REJECTED.
+  status          String    @default("ELIGIBLE")
+  eligibleAt      DateTime
+  graceEndsAt     DateTime
+  approvedAt      DateTime?
+  /// Crédito emitido (centavos); nulo em assentos.
+  amountCents     Int?
+  ledgerEntryId   String?
+  grantId         String?
+  expiresAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  program SaasLoyaltyProgram @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([programId, organizationId, milestoneNumber])
+  @@index([organizationId, createdAt])
+  @@index([status, graceEndsAt])
+  @@index([chargeId])
+}
+
+/// Regra de recuperação por produto e motivo (Feature-057). Um motivo por
+/// produto. O canal é só INTERNO (central de notificações do cliente): e-mail,
+/// WhatsApp e Telegram automáticos dependem de autorização do dono.
+model SaasRecoveryRule {
+  id          String    @id @default(cuid())
+  productKey  String
+  /// TRIAL_ENDING | TRIAL_ENDED | PAYMENT_PENDING | CANCELED | INACTIVE | ONBOARDING_ABANDONED.
+  reason      String
+  /// Dias depois do início do motivo até a 1ª mensagem.
+  delayDays   Int       @default(0)
+  maxAttempts Int       @default(1)
+  /// Dias mínimos entre duas mensagens do mesmo episódio.
+  intervalDays Int      @default(7)
+  channel     String    @default("INTERNAL")
+  title       String
+  body        String
+  /// Cupom já cadastrado e ativo (validado ao salvar a regra).
+  couponCode  String?
+  active      Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  attempts SaasRecoveryAttempt[]
+
+  @@unique([productKey, reason])
+}
+
+/// Mensagem de recuperação enviada (Feature-057). Única por regra, organização,
+/// episódio e número: o job repetido nunca duplica.
+model SaasRecoveryAttempt {
+  id             String    @id @default(cuid())
+  ruleId         String
+  organizationId String
+  productKey     String
+  reason         String
+  /// Identifica o episódio (motivo + início), para contar tentativas dentro dele.
+  episodeKey     String
+  attemptNumber  Int
+  dedupKey       String    @unique
+  /// SENT | RECOVERED.
+  status         String    @default("SENT")
+  sentAt         DateTime
+  recoveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  rule SaasRecoveryRule @relation(fields: [ruleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, reason])
+  @@index([status, sentAt])
 }

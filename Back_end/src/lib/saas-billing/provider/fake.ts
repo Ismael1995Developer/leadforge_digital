@@ -59,19 +59,33 @@ export class FakeSaasBillingProvider implements SaasBillingProvider {
   readonly key = FAKE_PROVIDER_KEY;
   private readonly charges = new Map<string, StoredCharge>();
   private readonly byKey = new Map<string, string>();
-  private readonly failures: Array<"create" | "get" | "cancel"> = [];
+  private readonly failures: Array<
+    "create" | "get" | "cancel" | "cancel_subscription"
+  > = [];
   /** Quantas chamadas cada operação recebeu (para os testes de idempotência). */
-  readonly calls = { create: 0, get: 0, cancel: 0, refund: 0 };
+  readonly calls = {
+    create: 0,
+    get: 0,
+    cancel: 0,
+    refund: 0,
+    cancelSubscription: 0,
+  };
+  /** Assinaturas recorrentes já canceladas (idempotente). */
+  readonly cancelledSubscriptions = new Set<string>();
   private readonly refundsByKey = new Map<string, ProviderCharge>();
 
   constructor(private readonly options: FakeProviderOptions = {}) {}
 
   /** A próxima chamada da operação falha, como numa indisponibilidade. */
-  failNext(operation: "create" | "get" | "cancel"): void {
+  failNext(
+    operation: "create" | "get" | "cancel" | "cancel_subscription",
+  ): void {
     this.failures.push(operation);
   }
 
-  private maybeFail(operation: "create" | "get" | "cancel"): void {
+  private maybeFail(
+    operation: "create" | "get" | "cancel" | "cancel_subscription",
+  ): void {
     const index = this.failures.indexOf(operation);
     if (index >= 0) {
       this.failures.splice(index, 1);
@@ -158,6 +172,13 @@ export class FakeSaasBillingProvider implements SaasBillingProvider {
     }
     if (charge.status === "pending") charge.status = "cancelled";
     return this.snapshot(charge);
+  }
+
+  /** Cancela a recorrência (Feature-048.4): idempotente. */
+  async cancelSubscription(subscriptionRef: string): Promise<void> {
+    this.calls.cancelSubscription += 1;
+    this.maybeFail("cancel_subscription");
+    this.cancelledSubscriptions.add(subscriptionRef);
   }
 
   /** Estorno simulado (Feature-022.7): idempotente pela chave. */

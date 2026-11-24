@@ -87,6 +87,23 @@ function stub(opts: { membersBody?: unknown; post?: number } = {}) {
         json: async () => ({ ok: true, created: true }),
       };
     }
+    // `/isencao` (048.8) tem teste próprio; aqui devolve a organização sem isenção.
+    if (String(url).includes("/isencao")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          productKey: "leadforge_flow",
+          exempt: false,
+          packageCode: null,
+          periodEndsAt: null,
+          reason: null,
+          since: null,
+          hasPaidSubscription: false,
+          history: [],
+        }),
+      };
+    }
     // `/cobrancas` (033.A7) tem teste próprio; aqui só não pode virar alerta.
     if (String(url).includes("/cobrancas")) {
       return {

@@ -11,6 +11,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { FlowAnnouncements } from "./FlowAnnouncements";
+import { FlowNotificationBell } from "./FlowNotificationBell";
 import { FlowNps } from "./FlowNps";
 import { flowFetch } from "./api";
 
@@ -58,13 +59,16 @@ export function FlowShell({
               {organizationName}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => signOut({ callbackUrl: "/login" })}
-            className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2"
-          >
-            Sair
-          </button>
+          <div className="flex items-center gap-1">
+            <FlowNotificationBell />
+            <button
+              type="button"
+              onClick={() => signOut({ callbackUrl: "/login" })}
+              className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2"
+            >
+              Sair
+            </button>
+          </div>
         </div>
         <nav
           aria-label="Áreas do Flow"

@@ -232,6 +232,11 @@ describe("rotas liberadas a tenant SaaS (Bug-021, I.3)", () => {
         "Front_End/src/app/api/flow/ideias/route.ts",
         "Front_End/src/app/api/flow/ideias/[id]/voto/route.ts",
         "Front_End/src/app/api/flow/indicacao/route.ts",
+        "Front_End/src/app/api/flow/notificacoes/[id]/route.ts",
+        "Front_End/src/app/api/flow/notificacoes/contagem/route.ts",
+        "Front_End/src/app/api/flow/notificacoes/ler-todas/route.ts",
+        "Front_End/src/app/api/flow/notificacoes/preferencias/route.ts",
+        "Front_End/src/app/api/flow/notificacoes/route.ts",
         "Front_End/src/app/api/flow/chat/route.ts",
         // 019.8 — chamados do cliente SaaS (pedido da própria organização)
         // 020.5 — central de novidades (ler e marcar a própria leitura)

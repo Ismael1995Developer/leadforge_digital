@@ -73,3 +73,9 @@ Front_End/src/app/api/flow/ideias/[id]/voto/route.ts
 Front_End/src/app/api/flow/indicacao/route.ts
 # 021.7 — Chat com a LeadForge: a conversa da PRÓPRIA organização (sessão), por polling.
 Front_End/src/app/api/flow/chat/route.ts
+# 053.3 — Notificações do cliente: organização (do tenant) e pessoa vêm da SESSÃO; id de outra organização = 404.
+Front_End/src/app/api/flow/notificacoes/route.ts
+Front_End/src/app/api/flow/notificacoes/contagem/route.ts
+Front_End/src/app/api/flow/notificacoes/[id]/route.ts
+Front_End/src/app/api/flow/notificacoes/ler-todas/route.ts
+Front_End/src/app/api/flow/notificacoes/preferencias/route.ts

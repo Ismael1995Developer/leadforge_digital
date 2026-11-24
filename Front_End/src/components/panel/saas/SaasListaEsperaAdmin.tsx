@@ -6,6 +6,7 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Input } from "@frontend/components/ui/Input";
 import { Label } from "@frontend/components/ui/Label";
+import { suggestedWaitlistTexts } from "@backend/lib/saas-waitlist/legal-texts";
 
 const BASE = "/api/painel/saas/lista-espera";
 
@@ -270,6 +271,14 @@ export function SaasListaEsperaAdmin() {
             />
           </div>
           <div className="space-y-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setForm({ ...form, ...suggestedWaitlistTexts() })}
+            >
+              Usar texto sugerido (finalidade e aceite)
+            </Button>
             <Label htmlFor="le-finalidade">
               Finalidade (para que usaremos os dados)
             </Label>

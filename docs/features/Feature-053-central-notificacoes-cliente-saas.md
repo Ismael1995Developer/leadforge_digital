@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Código concluído (053.1 a 053.4; falta ver no navegador; sem push) |
+| Status       | Mesclada na main (#613 e #614, 2026-11-24); telas conferidas pelo dono; deploy e migrations na VPS por conta dele |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-053-notificacoes-cliente` (LeadForge) e `feat/feature-053-sino` (legispro) |
 | Criado em    | 2026-11-24 |

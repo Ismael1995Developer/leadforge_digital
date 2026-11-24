@@ -18,7 +18,7 @@ import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
-import { buildExportFile } from "@backend/lib/faturamento-horas/export";
+import { buildExportFile } from "@backend/lib/shared/table-export";
 import { prisma } from "@backend/lib/prisma";
 import {
   AGENCY_CRM_SPACE,

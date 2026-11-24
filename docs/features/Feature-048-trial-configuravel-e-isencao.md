@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------- |
-| Status       | Código concluído (048.1 a 048.8; falta ver no navegador; sem push)                                                                     |
+| Status       | Mesclada na main (#613 e #614, 2026-11-24); telas conferidas pelo dono; deploy e migrations na VPS por conta dele                                                                     |
 | Área         | Back_end + Front_End + database + legispro                                                              |
 | Branch       | `feat/feature-048-trial-configuravel-e-isencao` (+ branch no repo legispro para 048.6)                  |
 | Criado em    | 2026-11-23                                                                                              |

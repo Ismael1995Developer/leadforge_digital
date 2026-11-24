@@ -123,6 +123,24 @@ describe("SaasListaEsperaAdmin", () => {
     );
   });
 
+  it("o botão de texto sugerido preenche finalidade e aceite", async () => {
+    mockApi();
+    render(<SaasListaEsperaAdmin />);
+    fireEvent.click(
+      await screen.findByText(/Usar texto sugerido \(finalidade e aceite\)/),
+    );
+    expect(
+      (
+        screen.getByLabelText(/Finalidade/) as
+          | HTMLTextAreaElement
+          | HTMLInputElement
+      ).value,
+    ).toMatch(/avisar você quando as vagas/);
+    expect(
+      (screen.getByLabelText("Texto do aceite") as HTMLTextAreaElement).value,
+    ).toMatch(/3 meses/);
+  });
+
   it("salva os sites autorizados a incorporar", async () => {
     const calls = mockApi();
     render(<SaasListaEsperaAdmin />);

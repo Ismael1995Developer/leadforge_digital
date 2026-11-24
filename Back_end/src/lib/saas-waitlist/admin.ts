@@ -11,13 +11,14 @@ import { z } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { cleanText } from "@backend/lib/saas-help/validation";
 import { canonicalEmail } from "@backend/lib/saas-referral/antifraud";
+import { RETENTION_MONTHS } from "./legal-texts";
 import { SLUG_PATTERN } from "./repository";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
 export const WAITLIST_PRODUCTS = ["erp_juridico", "leadforge_flow"] as const;
-/** Meses depois de a lista fechar até anonimizar os inscritos (decisão do dono, 2026-11-24). */
-export const RETENTION_MONTHS = 3;
+// A constante mora no módulo puro dos textos (a tela e o texto sugerido a usam).
+export { RETENTION_MONTHS } from "./legal-texts";
 
 /** Origem que pode incorporar o formulário: https, sem caminho, sem curinga. */
 export function normalizeEmbedOrigin(raw: string): string | null {

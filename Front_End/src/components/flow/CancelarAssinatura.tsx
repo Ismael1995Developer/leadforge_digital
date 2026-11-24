@@ -63,7 +63,7 @@ export function CancelarAssinatura({
     setNote(
       path === "desistir"
         ? res.data?.manualRenewal
-          ? "Cancelamento desfeito. A renovação deste cartão será cobrada por link enviado por e-mail."
+          ? "Cancelamento desfeito. A renovação deste cartão será cobrada por link enviado por e-mail. Para voltar ao débito automático, troque a forma de pagamento e depois escolha o cartão de novo."
           : "Cancelamento desfeito."
         : res.data?.recurrence === "pending"
           ? "Cancelamento registrado. Estamos encerrando o débito automático e avisaremos se algo precisar de ajuda."
@@ -74,7 +74,7 @@ export function CancelarAssinatura({
 
   if (cancelled) {
     return (
-      <div className="space-y-2" aria-live="polite">
+      <div id="cancelar" className="space-y-2" aria-live="polite">
         <p role="status">
           Cancelamento agendado.{" "}
           {periodEnd
@@ -100,7 +100,7 @@ export function CancelarAssinatura({
   }
 
   return (
-    <div className="space-y-2" aria-live="polite">
+    <div id="cancelar" className="space-y-2" aria-live="polite">
       {note ? <p role="status">{note}</p> : null}
       {asking ? (
         <div className="space-y-2 rounded-md border border-border p-3">

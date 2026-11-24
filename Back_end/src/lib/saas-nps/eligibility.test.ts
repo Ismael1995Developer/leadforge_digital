@@ -88,10 +88,58 @@ describe("pesquisa devida", () => {
     ).toEqual({ surveyId: "q", periodKey: "2026-Q4" });
   });
 
-  it("pós-suporte ainda não tem fonte de evento: nunca devida", () => {
-    expect(
-      periodKeyFor("AFTER_SUPPORT", NOW, { onboardingComplete: true }),
-    ).toBeNull();
+  describe("pós-suporte (058.8)", () => {
+    const closed = (daysAgo: number) => ({
+      onboardingComplete: true,
+      closedSupport: {
+        requestId: "req1",
+        closedAt: new Date(NOW.getTime() - daysAgo * 86_400_000),
+      },
+    });
+    it("sem chamado fechado, nunca devida", () => {
+      expect(
+        periodKeyFor("AFTER_SUPPORT", NOW, { onboardingComplete: true }),
+      ).toBeNull();
+      expect(
+        periodKeyFor("AFTER_SUPPORT", NOW, {
+          onboardingComplete: true,
+          closedSupport: null,
+        }),
+      ).toBeNull();
+    });
+    it("chamado fechado há pouco: a chave é o próprio pedido (um chamado, uma pesquisa)", () => {
+      expect(periodKeyFor("AFTER_SUPPORT", NOW, closed(2))).toBe(
+        "support:req1",
+      );
+    });
+    it("fechamento antigo ou no futuro não pede pesquisa", () => {
+      expect(periodKeyFor("AFTER_SUPPORT", NOW, closed(30))).toBeNull();
+      expect(periodKeyFor("AFTER_SUPPORT", NOW, closed(-1))).toBeNull();
+    });
+    it("tem prioridade sobre o trimestral e não repete depois de respondida", () => {
+      const support = {
+        id: "s",
+        trigger: "AFTER_SUPPORT" as const,
+        minDaysBetween: 0,
+      };
+      const quarterly = {
+        id: "q",
+        trigger: "QUARTERLY" as const,
+        minDaysBetween: 0,
+      };
+      const facts = { ...base, ...closed(1) };
+      expect(pickDueSurvey([quarterly, support], facts, NOW)).toEqual({
+        surveyId: "s",
+        periodKey: "support:req1",
+      });
+      expect(
+        pickDueSurvey(
+          [quarterly, support],
+          { ...facts, answeredPeriods: new Set(["support:req1"]) },
+          NOW,
+        ),
+      ).toEqual({ surveyId: "q", periodKey: "2026-Q4" });
+    });
   });
 });
 

@@ -42,7 +42,15 @@ export interface PersonFacts {
   /** Períodos já respondidos (`quarter`) por esta pessoa. */
   answeredPeriods: ReadonlySet<string>;
   onboardingComplete: boolean;
+  /**
+   * Pedido de suporte da pessoa cujo chamado foi FECHADO há pouco (Feature-058.8),
+   * ou `null`. A chave do período é o id do pedido: um chamado, uma pesquisa.
+   */
+  closedSupport?: { requestId: string; closedAt: Date } | null;
 }
+
+/** Depois de quantos dias o fechamento do chamado deixa de pedir pesquisa. */
+export const SUPPORT_SURVEY_WINDOW_DAYS = 14;
 
 export interface DueSurvey {
   surveyId: string;
@@ -53,14 +61,18 @@ export interface DueSurvey {
 export function periodKeyFor(
   trigger: SurveyTrigger,
   now: Date,
-  facts: Pick<PersonFacts, "onboardingComplete">,
+  facts: Pick<PersonFacts, "onboardingComplete" | "closedSupport">,
 ): string | null {
   if (trigger === "QUARTERLY") return quarterOf(now);
   if (trigger === "AFTER_ONBOARDING") {
     return facts.onboardingComplete ? "onboarding" : null;
   }
-  // AFTER_SUPPORT precisa do chamado concluído (fonte própria, 054 futura).
-  return null;
+  // AFTER_SUPPORT: só enquanto o fechamento do chamado é recente.
+  const support = facts.closedSupport;
+  if (!support) return null;
+  const age = now.getTime() - support.closedAt.getTime();
+  if (age < 0 || age > SUPPORT_SURVEY_WINDOW_DAYS * DAY) return null;
+  return `support:${support.requestId}`;
 }
 
 /** Ordem de prioridade quando mais de uma pesquisa estaria devida. */

@@ -6,6 +6,7 @@
  */
 
 import type { WelcomePlan } from "./welcome-plan";
+import { parseLegisproFacts, type LegisproFacts } from "./facts";
 
 export interface BridgeConfig {
   baseUrl: string;
@@ -164,6 +165,45 @@ export async function fetchLegisproSijStatus(
     if (response.ok && body.ok && body.sij)
       return { kind: "ok", sij: body.sij };
     return { kind: "rejected", status: response.status };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+export type FactsResult =
+  | { kind: "ok"; facts: LegisproFacts }
+  | { kind: "rejected"; status: number }
+  | { kind: "unreachable" };
+
+/**
+ * Lê `GET /api/platform/tenants/:slug/facts` (Feature-052.1). Só leitura; o
+ * corpo passa por `parseLegisproFacts` e o que não for número/data é
+ * descartado. Nunca lança: LegisPro antigo (404) ou fora do ar não derruba o
+ * sync.
+ */
+export async function fetchLegisproFacts(
+  config: BridgeConfig,
+  slug: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FactsResult> {
+  try {
+    const response = await fetchImpl(
+      `${config.baseUrl}/api/platform/tenants/${encodeURIComponent(slug)}/facts`,
+      {
+        method: "GET",
+        headers: { "x-platform-secret": config.secret },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      facts?: unknown;
+    };
+    if (!response.ok || !body.ok) {
+      return { kind: "rejected", status: response.status };
+    }
+    const facts = parseLegisproFacts(body.facts);
+    return facts ? { kind: "ok", facts } : { kind: "rejected", status: 422 };
   } catch {
     return { kind: "unreachable" };
   }

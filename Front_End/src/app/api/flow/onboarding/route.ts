@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { ForbiddenError, handleApiError } from "@backend/lib/api";
 import { withTenantScope } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
-import { loadOnboarding } from "@backend/lib/saas-onboarding/checklist";
+import {
+  loadConfiguredOnboarding,
+  snoozeOnboarding,
+} from "@backend/lib/saas-onboarding/configured";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +22,26 @@ export async function GET() {
         throw new ForbiddenError("Esta área é do cliente SaaS.");
       }
       return NextResponse.json(
-        await loadOnboarding(prisma, auth.scope.tenantId),
+        await loadConfiguredOnboarding(prisma, auth.scope.tenantId),
+      );
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+/**
+ * POST /api/flow/onboarding — "continuar depois" (Feature-052.2): esconde o
+ * cartão por alguns dias. Só o tenant da sessão; idempotente.
+ */
+export async function POST() {
+  try {
+    return await withTenantScope(async (auth) => {
+      if (auth.kind !== "tenant") {
+        throw new ForbiddenError("Esta área é do cliente SaaS.");
+      }
+      return NextResponse.json(
+        await snoozeOnboarding(prisma, auth.scope.tenantId),
       );
     });
   } catch (error) {

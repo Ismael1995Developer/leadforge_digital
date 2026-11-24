@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const upsertSnapshot = vi.fn(async (_args: unknown) => ({}));
 const notifyLegisproSync = vi.fn<
   (db: unknown, input: unknown) => Promise<void>
 >(async () => {});
@@ -47,6 +48,7 @@ vi.mock("@backend/lib/prisma", () => ({
     },
     // Feature-043: a ponte lê a versão para saber se ela conhece o SIJ.
     saasOfferVersion: { findUnique: vi.fn(async () => null) },
+    saasProductUsageSnapshot: { upsert: (a: unknown) => upsertSnapshot(a) },
   },
 }));
 
@@ -54,11 +56,13 @@ const { syncOrganizationToLegispro } = await import("./sync");
 
 const NOW = new Date("2026-11-16T12:00:00.000Z");
 const config = { url: "https://legispro.test", secret: "s".repeat(40) };
-const run = (push: unknown) =>
+const noFacts = vi.fn(async () => ({ kind: "unreachable" as const }));
+const run = (push: unknown, pullFacts: unknown = noFacts) =>
   syncOrganizationToLegispro("org-1", {
     config: config as never,
     now: NOW,
     push: push as never,
+    pullFacts: pullFacts as never,
   });
 
 beforeEach(() => {
@@ -207,5 +211,54 @@ describe("ponte do LegisPro × maioridade (Feature-049)", () => {
       name: "Titular",
       email: "titular@exemplo.test",
     });
+  });
+});
+
+describe("fatos de uso do LegisPro (Feature-052.1)", () => {
+  const okPush = () =>
+    vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+  const facts = {
+    members: 1,
+    lastLoginAt: null,
+    clients: 0,
+    processes: 0,
+    importsCompleted: 0,
+    oabConfigured: false,
+    officeContactFilled: false,
+    ageDays: 1,
+  };
+
+  beforeEach(() => upsertSnapshot.mockClear());
+
+  it("grava a foto dos fatos depois de sincronizar", async () => {
+    const pull = vi.fn(async () => ({ kind: "ok" as const, facts }));
+    const out = await run(okPush(), pull);
+    expect(out.kind).toBe("synced");
+    expect(upsertSnapshot).toHaveBeenCalledTimes(1);
+    const arg = upsertSnapshot.mock.calls[0]![0] as {
+      create: { organizationId: string; productKey: string };
+    };
+    expect(arg.create).toMatchObject({
+      organizationId: "org-1",
+      productKey: "erp_juridico",
+    });
+  });
+
+  it("LegisPro antigo ou fora do ar não derruba o sync nem grava nada", async () => {
+    for (const pull of [
+      vi.fn(async () => ({ kind: "rejected" as const, status: 404 })),
+      vi.fn(async () => ({ kind: "unreachable" as const })),
+      vi.fn(async () => {
+        throw new Error("boom");
+      }),
+    ]) {
+      const out = await run(okPush(), pull);
+      expect(out.kind).toBe("synced");
+    }
+    expect(upsertSnapshot).not.toHaveBeenCalled();
   });
 });

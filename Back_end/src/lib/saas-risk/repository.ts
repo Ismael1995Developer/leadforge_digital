@@ -9,6 +9,11 @@ import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { createNotificationsIdempotent } from "@backend/lib/notificacoes/repository";
 import { ANNOUNCEMENT_OWNER } from "@backend/lib/saas-announcements/owner";
 import { SAAS_SPACE } from "@backend/lib/spaces/config";
+import {
+  parseLegisproFacts,
+  usageItems,
+  type LegisproFacts,
+} from "@backend/lib/saas-legispro-bridge/facts";
 import { scoreRisk, type RiskLevel, type StandingKey } from "./score";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -52,37 +57,48 @@ export async function listOrganizationRisks(
   const since = new Date(now.getTime() - 30 * DAY);
   const recent = { tenantId: { in: tenantIds }, space: SAAS_SPACE };
 
-  const [logins, deals, tasks, contacts, subs, nps] = await Promise.all([
-    db.tenantMembership.findMany({
-      where: { tenantId: { in: tenantIds }, active: true },
-      select: { tenantId: true, user: { select: { lastLoginAt: true } } },
-    }),
-    db.deal.groupBy({
-      by: ["tenantId"],
-      where: { ...recent, createdAt: { gte: since }, deletedAt: null },
-      _count: { _all: true },
-    }),
-    db.task.groupBy({
-      by: ["tenantId"],
-      where: { ...recent, createdAt: { gte: since }, deletedAt: null },
-      _count: { _all: true },
-    }),
-    db.crmContact.groupBy({
-      by: ["tenantId"],
-      where: { ...recent, createdAt: { gte: since }, deletedAt: null },
-      _count: { _all: true },
-    }),
-    db.saasSubscription.findMany({
-      where: { organizationId: { in: orgIds } },
-      orderBy: { createdAt: "asc" },
-      select: { organizationId: true, status: true },
-    }),
-    db.saasNpsResponse.findMany({
-      where: { organizationId: { in: orgIds } },
-      orderBy: { createdAt: "asc" },
-      select: { organizationId: true, score: true },
-    }),
-  ]);
+  const [logins, deals, tasks, contacts, subs, nps, snapshots] =
+    await Promise.all([
+      db.tenantMembership.findMany({
+        where: { tenantId: { in: tenantIds }, active: true },
+        select: { tenantId: true, user: { select: { lastLoginAt: true } } },
+      }),
+      db.deal.groupBy({
+        by: ["tenantId"],
+        where: { ...recent, createdAt: { gte: since }, deletedAt: null },
+        _count: { _all: true },
+      }),
+      db.task.groupBy({
+        by: ["tenantId"],
+        where: { ...recent, createdAt: { gte: since }, deletedAt: null },
+        _count: { _all: true },
+      }),
+      db.crmContact.groupBy({
+        by: ["tenantId"],
+        where: { ...recent, createdAt: { gte: since }, deletedAt: null },
+        _count: { _all: true },
+      }),
+      db.saasSubscription.findMany({
+        where: { organizationId: { in: orgIds } },
+        orderBy: { createdAt: "asc" },
+        select: { organizationId: true, status: true },
+      }),
+      db.saasNpsResponse.findMany({
+        where: { organizationId: { in: orgIds } },
+        orderBy: { createdAt: "asc" },
+        select: { organizationId: true, score: true },
+      }),
+      // Feature-052.1: uso do LegisPro lido pela ponte (só números).
+      db.saasProductUsageSnapshot.findMany({
+        where: { organizationId: { in: orgIds }, productKey: "erp_juridico" },
+        select: { organizationId: true, facts: true },
+      }),
+    ]);
+  const legispro = new Map<string, LegisproFacts>();
+  for (const sn of snapshots) {
+    const f = parseLegisproFacts(sn.facts);
+    if (f) legispro.set(sn.organizationId, f);
+  }
 
   const lastLogin = new Map<string, number>();
   for (const m of logins) {
@@ -103,13 +119,27 @@ export async function listOrganizationRisks(
 
   return orgs
     .map((o): OrganizationRiskDTO => {
-      const login = lastLogin.get(o.tenantId as string);
+      const lp = legispro.get(o.id);
+      const flowLogin = lastLogin.get(o.tenantId as string);
+      const lpLogin = lp?.lastLoginAt ? Date.parse(lp.lastLoginAt) : undefined;
+      // Vale o acesso mais recente entre os produtos da organização.
+      const login =
+        flowLogin === undefined
+          ? lpLogin
+          : lpLogin === undefined
+            ? flowLogin
+            : Math.max(flowLogin, lpLogin);
+      // O LegisPro não data os cadastros: sem série de 30 dias, "tem uso"
+      // (clientes/processos) conta como uso mínimo e "nenhum" como nenhum.
+      const flowActivity = activity.get(o.tenantId as string) ?? 0;
+      const activity30d =
+        flowActivity > 0 ? flowActivity : lp ? (usageItems(lp) > 0 ? 3 : 0) : 0;
       const r = scoreRisk({
         daysSinceLogin:
           login === undefined
             ? null
             : Math.floor((now.getTime() - login) / DAY),
-        activity30d: activity.get(o.tenantId as string) ?? 0,
+        activity30d,
         standing: standing.get(o.id) ?? "none",
         lastNps: lastNps.get(o.id) ?? null,
         ageDays: Math.floor((now.getTime() - o.createdAt.getTime()) / DAY),

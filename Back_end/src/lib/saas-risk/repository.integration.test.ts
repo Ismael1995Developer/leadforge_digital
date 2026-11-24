@@ -85,6 +85,42 @@ describe("risco de cancelamento (021.4)", () => {
     await prisma.crmContact.deleteMany({ where: { tenantId: ativo.tenantId } });
   });
 
+  it("uso do LegisPro (052.1): o acesso recente do snapshot tira o risco alto", async () => {
+    const now = new Date("2026-11-11T12:00:00Z");
+    const so = await org(
+      new Date("2026-08-01T00:00:00Z"),
+      new Date("2026-09-01T00:00:00Z"),
+    );
+    const com = await org(
+      new Date("2026-08-01T00:00:00Z"),
+      new Date("2026-09-01T00:00:00Z"),
+    );
+    const facts = {
+      members: 2,
+      lastLoginAt: "2026-11-10T09:00:00.000Z",
+      clients: 4,
+      processes: 6,
+      importsCompleted: 0,
+      oabConfigured: true,
+      officeContactFilled: true,
+      ageDays: 100,
+    };
+    await prisma.saasProductUsageSnapshot.create({
+      data: {
+        organizationId: com.id,
+        productKey: "erp_juridico",
+        facts,
+        capturedAt: now,
+      },
+    });
+    const lista = await listOrganizationRisks(prisma, now);
+    expect(lista.find((r) => r.organizationId === so.id)?.level).toBe("high");
+    expect(lista.find((r) => r.organizationId === com.id)?.level).toBe("low");
+    await prisma.saasProductUsageSnapshot.deleteMany({
+      where: { organizationId: com.id },
+    });
+  });
+
   it("aviso à equipe é idempotente na mesma semana", async () => {
     const now = new Date("2026-11-11T12:00:00Z");
     const parado = await org(

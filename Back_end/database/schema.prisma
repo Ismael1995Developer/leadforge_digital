@@ -7025,6 +7025,8 @@ model SaasOrganization {
   supportSessions    SaasSupportSession[]
   aiWallet           SaasAiWallet?
   aiTermsAcceptances SaasAiTermsAcceptance[]
+  usageSnapshots     SaasProductUsageSnapshot[]
+  onboardingProgress SaasOnboardingProgress[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -8616,4 +8618,58 @@ model SaasAiLedgerEntry {
   wallet SaasAiWallet @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([organizationId, createdAt])
+}
+
+/// Foto dos fatos de USO de um produto externo (Feature-052.1): hoje o LegisPro,
+/// lida pela ponte. Só números e datas, sem dado de cliente do escritório. Uma
+/// linha por organização e produto; o sync de 15 min a substitui.
+model SaasProductUsageSnapshot {
+  id             String   @id @default(cuid())
+  organizationId String
+  productKey     String
+  /// Fatos numéricos validados em lib/saas-legispro-bridge/facts.ts.
+  facts          Json
+  capturedAt     DateTime
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([organizationId, productKey])
+}
+
+/// Passo configurável do onboarding (Feature-052.2). Concluído quando o FATO
+/// (`factKey`, catálogo fechado em lib/saas-onboarding/facts.ts) é verdadeiro no
+/// servidor; nunca por clique. Um passo por fato e produto.
+model SaasOnboardingStep {
+  id          String    @id @default(cuid())
+  productKey  String
+  sortOrder   Int       @default(0)
+  title       String
+  description String?
+  /// Caminho interno (começa com "/") ou https de domínio permitido.
+  href        String
+  factKey     String
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  progress SaasOnboardingProgress[]
+
+  @@unique([productKey, factKey])
+  @@index([productKey, active, sortOrder])
+}
+
+/// Progresso por organização e passo: quando o fato foi visto verdadeiro pela
+/// primeira vez (métrica de conclusão) e o "continuar depois".
+model SaasOnboardingProgress {
+  id             String    @id @default(cuid())
+  organizationId String
+  stepId         String
+  firstDoneAt    DateTime?
+  snoozedUntil   DateTime?
+
+  organization SaasOrganization   @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  step         SaasOnboardingStep @relation(fields: [stepId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([organizationId, stepId])
 }

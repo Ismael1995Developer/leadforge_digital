@@ -9,12 +9,22 @@ import Link from "next/link";
 
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import type { OnboardingDTO } from "@backend/lib/saas-onboarding/checklist";
-import { useFlowResource } from "./api";
+import { Button } from "@/components/ui/Button";
+import { flowFetch, jsonInit, useFlowResource } from "./api";
 
 export function FlowOnboarding() {
-  const { value } = useFlowResource<OnboardingDTO>("/api/flow/onboarding");
+  const { value, reload } = useFlowResource<OnboardingDTO>(
+    "/api/flow/onboarding",
+  );
   if (value.state !== "ready" || value.data.complete) return null;
+  // "Continuar depois": o servidor devolve até quando o cartão fica escondido.
+  if (value.data.snoozedUntil) return null;
   const { steps, done, total } = value.data;
+
+  async function later() {
+    await flowFetch("/api/flow/onboarding", jsonInit("POST"));
+    await reload();
+  }
 
   return (
     <Card>
@@ -47,6 +57,15 @@ export function FlowOnboarding() {
             </li>
           ))}
         </ul>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="mt-3"
+          onClick={() => void later()}
+        >
+          Continuar depois
+        </Button>
       </CardContent>
     </Card>
   );

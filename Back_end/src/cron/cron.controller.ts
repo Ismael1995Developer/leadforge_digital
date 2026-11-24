@@ -36,6 +36,7 @@ import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
+import { processLoyalty } from "@backend/lib/saas-loyalty/rewards";
 import { anonymizeClosedWaitlists } from "@backend/lib/saas-waitlist/admin";
 import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
@@ -376,6 +377,21 @@ export class CronController {
   async saasListaEsperaRetencao(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await anonymizeClosedWaitlists(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-fidelidade-processar (Feature-056.2) ────────────────────────────
+
+  /**
+   * Aprova os marcos de fidelidade que venceram a carência (crédito ou
+   * assentos, só se a cobrança continua paga) e expira o crédito vencido.
+   * Idempotente e seguro de repetir: cada marco tem chave única e trava.
+   */
+  @Post("saas-fidelidade-processar")
+  @HttpCode(200)
+  async saasFidelidadeProcessar(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await processLoyalty(prisma);
     return { ok: true, ...result };
   }
 

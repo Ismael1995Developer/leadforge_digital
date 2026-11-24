@@ -55,6 +55,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Lista de espera (Feature-055.3): anonimiza inscritos de listas fechadas há
   // mais de 12 meses. Só apaga dado pessoal; nada sai para ninguém.
   { key: "saas-lista-espera-retencao", schedule: { daily: "03:40" } },
+  // Fidelidade (Feature-056.2): aprova marcos que venceram a carência e expira
+  // crédito vencido. Só mexe no crédito do próprio cliente; nada sai por e-mail.
+  { key: "saas-fidelidade-processar", schedule: { every: 60 } },
   // Clientes SaaS em risco de cancelar (Feature-021.4): só avisa a equipe.
   { key: "saas-risco-alertar", schedule: { daily: "09:30" } },
   // Assinaturas SaaS (Feature-022.6): régua de atraso e cobrança do próximo

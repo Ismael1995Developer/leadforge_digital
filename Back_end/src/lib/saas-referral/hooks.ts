@@ -12,6 +12,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { getProgram } from "./growth";
+import { reverseLoyaltyForCharge } from "../saas-loyalty/rewards";
 import { reverseApprovedReward } from "./rewards";
 import {
   accrueInstallmentCommission,
@@ -67,6 +68,9 @@ export async function onChargeReversed(
   const now = input.now ?? new Date();
   // Feature-047.2: a comissão DESTA mensalidade (se houver) é estornada.
   await reverseInstallmentCommission(tx, { chargeId: input.chargeId, now });
+  // Feature-056.2: o marco de fidelidade fechado por esta cobrança também cai
+  // (elegível vira cancelado; aprovado devolve o crédito até o saldo que resta).
+  await reverseLoyaltyForCharge(tx, { chargeId: input.chargeId, now });
   const toCancel = await tx.saasReferralAttribution.findMany({
     where: {
       organizationId: input.organizationId,

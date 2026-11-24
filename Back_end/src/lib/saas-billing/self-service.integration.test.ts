@@ -68,6 +68,12 @@ import {
 } from "./cancellation";
 import type { FakeSaasBillingProvider } from "./provider/fake";
 import { loadProductAccess } from "./access";
+import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
+import {
+  approveLoyaltyReward,
+  expireLoyaltyReward,
+  processLoyalty,
+} from "../saas-loyalty/rewards";
 import {
   createProgram,
   onLoyaltyChargePaid,
@@ -3974,5 +3980,255 @@ describe("fidelidade: marco elegível pelo pagamento confirmado (056.1)", () => 
       programCreateSchema.safeParse({ ...base, milestoneType: "REFERRALS" })
         .success,
     ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fidelidade: aprovação, crédito, estorno e validade (Feature-056.2)
+// ---------------------------------------------------------------------------
+
+describe("fidelidade: dinheiro (056.2)", () => {
+  const DAYS = (n: number) => new Date(NOW_RENEW.getTime() + n * DAY);
+  const mk = (
+    label: string,
+    over: Partial<Parameters<typeof createProgram>[1]> = {},
+  ) =>
+    createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} din-${label}`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 1000,
+        graceDays: 7,
+        maxPerOrganization: 2,
+        ...over,
+      }),
+      "u-master-loyalty",
+    );
+  /** Titular com a 1ª cobrança paga e a renovação paga: marco ELIGIBLE. */
+  const eligible = async (suffix: string) => {
+    const h = await activeHolder(suffix, "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    const reward = await prisma.saasLoyaltyReward.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    const charge = await prisma.saasCharge.findUniqueOrThrow({
+      where: { id: reward.chargeId },
+    });
+    return { h, reward, charge };
+  };
+  const balance = (organizationId: string) =>
+    getCreditBalance(prisma, organizationId, KEY);
+  const ledger = (organizationId: string, kind: string) =>
+    prisma.saasCreditLedgerEntry.findMany({
+      where: { wallet: { organizationId }, kind },
+    });
+  const refund = (subscriptionId: string, chargeId: string) =>
+    prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId,
+        event: { type: "REFUND_CONFIRMED", chargeId },
+        now: DAYS(2),
+        source: "admin",
+        dedupKey: nextKey("loy-refund"),
+      }),
+    );
+
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("antes da carência nada acontece; depois, o crédito entra uma vez e o cliente é avisado", async () => {
+    await mk("aprova");
+    const { h, reward } = await eligible("lp-a");
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(3))).toBe(
+      "skipped",
+    );
+    expect(await balance(h.organizationId)).toBe(0);
+
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(8))).toBe(
+      "approved",
+    );
+    expect(await balance(h.organizationId)).toBe(1000);
+    const after = await prisma.saasLoyaltyReward.findUniqueOrThrow({
+      where: { id: reward.id },
+    });
+    expect(after).toMatchObject({ status: "APPROVED", amountCents: 1000 });
+    expect(after.ledgerEntryId).not.toBeNull();
+    // Repetir não emite de novo.
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(9))).toBe(
+      "skipped",
+    );
+    expect(await ledger(h.organizationId, "loyalty_reward")).toHaveLength(1);
+    expect(await balance(h.organizationId)).toBe(1000);
+    // Aviso interno, na categoria Financeiro, uma vez.
+    const notes = await prisma.saasClientNotification.findMany({
+      where: {
+        organizationId: h.organizationId,
+        dedupKey: `loyalty:${reward.id}`,
+      },
+    });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ category: "FINANCIAL", productKey: KEY });
+  });
+
+  it("quatro aprovações ao mesmo tempo emitem UM crédito", async () => {
+    await mk("concorrencia");
+    const { h, reward } = await eligible("lp-b");
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        approveLoyaltyReward(prisma, reward.id, DAYS(8)),
+      ),
+    );
+    expect(results.filter((r) => r === "approved")).toHaveLength(1);
+    expect(await ledger(h.organizationId, "loyalty_reward")).toHaveLength(1);
+    expect(await balance(h.organizationId)).toBe(1000);
+  });
+
+  it("estorno ANTES da aprovação cancela o marco e nada é emitido", async () => {
+    await mk("estorno-antes");
+    const { h, reward, charge } = await eligible("lp-c");
+    await refund(h.subscriptionId, charge.id);
+    expect(
+      (
+        await prisma.saasLoyaltyReward.findUniqueOrThrow({
+          where: { id: reward.id },
+        })
+      ).status,
+    ).toBe("CANCELED");
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(8))).toBe(
+      "skipped",
+    );
+    expect(await balance(h.organizationId)).toBe(0);
+    expect(await ledger(h.organizationId, "loyalty_reward")).toHaveLength(0);
+  });
+
+  it("estorno DEPOIS da aprovação devolve o crédito até o saldo; o que já foi usado não volta", async () => {
+    await mk("estorno-depois");
+    const { h, reward, charge } = await eligible("lp-d");
+    await approveLoyaltyReward(prisma, reward.id, DAYS(8));
+    // O cliente já usou R$ 4,00 do crédito numa cobrança.
+    await prisma.$transaction((tx) =>
+      applyCreditEntryInTx(tx, {
+        organizationId: h.organizationId,
+        productKey: KEY,
+        kind: "charge_applied",
+        amountCents: -400,
+        idempotencyKey: nextKey("loy-use"),
+      }),
+    );
+    await refund(h.subscriptionId, charge.id);
+    expect(
+      (
+        await prisma.saasLoyaltyReward.findUniqueOrThrow({
+          where: { id: reward.id },
+        })
+      ).status,
+    ).toBe("REVERSED");
+    const rev = await ledger(h.organizationId, "loyalty_reversal");
+    expect(rev).toHaveLength(1);
+    expect(rev[0]!.amountCents).toBe(-600);
+    expect(rev[0]!.reason).toMatch(/400 centavos já usados/);
+    expect(await balance(h.organizationId)).toBe(0); // nunca negativo
+  });
+
+  it("desconto percentual: calculado no servidor sobre a cobrança do marco", async () => {
+    await mk("percent", { rewardType: "CREDIT_PERCENT", rewardAmount: 1000 });
+    const { h, reward, charge } = await eligible("lp-e");
+    await approveLoyaltyReward(prisma, reward.id, DAYS(8));
+    expect(await balance(h.organizationId)).toBe(
+      Math.round(charge.amountCents * 0.1),
+    );
+  });
+
+  it("validade: o crédito não usado expira (FIFO), uma vez, e o saldo nunca fica negativo", async () => {
+    await mk("validade", { expiresAfterDays: 10 });
+    const { h, reward } = await eligible("lp-f");
+    await approveLoyaltyReward(prisma, reward.id, DAYS(8));
+    await prisma.$transaction((tx) =>
+      applyCreditEntryInTx(tx, {
+        organizationId: h.organizationId,
+        productKey: KEY,
+        kind: "charge_applied",
+        amountCents: -400,
+        idempotencyKey: nextKey("loy-use2"),
+      }),
+    );
+    // Ainda dentro da validade: nada expira.
+    expect(await expireLoyaltyReward(prisma, reward.id, DAYS(15))).toBe(
+      "skipped",
+    );
+    expect(await expireLoyaltyReward(prisma, reward.id, DAYS(19))).toBe(
+      "expired",
+    );
+    const exp = await ledger(h.organizationId, "loyalty_expired");
+    expect(exp).toHaveLength(1);
+    expect(exp[0]!.amountCents).toBe(-600);
+    expect(await balance(h.organizationId)).toBe(0);
+    expect(await expireLoyaltyReward(prisma, reward.id, DAYS(20))).toBe(
+      "skipped",
+    );
+    expect(await ledger(h.organizationId, "loyalty_expired")).toHaveLength(1);
+  });
+
+  it("o job aprova o que venceu a carência e expira o que passou da validade", async () => {
+    await mk("job", { expiresAfterDays: 5 });
+    const { h, reward } = await eligible("lp-g");
+    const early = await processLoyalty(prisma, DAYS(2));
+    expect(early.approved).toBe(0);
+    const ok = await processLoyalty(prisma, DAYS(8));
+    expect(ok.approved).toBeGreaterThanOrEqual(1);
+    expect(await balance(h.organizationId)).toBe(1000);
+    const later = await processLoyalty(prisma, DAYS(20));
+    expect(later.expired).toBeGreaterThanOrEqual(1);
+    expect(await balance(h.organizationId)).toBe(0);
+    expect(
+      (
+        await prisma.saasLoyaltyReward.findUniqueOrThrow({
+          where: { id: reward.id },
+        })
+      ).status,
+    ).toBe("EXPIRED");
+  });
+
+  it("programa encerrado antes da aprovação não paga", async () => {
+    const p = await mk("encerrado-antes");
+    const { h, reward } = await eligible("lp-h");
+    await prisma.saasLoyaltyProgram.update({
+      where: { id: p.id },
+      data: { status: "ENDED" },
+    });
+    expect(await approveLoyaltyReward(prisma, reward.id, DAYS(8))).toBe(
+      "canceled",
+    );
+    expect(await balance(h.organizationId)).toBe(0);
+  });
+
+  it("isolamento: o crédito entra só na carteira da organização do marco", async () => {
+    await mk("isolamento");
+    const a = await eligible("lp-i");
+    const b = await holder("lp-j");
+    await approveLoyaltyReward(prisma, a.reward.id, DAYS(8));
+    expect(await balance(a.h.organizationId)).toBe(1000);
+    expect(await balance(b.organizationId)).toBe(0);
   });
 });

@@ -17,15 +17,22 @@ export type CreditLedgerKind =
   | "referral_reversal"
   | "charge_applied"
   | "charge_restored"
-  | "adjustment";
+  | "adjustment"
+  // Feature-056.2: fidelidade (prêmio +, reversão −, expiração −).
+  | "loyalty_reward"
+  | "loyalty_reversal"
+  | "loyalty_expired";
 
 const POSITIVE: readonly CreditLedgerKind[] = [
   "referral_reward",
   "charge_restored",
+  "loyalty_reward",
 ];
 const NEGATIVE: readonly CreditLedgerKind[] = [
   "referral_reversal",
   "charge_applied",
+  "loyalty_reversal",
+  "loyalty_expired",
 ];
 
 export class CreditWalletError extends Error {

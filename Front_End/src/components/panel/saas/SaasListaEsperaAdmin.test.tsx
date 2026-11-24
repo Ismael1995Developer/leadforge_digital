@@ -92,20 +92,58 @@ describe("SaasListaEsperaAdmin", () => {
     );
   });
 
-  it("convite em lote avisa que nenhum e-mail foi enviado", async () => {
+  it("convite em lote só marca; o e-mail é um segundo clique, com confirmação", async () => {
     const calls = mockApi();
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<SaasListaEsperaAdmin />);
     fireEvent.click(await screen.findByText("Ver inscritos"));
     expect(await screen.findByText("maria@exemplo.test")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Registrar convite em lote"));
     expect(
       await screen.findByText(/2 pessoa\(s\) marcada\(s\) como convidada\(s\)/),
-    ).toHaveTextContent("Nenhum e-mail foi enviado");
+    ).toHaveTextContent("O e-mail só sai quando você clicar");
     expect(
       calls.some(
         (c) => c.method === "POST" && c.body === JSON.stringify({ limit: 20 }),
       ),
     ).toBe(true);
+
+    // Recusar a confirmação não envia nada.
+    fireEvent.click(screen.getByText("Enviar e-mails do convite"));
+    expect(calls.some((c) => c.url.endsWith("/enviar-emails"))).toBe(false);
+    confirmar.mockReturnValue(true);
+    fireEvent.click(screen.getByText("Enviar e-mails do convite"));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "POST" && c.url.endsWith("/lotes/b1/enviar-emails"),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("salva os sites autorizados a incorporar", async () => {
+    const calls = mockApi();
+    render(<SaasListaEsperaAdmin />);
+    fireEvent.click(await screen.findByText("Ver inscritos"));
+    fireEvent.change(
+      await screen.findByLabelText("Sites autorizados a incorporar"),
+      { target: { value: "https://a.com.br\nhttps://b.com.br" } },
+    );
+    fireEvent.click(screen.getByText("Salvar sites"));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "PATCH" &&
+            c.body ===
+              JSON.stringify({
+                embedOrigins: ["https://a.com.br", "https://b.com.br"],
+              }),
+        ),
+      ).toBe(true),
+    );
   });
 
   it("só salva com os campos obrigatórios", async () => {

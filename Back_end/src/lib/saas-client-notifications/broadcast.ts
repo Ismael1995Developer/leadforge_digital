@@ -39,21 +39,32 @@ export type BroadcastState =
 const text = (max: number) =>
   z.string().transform(cleanText).pipe(z.string().min(1).max(max));
 
-const base = z.object({
+// Forma SEM padrões: a edição parcial não pode preencher o que não veio (em Zod 4
+// `.partial()` mantém os padrões e apagaria público, prioridade e marcas).
+const shape = {
   kind: z.enum(BROADCAST_KINDS),
   category: z.enum(CLIENT_CATEGORIES),
   title: text(120),
   body: text(500),
   href: z.string().max(200).nullable().optional(),
-  products: z.array(z.enum(PRODUCTS)).max(2).default([]),
-  packages: z.array(z.string().min(1).max(30)).max(10).default([]),
-  organizationIds: z.array(z.string().min(1).max(40)).max(200).default([]),
+  products: z.array(z.enum(PRODUCTS)).max(2),
+  packages: z.array(z.string().min(1).max(30)).max(10),
+  organizationIds: z.array(z.string().min(1).max(40)).max(200),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date().nullable().optional(),
-  priority: z.number().int().min(0).max(1).default(0),
-  critical: z.boolean().default(false),
+  priority: z.number().int().min(0).max(1),
+  critical: z.boolean(),
   /** Também por e-mail ao titular (só quando o Master marca). */
-  sendEmail: z.boolean().default(false),
+  sendEmail: z.boolean(),
+};
+const base = z.object({
+  ...shape,
+  products: shape.products.default([]),
+  packages: shape.packages.default([]),
+  organizationIds: shape.organizationIds.default([]),
+  priority: shape.priority.default(0),
+  critical: shape.critical.default(false),
+  sendEmail: shape.sendEmail.default(false),
 });
 
 function refine<T extends z.infer<typeof base> | Partial<z.infer<typeof base>>>(
@@ -81,7 +92,8 @@ function refine<T extends z.infer<typeof base> | Partial<z.infer<typeof base>>>(
 }
 
 export const broadcastCreateSchema = base.strict().superRefine(refine);
-export const broadcastUpdateSchema = base
+export const broadcastUpdateSchema = z
+  .object(shape)
   .partial()
   .strict()
   .superRefine(refine);

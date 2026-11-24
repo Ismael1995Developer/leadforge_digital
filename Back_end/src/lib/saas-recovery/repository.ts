@@ -38,34 +38,41 @@ const PRODUCTS = ["leadforge_flow", "erp_juridico"] as const;
 const text = (max: number, min = 1) =>
   z.string().transform(cleanText).pipe(z.string().min(min).max(max));
 
+// Campos SEM padrão: a edição parcial não pode preencher o que não veio (em Zod 4
+// `.partial()` mantém os padrões e zeraria a configuração ao pausar a regra).
+const ruleShape = {
+  productKey: z.enum(PRODUCTS),
+  reason: z.enum(RECOVERY_REASONS),
+  /** Central apenas, ou central + e-mail ao titular (autorizado em 2026-11-24). */
+  channel: z.enum(["INTERNAL", "INTERNAL_EMAIL"]),
+  delayDays: z.number().int().min(0).max(90),
+  maxAttempts: z.number().int().min(1).max(5),
+  intervalDays: z.number().int().min(1).max(60),
+  title: text(120),
+  body: text(500),
+  couponCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9_-]{3,40}$/)
+    .nullable()
+    .optional(),
+};
+
 export const ruleCreateSchema = z
   .object({
-    productKey: z.enum(PRODUCTS),
-    reason: z.enum(RECOVERY_REASONS),
-    /** Central apenas, ou central + e-mail ao titular (autorizado em 2026-11-24). */
-    channel: z.enum(["INTERNAL", "INTERNAL_EMAIL"]).default("INTERNAL"),
-    delayDays: z.number().int().min(0).max(90).default(0),
-    maxAttempts: z.number().int().min(1).max(5).default(1),
-    intervalDays: z.number().int().min(1).max(60).default(7),
-    title: text(120),
-    body: text(500),
-    couponCode: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9_-]{3,40}$/)
-      .nullable()
-      .optional(),
+    ...ruleShape,
+    channel: ruleShape.channel.default("INTERNAL"),
+    delayDays: ruleShape.delayDays.default(0),
+    maxAttempts: ruleShape.maxAttempts.default(1),
+    intervalDays: ruleShape.intervalDays.default(7),
   })
   .strict();
-export const ruleUpdateSchema = ruleCreateSchema
+export const ruleUpdateSchema = z
+  .object(ruleShape)
   .omit({ productKey: true, reason: true })
   .partial()
-  // Sem padrão na edição: o que não veio não muda (o padrão da criação não vale aqui).
-  .extend({
-    active: z.boolean().optional(),
-    channel: z.enum(["INTERNAL", "INTERNAL_EMAIL"]).optional(),
-  })
+  .extend({ active: z.boolean().optional() })
   .strict();
 
 export interface RuleDTO {

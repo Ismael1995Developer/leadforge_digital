@@ -108,6 +108,51 @@ export function adultPendingResponse(
 
 const { auth } = NextAuth(authConfig);
 
+const EMBED_PATH = /^\/lista-espera\/([a-z0-9-]{1,80})\/embed\/?$/;
+const EMBED_TTL_MS = 30_000;
+const embedCache = new Map<string, { origins: string[]; at: number }>();
+
+/**
+ * Feature-058.5: só a página de embed da lista de espera recebe o
+ * `frame-ancestors`, montado com as origens cadastradas NA LISTA (nunca do
+ * pedido). Falha ao consultar = só o próprio site. Resultado guardado por 30 s.
+ */
+export async function waitlistEmbedResponse(
+  req: NextRequest,
+): Promise<NextResponse | null> {
+  const match = EMBED_PATH.exec(req.nextUrl.pathname);
+  if (!match) return null;
+  const slug = match[1]!;
+  const cached = embedCache.get(slug);
+  let origins: string[];
+  if (cached && Date.now() - cached.at < EMBED_TTL_MS) {
+    origins = cached.origins;
+  } else {
+    try {
+      const res = await fetch(
+        `${req.nextUrl.origin}/api/public/saas/lista-espera/${slug}/embed-origins`,
+        { cache: "no-store" },
+      );
+      const json = res.ok
+        ? ((await res.json()) as { origins?: unknown })
+        : { origins: [] };
+      origins = Array.isArray(json.origins)
+        ? json.origins.filter((o): o is string => typeof o === "string")
+        : [];
+    } catch {
+      origins = [];
+    }
+    embedCache.set(slug, { origins, at: Date.now() });
+  }
+  const safe = origins.filter((o) => /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(o));
+  const response = NextResponse.next();
+  response.headers.set(
+    "Content-Security-Policy",
+    `frame-ancestors 'self'${safe.length ? ` ${safe.join(" ")}` : ""}`,
+  );
+  return response;
+}
+
 /**
  * Modo suporte do Master (Feature-030) é somente leitura: com o cookie
  * `lf_support`, qualquer escrita é recusada aqui, antes de rota Next ou de
@@ -127,7 +172,9 @@ export function supportWriteResponse(req: NextRequest): NextResponse | null {
     : null;
 }
 
-export default auth((req) => {
+export default auth(async (req) => {
+  const embed = await waitlistEmbedResponse(req);
+  if (embed) return embed;
   const readOnly = supportWriteResponse(req);
   if (readOnly) return readOnly;
   const vanity = ticketsVanityPathResponse(req);

@@ -8865,6 +8865,8 @@ model SaasWaitlistEntry {
   /// Convite em lote (Feature-055.3): marca quando foi chamado, não envia nada.
   inviteBatchId           String?
   invitedAt               DateTime?
+  /// Quando o e-mail do convite saiu (Feature-058.5); nulo = ainda não enviado.
+  inviteEmailSentAt       DateTime?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
   anonymizedAt            DateTime?

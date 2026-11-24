@@ -133,11 +133,16 @@ const nextConfig: NextConfig = {
   // ora para não quebrar scripts/estilos inline do Next.
   async headers() {
     return [
+      // Feature-058.5: a página de embed da lista de espera fica de fora do
+      // X-Frame-Options; quem pode embutir é o `frame-ancestors` do middleware.
+      {
+        source: "/((?!lista-espera/[^/]+/embed$).*)",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
       {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
           {
             key: "Referrer-Policy",
             value: "strict-origin-when-cross-origin",

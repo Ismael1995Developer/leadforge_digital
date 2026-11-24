@@ -26,6 +26,7 @@ import {
   adultPendingResponse,
   signupDashboardRedirect,
   ticketsVanityPathResponse,
+  waitlistEmbedResponse,
 } from "./middleware";
 
 const MAIN_HOST = "leadforgedigital.com.br";
@@ -262,5 +263,64 @@ describe("adultPendingResponse (Feature-049.4)", () => {
     expect(
       adultPendingResponse(true, req(MAIN_HOST, "/api/auth/maioridade")),
     ).toBeNull();
+  });
+});
+
+describe("waitlistEmbedResponse (Feature-058.5)", () => {
+  const embedReq = (slug: string) =>
+    req(MAIN_HOST, `/lista-espera/${slug}/embed`);
+  const stubOrigins = (origins: unknown, ok = true) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok, json: async () => ({ origins }) })),
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("só a página de embed é tratada", async () => {
+    expect(
+      await waitlistEmbedResponse(req(MAIN_HOST, "/lista-espera/x")),
+    ).toBeNull();
+    expect(
+      await waitlistEmbedResponse(req(MAIN_HOST, "/dashboard")),
+    ).toBeNull();
+  });
+
+  it("monta o frame-ancestors com as origens da lista", async () => {
+    stubOrigins(["https://a.com.br", "https://b.com.br"]);
+    const res = await waitlistEmbedResponse(embedReq("mod-a"));
+    expect(res!.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self' https://a.com.br https://b.com.br",
+    );
+  });
+
+  it("descarta valor inseguro vindo da consulta (injeção de diretiva)", async () => {
+    stubOrigins([
+      "https://ok.com",
+      "https://x.com; script-src *",
+      "http://x.com",
+    ]);
+    const res = await waitlistEmbedResponse(embedReq("mod-b"));
+    expect(res!.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self' https://ok.com",
+    );
+  });
+
+  it("consulta falhou ou lista sem origens: só o próprio site", async () => {
+    stubOrigins([], false);
+    const res = await waitlistEmbedResponse(embedReq("mod-c"));
+    expect(res!.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self'",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("rede");
+      }),
+    );
+    const res2 = await waitlistEmbedResponse(embedReq("mod-d"));
+    expect(res2!.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self'",
+    );
   });
 });

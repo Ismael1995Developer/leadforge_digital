@@ -7049,6 +7049,7 @@ model SaasProduct {
   modules            SaasModule[]
   versions           SaasOfferVersion[]
   bindings           SaasOrganizationProduct[]
+  trialPolicies      SaasTrialPolicy[]
   promotions         SaasPromotionGrant[]
   packageAssignments SaasPackageAssignment[]
   addonGrants        SaasAddonGrant[]
@@ -7147,6 +7148,8 @@ model SaasPackageAssignment {
   standing       SaasPaidStanding
   periodEndsAt   DateTime?
   simulated      Boolean          @default(true)
+  /// Feature-048.7: motivo da isenção (nulo nas concessões antigas).
+  reason         String?
   createdAt      DateTime         @default(now())
 
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
@@ -8883,4 +8886,25 @@ model SaasWaitlistInviteBatch {
   entries SaasWaitlistEntry[]
 
   @@index([waitlistId, createdAt])
+}
+
+/// Política de período de teste por produto (Feature-048.1). Só inserção; vale a
+/// linha de maior `seq` cuja vigência já começou. Sem linha = como sempre foi
+/// (trial ligado, com os dias da versão da oferta): publicar nada muda sozinho.
+model SaasTrialPolicy {
+  id            String    @id @default(cuid())
+  seq           Int       @unique @default(autoincrement())
+  productId     String
+  enabled       Boolean
+  /// 1 a 90, limitado pela duração da versão. Nulo = os dias da versão.
+  durationDays  Int?
+  actorUserId   String
+  reason        String
+  /// Nula = vale na hora; futura = só vale na data.
+  effectiveFrom DateTime?
+  createdAt     DateTime  @default(now())
+
+  product SaasProduct @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([productId, seq])
 }

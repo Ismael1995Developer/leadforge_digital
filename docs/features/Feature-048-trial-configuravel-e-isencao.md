@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------- |
-| Status       | Aprovada (2026-11-23); execução depois da Feature-049                                                   |
+| Status       | Em execução (048.1 feita; sem push)                                                                     |
 | Área         | Back_end + Front_End + database + legispro                                                              |
 | Branch       | `feat/feature-048-trial-configuravel-e-isencao` (+ branch no repo legispro para 048.6)                  |
 | Criado em    | 2026-11-23                                                                                              |
@@ -355,3 +355,4 @@ na mesma transação); a ordem de publicação LegisPro → LeadForge (§9).
 | 2026-11-23 | Plano | Auditoria e plano escritos | — | Decisões D1–D6 pedidas |
 | 2026-11-23 | Plano | Decisões incorporadas; renovação conferida; lacuna do cancelamento e suspensão pós-reembolso viraram 048.4–048.6 | — | Aguardando "pode executar" |
 | 2026-11-23 | Plano | Anual = mesmo padrão (7 dias); quadro de regras de renovação no checkout entrou na 048.3. ECA Digital/idade ficou na Feature-049 | — | Aguardando "pode executar" |
+| 2026-11-24 | 048.1 | Migration `20261212170000_trial_policy_048` (+`down.sql`, só no `leadforge_test`): `SaasTrialPolicy` (só inserção, gatilhos de imutabilidade, CHECK de 1–90 dias e motivo ≥ 10) e `SaasPackageAssignment.reason` (nula). `saas-catalog/trial-policy.ts`: `pickTrialPolicy`/`effectiveTrialDays` (puras), `resolveTrialPolicy`, `getTrialPolicyView`, `setTrialPolicy` (trava por produto, idempotente, vigência futura, teto = dias da versão, trilha `saas.trial_policy_changed`). INERTE: ninguém chama ainda (048.2) | — | 14 testes (pura + integração: sem linha = hoje, repetir não grava, dias 1–90, agendada fica pendente, histórico imutável pelo banco). Sem linha ou ligada sem dias = comportamento de sempre |

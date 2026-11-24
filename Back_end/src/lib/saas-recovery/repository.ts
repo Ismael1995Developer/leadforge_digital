@@ -132,8 +132,23 @@ export async function createRule(
     where: { productKey: input.productKey, reason: input.reason },
     select: { id: true, deletedAt: true },
   });
-  if (dup)
+  if (dup && !dup.deletedAt) {
     throw new BadRequestError("já existe regra para este produto e motivo");
+  }
+  if (dup) {
+    // Regra excluída antes: a linha (e o histórico de mensagens preso a ela) é
+    // reaproveitada, porque (produto, motivo) é único.
+    return db.saasRecoveryRule.update({
+      where: { id: dup.id },
+      data: {
+        ...input,
+        couponCode: input.couponCode ?? null,
+        createdById: userId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+  }
   return db.saasRecoveryRule.create({
     data: {
       ...input,
@@ -165,6 +180,26 @@ export async function updateRule(
         ? {}
         : { couponCode: patch.couponCode ?? null }),
     },
+  });
+}
+
+/**
+ * Exclui a regra (exclusão lógica): some da lista e deixa de enviar, mas as
+ * mensagens já enviadas continuam no histórico e nos indicadores.
+ */
+export async function deleteRule(
+  db: Db,
+  id: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const cur = await db.saasRecoveryRule.findFirst({
+    where: { id, deletedAt: null },
+    select: { id: true },
+  });
+  if (!cur) throw new NotFoundError("regra inexistente");
+  await db.saasRecoveryRule.update({
+    where: { id },
+    data: { deletedAt: now, active: false },
   });
 }
 

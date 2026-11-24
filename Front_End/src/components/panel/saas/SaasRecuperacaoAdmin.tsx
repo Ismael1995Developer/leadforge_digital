@@ -108,6 +108,17 @@ export function SaasRecuperacaoAdmin() {
       enviar(`${BASE}/regras/${r.id}`, "PATCH", { active: !r.active }),
     );
 
+  const excluir = (r: RuleDTO) => {
+    if (
+      !window.confirm(
+        "Excluir esta regra? As mensagens já enviadas continuam no histórico.",
+      )
+    ) {
+      return;
+    }
+    void executar(() => enviar(`${BASE}/regras/${r.id}`, "DELETE"));
+  };
+
   const pronto =
     form.title.trim().length > 0 && form.body.trim().length > 0 && !ocupado;
   const reasons = data?.reasons ?? {};
@@ -304,15 +315,26 @@ export function SaasRecuperacaoAdmin() {
                       {r.active ? "Ativa" : "Pausada"}
                     </Badge>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={ocupado}
-                    onClick={() => void alternar(r)}
-                  >
-                    {r.active ? "Pausar" : "Ativar"}
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={ocupado}
+                      onClick={() => void alternar(r)}
+                    >
+                      {r.active ? "Pausar" : "Ativar"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={ocupado}
+                      onClick={() => excluir(r)}
+                    >
+                      Excluir
+                    </Button>
+                  </div>
                 </div>
                 <p className="text-sm">{r.title}</p>
                 <p className="text-xs text-navy-100/70">

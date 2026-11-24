@@ -71,6 +71,8 @@ import { loadProductAccess } from "./access";
 import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
 import {
   createRule,
+  deleteRule,
+  listRules,
   ruleCreateSchema,
   runRecovery,
   updateRule,
@@ -4660,5 +4662,67 @@ describe("recuperação: indicadores e visão geral (057.3)", () => {
     });
     expect(o.waitlist).toMatchObject({ subscribed: expect.any(Number) });
     expect(JSON.stringify(o)).not.toMatch(/@|organizationId/);
+  });
+});
+
+describe("recuperação: excluir regra", () => {
+  const PREFIX = "TESTE-REC";
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+  };
+  beforeEach(clean);
+  afterAll(clean);
+  const input = (title: string) =>
+    ruleCreateSchema.parse({
+      productKey: KEY,
+      reason: "INACTIVE",
+      title: `${PREFIX} ${title}`,
+      body: "Texto.",
+    });
+
+  it("some da lista, não envia mais e permite recriar o mesmo motivo", async () => {
+    const a = await createRule(prisma, input("a"), "u");
+    await deleteRule(prisma, a.id);
+    expect((await listRules(prisma)).some((r) => r.id === a.id)).toBe(false);
+    const row = await prisma.saasRecoveryRule.findUniqueOrThrow({
+      where: { id: a.id },
+    });
+    expect(row.deletedAt).not.toBeNull();
+    expect(row.active).toBe(false);
+
+    // Excluir de novo: já não existe.
+    await expect(deleteRule(prisma, a.id)).rejects.toThrow(/inexistente/);
+
+    // Recriar o mesmo produto/motivo reaproveita a linha, sem violar a unicidade.
+    const b = await createRule(prisma, input("b"), "u");
+    expect(b.id).toBe(a.id);
+    const again = (await listRules(prisma)).find((r) => r.id === b.id);
+    expect(again?.title).toBe(`${PREFIX} b`);
+  });
+
+  it("o histórico de mensagens da regra excluída é preservado", async () => {
+    const a = await createRule(prisma, input("c"), "u");
+    await prisma.saasRecoveryAttempt.create({
+      data: {
+        ruleId: a.id,
+        organizationId: "org-hist-rec",
+        productKey: KEY,
+        reason: "INACTIVE",
+        episodeKey: "ep1",
+        attemptNumber: 1,
+        status: "SENT",
+        sentAt: new Date(),
+        dedupKey: `${PREFIX}-hist-${a.id}`,
+      },
+    });
+    await deleteRule(prisma, a.id);
+    expect(
+      await prisma.saasRecoveryAttempt.count({ where: { ruleId: a.id } }),
+    ).toBe(1);
   });
 });

@@ -1,4 +1,4 @@
-import { Bell, ListChecks, Sparkles } from "lucide-react";
+import { Bell, ListChecks, Smile, Sparkles } from "lucide-react";
 import { TabBar } from "@frontend/components/ui/TabBar";
 
 /**
@@ -14,6 +14,11 @@ const ABAS = [
     href: "/dashboard/saas/experiencia/onboarding",
     label: "Onboarding",
     icon: <ListChecks className={ICONE} aria-hidden="true" />,
+  },
+  {
+    href: "/dashboard/saas/experiencia/nps",
+    label: "NPS",
+    icon: <Smile className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/experiencia/notificacoes",

@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Em execução (053.1 feita; sem push) |
+| Status       | Em execução (053.1 e 053.2 feitas; sem push) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-053-notificacoes-cliente` (LeadForge) e `feat/feature-053-sino` (legispro) |
 | Criado em    | 2026-11-24 |
@@ -134,3 +134,4 @@ Navegador nos dois produtos.
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-24 | Plano | Auditoria e plano | — | Aguarda aprovação |
 | 2026-11-24 | 053.1 | `lib/saas-client-notifications/` (`types.ts` com categorias e regra pura `isDeliverable`; `validation.ts` com texto puro e link só do próprio produto; `notify.ts` `notifyOrganization` idempotente que nunca lança; `repository.ts` listar, contar, ler, ler todas, arquivar e preferências, tudo preso à organização e com estado por pessoa). Migration `20261212120000_client_notifications_053` (3 tabelas + enum, `down.sql`, aplicada só no `leadforge_test`, diff vazio) | — | 16 testes (regra pura + integração: dedup, A×B, 404 de id alheio, estado por pessoa, validade, preferência, crítica). Sem rota e sem tela ainda (053.2 a 053.4). Contador capado em 99 e janela de 100 candidatas por consulta. Índice único da preferência renomeado à mão (limite de 63 caracteres do Postgres) |
+| 2026-11-24 | 053.2 | `SaasBroadcast` (migration `20261212130000_broadcast_053` + `down.sql`, só no `leadforge_test`); `saas-client-notifications/broadcast.ts` (validação, estado derivado das datas, publicar, cancelar, excluir, `materializeBroadcasts`); Nest `api/painel/saas/comunicados` (Master, trilha `saas.broadcast_changed`); job `saas-comunicados` (15 min, `jobs.ts` + `cron.controller.ts` + contrato do cron); tela Comunicação › Comunicados (aba nova ao lado de Novidades) | — | 6 testes de integração (público por produto e organização, pacote, agendado, vencido, cancelar, só rascunho edita) e 3 de componente. Chave `broadcast:<id>:<org>:<produto>` (inclui o produto, pois uma organização pode ter os dois). Cancelar dá validade agora às notificações já entregues. Falha de pacote de UMA organização não derruba o job. Tela vista só em teste de componente, **não no navegador**. Edição de rascunho existe na API, mas a tela ainda só cria, publica, cancela e exclui |

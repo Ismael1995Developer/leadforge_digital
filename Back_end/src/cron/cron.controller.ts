@@ -36,6 +36,7 @@ import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
+import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
 import { syncAllLegisproOrganizations } from "@backend/lib/saas-legispro-bridge/sync";
@@ -345,6 +346,21 @@ export class CronController {
   async saasSuporteMaterializar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await materializeSupportRequests();
+    return { ok: true, ...result };
+  }
+
+  // ── saas-comunicados (Feature-053.2) ─────────────────────────────────────
+
+  /**
+   * Entrega os comunicados publicados à central de cada organização elegível.
+   * Idempotente (chave por comunicado × organização × produto); só grava
+   * notificação interna, nada sai por e-mail ou mensagem.
+   */
+  @Post("saas-comunicados")
+  @HttpCode(200)
+  async saasComunicados(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await materializeBroadcasts(prisma);
     return { ok: true, ...result };
   }
 

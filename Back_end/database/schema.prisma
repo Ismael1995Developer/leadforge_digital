@@ -8742,3 +8742,34 @@ model SaasClientNotificationPreference {
 
   @@unique([organizationId, subjectKey, category])
 }
+
+/// Comunicado administrativo ao cliente SaaS (Feature-053.2): aviso, manutenção
+/// ou novidade com público (produtos, pacotes, organizações), janela e
+/// prioridade. O job `saas-comunicados` o materializa em SaasClientNotification
+/// por organização elegível. Agendado/encerrado são DERIVADOS das datas.
+model SaasBroadcast {
+  id              String                         @id @default(cuid())
+  kind            String
+  category        SaasClientNotificationCategory
+  title           String
+  body            String
+  /// Caminho interno do produto (lib/saas-client-notifications/validation.ts).
+  href            String?
+  /// Vazio = todos os produtos / pacotes / organizações.
+  products        String[]
+  packages        String[]
+  organizationIds String[]
+  startsAt        DateTime
+  endsAt          DateTime?
+  priority        Int                            @default(0)
+  critical        Boolean                        @default(false)
+  /// DRAFT | PUBLISHED | CANCELED.
+  status          String                         @default("DRAFT")
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime                       @default(now())
+  updatedAt       DateTime                       @updatedAt
+  deletedAt       DateTime?
+
+  @@index([status, deletedAt])
+}

@@ -37,6 +37,7 @@ import { SaasIdeasModule } from "./saas-ideas/saas-ideas.module";
 import { SaasOnboardingModule } from "./saas-onboarding/saas-onboarding.module";
 import { SaasComunicadosModule } from "./saas-comunicados/saas-comunicados.module";
 import { SaasPesquisasModule } from "./saas-pesquisas/saas-pesquisas.module";
+import { SaasListaEsperaModule } from "./saas-lista-espera/saas-lista-espera.module";
 import { SaasReferralModule } from "./saas-referral/saas-referral.module";
 import { SaasChatModule } from "./saas-chat/saas-chat.module";
 import { SaasCatalogModule } from "./saas-catalog/saas-catalog.module";
@@ -84,6 +85,7 @@ import { slowRequestMiddleware } from "./platform/slow-request.middleware";
     SaasOnboardingModule,
     SaasComunicadosModule,
     SaasPesquisasModule,
+    SaasListaEsperaModule,
     SaasReferralModule,
     SaasChatModule,
     SaasCouponsModule,

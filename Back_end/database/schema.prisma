@@ -8855,13 +8855,32 @@ model SaasWaitlistEntry {
   status                  String    @default("SUBSCRIBED")
   unsubscribedAt          DateTime?
   convertedOrganizationId String?
+  /// Convite em lote (Feature-055.3): marca quando foi chamado, não envia nada.
+  inviteBatchId           String?
+  invitedAt               DateTime?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
   anonymizedAt            DateTime?
   deletedAt               DateTime?
 
-  waitlist SaasWaitlist @relation(fields: [waitlistId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  waitlist    SaasWaitlist             @relation(fields: [waitlistId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  inviteBatch SaasWaitlistInviteBatch? @relation(fields: [inviteBatchId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@unique([waitlistId, emailCanonical])
   @@index([waitlistId, status, createdAt])
+}
+
+/// Lote de convites (Feature-055.3): quem foi chamado e quando. Só registro;
+/// o e-mail, se houver, é decisão do dono e sai fora do sistema.
+model SaasWaitlistInviteBatch {
+  id             String   @id @default(cuid())
+  waitlistId     String
+  size           Int
+  interestFilter String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  entries SaasWaitlistEntry[]
+
+  @@index([waitlistId, createdAt])
 }

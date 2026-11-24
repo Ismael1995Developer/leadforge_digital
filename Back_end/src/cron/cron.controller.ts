@@ -36,6 +36,7 @@ import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
+import { anonymizeClosedWaitlists } from "@backend/lib/saas-waitlist/admin";
 import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
@@ -361,6 +362,20 @@ export class CronController {
   async saasComunicados(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await materializeBroadcasts(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-lista-espera-retencao (Feature-055.3) ───────────────────────────
+
+  /**
+   * Anonimiza os inscritos de listas fechadas há mais de 12 meses (nome, e-mail
+   * e interesse). Idempotente, em lotes de 500; nada sai para ninguém.
+   */
+  @Post("saas-lista-espera-retencao")
+  @HttpCode(200)
+  async saasListaEsperaRetencao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await anonymizeClosedWaitlists(prisma);
     return { ok: true, ...result };
   }
 

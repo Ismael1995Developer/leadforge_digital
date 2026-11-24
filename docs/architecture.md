@@ -564,6 +564,25 @@ CRM, o registro de prospecção é redundante, e pesquisa que falhou é só ruí
 
 Vale só para `ProspectSearch` e o que ela gerou — nenhum outro módulo.
 
+### Reset das versões de oferta do LegisPro (decisão do proprietário, 2026-11-23)
+
+Segunda exceção consciente, de uso único (Feature-050): antes do lançamento,
+as versões de oferta do `erp_juridico` acumuladas nos ajustes de preço são
+apagadas e a versão em vigor passa a ser a número 1.
+
+- Só por SQL operacional rodado pelo dono na VPS
+  (`Back_end/database/sql/saas-reset-versoes-oferta.aplicar.sql`), depois de
+  backup e do inventário. Não existe botão nem rota.
+- Versão com cliente (organização, concessão, assinatura, cobrança, pedido,
+  transição) **nunca** é apagada: se houver uma, o script aborta inteiro. O
+  mesmo se a liberação do cadastro vigente ou agendada for de versão antiga.
+- A versão em vigor mantém `id`, conteúdo e preço; só o número muda. As
+  travas de imutabilidade são desligadas só para o comando que precisa e
+  religadas na mesma transação.
+- Trilha `saas.offer_versions_reset`, só com números e contagens.
+
+Fora desse script, versão de oferta continua imutável e nunca é apagada.
+
 ## Helpers estruturais
 
 Usados em todo o sistema. Antes de escrever equivalente, use estes (catálogo

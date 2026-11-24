@@ -101,6 +101,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [047](Feature-047-programa-afiliados.md) | Programa de afiliados: link, campanhas de comissão (% ou fixo, N mensalidades ou enquanto for cliente) e demo do LegisPro | Back_end + Front_End + database + legispro | Concluída (mergeada: #603, legispro#43, legispro#44) | `feat/feature-047-programa-afiliados` |
 | [048](Feature-048-trial-configuravel-e-isencao.md) | Trial ligado/desligado e com dias por produto, cancelamento pelo cliente, conta suspensa após reembolso e isenção de cobrança | Back_end + Front_End + database + legispro | Aprovada | — |
 | [049](Feature-049-maioridade-eca-digital.md) | Só maiores de 18: data de nascimento e declaração do ECA Digital em cadastro, checkout, convite e usuários existentes | Back_end + Front_End + database + legispro | Entregue no código (sem commit) | `feat/feature-049-maioridade-eca-digital` |
+| [050](Feature-050-reset-versoes-oferta-legispro.md) | Recomeçar a numeração das versões de oferta do LegisPro (versão em vigor vira a 1; antigas sem cliente saem) | database + docs | Entregue no código (rodar na VPS com o dono) | `feat/feature-050-reset-versoes-oferta` |
 
 ## Antes deste padrão
 

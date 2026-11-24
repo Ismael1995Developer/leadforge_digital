@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                         |
 | ----------- | ------------------------------------------------------------- |
-| Status      | Corrigido no código                                           |
+| Status      | Corrigido (mergeado no #610)                                  |
 | Gravidade   | S3                                                            |
 | Tipo        | Defeito antigo (borda não acompanhou a 028.2 e a 042.3)       |
 | Área        | Back_end (+ mensagem na tela do Front_End)                    |
@@ -69,3 +69,4 @@ junto. Nenhum dado gravado foi afetado (a recusa acontecia antes de gravar).
 | Data | O que aconteceu | PR |
 | ---- | --------------- | -- |
 | 2026-11-23 | Reproduzido, corrigido, `check-rapido` verde | — |
+| 2026-11-23 | `make check` verde, CI verde e mergeado | #610 |

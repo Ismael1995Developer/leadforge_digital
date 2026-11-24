@@ -57,6 +57,7 @@ const CRON_JOBS = [
   "saas-indicacao-processar",
   "saas-legispro-sincronizar",
   "saas-lista-espera-retencao",
+  "saas-recuperacao",
   "saas-risco-alertar",
   "saas-suporte-materializar",
   "tarefas-atividade",

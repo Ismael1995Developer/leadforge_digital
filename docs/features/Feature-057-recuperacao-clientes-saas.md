@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Planejada (executar **depois da Feature-048**, decisão do dono 2026-11-24) |
+| Status       | Código concluído (sem navegador) |
 | Área         | Back_end + Front_End + database |
 | Branch       | `feat/feature-057-recuperacao` |
 | Criado em    | 2026-11-24 |
@@ -115,3 +115,6 @@ atribuição de receita. Navegador. Gate completo uma vez ao fim da evolução.
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-24 | Plano | Auditoria e plano | — | Aguarda aprovação; depois da 048 |
+| 2026-11-24 | 057.1 | Migration `20261214120000_recovery_057` (+`down.sql`, só no `leadforge_test`): `SaasRecoveryRule` e `SaasRecoveryAttempt` (único regra × organização × episódio × tentativa). `saas-recovery/detect.ts` (pura): motivos trial acabando/acabou, pagamento pendente, cancelada, inativa, onboarding parado | — | Sem regra criada nada é enviado; testes puros (9) |
+| 2026-11-24 | 057.2 | `saas-recovery/repository.ts`: regras (Zod, cupom só se já cadastrado e ativo), `runRecovery` (job diário `saas-recuperacao`, 10:15; envia só pela central do cliente via `notifyOrganization`, nunca por e-mail; limite de tentativas e intervalo; regularizou → pendentes canceladas e tentativa RECOVERED). Trilha `saas.recovery_changed` | — | 5 testes de integração do job; cancelamento da 048 intacto; contrato do cron atualizado |
+| 2026-11-24 | 057.3 | `saas-recovery/report.ts` (mensagens, recuperados, receita: pagamentos desde a 1ª mensagem até 30 dias após recuperar, uma vez por organização, sem texto de cliente), `saas-experience/overview.ts` e Nest `api/painel/saas/experiencia` (resumo + recuperação). Telas: Experiência › Visão geral e › Recuperação (abas novas) | — | 2 testes de integração + 6 de componente; arquitetura, tenant e cron verdes; tsc/eslint limpos. **Feature-057 concluída no código.** Pendências: ver no navegador; confirmar com o dono os textos e a política de cupom; e-mail ao cliente só com autorização |

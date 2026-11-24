@@ -2,6 +2,8 @@ import {
   Bell,
   ClipboardList,
   Gift,
+  LayoutGrid,
+  LifeBuoy,
   ListChecks,
   Smile,
   Sparkles,
@@ -17,6 +19,11 @@ import { TabBar } from "@frontend/components/ui/TabBar";
 const ICONE = "h-3.5 w-3.5";
 
 const ABAS = [
+  {
+    href: "/dashboard/saas/experiencia",
+    label: "Visão geral",
+    icon: <LayoutGrid className={ICONE} aria-hidden="true" />,
+  },
   {
     href: "/dashboard/saas/experiencia/onboarding",
     label: "Onboarding",
@@ -36,6 +43,11 @@ const ABAS = [
     href: "/dashboard/saas/experiencia/fidelidade",
     label: "Fidelidade",
     icon: <Gift className={ICONE} aria-hidden="true" />,
+  },
+  {
+    href: "/dashboard/saas/experiencia/recuperacao",
+    label: "Recuperação",
+    icon: <LifeBuoy className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/experiencia/notificacoes",

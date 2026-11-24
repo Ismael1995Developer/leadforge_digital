@@ -8977,3 +8977,56 @@ model SaasLoyaltyReward {
   @@index([status, graceEndsAt])
   @@index([chargeId])
 }
+
+/// Regra de recuperação por produto e motivo (Feature-057). Um motivo por
+/// produto. O canal é só INTERNO (central de notificações do cliente): e-mail,
+/// WhatsApp e Telegram automáticos dependem de autorização do dono.
+model SaasRecoveryRule {
+  id          String    @id @default(cuid())
+  productKey  String
+  /// TRIAL_ENDING | TRIAL_ENDED | PAYMENT_PENDING | CANCELED | INACTIVE | ONBOARDING_ABANDONED.
+  reason      String
+  /// Dias depois do início do motivo até a 1ª mensagem.
+  delayDays   Int       @default(0)
+  maxAttempts Int       @default(1)
+  /// Dias mínimos entre duas mensagens do mesmo episódio.
+  intervalDays Int      @default(7)
+  channel     String    @default("INTERNAL")
+  title       String
+  body        String
+  /// Cupom já cadastrado e ativo (validado ao salvar a regra).
+  couponCode  String?
+  active      Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  attempts SaasRecoveryAttempt[]
+
+  @@unique([productKey, reason])
+}
+
+/// Mensagem de recuperação enviada (Feature-057). Única por regra, organização,
+/// episódio e número: o job repetido nunca duplica.
+model SaasRecoveryAttempt {
+  id             String    @id @default(cuid())
+  ruleId         String
+  organizationId String
+  productKey     String
+  reason         String
+  /// Identifica o episódio (motivo + início), para contar tentativas dentro dele.
+  episodeKey     String
+  attemptNumber  Int
+  dedupKey       String    @unique
+  /// SENT | RECOVERED.
+  status         String    @default("SENT")
+  sentAt         DateTime
+  recoveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  rule SaasRecoveryRule @relation(fields: [ruleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([organizationId, reason])
+  @@index([status, sentAt])
+}

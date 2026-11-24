@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
+import { SaasExperienciaResumo } from "@frontend/components/panel/saas/SaasExperienciaResumo";
 
-/** A primeira sub-aba entregue é o Onboarding (Feature-052.3). */
+/** Visão geral da Experiência do Cliente (Feature-057.3). */
 export default function SaasExperiencePage() {
-  redirect("/dashboard/saas/experiencia/onboarding");
+  return <SaasExperienciaResumo />;
 }

@@ -107,7 +107,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [054](Feature-054-pesquisas-nps-satisfacao.md) | Pesquisas NPS e satisfação configuráveis, com painel, filtros e exportação | Back_end + Front_End + database + legispro | Código concluído (sem navegador) | `feat/feature-054-pesquisas-nps` |
 | [055](Feature-055-lista-de-espera-saas.md) | Lista de espera dos SaaS: página pública, embed, consentimento, descadastro, convites e conversão | Back_end + Front_End + database | Código concluído (sem navegador; embed pendente) | `feat/feature-055-lista-de-espera` |
 | [056](Feature-056-programa-fidelidade-saas.md) | Programa de fidelidade por tempo de assinatura e renovações pagas, sobre a carteira de crédito (sem indicação) | Back_end + Front_End + database + legispro | Código concluído (sem navegador) | `feat/feature-056-fidelidade` |
-| [057](Feature-057-recuperacao-clientes-saas.md) | Recuperação de clientes e assinaturas (trial, pagamento, cancelamento, inatividade, onboarding), só com canal interno; depois da 048 | Back_end + Front_End + database | Planejada | `feat/feature-057-recuperacao` |
+| [057](Feature-057-recuperacao-clientes-saas.md) | Recuperação de clientes e assinaturas (trial, pagamento, cancelamento, inatividade, onboarding), só com canal interno; depois da 048 | Back_end + Front_End + database | Código concluído (sem navegador) | `feat/feature-057-recuperacao` |
 
 ## Antes deste padrão
 

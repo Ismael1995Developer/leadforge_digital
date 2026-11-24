@@ -69,7 +69,15 @@ import {
 import type { FakeSaasBillingProvider } from "./provider/fake";
 import { loadProductAccess } from "./access";
 import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
+import {
+  createRule,
+  ruleCreateSchema,
+  runRecovery,
+  updateRule,
+} from "../saas-recovery/repository";
 import { customerLoyaltyView, loyaltyResults } from "../saas-loyalty/views";
+import { recoveryReport } from "../saas-recovery/report";
+import { experienceOverview } from "../saas-experience/overview";
 import {
   approveLoyaltyReward,
   expireLoyaltyReward,
@@ -4376,5 +4384,281 @@ describe("fidelidade: leituras (056.3)", () => {
       issuedCents: 900,
       returnedCents: 0,
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Recuperação de clientes (Feature-057.1/057.2)
+// ---------------------------------------------------------------------------
+
+describe("recuperação: regras, detecção e job (057)", () => {
+  const PREFIX = "TESTE-REC";
+  const COUPON = `REC${Date.now().toString(36).toUpperCase()}`.slice(0, 20);
+  const rule = (
+    reason: "PAYMENT_PENDING" | "CANCELED" | "TRIAL_ENDED",
+    over: Partial<Parameters<typeof createRule>[1]> = {},
+  ) =>
+    createRule(
+      prisma,
+      ruleCreateSchema.parse({
+        productKey: KEY,
+        reason,
+        delayDays: 0,
+        maxAttempts: 2,
+        intervalDays: 3,
+        title: `${PREFIX} ${reason}`,
+        body: "Regularize para continuar usando.",
+        ...over,
+      }),
+      "u-master-recovery",
+    );
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+    await prisma.saasCoupon.deleteMany({ where: { code: COUPON } });
+  };
+  beforeEach(async () => {
+    await clean();
+    // Outras regras ativas do banco de teste não podem interferir.
+    await prisma.saasRecoveryRule.updateMany({
+      where: { active: true },
+      data: { active: false },
+    });
+  });
+  afterAll(clean);
+
+  const attemptsOf = (organizationId: string) =>
+    prisma.saasRecoveryAttempt.findMany({
+      where: { organizationId },
+      orderBy: { attemptNumber: "asc" },
+    });
+  /** Titular com o pagamento da renovação vencido (assinatura em atraso). */
+  const lateHolder = async (suffix: string) => {
+    const h = await activeHolder(suffix, "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+    return h;
+  };
+  const at = (n: number) => new Date(AFTER_START.getTime() + n * DAY);
+
+  it("pagamento pendente: avisa na central, respeita o intervalo e o máximo, e repetir não duplica", async () => {
+    await rule("PAYMENT_PENDING");
+    const h = await lateHolder("rc-a");
+    const first = await runRecovery(prisma, at(0));
+    expect(first.sent).toBeGreaterThanOrEqual(1);
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+    const note = await prisma.saasClientNotification.findFirstOrThrow({
+      where: { organizationId: h.organizationId, source: "system" },
+    });
+    expect(note).toMatchObject({
+      category: "FINANCIAL",
+      title: `${PREFIX} PAYMENT_PENDING`,
+      productKey: KEY,
+    });
+    // Mesmo dia, de novo: nada. Antes do intervalo (3 dias): nada.
+    await runRecovery(prisma, at(0));
+    await runRecovery(prisma, at(2));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+    // Depois do intervalo: 2ª tentativa. Passou do máximo: nada mais.
+    await runRecovery(prisma, at(4));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(2);
+    await runRecovery(prisma, at(12));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(2);
+    expect(
+      await prisma.saasClientNotification.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(2);
+  });
+
+  it("quem paga depois das mensagens vira RECOVERED e as mensagens param", async () => {
+    await rule("PAYMENT_PENDING");
+    const h = await lateHolder("rc-b");
+    await runRecovery(prisma, at(0));
+    expect((await attemptsOf(h.organizationId))[0]!.status).toBe("SENT");
+
+    await simulate(h.userId, h.subscriptionId, "approved", AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
+    const run = await runRecovery(prisma, at(1));
+    expect(run.recovered).toBeGreaterThanOrEqual(1);
+    const [a] = await attemptsOf(h.organizationId);
+    expect(a).toMatchObject({ status: "RECOVERED" });
+    expect(a!.recoveredAt).toBeInstanceOf(Date);
+    // Depois de regularizar, não há mais mensagem.
+    await runRecovery(prisma, at(10));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+  });
+
+  it("cancelamento pedido gera a mensagem; desistir do cancelamento recupera; nada atrapalha o cancelar", async () => {
+    await rule("CANCELED");
+    const h = await activeHolder("rc-c", "plus");
+    await cancelSubscriptionAsHolder(
+      h.userId,
+      { productKey: KEY, idempotencyKey: nextKey("rc-cancel") },
+      { ...ctx, now: NOW0 },
+    );
+    expect((await subRow(h.subscriptionId)).status).toBe(
+      "cancel_at_period_end",
+    );
+    await runRecovery(prisma, new Date(NOW0.getTime() + DAY));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(1);
+    // A mensagem não muda o estado do cancelamento.
+    expect((await subRow(h.subscriptionId)).status).toBe(
+      "cancel_at_period_end",
+    );
+
+    await revokeCancellationAsHolder(
+      h.userId,
+      { productKey: KEY, idempotencyKey: nextKey("rc-revoke") },
+      { ...ctx, now: new Date(NOW0.getTime() + 2 * DAY) },
+    );
+    await runRecovery(prisma, new Date(NOW0.getTime() + 3 * DAY));
+    expect((await attemptsOf(h.organizationId))[0]!.status).toBe("RECOVERED");
+  });
+
+  it("cupom: precisa existir, estar ativo e valer para o produto; entra na mensagem só o código", async () => {
+    await expect(
+      rule("PAYMENT_PENDING", { couponCode: "NAOEXISTE" }),
+    ).rejects.toThrow(/cupom/);
+    await prisma.saasCoupon.create({
+      data: {
+        code: COUPON,
+        discountType: "PERCENT",
+        discountValue: 10,
+        products: [KEY],
+      },
+    });
+    await rule("PAYMENT_PENDING", { couponCode: COUPON });
+    const h = await lateHolder("rc-d");
+    await runRecovery(prisma, at(0));
+    const note = await prisma.saasClientNotification.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    expect(note.body).toContain(`Use o cupom ${COUPON} ao contratar.`);
+    // Cupom de outro produto é recusado.
+    await prisma.saasCoupon.update({
+      where: {
+        id: (
+          await prisma.saasCoupon.findFirstOrThrow({ where: { code: COUPON } })
+        ).id,
+      },
+      data: { products: ["leadforge_flow"] },
+    });
+    await expect(
+      createRule(
+        prisma,
+        ruleCreateSchema.parse({
+          productKey: KEY,
+          reason: "CANCELED",
+          title: `${PREFIX} outra`,
+          body: "x",
+          couponCode: COUPON,
+        }),
+        "u",
+      ),
+    ).rejects.toThrow(/outro produto/);
+  });
+
+  it("regra pausada não age; uma regra por produto e motivo; só canal interno", async () => {
+    const { id } = await rule("PAYMENT_PENDING");
+    await expect(rule("PAYMENT_PENDING")).rejects.toThrow(/já existe/);
+    await updateRule(prisma, id, { active: false });
+    const h = await lateHolder("rc-e");
+    await runRecovery(prisma, at(0));
+    expect(await attemptsOf(h.organizationId)).toHaveLength(0);
+    // Nenhum campo de canal externo existe no schema.
+    expect(
+      ruleCreateSchema.safeParse({
+        productKey: KEY,
+        reason: "CANCELED",
+        title: "t",
+        body: "b",
+        channel: "EMAIL",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("recuperação: indicadores e visão geral (057.3)", () => {
+  const PREFIX = "TESTE-REC";
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+  };
+  beforeEach(async () => {
+    await clean();
+    await prisma.saasRecoveryRule.updateMany({
+      where: { active: true },
+      data: { active: false },
+    });
+  });
+  afterAll(clean);
+  const at = (n: number) => new Date(AFTER_START.getTime() + n * DAY);
+
+  it("receita recuperada: o que foi pago desde a 1ª mensagem, uma vez por organização", async () => {
+    await createRule(
+      prisma,
+      ruleCreateSchema.parse({
+        productKey: KEY,
+        reason: "PAYMENT_PENDING",
+        title: `${PREFIX} receita`,
+        body: "Regularize.",
+        maxAttempts: 1,
+      }),
+      "u",
+    );
+    const before = await recoveryReport(prisma);
+    const h = await activeHolder("rp-a", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    await runRecovery(prisma, at(0));
+    await simulate(h.userId, h.subscriptionId, "approved", AFTER_START);
+    await runRecovery(prisma, at(1));
+    const paid = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, status: "paid" },
+      orderBy: { periodStart: "desc" },
+    });
+
+    const after = await recoveryReport(prisma);
+    expect(after.recoveredOrganizations - before.recoveredOrganizations).toBe(
+      1,
+    );
+    expect(after.recoveredRevenueCents - before.recoveredRevenueCents).toBe(
+      paid.amountCents,
+    );
+    const row = after.byReason.find((r) => r.reason === "PAYMENT_PENDING")!;
+    expect(row.recovered).toBeGreaterThanOrEqual(1);
+    expect(row.sent).toBeGreaterThanOrEqual(row.recovered);
+    // O relatório não traz texto de cliente nem identificação.
+    expect(JSON.stringify(after)).not.toMatch(/organizationId|@/);
+  });
+
+  it("visão geral: um bloco por frente e nenhum texto de cliente", async () => {
+    const o = await experienceOverview(prisma);
+    for (const key of [
+      "nps",
+      "onboarding",
+      "waitlist",
+      "loyalty",
+      "recovery",
+    ] as const) {
+      expect(o[key]).not.toBeUndefined();
+    }
+    expect(o.recovery).toMatchObject({
+      sent: expect.any(Number),
+      recoveredOrganizations: expect.any(Number),
+      recoveredRevenueCents: expect.any(Number),
+    });
+    expect(o.waitlist).toMatchObject({ subscribed: expect.any(Number) });
+    expect(JSON.stringify(o)).not.toMatch(/@|organizationId/);
   });
 });

@@ -36,6 +36,7 @@ import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
 import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
+import { runRecovery } from "@backend/lib/saas-recovery/repository";
 import { processLoyalty } from "@backend/lib/saas-loyalty/rewards";
 import { anonymizeClosedWaitlists } from "@backend/lib/saas-waitlist/admin";
 import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
@@ -392,6 +393,22 @@ export class CronController {
   async saasFidelidadeProcessar(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await processLoyalty(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-recuperacao (Feature-057.2) ─────────────────────────────────────
+
+  /**
+   * Detecta oportunidades de recuperação (teste vencendo ou vencido, pagamento
+   * pendente, cancelamento pedido, inatividade, onboarding abandonado), manda a
+   * mensagem pela central do cliente conforme as regras e marca como recuperado
+   * quem regularizou. Canal INTERNO; idempotente por chave de tentativa.
+   */
+  @Post("saas-recuperacao")
+  @HttpCode(200)
+  async saasRecuperacao(@Headers("x-cron-secret") cronSecret?: string) {
+    this.requireCronSecret(cronSecret);
+    const result = await runRecovery(prisma);
     return { ok: true, ...result };
   }
 

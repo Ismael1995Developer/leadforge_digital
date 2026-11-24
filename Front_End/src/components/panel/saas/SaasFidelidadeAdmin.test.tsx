@@ -50,6 +50,7 @@ function mockApi(programs: unknown[] = [program()]) {
           results: [
             {
               programId: "p1",
+              enrolled: 3,
               name: "Fiel de 6 meses",
               productKey: "erp_juridico",
               status: "ACTIVE",

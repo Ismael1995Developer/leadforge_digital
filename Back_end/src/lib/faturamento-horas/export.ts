@@ -9,7 +9,6 @@
  */
 
 import { safeCell } from "@backend/lib/acessos/export";
-import { buildWorkbook } from "@backend/lib/acessos/export-file";
 import { dayKeyInZone } from "@backend/lib/usuarios/classify-hours";
 import {
   BILLING_KIND_LABEL,
@@ -19,10 +18,17 @@ import {
 } from "./labels";
 import type { HourlyReport } from "./reports";
 import type { BillingRunDetailDTO } from "./types";
-import type { ExportFormat, ReportSection } from "./validation";
+import type { Cell, Table } from "@backend/lib/shared/table-export";
+import type { ReportSection } from "./validation";
 
-export type Cell = string | number;
-export type Table = Cell[][];
+// A exportação genérica mora em `lib/shared/table-export` (Feature-058.9); estes
+// nomes seguem exportados daqui para quem já importava deste módulo.
+export {
+  buildExportFile,
+  toCsv,
+  type ExportFile,
+} from "@backend/lib/shared/table-export";
+export type { Cell, Table };
 
 /** Horas decimais com 2 casas (1h30 → 1.5). */
 export function hoursOf(seconds: number | null | undefined): number {
@@ -203,46 +209,4 @@ export function reportTable(
         ]),
       ];
   }
-}
-
-function csvCell(cell: Cell): string {
-  const raw = typeof cell === "number" ? String(cell).replace(".", ",") : cell;
-  return /[;"\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
-}
-
-/** CSV com ";" e BOM — o Excel pt-BR abre acentuado e em colunas. */
-export function toCsv(table: Table): string {
-  return "\uFEFF" + table.map((row) => row.map(csvCell).join(";")).join("\r\n");
-}
-
-export interface ExportFile {
-  body: ArrayBuffer;
-  contentType: string;
-  fileName: string;
-}
-
-export function buildExportFile(
-  table: Table,
-  format: ExportFormat,
-  baseName: string,
-  sheetName: string,
-): ExportFile {
-  const safeName = baseName.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80);
-  if (format === "xlsx") {
-    const buf = buildWorkbook(table, sheetName);
-    return {
-      body: buf.buffer.slice(
-        buf.byteOffset,
-        buf.byteOffset + buf.byteLength,
-      ) as ArrayBuffer,
-      contentType:
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      fileName: `${safeName}.xlsx`,
-    };
-  }
-  return {
-    body: new TextEncoder().encode(toCsv(table)).buffer as ArrayBuffer,
-    contentType: "text/csv; charset=utf-8",
-    fileName: `${safeName}.csv`,
-  };
 }

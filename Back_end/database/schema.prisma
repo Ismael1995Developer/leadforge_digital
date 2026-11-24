@@ -8039,29 +8039,31 @@ enum SaasCouponStatus {
 }
 
 model SaasCoupon {
-  id             String           @id @default(cuid())
+  id                String           @id @default(cuid())
   /// Sempre em maiúsculas; único entre os não apagados.
-  code           String
-  description    String?
-  discountType   SaasCouponType
+  code              String
+  description       String?
+  discountType      SaasCouponType
   /// PERCENT: 1 a 90. FIXED: centavos.
-  discountValue  Int
+  discountValue     Int
   /// plus | premium. Vazio = todos os pacotes pagos.
-  packages       String[]
+  packages          String[]
   /// leadforge_flow | erp_juridico. Vazio = todos.
-  products       String[]
+  products          String[]
   /// Quantos ciclos de cobrança o desconto vale (1 = só o primeiro).
-  durationCycles Int              @default(1)
-  validFrom      DateTime?
-  validUntil     DateTime?
-  usageLimit     Int?
-  usageCount     Int              @default(0)
-  status         SaasCouponStatus @default(ACTIVE)
-  createdById    String?
-  updatedById    String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  deletedAt      DateTime?
+  durationCycles    Int              @default(1)
+  validFrom         DateTime?
+  validUntil        DateTime?
+  usageLimit        Int?
+  usageCount        Int              @default(0)
+  status            SaasCouponStatus @default(ACTIVE)
+  /// Motivo de recuperação a que o cupom serve (remarketing, Feature-058.4); nulo = cupom comum.
+  remarketingReason String?
+  createdById       String?
+  updatedById       String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  deletedAt         DateTime?
 
   redemptions SaasCouponRedemption[]
 
@@ -8796,6 +8798,8 @@ model SaasBroadcast {
   endsAt          DateTime?
   priority        Int                            @default(0)
   critical        Boolean                        @default(false)
+  /// Também por e-mail ao titular (Feature-058.3).
+  sendEmail       Boolean                        @default(false)
   /// DRAFT | PUBLISHED | CANCELED.
   status          String                         @default("DRAFT")
   createdById     String?
@@ -8861,6 +8865,8 @@ model SaasWaitlistEntry {
   /// Convite em lote (Feature-055.3): marca quando foi chamado, não envia nada.
   inviteBatchId           String?
   invitedAt               DateTime?
+  /// Quando o e-mail do convite saiu (Feature-058.5); nulo = ainda não enviado.
+  inviteEmailSentAt       DateTime?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
   anonymizedAt            DateTime?
@@ -8940,9 +8946,33 @@ model SaasLoyaltyProgram {
   updatedAt          DateTime  @updatedAt
   deletedAt          DateTime?
 
-  rewards SaasLoyaltyReward[]
+  rewards     SaasLoyaltyReward[]
+  enrollments SaasLoyaltyEnrollment[]
 
   @@index([productKey, status])
+}
+
+/// Vínculo da organização com um programa de fidelidade (Feature-058.1). Nasce
+/// quando a organização paga com o programa ATIVO; programa pausado só vale
+/// para quem já tem o vínculo. `code` identifica o vínculo para o cliente.
+model SaasLoyaltyEnrollment {
+  id              String    @id @default(cuid())
+  programId       String
+  organizationId  String
+  productKey      String
+  code            String    @unique
+  enrolledAt      DateTime
+  /// Última cobrança paga em atraso que quebrou a sequência (e quando).
+  brokenChargeId  String?
+  brokenAt        DateTime?
+  /// Quando o cliente foi avisado da quebra (nulo = aviso pendente).
+  breakNotifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  program SaasLoyaltyProgram @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([programId, organizationId])
+  @@index([organizationId])
 }
 
 /// Marco atingido por uma organização (Feature-056). Único por programa,
@@ -8982,25 +9012,25 @@ model SaasLoyaltyReward {
 /// produto. O canal é só INTERNO (central de notificações do cliente): e-mail,
 /// WhatsApp e Telegram automáticos dependem de autorização do dono.
 model SaasRecoveryRule {
-  id          String    @id @default(cuid())
-  productKey  String
+  id           String    @id @default(cuid())
+  productKey   String
   /// TRIAL_ENDING | TRIAL_ENDED | PAYMENT_PENDING | CANCELED | INACTIVE | ONBOARDING_ABANDONED.
-  reason      String
+  reason       String
   /// Dias depois do início do motivo até a 1ª mensagem.
-  delayDays   Int       @default(0)
-  maxAttempts Int       @default(1)
+  delayDays    Int       @default(0)
+  maxAttempts  Int       @default(1)
   /// Dias mínimos entre duas mensagens do mesmo episódio.
-  intervalDays Int      @default(7)
-  channel     String    @default("INTERNAL")
-  title       String
-  body        String
+  intervalDays Int       @default(7)
+  channel      String    @default("INTERNAL")
+  title        String
+  body         String
   /// Cupom já cadastrado e ativo (validado ao salvar a regra).
-  couponCode  String?
-  active      Boolean   @default(true)
-  createdById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  couponCode   String?
+  active       Boolean   @default(true)
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
 
   attempts SaasRecoveryAttempt[]
 

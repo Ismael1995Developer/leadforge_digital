@@ -5,17 +5,19 @@
  * a cobrança continuar paga.
  *
  * `onLoyaltyChargePaid` roda DENTRO da transação do pagamento, depois de a
- * cobrança virar `paid`. Só usa leituras e `createMany skipDuplicates` (um erro
- * de banco abortaria a transação do pagamento): repetir o evento nunca duplica,
+ * cobrança virar `paid`. Só usa leituras, `updateMany` e `createMany
+ * skipDuplicates` (um erro de banco abortaria a transação do pagamento): repetir o evento nunca duplica,
  * pela chave única programa × organização × número do marco.
  */
 
+import { randomBytes } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { cleanText } from "@backend/lib/saas-help/validation";
 import {
   MILESTONE_TYPES,
+  consecutiveMonths,
   newlyReached,
   type MilestoneType,
   type PaidCharge,
@@ -170,6 +172,11 @@ export async function setProgramStatus(
   });
 }
 
+/** Código do vínculo (aleatório; colisão é tratada por skipDuplicates). */
+function enrollmentCode(): string {
+  return `FID-${randomBytes(5).toString("hex").toUpperCase()}`;
+}
+
 /** Cobranças pagas da organização no produto, para contar os marcos. */
 async function paidCharges(
   db: Db,
@@ -233,17 +240,81 @@ export async function onLoyaltyChargePaid(
     return { eligible: 0 };
   }
   const productKey = charge.subscription.product.key;
+  // Programa ATIVO vincula quem entra; PAUSADO só vale para quem já é vinculado.
   const programs = await tx.saasLoyaltyProgram.findMany({
-    where: { productKey, status: "ACTIVE", deletedAt: null },
+    where: {
+      productKey,
+      status: { in: ["ACTIVE", "PAUSED"] },
+      deletedAt: null,
+    },
   });
   const applicable = programs.filter(
     (p) => p.packages.length === 0 || p.packages.includes(charge.packageCode),
   );
   if (applicable.length === 0) return { eligible: 0 };
 
+  const enrolled = new Set(
+    (
+      await tx.saasLoyaltyEnrollment.findMany({
+        where: {
+          organizationId: input.organizationId,
+          programId: { in: applicable.map((p) => p.id) },
+        },
+        select: { programId: true },
+      })
+    ).map((e) => e.programId),
+  );
+  const toEnroll = applicable.filter(
+    (p) => p.status === "ACTIVE" && !enrolled.has(p.id),
+  );
+  if (toEnroll.length > 0) {
+    // createMany + skipDuplicates: concorrência e replay nunca abortam a
+    // transação do pagamento (um P2002 comum abortaria).
+    await tx.saasLoyaltyEnrollment.createMany({
+      data: toEnroll.map((p) => ({
+        programId: p.id,
+        organizationId: input.organizationId,
+        productKey,
+        code: enrollmentCode(),
+        enrolledAt: input.now,
+      })),
+      skipDuplicates: true,
+    });
+  }
+  const entitled = applicable.filter(
+    (p) => enrolled.has(p.id) || toEnroll.some((t) => t.id === p.id),
+  );
+
   const all = await paidCharges(tx, input.organizationId, productKey);
+  const before = all.filter((c) => c.id !== input.chargeId);
+  const current = all.find((c) => c.id === input.chargeId);
   let eligible = 0;
-  for (const program of applicable) {
+  for (const program of entitled) {
+    // Atraso quebra a sequência de meses seguidos de quem já a vinha mantendo:
+    // marca o vínculo; o aviso ao cliente sai no job (fora desta transação).
+    if (
+      program.milestoneType === "CONSECUTIVE_MONTHS" &&
+      enrolled.has(program.id) &&
+      current &&
+      current.paidAt.getTime() > current.dueAt.getTime() &&
+      consecutiveMonths(before) > 0
+    ) {
+      await tx.saasLoyaltyEnrollment.updateMany({
+        where: {
+          programId: program.id,
+          organizationId: input.organizationId,
+          OR: [
+            { brokenChargeId: null },
+            { brokenChargeId: { not: input.chargeId } },
+          ],
+        },
+        data: {
+          brokenChargeId: input.chargeId,
+          brokenAt: input.now,
+          breakNotifiedAt: null,
+        },
+      });
+    }
     const numbers = newlyReached({
       type: program.milestoneType as MilestoneType,
       value: program.milestoneValue,

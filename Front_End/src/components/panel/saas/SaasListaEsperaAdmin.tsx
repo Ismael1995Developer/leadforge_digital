@@ -6,6 +6,7 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { Input } from "@frontend/components/ui/Input";
 import { Label } from "@frontend/components/ui/Label";
+import { suggestedWaitlistTexts } from "@backend/lib/saas-waitlist/legal-texts";
 
 const BASE = "/api/painel/saas/lista-espera";
 
@@ -18,6 +19,7 @@ interface ListRow {
   status: string;
   consentVersion: number;
   interests: string[];
+  embedOrigins?: string[];
   capacity: number | null;
   counts: {
     subscribed: number;
@@ -96,6 +98,9 @@ export function SaasListaEsperaAdmin() {
   const [pagina, setPagina] = useState(1);
   const [lote, setLote] = useState(20);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Último lote registrado: o e-mail do convite é um segundo passo, manual.
+  const [ultimoLote, setUltimoLote] = useState<string | null>(null);
+  const [sites, setSites] = useState("");
 
   const carregar = useCallback(async () => {
     try {
@@ -169,6 +174,14 @@ export function SaasListaEsperaAdmin() {
     !ocupado;
 
   const atual = lists?.find((l) => l.id === sel) ?? null;
+  useEffect(() => {
+    setSites((atual?.embedOrigins ?? []).join("\n"));
+    setUltimoLote(null);
+  }, [atual?.id, atual?.embedOrigins]);
+  const sitesLista = sites
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const exportUrl = (formato: "csv" | "xlsx") =>
     `${BASE}/${sel}/exportar?formato=${formato}${situacao ? `&situacao=${situacao}` : ""}`;
 
@@ -258,6 +271,14 @@ export function SaasListaEsperaAdmin() {
             />
           </div>
           <div className="space-y-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setForm({ ...form, ...suggestedWaitlistTexts() })}
+            >
+              Usar texto sugerido (finalidade e aceite)
+            </Button>
             <Label htmlFor="le-finalidade">
               Finalidade (para que usaremos os dados)
             </Label>
@@ -399,6 +420,46 @@ export function SaasListaEsperaAdmin() {
       {atual && (
         <Card>
           <CardContent className="space-y-4">
+            <div className="space-y-2 rounded-lg border border-white/10 p-3">
+              <h4 className="text-sm font-medium">
+                Sites autorizados a incorporar o formulário
+              </h4>
+              <p className="text-xs text-navy-100/70">
+                Endereços https completos, sem caminho (ex.:
+                https://meusite.com.br), um por linha. Sem nenhum, ninguém pode
+                incorporar.
+              </p>
+              <textarea
+                aria-label="Sites autorizados a incorporar"
+                rows={3}
+                className={fieldCls}
+                value={sites}
+                onChange={(e) => setSites(e.target.value)}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={ocupado}
+                  onClick={() =>
+                    void executar(async () => {
+                      await enviar(`${BASE}/${atual.id}`, "PATCH", {
+                        embedOrigins: sitesLista,
+                      });
+                      setAviso("Sites autorizados salvos.");
+                    })
+                  }
+                >
+                  Salvar sites
+                </Button>
+              </div>
+              {(atual.embedOrigins ?? []).length > 0 && (
+                <pre className="overflow-x-auto rounded bg-navy-950/60 p-2 text-xs">
+                  {`<iframe src="${typeof window === "undefined" ? "" : window.location.origin}/lista-espera/${atual.slug}/embed" title="${atual.title}" width="100%" height="520" style="border:0"></iframe>`}
+                </pre>
+              )}
+            </div>
             <h3 className="font-medium">Inscritos — {atual.title}</h3>
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
@@ -442,15 +503,43 @@ export function SaasListaEsperaAdmin() {
                       `${BASE}/${atual.id}/convidar`,
                       "POST",
                       { limit: lote },
-                    )) as { invited: number };
+                    )) as { invited: number; batchId: string | null };
+                    setUltimoLote(r.batchId);
                     setAviso(
-                      `${r.invited} pessoa(s) marcada(s) como convidada(s). Nenhum e-mail foi enviado.`,
+                      `${r.invited} pessoa(s) marcada(s) como convidada(s). O e-mail só sai quando você clicar em “Enviar e-mails do convite”.`,
                     );
                   })
                 }
               >
                 Registrar convite em lote
               </Button>
+              {ultimoLote && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={ocupado}
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        "Enviar agora o e-mail de convite a todos os convidados deste lote? Quem já recebeu não recebe de novo.",
+                      )
+                    ) {
+                      return;
+                    }
+                    void executar(async () => {
+                      const r = (await enviar(
+                        `${BASE}/${atual.id}/lotes/${ultimoLote}/enviar-emails`,
+                        "POST",
+                      )) as { sent: number; failed: number; skipped: number };
+                      setAviso(
+                        `${r.sent} e-mail(s) enviado(s), ${r.failed} com falha, ${r.skipped} já recebido(s) antes.`,
+                      );
+                    });
+                  }}
+                >
+                  Enviar e-mails do convite
+                </Button>
+              )}
               <a
                 href={exportUrl("csv")}
                 className="rounded-lg border border-white/20 px-3 py-2 text-sm hover:bg-white/10"

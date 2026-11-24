@@ -27,6 +27,7 @@ import { REASON_LABEL } from "@backend/lib/saas-recovery/detect";
 import {
   createRule,
   deleteRule,
+  listRemarketingCoupons,
   listRules,
   ruleCreateSchema,
   ruleUpdateSchema,
@@ -56,11 +57,12 @@ export class SaasExperienciaController {
   @Get("recuperacao")
   async recuperacao() {
     await requireMasterAdmin();
-    const [rules, report] = await Promise.all([
+    const [rules, report, coupons] = await Promise.all([
       listRules(prisma),
       recoveryReport(prisma),
+      listRemarketingCoupons(prisma),
     ]);
-    return { rules, report, reasons: REASON_LABEL };
+    return { rules, report, coupons, reasons: REASON_LABEL };
   }
 
   @Post("recuperacao/regras")

@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Código concluído (sem navegador) |
+| Status       | Mesclada na main (#613 e #614, 2026-11-24); telas conferidas pelo dono; deploy e migrations na VPS por conta dele |
 | Área         | Back_end + Front_End + database |
 | Branch       | `feat/feature-057-recuperacao` |
 | Criado em    | 2026-11-24 |

@@ -53,7 +53,7 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // organização elegível; só notificação interna, nada sai por e-mail.
   { key: "saas-comunicados", schedule: { every: 15 } },
   // Lista de espera (Feature-055.3): anonimiza inscritos de listas fechadas há
-  // mais de 12 meses. Só apaga dado pessoal; nada sai para ninguém.
+  // mais de 3 meses. Só apaga dado pessoal; nada sai para ninguém.
   { key: "saas-lista-espera-retencao", schedule: { daily: "03:40" } },
   // Fidelidade (Feature-056.2): aprova marcos que venceram a carência e expira
   // crédito vencido. Só mexe no crédito do próprio cliente; nada sai por e-mail.

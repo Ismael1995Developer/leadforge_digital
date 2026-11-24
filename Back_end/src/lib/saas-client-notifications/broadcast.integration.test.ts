@@ -3,7 +3,14 @@
  * organização, janela (agendado só aparece na hora, vencido some), job
  * idempotente, cancelamento e regras de edição.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// Nenhum e-mail real (trava de SMTP).
+vi.mock("@backend/lib/email/sender", () => ({
+  sendEmail: vi.fn(async () => ({ success: true })),
+}));
+
+import { sendEmail } from "@backend/lib/email/sender";
 import "../../../../test/pool-limit";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 
@@ -249,5 +256,55 @@ describe("comunicados (053.2)", () => {
       }),
     ).toBe(0);
     await deleteBroadcast(prisma, rascunho, "u1");
+  });
+});
+
+describe("comunicado por e-mail (058.3)", () => {
+  it("sem a marca, nada sai por e-mail; com a marca e sem titular, também não", async () => {
+    const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
+    send.mockClear();
+    const a = await org(["leadforge_flow"]);
+    const sem = await published({ organizationIds: [a] });
+    const r1 = await materializeBroadcasts(prisma);
+    expect(r1.emailed).toBe(0);
+    await cancelBroadcast(prisma, sem, "u1");
+
+    const b = await org(["leadforge_flow"]);
+    const com = await published({ organizationIds: [b], sendEmail: true });
+    const r2 = await materializeBroadcasts(prisma);
+    // A notificação é criada; sem assinatura/titular não há para quem enviar.
+    expect(r2.created).toBeGreaterThanOrEqual(1);
+    expect(r2.emailed).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+    await cancelBroadcast(prisma, com, "u1");
+  });
+
+  it("com e-mail e início no futuro, nada é entregue antes da hora", async () => {
+    const a = await org(["leadforge_flow"]);
+    const futuro = new Date(Date.now() + 86_400_000);
+    const id = await published({
+      organizationIds: [a],
+      startsAt: futuro,
+      sendEmail: true,
+    });
+    await materializeBroadcasts(prisma);
+    expect(
+      await prisma.saasClientNotification.count({
+        where: { dedupKey: { startsWith: `broadcast:${id}:` } },
+      }),
+    ).toBe(0);
+    await cancelBroadcast(prisma, id, "u1");
+  });
+
+  it("o rascunho guarda a marca e a edição preserva", async () => {
+    const { id } = await createBroadcast(
+      prisma,
+      input({ sendEmail: true }),
+      "u1",
+    );
+    broadcastIds.push(id);
+    await updateBroadcast(prisma, id, { title: `Novo ${RUN}` }, "u1");
+    const row = await prisma.saasBroadcast.findUniqueOrThrow({ where: { id } });
+    expect(row.sendEmail).toBe(true);
   });
 });

@@ -16,6 +16,7 @@
  * autorização do dono para mensagens ao cliente.
  */
 
+import { sendCancellationEmail } from "./cancellation-mail";
 import { z } from "zod";
 import { prisma } from "@backend/lib/prisma";
 import { resolveHolder } from "./holder";
@@ -170,6 +171,14 @@ export async function cancelSubscriptionAsHolder(
   }
   // Feature-048.5: encerrar na hora (atraso) muda o acesso no LegisPro.
   if (outcome === "cancelled") notifyLegisproAfterSettlement(sub.id);
+  // Feature-058.3: confirmação por e-mail ao titular (nunca lança nem desfaz).
+  if (outcome === "cancelled") {
+    await sendCancellationEmail(prisma, {
+      subscriptionId: sub.id,
+      kind: "cancelled",
+      requestKey: body.idempotencyKey,
+    });
+  }
   const recurrence =
     outcome === "already_ended" && !sub.externalSubscriptionId
       ? "none"
@@ -212,5 +221,10 @@ export async function revokeCancellationAsHolder(
       "O período já terminou: contrate de novo para continuar.",
     );
   }
+  await sendCancellationEmail(prisma, {
+    subscriptionId: sub.id,
+    kind: "revoked",
+    requestKey: body.idempotencyKey,
+  });
   return view(sub.id, "revoked", "none");
 }

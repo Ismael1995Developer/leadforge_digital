@@ -32,6 +32,10 @@ const rule = {
 
 const payload = (rules: unknown[]) => ({
   rules,
+  coupons: [
+    { code: "VOLTA10", reason: "PAYMENT_PENDING", products: [] },
+    { code: "CANCELA20", reason: "CANCELED", products: [] },
+  ],
   reasons: {
     PAYMENT_PENDING: "Pagamento pendente",
     TRIAL_ENDING: "Teste acabando",
@@ -104,6 +108,41 @@ describe("SaasRecuperacaoAdmin", () => {
     expect(calls.find((x) => x.method === "DELETE")!.url).toMatch(
       /\/regras\/r1$/,
     );
+  });
+
+  it("o cupom oferecido é só o de remarketing do motivo escolhido; canal com e-mail", async () => {
+    const calls = mockApi([]);
+    render(<SaasRecuperacaoAdmin />);
+    const cupom = (await screen.findByLabelText(
+      /Cupom de remarketing/,
+    )) as HTMLSelectElement;
+    const codigos = Array.from(cupom.options).map((o) => o.value);
+    expect(codigos).toContain("VOLTA10");
+    expect(codigos).not.toContain("CANCELA20");
+
+    fireEvent.change(screen.getByLabelText("Motivo"), {
+      target: { value: "TRIAL_ENDING" },
+    });
+    expect(
+      screen.getByText(/Nenhum cupom marcado como remarketing/),
+    ).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Canal"), {
+      target: { value: "INTERNAL_EMAIL" },
+    });
+    fireEvent.change(screen.getByLabelText(/Título/), {
+      target: { value: "Oi" },
+    });
+    fireEvent.change(screen.getByLabelText(/Texto/), {
+      target: { value: "Corpo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Criar regra" }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "POST")).toBe(true),
+    );
+    expect(
+      JSON.parse(calls.find((c) => c.method === "POST")!.body!),
+    ).toMatchObject({ channel: "INTERNAL_EMAIL", reason: "TRIAL_ENDING" });
   });
 
   it("criar regra exige título e texto", async () => {

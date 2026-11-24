@@ -58,7 +58,7 @@ async function personFacts(
     now: Date;
   },
 ): Promise<PersonFacts> {
-  const [binding, responses, onboarding] = await Promise.all([
+  const [binding, responses, onboarding, support] = await Promise.all([
     db.saasOrganizationProduct.findFirst({
       where: {
         organizationId: input.organizationId,
@@ -78,6 +78,19 @@ async function personFacts(
     input.productKey === "erp_juridico"
       ? loadLegisproOnboarding(db, input.organizationId, input.now)
       : Promise.resolve(null),
+    // Pedido de suporte DESTA pessoa, da organização, cujo chamado foi fechado.
+    // O pedido de suporte é de um usuário da LeadForge (`lf:<id>`).
+    input.subjectKey.startsWith("lf:")
+      ? db.saasSupportRequest.findFirst({
+          where: {
+            organizationId: input.organizationId,
+            requesterUserId: input.subjectKey.slice(3),
+            ticket: { status: "CLOSED", closedAt: { not: null } },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, ticket: { select: { closedAt: true } } },
+        })
+      : Promise.resolve(null),
   ]);
   return {
     accountAgeDays: binding
@@ -87,6 +100,9 @@ async function personFacts(
     answeredPeriods: new Set(responses.map((r) => r.quarter)),
     onboardingComplete:
       !!onboarding && onboarding.total > 0 && onboarding.complete,
+    closedSupport: support?.ticket?.closedAt
+      ? { requestId: support.id, closedAt: support.ticket.closedAt }
+      : null,
   };
 }
 

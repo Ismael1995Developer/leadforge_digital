@@ -13,6 +13,7 @@ import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
 import type { SaasProductKey } from "@backend/lib/saas-catalog/types";
+import { sendClientEmail } from "./client-email";
 import { notifyOrganization } from "./notify";
 import { CLIENT_CATEGORIES, PRODUCTS, type ClientProduct } from "./types";
 import { isSafeNotificationHref } from "./validation";
@@ -38,19 +39,32 @@ export type BroadcastState =
 const text = (max: number) =>
   z.string().transform(cleanText).pipe(z.string().min(1).max(max));
 
-const base = z.object({
+// Forma SEM padrões: a edição parcial não pode preencher o que não veio (em Zod 4
+// `.partial()` mantém os padrões e apagaria público, prioridade e marcas).
+const shape = {
   kind: z.enum(BROADCAST_KINDS),
   category: z.enum(CLIENT_CATEGORIES),
   title: text(120),
   body: text(500),
   href: z.string().max(200).nullable().optional(),
-  products: z.array(z.enum(PRODUCTS)).max(2).default([]),
-  packages: z.array(z.string().min(1).max(30)).max(10).default([]),
-  organizationIds: z.array(z.string().min(1).max(40)).max(200).default([]),
+  products: z.array(z.enum(PRODUCTS)).max(2),
+  packages: z.array(z.string().min(1).max(30)).max(10),
+  organizationIds: z.array(z.string().min(1).max(40)).max(200),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date().nullable().optional(),
-  priority: z.number().int().min(0).max(1).default(0),
-  critical: z.boolean().default(false),
+  priority: z.number().int().min(0).max(1),
+  critical: z.boolean(),
+  /** Também por e-mail ao titular (só quando o Master marca). */
+  sendEmail: z.boolean(),
+};
+const base = z.object({
+  ...shape,
+  products: shape.products.default([]),
+  packages: shape.packages.default([]),
+  organizationIds: shape.organizationIds.default([]),
+  priority: shape.priority.default(0),
+  critical: shape.critical.default(false),
+  sendEmail: shape.sendEmail.default(false),
 });
 
 function refine<T extends z.infer<typeof base> | Partial<z.infer<typeof base>>>(
@@ -78,7 +92,8 @@ function refine<T extends z.infer<typeof base> | Partial<z.infer<typeof base>>>(
 }
 
 export const broadcastCreateSchema = base.strict().superRefine(refine);
-export const broadcastUpdateSchema = base
+export const broadcastUpdateSchema = z
+  .object(shape)
   .partial()
   .strict()
   .superRefine(refine);
@@ -109,6 +124,7 @@ export interface BroadcastDTO {
   endsAt: string | null;
   priority: number;
   critical: boolean;
+  sendEmail: boolean;
   state: BroadcastState;
   delivered: number;
 }
@@ -132,6 +148,7 @@ function toDto(
     endsAt: r.endsAt?.toISOString() ?? null,
     priority: r.priority,
     critical: r.critical,
+    sendEmail: r.sendEmail,
     state: broadcastState(r, now),
     delivered,
   };
@@ -205,6 +222,7 @@ export async function updateBroadcast(
     endsAt: cur.endsAt,
     priority: cur.priority,
     critical: cur.critical,
+    sendEmail: cur.sendEmail,
     ...patch,
   });
   if (!merged.success) {
@@ -320,6 +338,8 @@ export interface MaterializeResult {
   created: number;
   duplicates: number;
   failed: number;
+  /** E-mails de comunicado enviados nesta rodada. */
+  emailed: number;
 }
 
 /**
@@ -345,10 +365,13 @@ export async function materializeBroadcasts(
     created: 0,
     duplicates: 0,
     failed: 0,
+    emailed: 0,
   };
   for (const b of rows) {
     const targets = await audience(db, b, now);
     for (const t of targets) {
+      // Com e-mail, só entrega na hora marcada: a mensagem não sai antes.
+      if (b.sendEmail && b.startsAt > now) continue;
       const r = await notifyOrganization(db, {
         organizationId: t.organizationId,
         productKey: t.productKey,
@@ -363,8 +386,20 @@ export async function materializeBroadcasts(
         source: "broadcast",
         dedupKey: `broadcast:${b.id}:${t.organizationId}:${t.productKey}`,
       });
-      if (r.kind === "created") result.created += 1;
-      else if (r.kind === "duplicate") result.duplicates += 1;
+      if (r.kind === "created") {
+        result.created += 1;
+        if (
+          b.sendEmail &&
+          (await sendClientEmail(db, {
+            organizationId: t.organizationId,
+            productKey: t.productKey,
+            title: b.title,
+            body: b.body,
+          }))
+        ) {
+          result.emailed += 1;
+        }
+      } else if (r.kind === "duplicate") result.duplicates += 1;
       else result.failed += 1;
     }
   }

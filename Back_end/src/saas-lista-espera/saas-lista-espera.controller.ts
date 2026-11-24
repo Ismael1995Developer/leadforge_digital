@@ -21,7 +21,7 @@ import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
-import { buildExportFile } from "@backend/lib/faturamento-horas/export";
+import { buildExportFile } from "@backend/lib/shared/table-export";
 import { prisma } from "@backend/lib/prisma";
 import {
   AGENCY_CRM_SPACE,
@@ -40,6 +40,7 @@ import {
   waitlistCreateSchema,
   waitlistUpdateSchema,
 } from "@backend/lib/saas-waitlist/admin";
+import { sendInviteEmails } from "@backend/lib/saas-waitlist/invite-mail";
 
 async function trail(userId: string, message: string, listId?: string) {
   await logCommercialEvent({
@@ -172,6 +173,25 @@ export class SaasListaEsperaController {
     await trail(
       actor.id,
       `Convite em lote registrado (${result.invited} pessoa(s)).`,
+      id,
+    );
+    return result;
+  }
+
+  /** Botão manual: envia o e-mail do convite aos convidados do lote (1 vez por pessoa). */
+  @Post(":id/lotes/:batchId/enviar-emails")
+  @HttpCode(200)
+  async enviarEmails(
+    @Param("id") id: string,
+    @Param("batchId") batchId: string,
+  ) {
+    const actor = await requireMasterAdmin();
+    checkId(id);
+    checkId(batchId);
+    const result = await sendInviteEmails(prisma, id, batchId);
+    await trail(
+      actor.id,
+      `E-mails do convite enviados (${result.sent} enviado(s), ${result.failed} com falha).`,
       id,
     );
     return result;

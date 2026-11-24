@@ -11,18 +11,51 @@ import { z } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { cleanText } from "@backend/lib/saas-help/validation";
 import { canonicalEmail } from "@backend/lib/saas-referral/antifraud";
+import { RETENTION_MONTHS } from "./legal-texts";
 import { SLUG_PATTERN } from "./repository";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
 export const WAITLIST_PRODUCTS = ["erp_juridico", "leadforge_flow"] as const;
-/** Meses depois de a lista fechar até anonimizar os inscritos. */
-export const RETENTION_MONTHS = 12;
+// A constante mora no módulo puro dos textos (a tela e o texto sugerido a usam).
+export { RETENTION_MONTHS } from "./legal-texts";
+
+/** Origem que pode incorporar o formulário: https, sem caminho, sem curinga. */
+export function normalizeEmbedOrigin(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "https:") return null;
+    if (url.username || url.password) return null;
+    if (url.pathname !== "/" || url.search || url.hash) return null;
+    if (url.hostname.includes("*")) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+const embedOrigin = z
+  .string()
+  .max(200)
+  .transform((v, ctx) => {
+    const origin = normalizeEmbedOrigin(v);
+    if (!origin) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "use um endereço https completo do site, sem caminho (ex.: https://meusite.com.br)",
+      });
+      return z.NEVER;
+    }
+    return origin;
+  });
 
 const text = (max: number, min = 1) =>
   z.string().transform(cleanText).pipe(z.string().min(min).max(max));
 
-const base = z.object({
+// Forma SEM padrões (ver a nota em `saas-recovery`): `.partial()` do Zod 4 manteria
+// os padrões e a edição parcial apagaria interesses, selo e sites do embed.
+const shape = {
   productKey: z.enum(WAITLIST_PRODUCTS),
   slug: z
     .string()
@@ -32,16 +65,26 @@ const base = z.object({
   campaign: text(100),
   title: text(120),
   description: text(600),
-  ctaLabel: text(40).default("Quero entrar na lista"),
+  ctaLabel: text(40),
   purpose: text(400),
   consentText: text(500),
-  interests: z.array(text(60)).max(10).default([]),
+  interests: z.array(text(60)).max(10),
   capacity: z.number().int().min(1).max(1_000_000).nullable().optional(),
-  noindex: z.boolean().default(true),
+  noindex: z.boolean(),
+  /** Sites autorizados a incorporar o formulário (vazio = ninguém). */
+  embedOrigins: z.array(embedOrigin).max(10),
+};
+const base = z.object({
+  ...shape,
+  ctaLabel: shape.ctaLabel.default("Quero entrar na lista"),
+  interests: shape.interests.default([]),
+  noindex: shape.noindex.default(true),
+  embedOrigins: shape.embedOrigins.default([]),
 });
 
 export const waitlistCreateSchema = base.strict();
-export const waitlistUpdateSchema = base
+export const waitlistUpdateSchema = z
+  .object(shape)
   .omit({ slug: true, productKey: true })
   .partial()
   .extend({ status: z.enum(["OPEN", "CLOSED"]).optional() })
@@ -97,6 +140,7 @@ export async function listWaitlists(db: Db) {
       capacity: l.capacity,
       status: l.status,
       noindex: l.noindex,
+      embedOrigins: l.embedOrigins,
       counts: {
         subscribed: by("SUBSCRIBED"),
         invited: by("INVITED"),

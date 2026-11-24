@@ -370,7 +370,7 @@ export class CronController {
   // ── saas-lista-espera-retencao (Feature-055.3) ───────────────────────────
 
   /**
-   * Anonimiza os inscritos de listas fechadas há mais de 12 meses (nome, e-mail
+   * Anonimiza os inscritos de listas fechadas há mais de 3 meses (nome, e-mail
    * e interesse). Idempotente, em lotes de 500; nada sai para ninguém.
    */
   @Post("saas-lista-espera-retencao")

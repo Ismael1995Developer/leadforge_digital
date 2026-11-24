@@ -70,7 +70,7 @@ describe("fatos do LegisPro (052.4)", () => {
   };
   it("escritório novo: nada concluído", () => {
     expect(LEGISPRO_FACT_KEYS.map((k) => isLegisproFactDone(k, vazio))).toEqual(
-      [false, false, false, false],
+      [false, false, false, false, false],
     );
   });
   it("cada fato depende só do seu dado", () => {
@@ -83,6 +83,13 @@ describe("fatos do LegisPro (052.4)", () => {
     expect(
       isLegisproFactDone("lp.monitoring", { ...vazio, oabConfigured: true }),
     ).toBe(true);
+  });
+  it("perfil ideal exige contato do escritório E OAB", () => {
+    const so = (over: object) =>
+      isLegisproFactDone("lp.profile", { ...vazio, ...over });
+    expect(so({ officeContactFilled: true })).toBe(false);
+    expect(so({ oabConfigured: true })).toBe(false);
+    expect(so({ officeContactFilled: true, oabConfigured: true })).toBe(true);
   });
   it("processo vale cadastrado ou importado", () => {
     expect(isLegisproFactDone("lp.process", { ...vazio, processes: 2 })).toBe(

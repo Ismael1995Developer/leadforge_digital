@@ -7,7 +7,7 @@ import { helpdeskExportQuerySchema } from "@backend/lib/relatorios/validation";
 import { loadHelpdeskSection } from "@backend/lib/relatorios/helpdesk-report";
 import { resolveHelpdeskAccess } from "@backend/lib/relatorios/helpdesk-access";
 import { helpdeskTable } from "@backend/lib/relatorios/helpdesk-export";
-import { buildExportFile } from "@backend/lib/faturamento-horas/export";
+import { buildExportFile } from "@backend/lib/shared/table-export";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

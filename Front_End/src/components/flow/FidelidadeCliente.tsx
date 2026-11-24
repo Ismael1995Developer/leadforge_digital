@@ -90,6 +90,7 @@ export function FidelidadeCliente({
               Você está em {p.progress}. Faltam {p.remaining} para o próximo
               marco. O benefício é liberado {p.graceDays} dia(s) depois do
               pagamento, se a cobrança continuar paga.
+              {p.code ? ` Seu código de fidelidade: ${p.code}.` : ""}
             </p>
           </CardContent>
         </Card>

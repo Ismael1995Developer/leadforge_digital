@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Código concluído (054.1 e 054.2; falta ver no navegador; sem push) |
+| Status       | Mesclada na main (#613 e #614, 2026-11-24); telas conferidas pelo dono; deploy e migrations na VPS por conta dele |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-054-pesquisas-nps` |
 | Criado em    | 2026-11-24 |

@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Em execução (052.1 a 052.4 feitas; sem commit) |
+| Status       | Mesclada na main (#613 e #614, 2026-11-24); telas conferidas pelo dono; deploy e migrations na VPS por conta dele |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-052-onboarding-configuravel` (LeadForge) e `feat/feature-052-facts` (legispro) |
 | Criado em    | 2026-11-24 |

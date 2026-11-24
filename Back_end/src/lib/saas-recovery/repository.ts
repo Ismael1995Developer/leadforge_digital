@@ -16,6 +16,7 @@ import { z } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api-errors";
 import { parseLegisproFacts } from "@backend/lib/saas-legispro-bridge/facts";
 import { PAID_STATUSES } from "@backend/lib/saas-billing/state-machine";
+import { sendClientEmail } from "@backend/lib/saas-client-notifications/client-email";
 import { notifyOrganization } from "@backend/lib/saas-client-notifications/notify";
 import {
   ABANDON_AFTER_DAYS,
@@ -37,25 +38,38 @@ const PRODUCTS = ["leadforge_flow", "erp_juridico"] as const;
 const text = (max: number, min = 1) =>
   z.string().transform(cleanText).pipe(z.string().min(min).max(max));
 
+// Campos SEM padrão: a edição parcial não pode preencher o que não veio (em Zod 4
+// `.partial()` mantém os padrões e zeraria a configuração ao pausar a regra).
+const ruleShape = {
+  productKey: z.enum(PRODUCTS),
+  reason: z.enum(RECOVERY_REASONS),
+  /** Central apenas, ou central + e-mail ao titular (autorizado em 2026-11-24). */
+  channel: z.enum(["INTERNAL", "INTERNAL_EMAIL"]),
+  delayDays: z.number().int().min(0).max(90),
+  maxAttempts: z.number().int().min(1).max(5),
+  intervalDays: z.number().int().min(1).max(60),
+  title: text(120),
+  body: text(500),
+  couponCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9_-]{3,40}$/)
+    .nullable()
+    .optional(),
+};
+
 export const ruleCreateSchema = z
   .object({
-    productKey: z.enum(PRODUCTS),
-    reason: z.enum(RECOVERY_REASONS),
-    delayDays: z.number().int().min(0).max(90).default(0),
-    maxAttempts: z.number().int().min(1).max(5).default(1),
-    intervalDays: z.number().int().min(1).max(60).default(7),
-    title: text(120),
-    body: text(500),
-    couponCode: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z0-9_-]{3,40}$/)
-      .nullable()
-      .optional(),
+    ...ruleShape,
+    channel: ruleShape.channel.default("INTERNAL"),
+    delayDays: ruleShape.delayDays.default(0),
+    maxAttempts: ruleShape.maxAttempts.default(1),
+    intervalDays: ruleShape.intervalDays.default(7),
   })
   .strict();
-export const ruleUpdateSchema = ruleCreateSchema
+export const ruleUpdateSchema = z
+  .object(ruleShape)
   .omit({ productKey: true, reason: true })
   .partial()
   .extend({ active: z.boolean().optional() })
@@ -68,6 +82,7 @@ export interface RuleDTO {
   delayDays: number;
   maxAttempts: number;
   intervalDays: number;
+  channel: string;
   title: string;
   body: string;
   couponCode: string | null;
@@ -84,6 +99,7 @@ const toDto = (r: Prisma.SaasRecoveryRuleGetPayload<object>): RuleDTO => ({
   title: r.title,
   body: r.body,
   couponCode: r.couponCode,
+  channel: r.channel,
   active: r.active,
 });
 
@@ -92,6 +108,7 @@ async function assertCouponUsable(
   db: Db,
   code: string,
   productKey: string,
+  reason: string,
   now: Date,
 ) {
   const c = await db.saasCoupon.findFirst({
@@ -109,6 +126,39 @@ async function assertCouponUsable(
       "cupom inexistente, inativo, vencido ou de outro produto",
     );
   }
+  // Remarketing: o cupom é criado na aba Cupons já ligado ao motivo.
+  if (c.remarketingReason !== reason) {
+    throw new BadRequestError(
+      "este cupom não está marcado como remarketing para este motivo",
+    );
+  }
+}
+
+/** Cupons de remarketing disponíveis (ativos e marcados com um motivo). */
+export interface RemarketingCouponDTO {
+  code: string;
+  reason: RecoveryReason;
+  products: string[];
+}
+
+export async function listRemarketingCoupons(
+  db: Db,
+): Promise<RemarketingCouponDTO[]> {
+  const rows = await db.saasCoupon.findMany({
+    where: {
+      deletedAt: null,
+      status: "ACTIVE",
+      remarketingReason: { not: null },
+    },
+    orderBy: { code: "asc" },
+    take: 200,
+    select: { code: true, remarketingReason: true, products: true },
+  });
+  return rows.map((r) => ({
+    code: r.code,
+    reason: r.remarketingReason as RecoveryReason,
+    products: r.products,
+  }));
 }
 
 export async function listRules(db: Db): Promise<RuleDTO[]> {
@@ -126,7 +176,13 @@ export async function createRule(
   now: Date = new Date(),
 ): Promise<{ id: string }> {
   if (input.couponCode) {
-    await assertCouponUsable(db, input.couponCode, input.productKey, now);
+    await assertCouponUsable(
+      db,
+      input.couponCode,
+      input.productKey,
+      input.reason,
+      now,
+    );
   }
   const dup = await db.saasRecoveryRule.findFirst({
     where: { productKey: input.productKey, reason: input.reason },
@@ -170,7 +226,13 @@ export async function updateRule(
   });
   if (!cur) throw new NotFoundError("regra inexistente");
   if (patch.couponCode) {
-    await assertCouponUsable(db, patch.couponCode, cur.productKey, now);
+    await assertCouponUsable(
+      db,
+      patch.couponCode,
+      cur.productKey,
+      cur.reason,
+      now,
+    );
   }
   await db.saasRecoveryRule.update({
     where: { id },
@@ -516,6 +578,15 @@ export async function runRecovery(
         body: messageBody(rule.body, rule.couponCode),
         dedupKey,
       });
+      // Canal com e-mail (autorizado): o titular também recebe por e-mail.
+      if (rule.channel === "INTERNAL_EMAIL") {
+        await sendClientEmail(db, {
+          organizationId: binding.organizationId,
+          productKey: binding.productKey,
+          title: rule.title,
+          body: messageBody(rule.body, rule.couponCode),
+        });
+      }
     }
 
     // Regularizou: as tentativas SENT do episódio viram RECOVERED.

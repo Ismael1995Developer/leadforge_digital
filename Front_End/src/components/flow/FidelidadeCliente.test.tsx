@@ -27,6 +27,7 @@ const view = (over: Record<string, unknown> = {}) => ({
       rewardType: "CREDIT_FIXED",
       rewardAmount: 1000,
       graceDays: 7,
+      code: "FID-ABC1234567",
       progress: 4,
       remaining: 2,
     },
@@ -44,6 +45,9 @@ describe("FidelidadeCliente", () => {
     expect(screen.getByText(/R\$\s?10,00 de crédito/)).toBeInTheDocument();
     expect(
       screen.getByText(/Faltam 2 para o próximo marco/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Seu código de fidelidade: FID-ABC1234567/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/7 dia\(s\) depois do pagamento/),

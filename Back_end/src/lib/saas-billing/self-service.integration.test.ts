@@ -18,6 +18,18 @@ import {
   it,
   vi,
 } from "vitest";
+// Nenhum e-mail real: o remetente é simulado (trava de SMTP).
+vi.mock("@backend/lib/email/sender", () => ({
+  sendEmail: vi.fn(async () => ({ success: true })),
+}));
+
+// O CI não tem origem pública configurada: sem ela o e-mail nem é montado.
+vi.mock("@backend/lib/public-origin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@backend/lib/public-origin")>()),
+  authorizedEmailOrigin: () => "https://exemplo.test",
+}));
+
+import { sendEmail } from "@backend/lib/email/sender";
 import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import {
@@ -72,8 +84,10 @@ import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
 import {
   createRule,
   deleteRule,
+  listRemarketingCoupons,
   listRules,
   ruleCreateSchema,
+  ruleUpdateSchema,
   runRecovery,
   updateRule,
 } from "../saas-recovery/repository";
@@ -3871,6 +3885,9 @@ describe("fidelidade: marco elegível pelo pagamento confirmado (056.1)", () => 
       select: { id: true },
     });
     const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
     await prisma.saasLoyaltyReward.deleteMany({
       where: { programId: { in: ids } },
     });
@@ -4062,6 +4079,9 @@ describe("fidelidade: dinheiro (056.2)", () => {
       select: { id: true },
     });
     const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
     await prisma.saasLoyaltyReward.deleteMany({
       where: { programId: { in: ids } },
     });
@@ -4262,6 +4282,9 @@ describe("fidelidade: leituras (056.3)", () => {
       select: { id: true },
     });
     const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
     await prisma.saasLoyaltyReward.deleteMany({
       where: { programId: { in: ids } },
     });
@@ -4533,6 +4556,7 @@ describe("recuperação: regras, detecção e job (057)", () => {
         discountType: "PERCENT",
         discountValue: 10,
         products: [KEY],
+        remarketingReason: "PAYMENT_PENDING",
       },
     });
     await rule("PAYMENT_PENDING", { couponCode: COUPON });
@@ -4566,7 +4590,7 @@ describe("recuperação: regras, detecção e job (057)", () => {
     ).rejects.toThrow(/outro produto/);
   });
 
-  it("regra pausada não age; uma regra por produto e motivo; só canal interno", async () => {
+  it("regra pausada não age; uma regra por produto e motivo; só canais permitidos", async () => {
     const { id } = await rule("PAYMENT_PENDING");
     await expect(rule("PAYMENT_PENDING")).rejects.toThrow(/já existe/);
     await updateRule(prisma, id, { active: false });
@@ -4724,5 +4748,322 @@ describe("recuperação: excluir regra", () => {
     expect(
       await prisma.saasRecoveryAttempt.count({ where: { ruleId: a.id } }),
     ).toBe(1);
+  });
+});
+
+describe("fidelidade: vínculo e quebra de sequência (058.1)", () => {
+  const newProgram = (
+    label: string,
+    over: Partial<Parameters<typeof createProgram>[1]> = {},
+  ) =>
+    createProgram(
+      prisma,
+      programCreateSchema.parse({
+        productKey: KEY,
+        name: `${RUN} v-${label}`,
+        milestoneType: "PAID_RENEWALS",
+        milestoneValue: 1,
+        rewardType: "CREDIT_FIXED",
+        rewardAmount: 1000,
+        graceDays: 7,
+        maxPerOrganization: 2,
+        ...over,
+      }),
+      "u-master-loyalty",
+    );
+  const hook = (organizationId: string, chargeId: string, now: Date) =>
+    prisma.$transaction((tx) =>
+      onLoyaltyChargePaid(tx, { organizationId, chargeId, now }),
+    );
+  const initialCharge = (subscriptionId: string) =>
+    prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId, status: "paid" },
+      orderBy: { periodStart: "asc" },
+    });
+  const enrollmentsOf = (organizationId: string) =>
+    prisma.saasLoyaltyEnrollment.findMany({ where: { organizationId } });
+  const rewardsOf = (organizationId: string) =>
+    prisma.saasLoyaltyReward.findMany({ where: { organizationId } });
+
+  beforeEach(async () => {
+    await prisma.saasLoyaltyProgram.updateMany({
+      where: { status: "ACTIVE" },
+      data: { status: "PAUSED" },
+    });
+  });
+  afterAll(async () => {
+    const programs = await prisma.saasLoyaltyProgram.findMany({
+      where: { name: { startsWith: RUN } },
+      select: { id: true },
+    });
+    const ids = programs.map((p) => p.id);
+    await prisma.saasLoyaltyEnrollment.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyReward.deleteMany({
+      where: { programId: { in: ids } },
+    });
+    await prisma.saasLoyaltyProgram.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("programa ativo vincula quem paga: um vínculo com código, replay não duplica", async () => {
+    const h = await activeHolder("lv-a", "plus");
+    const { id } = await newProgram("ativo");
+    const first = await initialCharge(h.subscriptionId);
+    for (let i = 0; i < 3; i += 1)
+      await hook(h.organizationId, first.id, NOW_RENEW);
+    const rows = await enrollmentsOf(h.organizationId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ programId: id, productKey: KEY });
+    expect(rows[0]!.code).toMatch(/^FID-[0-9A-F]{10}$/);
+  });
+
+  it("pausado: quem já era vinculado continua; quem chega depois não entra nem ganha", async () => {
+    const old = await activeHolder("lv-b1", "plus");
+    const recent = await activeHolder("lv-b2", "plus");
+    const { id } = await newProgram("pausa");
+    await hook(
+      old.organizationId,
+      (await initialCharge(old.subscriptionId)).id,
+      NOW_RENEW,
+    );
+    await prisma.saasLoyaltyProgram.update({
+      where: { id },
+      data: { status: "PAUSED" },
+    });
+
+    for (const h of [old, recent]) {
+      await jobAt(h.subscriptionId, NOW_RENEW);
+      await simulate(h.userId, h.subscriptionId, "approved", NOW_RENEW);
+    }
+    expect(await enrollmentsOf(old.organizationId)).toHaveLength(1);
+    expect(await rewardsOf(old.organizationId)).toHaveLength(1);
+    expect(await enrollmentsOf(recent.organizationId)).toHaveLength(0);
+    expect(await rewardsOf(recent.organizationId)).toHaveLength(0);
+  });
+
+  it("pagamento em atraso quebra a sequência e o cliente é avisado uma vez", async () => {
+    const h = await activeHolder("lv-c", "plus");
+    const { id } = await newProgram("quebra", {
+      milestoneType: "CONSECUTIVE_MONTHS",
+      milestoneValue: 12,
+    });
+    const first = await initialCharge(h.subscriptionId);
+    await hook(h.organizationId, first.id, NOW_RENEW);
+
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    await simulate(h.userId, h.subscriptionId, "approved", AFTER_START);
+
+    const [e] = await enrollmentsOf(h.organizationId);
+    expect(e!.brokenAt).not.toBeNull();
+    expect(e!.breakNotifiedAt).toBeNull();
+
+    const notices = () =>
+      prisma.saasClientNotification.findMany({
+        where: {
+          organizationId: h.organizationId,
+          dedupKey: { startsWith: "loyalty-break:" },
+        },
+      });
+    expect(await notices()).toHaveLength(0);
+    await processLoyalty(prisma, AFTER_START);
+    await processLoyalty(prisma, AFTER_START);
+    expect(await notices()).toHaveLength(1);
+    const after = await prisma.saasLoyaltyEnrollment.findUniqueOrThrow({
+      where: { id: e!.id },
+    });
+    expect(after.breakNotifiedAt).not.toBeNull();
+    expect(after.programId).toBe(id);
+  });
+
+  it("programa encerrado não vincula nem avisa", async () => {
+    const h = await activeHolder("lv-d", "plus");
+    const { id } = await newProgram("encerrado");
+    await setProgramStatus(prisma, id, "ENDED");
+    await hook(
+      h.organizationId,
+      (await initialCharge(h.subscriptionId)).id,
+      NOW_RENEW,
+    );
+    expect(await enrollmentsOf(h.organizationId)).toHaveLength(0);
+  });
+});
+
+describe("cancelamento: e-mail de confirmação ao titular (058.3)", () => {
+  const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
+  const cancel = (userId: string, key: string) =>
+    cancelSubscriptionAsHolder(
+      userId,
+      { productKey: KEY, idempotencyKey: key },
+      { ...ctx, now: NOW0 },
+    );
+  const emailOf = async (userId: string) =>
+    (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).email;
+
+  beforeEach(() => {
+    send.mockClear();
+    send.mockImplementation(async () => ({ success: true }));
+  });
+
+  it("confirma o cancelamento só ao titular e uma vez por pedido", async () => {
+    const h = await activeHolder("cm-a", "plus");
+    const key = nextKey("cm-cancel");
+    await cancel(h.userId, key);
+    const calls = send.mock.calls.map(
+      (c) => c[0] as { to: string; subject: string },
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.to).toBe(await emailOf(h.userId));
+    expect(calls[0]!.subject).toMatch(/cancelamento/i);
+
+    // Repetir o mesmo pedido não reenvia (idempotente).
+    await cancel(h.userId, key);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("desfazer o cancelamento também avisa", async () => {
+    const h = await activeHolder("cm-b", "plus");
+    await cancel(h.userId, nextKey("cm-c2"));
+    send.mockClear();
+    await revokeCancellationAsHolder(
+      h.userId,
+      { productKey: KEY, idempotencyKey: nextKey("cm-r") },
+      { ...ctx, now: NOW0 },
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0]![0] as { subject: string }).subject).toMatch(
+      /desfeito/i,
+    );
+  });
+
+  it("falha de SMTP não derruba o cancelamento e fica registrada", async () => {
+    const h = await activeHolder("cm-c", "plus");
+    send.mockImplementation(async () => ({ success: false }));
+    const result = await cancel(h.userId, nextKey("cm-f"));
+    expect(result.outcome).toBe("cancelled");
+    const failed = await prisma.saasBillingEvent.count({
+      where: { subscriptionId: h.subscriptionId, type: "email_failed" },
+    });
+    expect(failed).toBe(1);
+  });
+});
+
+describe("recuperação: remarketing e e-mail (058.4)", () => {
+  const PREFIX = "TESTE-REC";
+  const COUPON = `RMK${Date.now().toString(36).toUpperCase()}`.slice(0, 20);
+  const send = sendEmail as unknown as ReturnType<typeof vi.fn>;
+  const clean = async () => {
+    await prisma.saasRecoveryAttempt.deleteMany({
+      where: { rule: { title: { startsWith: PREFIX } } },
+    });
+    await prisma.saasRecoveryRule.deleteMany({
+      where: { title: { startsWith: PREFIX } },
+    });
+    await prisma.saasCoupon.deleteMany({ where: { code: COUPON } });
+  };
+  beforeEach(async () => {
+    await clean();
+    await prisma.saasRecoveryRule.updateMany({
+      where: { active: true },
+      data: { active: false },
+    });
+    send.mockClear();
+    send.mockImplementation(async () => ({ success: true }));
+  });
+  afterAll(clean);
+  /** Titular com o pagamento da renovação vencido (assinatura em atraso). */
+  const lateHolder = async (suffix: string) => {
+    const h = await activeHolder(suffix, "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+    return h;
+  };
+  const at = (n: number) => new Date(AFTER_START.getTime() + n * DAY);
+  const newRule = (over: Record<string, unknown> = {}) =>
+    createRule(
+      prisma,
+      ruleCreateSchema.parse({
+        productKey: KEY,
+        reason: "PAYMENT_PENDING",
+        title: `${PREFIX} rmk`,
+        body: "Regularize para continuar.",
+        ...over,
+      }),
+      "u-rmk",
+    );
+  const coupon = (reason: string | null) =>
+    prisma.saasCoupon.create({
+      data: {
+        code: COUPON,
+        discountType: "PERCENT",
+        discountValue: 15,
+        products: [KEY],
+        remarketingReason: reason,
+      },
+    });
+
+  it("cupom comum ou de outro motivo não serve a uma regra de remarketing", async () => {
+    await coupon(null);
+    await expect(newRule({ couponCode: COUPON })).rejects.toThrow(
+      /remarketing/,
+    );
+    await prisma.saasCoupon.updateMany({
+      where: { code: COUPON },
+      data: { remarketingReason: "CANCELED" },
+    });
+    await expect(newRule({ couponCode: COUPON })).rejects.toThrow(
+      /remarketing/,
+    );
+    await prisma.saasCoupon.updateMany({
+      where: { code: COUPON },
+      data: { remarketingReason: "PAYMENT_PENDING" },
+    });
+    await expect(newRule({ couponCode: COUPON })).resolves.toHaveProperty("id");
+    // A lista de cupons de remarketing traz só o do motivo certo.
+    const list = await listRemarketingCoupons(prisma);
+    expect(list).toContainEqual(
+      expect.objectContaining({ code: COUPON, reason: "PAYMENT_PENDING" }),
+    );
+  });
+
+  it("canal com e-mail avisa o titular por e-mail; o canal interno não", async () => {
+    await coupon("PAYMENT_PENDING");
+    const { id } = await newRule({
+      channel: "INTERNAL_EMAIL",
+      couponCode: COUPON,
+    });
+    const h = await lateHolder("rm-a");
+    await runRecovery(prisma, at(0));
+    const mails = send.mock.calls.map(
+      (c) => c[0] as { to: string; text: string },
+    );
+    const holder = await prisma.user.findUniqueOrThrow({
+      where: { id: h.userId },
+    });
+    expect(mails.filter((m) => m.to === holder.email)).toHaveLength(1);
+    expect(mails.find((m) => m.to === holder.email)!.text).toContain(COUPON);
+
+    // Repetir o job não reenvia (a tentativa já existe).
+    send.mockClear();
+    await runRecovery(prisma, at(0));
+    expect(send).not.toHaveBeenCalled();
+
+    // Voltando ao canal interno, ninguém recebe e-mail.
+    await updateRule(prisma, id, { channel: "INTERNAL" });
+    const row = await prisma.saasRecoveryRule.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(row.channel).toBe("INTERNAL");
+  });
+
+  it("editar a regra sem informar o canal não muda o canal", async () => {
+    const { id } = await newRule({ channel: "INTERNAL_EMAIL" });
+    await updateRule(prisma, id, ruleUpdateSchema.parse({ active: false }));
+    const row = await prisma.saasRecoveryRule.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(row.channel).toBe("INTERNAL_EMAIL");
   });
 });

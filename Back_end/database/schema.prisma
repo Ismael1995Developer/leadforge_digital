@@ -7003,30 +7003,32 @@ model SaasOrganization {
   /// Tenant operacional próprio (Feature-017.2, D33). Nulo até a provisão; único: um tenant por organização.
   tenantId  String?  @unique
 
-  tenant             Tenant?                   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  products           SaasOrganizationProduct[]
-  promotions         SaasPromotionGrant[]
-  packageAssignments SaasPackageAssignment[]
-  creditWallets      SaasCreditWallet[]
-  addonGrants        SaasAddonGrant[]
-  events             SaasGrantEvent[]
-  provisions         SaasProvision[]
-  subscriptions      SaasSubscription[]
-  hubInvites         ClientHubInvite[]
-  hubLinks           ClientHubLink[]
-  versionTransitions SaasVersionTransition[]
-  deals              Deal[]
-  supportRequests    SaasSupportRequest[]
-  npsResponses       SaasNpsResponse[]
-  featureIdeas       SaasFeatureIdea[]
-  referralCode       SaasReferralCode?
-  chatThread         SaasChatThread?
-  serviceOrders      SaasServiceOrder[]
-  supportSessions    SaasSupportSession[]
-  aiWallet           SaasAiWallet?
-  aiTermsAcceptances SaasAiTermsAcceptance[]
-  usageSnapshots     SaasProductUsageSnapshot[]
-  onboardingProgress SaasOnboardingProgress[]
+  tenant                  Tenant?                            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  products                SaasOrganizationProduct[]
+  promotions              SaasPromotionGrant[]
+  packageAssignments      SaasPackageAssignment[]
+  creditWallets           SaasCreditWallet[]
+  addonGrants             SaasAddonGrant[]
+  events                  SaasGrantEvent[]
+  provisions              SaasProvision[]
+  subscriptions           SaasSubscription[]
+  hubInvites              ClientHubInvite[]
+  hubLinks                ClientHubLink[]
+  versionTransitions      SaasVersionTransition[]
+  deals                   Deal[]
+  supportRequests         SaasSupportRequest[]
+  npsResponses            SaasNpsResponse[]
+  featureIdeas            SaasFeatureIdea[]
+  referralCode            SaasReferralCode?
+  chatThread              SaasChatThread?
+  serviceOrders           SaasServiceOrder[]
+  supportSessions         SaasSupportSession[]
+  aiWallet                SaasAiWallet?
+  aiTermsAcceptances      SaasAiTermsAcceptance[]
+  usageSnapshots          SaasProductUsageSnapshot[]
+  onboardingProgress      SaasOnboardingProgress[]
+  clientNotifications     SaasClientNotification[]
+  clientNotificationPrefs SaasClientNotificationPreference[]
 }
 
 /// Produto vendável (`leadforge_flow`, `erp_juridico`). O dado do ERP não mora aqui.
@@ -8672,4 +8674,71 @@ model SaasOnboardingProgress {
   step         SaasOnboardingStep @relation(fields: [stepId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@unique([organizationId, stepId])
+}
+
+enum SaasClientNotificationCategory {
+  SYSTEM
+  FINANCIAL
+  SUPPORT
+  UPDATES
+  PROMOTIONS
+  LOYALTY
+  ONBOARDING
+}
+
+/// Notificação para o CLIENTE SaaS (Feature-053), por organização. Não usa
+/// `Notification`: aquela exige `User` da LeadForge e o LegisPro tem os
+/// usuários em outro banco. Texto puro; `href` só caminho interno permitido.
+model SaasClientNotification {
+  id             String                         @id @default(cuid())
+  organizationId String
+  /// leadforge_flow | erp_juridico; define de onde o link é válido.
+  productKey     String
+  category       SaasClientNotificationCategory
+  /// Crítica ignora a preferência (vencimento, suspensão, segurança).
+  critical       Boolean                        @default(false)
+  /// 0 normal, 1 alta.
+  priority       Int                            @default(0)
+  title          String
+  body           String
+  href           String?
+  startsAt       DateTime                       @default(now())
+  expiresAt      DateTime?
+  /// system | broadcast
+  source         String                         @default("system")
+  /// Chave única da ocorrência: repetir a emissão não duplica.
+  dedupKey       String                         @unique
+  createdAt      DateTime                       @default(now())
+
+  organization SaasOrganization              @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  states       SaasClientNotificationState[]
+
+  @@index([organizationId, startsAt])
+}
+
+/// Lida/arquivada POR PESSOA (`subjectKey` = `lf:<userId>` | `lp:<userId>`).
+model SaasClientNotificationState {
+  id             String    @id @default(cuid())
+  notificationId String
+  subjectKey     String
+  readAt         DateTime?
+  archivedAt     DateTime?
+
+  notification SaasClientNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([notificationId, subjectKey])
+  @@index([subjectKey])
+}
+
+/// Só a exceção ao padrão da categoria é gravada.
+model SaasClientNotificationPreference {
+  id             String                         @id @default(cuid())
+  organizationId String
+  subjectKey     String
+  category       SaasClientNotificationCategory
+  enabled        Boolean
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([organizationId, subjectKey, category])
 }

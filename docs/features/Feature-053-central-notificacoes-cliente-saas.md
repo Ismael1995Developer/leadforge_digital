@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Planejada |
+| Status       | Em execução (053.1 feita; sem push) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-053-notificacoes-cliente` (LeadForge) e `feat/feature-053-sino` (legispro) |
 | Criado em    | 2026-11-24 |
@@ -133,3 +133,4 @@ Navegador nos dois produtos.
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-24 | Plano | Auditoria e plano | — | Aguarda aprovação |
+| 2026-11-24 | 053.1 | `lib/saas-client-notifications/` (`types.ts` com categorias e regra pura `isDeliverable`; `validation.ts` com texto puro e link só do próprio produto; `notify.ts` `notifyOrganization` idempotente que nunca lança; `repository.ts` listar, contar, ler, ler todas, arquivar e preferências, tudo preso à organização e com estado por pessoa). Migration `20261212120000_client_notifications_053` (3 tabelas + enum, `down.sql`, aplicada só no `leadforge_test`, diff vazio) | — | 16 testes (regra pura + integração: dedup, A×B, 404 de id alheio, estado por pessoa, validade, preferência, crítica). Sem rota e sem tela ainda (053.2 a 053.4). Contador capado em 99 e janela de 100 candidatas por consulta. Índice único da preferência renomeado à mão (limite de 63 caracteres do Postgres) |

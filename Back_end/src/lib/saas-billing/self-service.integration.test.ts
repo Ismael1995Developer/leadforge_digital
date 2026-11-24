@@ -23,6 +23,12 @@ vi.mock("@backend/lib/email/sender", () => ({
   sendEmail: vi.fn(async () => ({ success: true })),
 }));
 
+// O CI não tem origem pública configurada: sem ela o e-mail nem é montado.
+vi.mock("@backend/lib/public-origin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@backend/lib/public-origin")>()),
+  authorizedEmailOrigin: () => "https://exemplo.test",
+}));
+
 import { sendEmail } from "@backend/lib/email/sender";
 import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";

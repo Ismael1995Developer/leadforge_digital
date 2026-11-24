@@ -152,3 +152,50 @@ export async function subscribeToWaitlist(
   }
   return { kind: "ok" };
 }
+
+export const unsubscribeSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().max(200).pipe(z.string().email()),
+    turnstileToken: z.string().max(4096).optional(),
+    website: z.string().max(200).optional(),
+    fax: z.string().max(200).optional(),
+  })
+  .strict();
+export type UnsubscribeInput = z.infer<typeof unsubscribeSchema>;
+
+/**
+ * Descadastro (Feature-055.2). A rota responde sempre igual, exista ou não a
+ * inscrição. Sai quem está inscrito ou convidado; quem já virou cliente
+ * (`CONVERTED`) fica como está. O nome e o interesse são apagados e o e-mail
+ * guardado é só o canônico, para a lista nunca mais convidar essa pessoa sem
+ * um novo aceite.
+ */
+export async function unsubscribeFromWaitlist(
+  db: Db,
+  slug: string,
+  email: string,
+  now: Date = new Date(),
+): Promise<{ removed: boolean }> {
+  if (!SLUG_PATTERN.test(slug) || slug.length > 80) return { removed: false };
+  const list = await db.saasWaitlist.findFirst({
+    where: { slug, deletedAt: null },
+    select: { id: true },
+  });
+  if (!list) return { removed: false };
+  const emailCanonical = canonicalEmail(email);
+  const result = await db.saasWaitlistEntry.updateMany({
+    where: {
+      waitlistId: list.id,
+      emailCanonical,
+      status: { in: ["SUBSCRIBED", "INVITED"] },
+    },
+    data: {
+      status: "UNSUBSCRIBED",
+      unsubscribedAt: now,
+      name: "Removido",
+      email: emailCanonical,
+      interest: null,
+    },
+  });
+  return { removed: result.count > 0 };
+}

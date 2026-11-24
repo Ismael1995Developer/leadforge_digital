@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Em execução (055.1 feita; sem push) |
+| Status       | Em execução (055.1 e 055.2 feitas; embed pendente; sem push) |
 | Área         | Back_end + Front_End + database |
 | Branch       | `feat/feature-055-lista-de-espera` |
 | Criado em    | 2026-11-24 |
@@ -112,3 +112,4 @@ concorrência, limite, descadastro, conversão. Navegador: página, embed e pain
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-11-24 | Plano | Auditoria e plano | — | Aguarda aprovação |
 | 2026-11-24 | 055.1 | Migration `20261212150000_waitlist_055` (+`down.sql`, só no `leadforge_test`): `SaasWaitlist` e `SaasWaitlistEntry` (único lista × e-mail canônico, soft delete, anonimização prevista). `lib/saas-waitlist/repository.ts` (DTO público mínimo, `subscribeToWaitlist` idempotente, reativa quem saiu e volta com novo aceite). Rota pública `api/public/saas/lista-espera/[slug]` (GET/POST) com limite persistente, honeypot, Turnstile e resposta uniforme | — | 9 testes de integração: resposta idêntica para repetido, 10 inscrições simultâneas = 1 linha, Gmail com ponto/`+`, 400 sem aceite, honeypot, Turnstile e limite, lista rascunho/fechada/cheia/inexistente com a MESMA mensagem, aceite de versão antiga, DTO mínimo. Linha nova na seção 6 do `padrao-de-seguranca.md`. Decisão: o descadastro por LINK com token fica para o convite (055.3), pois sem e-mail enviado o token não chegaria a ninguém; na 055.2 o descadastro é por e-mail, com resposta uniforme. Tabela de lotes de convite entra na 055.3. Sem página ainda (055.2); lista só se cria pelo banco até o painel (055.3) |
+| 2026-11-24 | 055.2 | Página pública `/lista-espera/[slug]` (noindex por padrão; título, texto, finalidade, aceite com o texto exato e interesse opcional), `/lista-espera/[slug]/sair` e rota `api/public/saas/lista-espera/[slug]/descadastro`; `WaitlistForm` (honeypot, Turnstile, sucesso uniforme); `unsubscribeFromWaitlist` apaga nome e interesse e guarda só o e-mail canônico (quem virou cliente não é mexido; reinscrever exige novo aceite) | — | 5 testes de integração do descadastro (resposta única exista ou não, repetição, CONVERTED preservado, outra lista intacta, honeypot/Turnstile/limite) e 5 de componente. **Embed NÃO feito**: o cabeçalho global é `X-Frame-Options: SAMEORIGIN` (`next.config.ts`) e o embed exige `frame-ancestors` por lista, a decidir com o dono junto com os domínios permitidos (coluna `embedOrigins` já existe e está vazia = ninguém). Sem navegador |

@@ -563,10 +563,14 @@ export async function applySubscriptionEvent(
 
   const next = result.next;
   // Cancelamento em atraso (048.4): suspensa e, na mesma transação, encerrada.
-  const cancelWhileLate =
-    request.type === "CANCEL_REQUESTED" &&
+  // Isenção de quem paga (048.7): o mesmo encadeamento, até encerrar.
+  const lateToSuspended =
     next.status === "suspended" &&
     (state.status === "past_due" || state.status === "read_only");
+  const cancelWhileLate =
+    (request.type === "CANCEL_REQUESTED" && lateToSuspended) ||
+    (request.type === "ADMIN_END" &&
+      (lateToSuspended || next.status === "cancel_at_period_end"));
   const finalStatus = cancelWhileLate ? ("ended" as const) : next.status;
   const effects: typeof result.effects = cancelWhileLate
     ? [...result.effects, "package_ended"]

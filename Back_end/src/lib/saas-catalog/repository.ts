@@ -256,6 +256,8 @@ export async function assignSimulatedPackage(
     periodEndsAt: Date | null;
     /** Quem concedeu (painel). Ausente nos testes e em fluxos sem autor. */
     actorId?: string;
+    /** Motivo escrito da isenção (Feature-048.7). Nulo nas concessões antigas. */
+    reason?: string;
   },
 ): Promise<{ id: string }> {
   const bound = await requireBinding(tx, input.scope, input.productKey);
@@ -268,6 +270,7 @@ export async function assignSimulatedPackage(
       standing: input.standing,
       periodEndsAt: input.periodEndsAt,
       simulated: true,
+      reason: input.reason ?? null,
     },
     select: { id: true },
   });
@@ -282,6 +285,10 @@ export async function assignSimulatedPackage(
         standing: input.standing,
         simulated: true,
         ...(input.actorId ? { actorId: input.actorId } : {}),
+        ...(input.reason ? { reason: input.reason } : {}),
+        ...(input.periodEndsAt
+          ? { periodEndsAt: input.periodEndsAt.toISOString() }
+          : {}),
       },
     },
   });

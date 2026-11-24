@@ -66,6 +66,8 @@ import {
   revokeCancellationAsHolder,
 } from "./cancellation";
 import type { FakeSaasBillingProvider } from "./provider/fake";
+import { loadProductAccess } from "./access";
+import { setExemption } from "../saas-catalog/exemption";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
@@ -3554,5 +3556,215 @@ describe("cancelamento da assinatura pelo titular (048.4)", () => {
       ).rejects.toThrow();
     }
     expect((await subRow(h.subscriptionId)).status).toBe("active");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Isenção de cobrança (Feature-048.7)
+// ---------------------------------------------------------------------------
+
+describe("isenção de cobrança (048.7)", () => {
+  // Um ator por organização: o limite por ator é persistente entre execuções.
+  const ACTOR = `u-master-${RUN}`;
+  const exempt = (
+    organizationId: string,
+    over: Partial<Parameters<typeof setExemption>[0]["body"]> = {},
+    now = NOW0,
+  ) =>
+    setExemption({
+      organizationId,
+      actorId: `${ACTOR}-${organizationId}`,
+      now,
+      mode: "simulated",
+      body: {
+        productKey: KEY,
+        action: "enable",
+        packageCode: "plus",
+        reason: "cortesia combinada com o cliente",
+        ...over,
+      },
+    });
+  const fake = () =>
+    getSaasBillingProvider("simulated") as FakeSaasBillingProvider;
+
+  it("sem assinatura: isenta sem prazo, repetir não duplica, desativa e reativa com novo motivo", async () => {
+    const h = await holder("ex-a");
+    const r1 = await exempt(h.organizationId);
+    expect(r1.changed).toBe(true);
+    expect(r1.view).toMatchObject({
+      exempt: true,
+      packageCode: "plus",
+      periodEndsAt: null,
+      reason: "cortesia combinada com o cliente",
+    });
+    // O direito vale como pacote concedido (sem cobrança) e a leitura não quebra.
+    expect((await rightsOf(h.organizationId, NOW0)).packageCode).toBe("plus");
+    expect(await loadProductAccess(prisma, h.organizationId, KEY, NOW0)).toBe(
+      "active",
+    );
+
+    expect((await exempt(h.organizationId)).changed).toBe(false);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(1);
+
+    const off = await exempt(h.organizationId, {
+      action: "disable",
+      reason: "fim da cortesia combinada",
+    });
+    expect(off.changed).toBe(true);
+    expect(off.view.exempt).toBe(false);
+    expect(
+      (await exempt(h.organizationId, { action: "disable" })).changed,
+    ).toBe(false);
+
+    const again = await exempt(h.organizationId, {
+      reason: "nova cortesia, outro motivo",
+    });
+    expect(again.view).toMatchObject({
+      exempt: true,
+      reason: "nova cortesia, outro motivo",
+    });
+    expect(again.view.history.map((x) => x.standing)).toEqual([
+      "active",
+      "ended",
+      "active",
+    ]);
+  });
+
+  it("com prazo: vale até a data; trocar de plano deixa só uma isenção em vigor", async () => {
+    const h = await holder("ex-b");
+    const end = new Date(NOW0.getTime() + 30 * DAY).toISOString();
+    const r1 = await exempt(h.organizationId, { periodEndsAt: end });
+    expect(r1.view.periodEndsAt).toBe(end);
+    const r2 = await exempt(h.organizationId, {
+      packageCode: "premium",
+      reason: "subimos o plano da cortesia",
+    });
+    expect(r2.view).toMatchObject({
+      exempt: true,
+      packageCode: "premium",
+      periodEndsAt: null,
+    });
+    expect((await rightsOf(h.organizationId, NOW0)).packageCode).toBe(
+      "premium",
+    );
+    // Depois do prazo da isenção antiga, nada muda: só a nova está em vigor.
+    expect(
+      (await rightsOf(h.organizationId, new Date(NOW0.getTime() + 60 * DAY)))
+        .packageCode,
+    ).toBe("premium");
+  });
+
+  it("isentar quem paga: encerra a assinatura na hora e a isenção passa a valer", async () => {
+    const h = await activeHolder("ex-c", "plus");
+    await jobAt(h.subscriptionId, NOW_RENEW);
+    const open = await prisma.saasCharge.count({
+      where: { subscriptionId: h.subscriptionId, status: "open" },
+    });
+    expect(open).toBe(1);
+
+    const r = await exempt(h.organizationId);
+    expect(r.view).toMatchObject({ exempt: true, hasPaidSubscription: false });
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+    expect(
+      await prisma.saasCharge.count({
+        where: { subscriptionId: h.subscriptionId, status: "open" },
+      }),
+    ).toBe(0);
+    const ev = await prisma.saasBillingEvent.findFirstOrThrow({
+      where: { subscriptionId: h.subscriptionId, type: "admin_end" },
+    });
+    expect(ev).toMatchObject({ fromStatus: "active", toStatus: "ended" });
+    // A leitura do direito não acusa "assinatura real e pacote ao mesmo tempo".
+    expect((await rightsOf(h.organizationId, NOW0)).packageCode).toBe("plus");
+  });
+
+  it("isentar quem está em atraso também encerra", async () => {
+    const h = await activeHolder("ex-d", "plus");
+    await jobAt(h.subscriptionId, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("past_due");
+    await exempt(h.organizationId, {}, AFTER_START);
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+  });
+
+  it("recorrência no provedor: cancela antes; se falhar, nada é gravado e vira conciliação", async () => {
+    const h = await activeHolder("ex-e", "plus");
+    const provider = fake();
+    await prisma.saasSubscription.update({
+      where: { id: h.subscriptionId },
+      data: {
+        externalProvider: provider.key,
+        externalSubscriptionId: `ext-ex-${h.subscriptionId}`,
+      },
+    });
+    provider.failNext("cancel_subscription");
+    await expect(exempt(h.organizationId)).rejects.toThrow(/Nada foi alterado/);
+    expect((await subRow(h.subscriptionId)).status).toBe("active");
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.saasReconciliationItem.count({
+        where: { subscriptionId: h.subscriptionId },
+      }),
+    ).toBe(1);
+
+    // Tentar de novo, com o provedor de volta, conclui.
+    const ok = await exempt(h.organizationId);
+    expect(ok.changed).toBe(true);
+    expect(
+      provider.cancelledSubscriptions.has(`ext-ex-${h.subscriptionId}`),
+    ).toBe(true);
+    expect((await subRow(h.subscriptionId)).status).toBe("ended");
+  });
+
+  it("suspensão administrativa pede revisão manual: recusa e não grava nada", async () => {
+    const h = await activeHolder("ex-f", "plus");
+    await prisma.$transaction((tx) =>
+      applySubscriptionEvent(tx, {
+        subscriptionId: h.subscriptionId,
+        event: { type: "ADMIN_SUSPEND" },
+        now: NOW0,
+        source: "admin",
+        dedupKey: nextKey("exempt-suspend"),
+        actorUserId: ACTOR,
+        reason: "suspensão para teste da isenção",
+      }),
+    );
+    await expect(exempt(h.organizationId)).rejects.toThrow(/revisão manual/);
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
+  });
+
+  it("validação: motivo curto, fim no passado, plano free, campo extra e organização inexistente", async () => {
+    const h = await holder("ex-g");
+    await expect(
+      exempt(h.organizationId, { reason: "curto" }),
+    ).rejects.toThrow();
+    await expect(
+      exempt(h.organizationId, {
+        periodEndsAt: new Date(NOW0.getTime() - DAY).toISOString(),
+      }),
+    ).rejects.toThrow();
+    await expect(
+      exempt(h.organizationId, { packageCode: "free" as never }),
+    ).rejects.toThrow();
+    await expect(
+      exempt(h.organizationId, { extra: 1 } as never),
+    ).rejects.toThrow();
+    await expect(exempt("org-que-nao-existe")).rejects.toThrow();
+    expect(
+      await prisma.saasPackageAssignment.count({
+        where: { organizationId: h.organizationId },
+      }),
+    ).toBe(0);
   });
 });

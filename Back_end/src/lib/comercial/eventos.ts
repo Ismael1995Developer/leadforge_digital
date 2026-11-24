@@ -53,6 +53,7 @@ export type CommercialEventType =
   | "saas.survey_changed"
   | "saas.waitlist_changed"
   | "saas.trial_policy_changed"
+  | "saas.exemption_changed"
   // Ponte com o Legispro (Feature-024.9): escritório criado/sincronizado ou falha.
   | "saas.legispro_sync"
   | "saas.legispro_owner_entry"

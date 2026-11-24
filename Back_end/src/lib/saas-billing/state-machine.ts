@@ -96,7 +96,15 @@ export type SubscriptionEvent =
   | { type: "REFUND_CONFIRMED" }
   | { type: "CHARGEBACK" }
   | { type: "ADMIN_SUSPEND" }
-  | { type: "ADMIN_REINSTATE" };
+  | { type: "ADMIN_REINSTATE" }
+  /**
+   * Feature-048.7: o Master isenta quem paga e a assinatura encerra na hora.
+   * O banco só permite ativa -> cancelamento agendado -> encerrada e atraso ->
+   * suspensa -> encerrada; a máquina dá o 1º passo e o repositório encadeia o
+   * 2º na MESMA transação. Suspensão por chargeback ou administrativa fica com
+   * decisão humana.
+   */
+  | { type: "ADMIN_END" };
 
 export type SubscriptionEventType = SubscriptionEvent["type"];
 
@@ -396,6 +404,40 @@ export function transition(
       ].includes(state.status)
         ? applied(state, { status: "suspended", suspensionReason: "admin" })
         : rejected("invalid_transition");
+
+    case "ADMIN_END":
+      switch (state.status) {
+        case "active":
+          return applied(state, {
+            status: "cancel_at_period_end",
+            pendingPackageCode: null,
+          });
+        case "cancel_at_period_end":
+          return applied(state, { status: "ended", pendingPackageCode: null }, [
+            "package_ended",
+          ]);
+        case "past_due":
+        case "read_only":
+          return applied(state, {
+            status: "suspended",
+            suspensionReason: "delinquency",
+            pendingPackageCode: null,
+          });
+        case "suspended":
+          return state.suspensionReason === "delinquency"
+            ? applied(
+                state,
+                {
+                  status: "ended",
+                  suspensionReason: null,
+                  pendingPackageCode: null,
+                },
+                ["package_ended"],
+              )
+            : rejected("manual_review_required");
+        default:
+          return rejected("invalid_transition");
+      }
 
     case "ADMIN_REINSTATE":
       // Decisão humana: levanta chargeback ou suspensão administrativa. Se o

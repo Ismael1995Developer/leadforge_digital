@@ -21,6 +21,11 @@ import { BadRequestError, NotFoundError } from "@backend/lib/api";
 import { ConflictError } from "@backend/lib/api-errors";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import {
+  exemptionBodySchema,
+  getExemptionView,
+  setExemption,
+} from "@backend/lib/saas-catalog/exemption";
+import {
   getTrialPolicyView,
   setTrialPolicy,
 } from "@backend/lib/saas-catalog/trial-policy-admin";
@@ -256,6 +261,38 @@ export class SaasCatalogController {
     // O CRM "SaaS Gestão" reflete a mudança agora; falha dele nunca desfaz a concessão.
     if (result.created) await syncOrganizationDealSafe(organizationId);
     return { ok: true, created: result.created };
+  }
+
+  /** Isenção de cobrança do produto da organização (048.7). Só leitura, só Master. */
+  @Get("organizacoes/:id/isencao")
+  async isencao(@Param("id") id: string, @Query("produto") produto?: string) {
+    await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const key = offerProductKeySchema.safeParse(produto);
+    if (!key.success) throw new BadRequestError("produto inválido");
+    return getExemptionView(organizationId, key.data).catch(mapCatalogError);
+  }
+
+  /**
+   * Isenta ou desativa a isenção (048.7): pacote concedido sem cobrança, com
+   * motivo, com ou sem prazo. Isentar quem paga encerra a assinatura na hora e
+   * cancela a recorrência; se o provedor falhar, nada é gravado. Idempotente.
+   */
+  @Post("organizacoes/:id/isencao")
+  @HttpCode(200)
+  async alterarIsencao(@Param("id") id: string, @Body() body: unknown) {
+    const actor = await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const parsed = exemptionBodySchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    const result = await setExemption({
+      organizationId,
+      actorId: actor.id,
+      body: parsed.data,
+    }).catch(mapCatalogError);
+    // O CRM "SaaS Gestão" reflete a mudança agora; falha dele nunca a desfaz.
+    if (result.changed) await syncOrganizationDealSafe(organizationId);
+    return { ok: true, ...result };
   }
 
   /**

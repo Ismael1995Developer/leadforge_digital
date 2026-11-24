@@ -10,7 +10,7 @@ requireTestDatabaseUrl();
 
 import { prisma } from "@backend/lib/prisma";
 import { enableLedgerCleanup } from "@backend/lib/saas-billing/ledger-test-support";
-import { getTrialPolicyView, setTrialPolicy } from "./trial-policy";
+import { getTrialPolicyView, setTrialPolicy } from "./trial-policy-admin";
 
 const RUN = `tp${Date.now()}`;
 const KEY = "erp_juridico" as const;

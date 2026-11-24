@@ -41,7 +41,10 @@ async function org(slug: string) {
 }
 
 let seq = 0;
-async function emit(organizationId: string, category = "UPDATES" as const) {
+async function emit(
+  organizationId: string,
+  category: "FINANCIAL" | "SYSTEM" | "UPDATES" | "SUPPORT" = "FINANCIAL",
+) {
   seq += 1;
   const r = await notifyOrganization(prisma, {
     organizationId,
@@ -132,33 +135,54 @@ describe("ponte de notificações do LegisPro (053.4)", () => {
     ).toBe(400);
   });
 
-  it("ler todas e preferências (obrigatória não desliga)", async () => {
+  it("só Financeiro e Sistema chegam ao sino do LegisPro (decisão do dono)", async () => {
     const a = await org("org-a");
-    await emit(a);
-    await emit(a);
+    await emit(a, "FINANCIAL");
+    await emit(a, "SYSTEM");
+    await emit(a, "UPDATES");
+    await emit(a, "SUPPORT");
+    const lista = await (await get("org-a", { sujeito: ME })).json();
+    expect(
+      lista.items.map((n: { category: string }) => n.category).sort(),
+    ).toEqual(["FINANCIAL", "SYSTEM"]);
+    expect(lista.unread).toBe(2);
+    const filtrada = await (
+      await get("org-a", { sujeito: ME, categoria: "UPDATES" })
+    ).json();
+    expect(filtrada.items).toHaveLength(0);
     const todas = await (
       await post("org-a", { sujeito: ME, acao: "ler-todas" })
     ).json();
     expect(todas.marked).toBe(2);
+    // As de fora do escopo continuam pendentes para quem as vê em outro lugar.
+    expect(
+      await prisma.saasClientNotificationState.count({
+        where: { subjectKey: ME, notification: { organizationId: a } },
+      }),
+    ).toBe(2);
+  });
 
-    const recusa = await post("org-a", {
-      sujeito: ME,
-      acao: "preferencia",
-      preferencia: { category: "SYSTEM", enabled: false },
-    });
-    expect(recusa.status).toBe(400);
-    const ok = await post("org-a", {
-      sujeito: ME,
-      acao: "preferencia",
-      preferencia: { category: "PROMOTIONS", enabled: true },
-    });
-    expect(ok.status).toBe(200);
+  it("preferências: só as duas categorias, ambas obrigatórias", async () => {
+    await org("org-a");
     const prefs = await (
       await get("org-a", { sujeito: ME, modo: "preferencias" })
     ).json();
     expect(
-      prefs.items.find((p: { category: string }) => p.category === "PROMOTIONS")
-        .enabled,
-    ).toBe(true);
+      prefs.items.map((p: { category: string; locked: boolean }) => [
+        p.category,
+        p.locked,
+      ]),
+    ).toEqual([
+      ["SYSTEM", true],
+      ["FINANCIAL", true],
+    ]);
+    for (const category of ["SYSTEM", "PROMOTIONS"]) {
+      const res = await post("org-a", {
+        sujeito: ME,
+        acao: "preferencia",
+        preferencia: { category, enabled: false },
+      });
+      expect(res.status).toBe(400);
+    }
   });
 });

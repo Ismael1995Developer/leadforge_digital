@@ -14,6 +14,7 @@ import {
 } from "@backend/lib/saas-client-notifications/repository";
 import {
   ALWAYS_ON,
+  LEGISPRO_CATEGORIES,
   SUBJECT_PATTERN,
 } from "@backend/lib/saas-client-notifications/types";
 import { legisproReadRoute, legisproWriteRoute } from "../read-route";
@@ -46,10 +47,25 @@ export function GET(req: NextRequest) {
     const modo = p.get("modo") ?? "lista";
 
     if (modo === "contagem") {
-      return { unread: await countUnread(db, organizationId, subjectKey) };
+      return {
+        unread: await countUnread(
+          db,
+          organizationId,
+          subjectKey,
+          new Date(),
+          LEGISPRO_CATEGORIES,
+        ),
+      };
     }
     if (modo === "preferencias") {
-      return { items: await listPreferences(db, organizationId, subjectKey) };
+      return {
+        items: await listPreferences(
+          db,
+          organizationId,
+          subjectKey,
+          LEGISPRO_CATEGORIES,
+        ),
+      };
     }
     if (modo !== "lista") throw new BadRequestError("modo inválido");
 
@@ -60,8 +76,21 @@ export function GET(req: NextRequest) {
     });
     if (!query.success) throw new BadRequestError("filtro inválido");
     const [items, unread] = await Promise.all([
-      listNotifications(db, organizationId, subjectKey, query.data),
-      countUnread(db, organizationId, subjectKey),
+      listNotifications(
+        db,
+        organizationId,
+        subjectKey,
+        query.data,
+        new Date(),
+        LEGISPRO_CATEGORIES,
+      ),
+      countUnread(
+        db,
+        organizationId,
+        subjectKey,
+        new Date(),
+        LEGISPRO_CATEGORIES,
+      ),
     ]);
     return { items, unread };
   });
@@ -92,9 +121,20 @@ export function POST(req: NextRequest) {
     bodySchema,
     async (db, organizationId, data) => {
       if (data.acao === "ler-todas") {
-        return { marked: await markAllRead(db, organizationId, data.sujeito) };
+        return {
+          marked: await markAllRead(
+            db,
+            organizationId,
+            data.sujeito,
+            new Date(),
+            LEGISPRO_CATEGORIES,
+          ),
+        };
       }
       if (data.acao === "preferencia") {
+        if (!LEGISPRO_CATEGORIES.includes(data.preferencia.category)) {
+          throw new BadRequestError("categoria indisponível");
+        }
         if (
           !data.preferencia.enabled &&
           ALWAYS_ON.includes(data.preferencia.category)

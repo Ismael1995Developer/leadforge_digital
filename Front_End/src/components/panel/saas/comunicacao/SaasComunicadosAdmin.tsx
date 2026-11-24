@@ -154,7 +154,8 @@ export function SaasComunicadosAdmin() {
         <p className="text-sm text-navy-100/70">
           Avisos, manutenções e novidades que chegam ao sino do cliente. Só o
           texto simples é entregue; o link precisa ser um caminho do próprio
-          produto.
+          produto. No LegisPro o sino só mostra as categorias Financeiro e
+          Sistema; para o LegisPro, use uma delas.
         </p>
       </div>
 

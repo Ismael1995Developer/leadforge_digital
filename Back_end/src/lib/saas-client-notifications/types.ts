@@ -29,6 +29,17 @@ export const CATEGORY_LABEL: Record<ClientCategory, string> = {
 /** Categorias que o cliente não pode desligar (assinatura, segurança, aviso técnico). */
 export const ALWAYS_ON: readonly ClientCategory[] = ["SYSTEM", "FINANCIAL"];
 
+/**
+ * No LegisPro o sino é do administrador do escritório e só traz assuntos de
+ * conta: cobrança e hierarquia administrativa (decisão do dono, 2026-11-24).
+ * Aviso de processo para o responsável é do próprio LegisPro (lembretes), não
+ * desta central. Mudar o escopo é mudar esta lista.
+ */
+export const LEGISPRO_CATEGORIES: readonly ClientCategory[] = [
+  "FINANCIAL",
+  "SYSTEM",
+];
+
 /** Marketing é opt-in; as demais ligadas por padrão. */
 export function defaultEnabled(category: ClientCategory): boolean {
   return category !== "PROMOTIONS";

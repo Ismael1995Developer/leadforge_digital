@@ -57,12 +57,18 @@ async function deliverable(
   subjectKey: string,
   now: Date,
   category?: ClientCategory,
+  allowed?: readonly ClientCategory[],
 ) {
+  if (category && allowed && !allowed.includes(category)) return [];
   const [rows, prefs] = await Promise.all([
     db.saasClientNotification.findMany({
       where: {
         ...windowWhere(organizationId, now),
-        ...(category ? { category } : {}),
+        ...(category
+          ? { category }
+          : allowed
+            ? { category: { in: [...allowed] } }
+            : {}),
       },
       orderBy: [{ startsAt: "desc" }, { id: "desc" }],
       take: WINDOW,
@@ -84,6 +90,7 @@ export async function listNotifications(
   subjectKey: string,
   query: z.infer<typeof listQuerySchema>,
   now: Date = new Date(),
+  allowed?: readonly ClientCategory[],
 ): Promise<ClientNotificationDTO[]> {
   const rows = await deliverable(
     db,
@@ -91,6 +98,7 @@ export async function listNotifications(
     subjectKey,
     now,
     query.category,
+    allowed,
   );
   return rows
     .filter((n) => Boolean(n.states[0]?.archivedAt) === query.archived)
@@ -114,8 +122,16 @@ export async function countUnread(
   organizationId: string,
   subjectKey: string,
   now: Date = new Date(),
+  allowed?: readonly ClientCategory[],
 ): Promise<number> {
-  const rows = await deliverable(db, organizationId, subjectKey, now);
+  const rows = await deliverable(
+    db,
+    organizationId,
+    subjectKey,
+    now,
+    undefined,
+    allowed,
+  );
   const n = rows.filter(
     (r) => !r.states[0]?.readAt && !r.states[0]?.archivedAt,
   ).length;
@@ -174,8 +190,16 @@ export async function markAllRead(
   organizationId: string,
   subjectKey: string,
   now: Date = new Date(),
+  allowed?: readonly ClientCategory[],
 ): Promise<number> {
-  const rows = await deliverable(db, organizationId, subjectKey, now);
+  const rows = await deliverable(
+    db,
+    organizationId,
+    subjectKey,
+    now,
+    undefined,
+    allowed,
+  );
   const pending = rows.filter((r) => !r.states[0]?.readAt);
   for (const r of pending) {
     await db.saasClientNotificationState.upsert({
@@ -200,9 +224,12 @@ export async function listPreferences(
   db: Db,
   organizationId: string,
   subjectKey: string,
+  allowed?: readonly ClientCategory[],
 ): Promise<PreferenceDTO[]> {
   const prefs = await prefMap(db, organizationId, subjectKey);
-  return CLIENT_CATEGORIES.map((category) => ({
+  return CLIENT_CATEGORIES.filter(
+    (category) => !allowed || allowed.includes(category),
+  ).map((category) => ({
     category,
     locked: isDeliverable({ category, critical: false }, false),
     enabled: isDeliverable({ category, critical: false }, prefs.get(category)),

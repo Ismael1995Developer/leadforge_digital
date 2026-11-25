@@ -12,10 +12,7 @@
  */
 
 import { COOKIE_CONSENT_CHANGE_EVENT } from "@backend/lib/tracking/cookieConsent";
-import {
-  trackLegisproPurchase,
-  trackLegisproSubscribe,
-} from "./legispro-funnel";
+import { trackSaasSubscribe } from "./legispro-funnel";
 import { RenewalTermsBox } from "./RenewalTermsBox";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
@@ -772,10 +769,9 @@ function PagamentoFase({
       amountCents: charge.amountCents,
       currency: charge.currency,
     };
-    const send = () => {
-      trackLegisproPurchase(paid, plan);
-      trackLegisproSubscribe(paid, plan);
-    };
+    // Feature-061: só Subscribe (pixel institucional). O servidor envia o
+    // mesmo evento pelo webhook; a Meta deduplica pelo event_id.
+    const send = () => trackSaasSubscribe(paid, plan);
     send();
     window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);
     return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);

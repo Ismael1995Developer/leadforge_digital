@@ -95,6 +95,7 @@ import { runSaasBusinessNotices } from "@backend/lib/saas-notifications/events";
 import { reconcileAttempts } from "@backend/lib/saas-billing/payments";
 import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import { runSubscriptionJob } from "@backend/lib/saas-billing/repository";
+import { expireExemptions } from "@backend/lib/saas-catalog/exemption";
 import { processReceivedEvents } from "@backend/lib/saas-billing/webhook";
 
 const RECONCILIATION_BATCH_LIMIT = 50;
@@ -454,6 +455,8 @@ export class CronController {
   async saasAssinaturas(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await runSubscriptionJob(prisma);
+    // Bug-042: encerra isenções com prazo vencido (independe do modo de cobrança).
+    const exemptions = await expireExemptions().catch(() => null);
     // 033.A6: avisos de renovação (5 dias antes e no dia), cobrança gerada,
     // pagamento confirmado e falha. Só com a cobrança ligada; nunca lança.
     const notices = isMercadoPagoMode(result.mode)
@@ -464,7 +467,7 @@ export class CronController {
     const business = isMercadoPagoMode(result.mode)
       ? await runSaasBusinessNotices(prisma)
       : null;
-    return { ok: true, ...result, notices, business };
+    return { ok: true, ...result, notices, business, exemptions };
   }
 
   /**

@@ -72,6 +72,10 @@ function stub(
     status: 200,
     body: { ok: true, outcome: "confirmed" },
   },
+  resendResponse: { status: number; body: unknown } = {
+    status: 200,
+    body: { ok: true, outcome: "sent", attachment: true },
+  },
 ) {
   const calls: {
     url: string;
@@ -89,6 +93,13 @@ function stub(
       });
       if (u.includes("/rotulos-planos"))
         return { ok: false, status: 500, json: async () => ({}) };
+      if (u.endsWith("/reenviar-confirmacao")) {
+        return {
+          ok: resendResponse.status < 400,
+          status: resendResponse.status,
+          json: async () => resendResponse.body,
+        };
+      }
       if (u.endsWith("/estornar")) {
         return {
           ok: refundResponse.status < 400,
@@ -176,6 +187,85 @@ describe("OrganizacaoCobrancas (033.A7/A9)", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: /Estornar R\$\s*5,00/ }),
+      ).toBeEnabled(),
+    );
+  });
+
+  it("destaca a próxima cobrança em aberto", async () => {
+    stub();
+    render(<OrganizacaoCobrancas organizationId="org_1" />);
+    await screen.findByText("LegisPro");
+    expect(screen.getByText(/Próxima cobrança:/)).toHaveTextContent(
+      /R\$\s*189,00/,
+    );
+  });
+
+  it("cobrança paga tem o link do recibo em PDF; a em aberto não tem", async () => {
+    stub();
+    render(<OrganizacaoCobrancas organizationId="org_1" />);
+    await screen.findByText("LegisPro");
+    const links = screen.getAllByRole("link", { name: /Recibo em PDF/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      "/api/painel/saas/organizacoes/org_1/cobrancas/ch_paid_0001/recibo",
+    );
+    expect(links[0]).toHaveAttribute(
+      "rel",
+      expect.stringContaining("noopener"),
+    );
+    expect(
+      screen.getAllByRole("button", { name: /Reenviar a confirmação/ }),
+    ).toHaveLength(1);
+  });
+
+  it("Reenviar confirmação exige motivo, manda só o motivo e avisa o resultado", async () => {
+    const calls = stub();
+    render(<OrganizacaoCobrancas organizationId="org_1" />);
+    await screen.findByText("LegisPro");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Reenviar a confirmação/ }),
+    );
+    const confirm = screen.getByRole("button", { name: "Reenviar e-mail" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Motivo/), {
+      target: { value: "Cliente pediu a segunda via do recibo" },
+    });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    expect(
+      await screen.findByText(/Confirmação reenviada ao titular com o recibo/),
+    ).toBeInTheDocument();
+    const post = calls.find((c) => c.url.endsWith("/reenviar-confirmacao"))!;
+    expect(post.url).toBe(
+      "/api/painel/saas/organizacoes/org_1/cobrancas/ch_paid_0001/reenviar-confirmacao",
+    );
+    expect(post.method).toBe("POST");
+    expect(post.body).toEqual({
+      reason: "Cliente pediu a segunda via do recibo",
+    });
+  });
+
+  it("reenvio que falha no e-mail aparece no modal e não fecha", async () => {
+    stub(undefined, {
+      status: 200,
+      body: { ok: false, outcome: "failed" },
+    });
+    render(<OrganizacaoCobrancas organizationId="org_1" />);
+    await screen.findByText("LegisPro");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Reenviar a confirmação/ }),
+    );
+    fireEvent.change(screen.getByLabelText(/Motivo/), {
+      target: { value: "Cliente pediu a segunda via do recibo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reenviar e-mail" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /O envio falhou/,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Reenviar e-mail" }),
       ).toBeEnabled(),
     );
   });

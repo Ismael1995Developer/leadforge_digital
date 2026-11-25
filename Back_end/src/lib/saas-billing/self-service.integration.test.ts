@@ -80,6 +80,13 @@ import {
 } from "./cancellation";
 import type { FakeSaasBillingProvider } from "./provider/fake";
 import { loadProductAccess } from "./access";
+import {
+  getReceiptPdfForHolder,
+  getReceiptPdfForMaster,
+  listReceiptsForHolder,
+  listReceiptsForOrganization,
+} from "./receipt-access";
+import { ReceiptError } from "./receipt";
 import { getCreditBalance, applyCreditEntryInTx } from "../saas-credits/wallet";
 import {
   createRule,
@@ -106,7 +113,11 @@ import {
   setProgramStatus,
 } from "../saas-loyalty/repository";
 import { loadSaasMetrics } from "../saas-metrics/load";
-import { setExemption } from "../saas-catalog/exemption";
+import {
+  expireExemptions,
+  getExemptionView,
+  setExemption,
+} from "../saas-catalog/exemption";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
@@ -210,6 +221,9 @@ async function purge(id: string) {
       select: { id: true },
     });
     const subIds = subs.map((row) => row.id);
+    await tx.saasReceipt.deleteMany({
+      where: { charge: { subscriptionId: { in: subIds } } },
+    });
     await tx.saasReconciliationItem.deleteMany({
       where: { subscriptionId: { in: subIds } },
     });
@@ -3697,6 +3711,95 @@ describe("isenção de cobrança (048.7)", () => {
     ).toBe("premium");
   });
 
+  it("Bug-042: isenção com prazo vencido não opera e o job a encerra uma vez só", async () => {
+    const h = await holder("ex-bug041");
+    const end = new Date(NOW0.getTime() + 30 * DAY).toISOString();
+    await exempt(h.organizationId, { periodEndsAt: end });
+    const before = new Date(NOW0.getTime() + 29 * DAY);
+    const after = new Date(NOW0.getTime() + 31 * DAY);
+
+    expect((await rightsOf(h.organizationId, before)).packageCode).toBe("plus");
+    // Vencida: o direito segue o relógio, mesmo antes de o job gravar.
+    expect((await rightsOf(h.organizationId, after)).packageCode).not.toBe(
+      "plus",
+    );
+
+    const countEvents = () =>
+      prisma.saasGrantEvent.count({
+        where: { organizationId: h.organizationId, kind: "package_assigned" },
+      });
+    const eventsBefore = await countEvents();
+    await expireExemptions(after);
+    const row = await prisma.saasPackageAssignment.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    expect(row.standing).toBe("ended");
+    expect(await countEvents()).toBe(eventsBefore + 1);
+    // O histórico mostra que foi o prazo, não uma pessoa.
+    const view = await getExemptionView(h.organizationId, KEY, after);
+    expect(view.history[0]).toMatchObject({
+      standing: "ended",
+      actorName: "Sistema",
+    });
+
+    // Segunda rodada: nada novo para esta organização.
+    await expireExemptions(after);
+    expect(await countEvents()).toBe(eventsBefore + 1);
+  });
+
+  it("avisa o cliente na central de avisos: concedida, encerrada e vencida, sem o motivo interno", async () => {
+    const notesOf = async (organizationId: string) =>
+      (
+        await prisma.saasClientNotification.findMany({
+          where: { organizationId },
+          orderBy: { createdAt: "asc" },
+        })
+      ).map((n) => ({ title: n.title, body: n.body, category: n.category }));
+
+    const a = await holder("ex-aviso-a");
+    await exempt(a.organizationId, { reason: "motivo interno sigiloso aqui" });
+    // Repetir a mesma isenção não muda nada, então não avisa de novo.
+    await exempt(a.organizationId, { reason: "motivo interno sigiloso aqui" });
+    await exempt(a.organizationId, {
+      action: "disable",
+      reason: "fim do motivo sigiloso aqui",
+    });
+    const noteA = await notesOf(a.organizationId);
+    expect(noteA.map((n) => n.title)).toEqual([
+      "Seu acesso foi liberado sem cobrança",
+      "A isenção de cobrança foi encerrada",
+    ]);
+    expect(noteA.every((n) => n.category === "FINANCIAL")).toBe(true);
+    expect(JSON.stringify(noteA)).not.toContain("sigiloso");
+    expect(noteA[0]!.body).toContain("sem data final");
+
+    const b = await holder("ex-aviso-b");
+    const end = new Date(NOW0.getTime() + 30 * DAY).toISOString();
+    await exempt(b.organizationId, { periodEndsAt: end });
+    expect((await notesOf(b.organizationId))[0]!.body).toContain(" até ");
+    const after = new Date(NOW0.getTime() + 31 * DAY);
+    await expireExemptions(after);
+    await expireExemptions(after);
+    expect((await notesOf(b.organizationId)).map((n) => n.title)).toEqual([
+      "Seu acesso foi liberado sem cobrança",
+      "Sua isenção de cobrança terminou",
+    ]);
+  });
+
+  it("Bug-042: isenção sem prazo nunca é encerrada pelo job", async () => {
+    const h = await holder("ex-bug041-perm");
+    await exempt(h.organizationId);
+    await expireExemptions(new Date(NOW0.getTime() + 3650 * DAY));
+    const row = await prisma.saasPackageAssignment.findFirstOrThrow({
+      where: { organizationId: h.organizationId },
+    });
+    expect(row.standing).toBe("active");
+    expect(
+      (await rightsOf(h.organizationId, new Date(NOW0.getTime() + 3650 * DAY)))
+        .packageCode,
+    ).toBe("plus");
+  });
+
   it("isentar quem paga: encerra a assinatura na hora e a isenção passa a valer", async () => {
     const h = await activeHolder("ex-c", "plus");
     await jobAt(h.subscriptionId, NOW_RENEW);
@@ -5065,5 +5168,110 @@ describe("recuperação: remarketing e e-mail (058.4)", () => {
       where: { id },
     });
     expect(row.channel).toBe("INTERNAL_EMAIL");
+  });
+});
+
+describe("recibos: acesso do titular e do Master (060.3)", () => {
+  /** Titular com assinatura paga (provedor falso): devolve a cobrança paga. */
+  async function paidHolder(suffix: string) {
+    const h = await holder(suffix);
+    const { body } = await proposal(h.userId);
+    const created = await sub(h.userId, body);
+    await simulatePayment(
+      h.userId,
+      { subscriptionId: created.subscription.id, result: "approved" },
+      ctx,
+    );
+    const charge = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: created.subscription.id, status: "paid" },
+    });
+    return {
+      ...h,
+      subscriptionId: created.subscription.id,
+      chargeId: charge.id,
+    };
+  }
+
+  it("o titular lista e baixa o PRÓPRIO recibo; o número aparece depois da emissão", async () => {
+    const owner = await paidHolder("rec-dono");
+    const before = await listReceiptsForHolder(owner.userId, KEY);
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({
+      chargeId: owner.chargeId,
+      status: { kind: "paid" },
+      receiptNumber: null,
+    });
+
+    const file = await getReceiptPdfForHolder(owner.userId, owner.chargeId);
+    expect(file.fileName).toMatch(/^REC-\d{4}-\d{6}\.pdf$/);
+    expect(Buffer.from(file.bytes.slice(0, 5)).toString()).toBe("%PDF-");
+
+    const after = await listReceiptsForHolder(owner.userId, KEY);
+    expect(after[0]!.receiptNumber).toBe(file.fileName.replace(".pdf", ""));
+    // Baixar de novo não emite outro recibo.
+    await getReceiptPdfForHolder(owner.userId, owner.chargeId);
+    expect(
+      await prisma.saasReceipt.count({ where: { chargeId: owner.chargeId } }),
+    ).toBe(1);
+  });
+
+  it("IDOR: outro titular não baixa, não lista e não faz emitir o recibo alheio", async () => {
+    const owner = await paidHolder("rec-idor-dono");
+    const intruder = await holder("rec-idor-intruso");
+
+    await expect(
+      getReceiptPdfForHolder(intruder.userId, owner.chargeId),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await listReceiptsForHolder(intruder.userId, KEY)).toEqual([]);
+    expect(
+      await prisma.saasReceipt.count({ where: { chargeId: owner.chargeId } }),
+    ).toBe(0);
+    // Id que não existe responde igual: não confirma nada.
+    await expect(
+      getReceiptPdfForHolder(intruder.userId, "cobranca-que-nao-existe"),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("o Master só baixa a cobrança da organização informada", async () => {
+    const owner = await paidHolder("rec-master-dono");
+    const other = await holder("rec-master-outra");
+
+    const file = await getReceiptPdfForMaster(
+      owner.organizationId,
+      owner.chargeId,
+    );
+    expect(Buffer.from(file.bytes.slice(0, 5)).toString()).toBe("%PDF-");
+    await expect(
+      getReceiptPdfForMaster(other.organizationId, owner.chargeId),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(
+      (await listReceiptsForOrganization(owner.organizationId, KEY)).map(
+        (r) => r.chargeId,
+      ),
+    ).toEqual([owner.chargeId]);
+    expect(
+      await listReceiptsForOrganization(other.organizationId, KEY),
+    ).toEqual([]);
+  });
+
+  it("cobrança ainda não paga: sem recibo (409)", async () => {
+    const h = await holder("rec-aberta");
+    const { body } = await proposal(h.userId);
+    const created = await sub(h.userId, body);
+    const open = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: created.subscription.id },
+    });
+    await expect(
+      getReceiptPdfForHolder(h.userId, open.id),
+    ).rejects.toMatchObject({ code: "NOT_PAID" });
+    expect(
+      await prisma.saasReceipt.count({ where: { chargeId: open.id } }),
+    ).toBe(0);
+    expect(
+      describeBillingError(new ReceiptError("NOT_PAID", "x")),
+    ).toMatchObject({ status: 409 });
+    expect(
+      describeBillingError(new ReceiptError("NOT_FOUND", "x")),
+    ).toMatchObject({ status: 404 });
   });
 });

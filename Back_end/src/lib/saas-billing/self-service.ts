@@ -24,6 +24,7 @@ import { loadPackageLabels } from "../saas-catalog/package-labels";
 import { toPublicOffer } from "../saas-catalog/public-offer";
 import { loadEffectiveRights } from "../saas-catalog/repository";
 import { HolderError, resolveHolder, type Holder } from "./holder";
+import { ReceiptError } from "./receipt";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import {
   allowedPaymentMethods,
@@ -1011,6 +1012,13 @@ export function describeBillingError(error: unknown): {
   if (error instanceof HolderError) {
     return {
       status: error.status,
+      body: { error: error.message, code: error.code },
+    };
+  }
+  if (error instanceof ReceiptError) {
+    // Feature-060: recibo de outra organização = 404, nunca 403.
+    return {
+      status: error.code === "NOT_FOUND" ? 404 : 409,
       body: { error: error.message, code: error.code },
     };
   }

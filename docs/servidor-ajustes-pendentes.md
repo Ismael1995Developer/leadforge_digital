@@ -210,3 +210,24 @@ para a VPS (ex.: `scp` para `/tmp/`) antes dos passos 2 e 3.
 
 Para voltar atrás (só se o passo 4 mostrar algo errado): restaurar o backup do
 passo 1 com `pg_restore`, com a aplicação parada.
+
+## Feature-060 e Bug-042 — Recibos PDF, e-mail de pagamento e isenção com prazo
+
+Nada novo de configuração: não há variável de ambiente nem segredo novos. O
+recibo usa a razão social, o CPF/CNPJ, o endereço e o e-mail de suporte já
+cadastrados em Configurações › Empresa; **sem eles o recibo sai só com o nome
+"LeadForge Digital"**.
+
+| # | Onde | O que fazer | Como conferir | Feito em |
+| - | ---- | ----------- | ------------- | -------- |
+| 1 | Banco de produção | Backup antes do deploy. | Arquivo de backup com data de hoje. | |
+| 2 | Deploy da LeadForge | Conferir no log do container que a migration `20261216100000_receipt_060` foi aplicada (tabela `SaasReceipt`, só inserção). | `prisma migrate status` sem pendências. | |
+| 3 | Configurações › Empresa (Master) | Preencher razão social, CPF/CNPJ, endereço completo e e-mail de suporte. Entram no recibo e no e-mail. | Baixar um recibo (Gestão SaaS › Organização › Assinatura e cobranças › Recibo) e conferir o cabeçalho. | |
+| 4 | **Antes** do primeiro cron depois do deploy (Bug-042) | Consulta só de leitura das isenções com prazo já vencido: `SELECT "organizationId", "packageCode", "periodEndsAt" FROM "SaasPackageAssignment" WHERE simulated AND standing = 'active' AND "periodEndsAt" <= now();` | O job `saas-assinaturas` encerra todas de uma vez; esses clientes perdem o acesso do plano da isenção (o cálculo do direito já ignora o prazo vencido desde o deploy). Se a lista tiver alguém que deve continuar, renovar a isenção antes. | |
+
+**Apagar contas de teste depois.** Cobranças, eventos e agora recibos são
+registros só de inserção protegidos por gatilho no banco (o recibo emitido não
+se edita nem se apaga). Apagar uma organização de teste com pagamento exige o
+mesmo procedimento já usado para o livro financeiro (desligar o gatilho na
+sessão, com backup e lista aprovada) — não há exclusão pela tela. Se for
+preciso, vira feature própria com roteiro de inventário só de leitura primeiro.

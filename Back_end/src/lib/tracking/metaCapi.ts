@@ -28,7 +28,8 @@ export type MetaCapiEventName =
   | "Schedule"
   | "InitiateCheckout"
   | "StartTrial"
-  | "Purchase";
+  | "Purchase"
+  | "Subscribe";
 
 export type MetaCapiSendResult = "sent" | "skipped" | "failed";
 
@@ -97,7 +98,10 @@ function requestContext(req: NextRequest): CapiRequestContext {
   };
 }
 
-function validMetaBrowserId(value: string | null | undefined): string | null {
+/** `_fbp`/`_fbc` no formato da Meta; qualquer outra coisa vira `null`. */
+export function validMetaBrowserId(
+  value: string | null | undefined,
+): string | null {
   const normalized = value?.trim();
   return normalized && /^fb\.\d+\.\d+\.[A-Za-z0-9._-]+$/.test(normalized)
     ? normalized
@@ -118,6 +122,22 @@ export async function sendMetaCapiEvent(
   await dispatchMetaCapiEvent(requestContext(req), input);
 }
 
+const STORED_EVENT_REQUEST_URL =
+  "https://leadforgedigital.com.br/api/painel/crm/meta-conversion";
+
+/**
+ * `true` quando um evento guardado sairia de fato: produção, token e versão
+ * configurados. Não lê nem devolve o token. Quem reserva uma chave única antes
+ * de enviar consulta isto primeiro, para não gastar a reserva num "skipped".
+ */
+export function isMetaCapiStoredDispatchReady(): boolean {
+  return (
+    isMetaServerTrackingAllowed(STORED_EVENT_REQUEST_URL) &&
+    Boolean(process.env.META_CAPI_ACCESS_TOKEN) &&
+    Boolean(process.env.META_CAPI_API_VERSION?.trim())
+  );
+}
+
 /**
  * Envia um evento posterior usando a atribuição salva no CRM, sem reutilizar
  * cookies/IP do usuário autenticado que moveu o card no Kanban. Ao contrário
@@ -131,8 +151,7 @@ export async function sendMetaCapiStoredEvent(
 ): Promise<MetaCapiDispatchResult> {
   return dispatchMetaCapiEvent(
     {
-      requestUrl:
-        "https://leadforgedigital.com.br/api/painel/crm/meta-conversion",
+      requestUrl: STORED_EVENT_REQUEST_URL,
       referer: input.eventSourceUrl,
       marketingConsent,
     },

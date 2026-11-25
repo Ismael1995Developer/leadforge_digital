@@ -6,9 +6,10 @@
  * `discount.<resgate>` e `credit.<lançamento>`, e o gatilho do banco confere
  * cada uma (existência, valor, uma de cada) e o piso.
  *
- * Ordem: desconto primeiro, depois o crédito; os dois param no piso por
- * cobrança (decisão do dono). O que sobrar de crédito fica para o ciclo
- * seguinte. A parte pura (`planAdjustments`) é testada sem banco.
+ * Ordem: desconto primeiro, depois o crédito; os dois param no piso da linha
+ * do plano (decisão do dono). Complemento, módulo avulso e proporcional não
+ * entram na base. O que sobrar de crédito fica para o ciclo seguinte. A parte
+ * pura (`planAdjustments`) é testada sem banco.
  */
 
 import { randomBytes } from "node:crypto";
@@ -41,12 +42,14 @@ export interface AdjustmentPlan {
 }
 
 /**
- * PURA. `baseCents` é o total de lista (pacote + complementos). O desconto
- * pedido e o crédito disponível são limitados para sobrar ao menos o piso;
- * se o próprio total de lista já é menor que o piso, nada é abatido.
+ * PURA. `baseCents` é só a linha do plano. Complementos (`addonCents`) entram
+ * inteiros: cupom e crédito de indicação não abatem adicional, módulo avulso
+ * nem proporcional. O piso vale para a parte do plano; se ela já é menor que
+ * o piso, nada é abatido.
  */
 export function planAdjustments(input: {
   baseCents: number;
+  addonCents?: number;
   couponDiscountCents: number;
   creditAvailableCents: number;
   floorCents?: number;
@@ -54,6 +57,7 @@ export function planAdjustments(input: {
   const floor = input.floorCents ?? CHARGE_FLOOR_CENTS;
   const clamp = (n: number) =>
     Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  const addonCents = clamp(input.addonCents ?? 0);
   const room = Math.max(0, input.baseCents - floor);
   const discountCents = Math.min(clamp(input.couponDiscountCents), room);
   const creditCents = Math.min(
@@ -63,8 +67,28 @@ export function planAdjustments(input: {
   return {
     discountCents,
     creditCents,
-    totalCents: input.baseCents - discountCents - creditCents,
+    totalCents: input.baseCents - discountCents - creditCents + addonCents,
   };
+}
+
+/**
+ * Separa a cobrança em linha de plano (abatível) e linhas `addon.*` (preço
+ * cheio). Linhas de abatimento já gravadas não entram em nenhuma das duas.
+ */
+export function splitChargeBase(
+  lines: readonly { code: string; amountCents: number }[],
+): { planCents: number; addonCents: number } {
+  let planCents = 0;
+  let addonCents = 0;
+  for (const line of lines) {
+    if (!Number.isSafeInteger(line.amountCents) || line.amountCents <= 0) {
+      continue;
+    }
+    if (isAdjustmentLine(line.code)) continue;
+    if (line.code.startsWith("addon.")) addonCents += line.amountCents;
+    else planCents += line.amountCents;
+  }
+  return { planCents, addonCents };
 }
 
 /** Id de cobrança escolhido antes do insert (o lançamento do crédito aponta para ele). */
@@ -103,7 +127,14 @@ export async function applyChargeAdjustments(
     now: Date;
   },
 ): Promise<AppliedAdjustments> {
-  const base = input.priced.amountCents;
+  // Cupom e crédito só enxergam a linha do plano. Complemento fica no total.
+  const { planCents, addonCents } = splitChargeBase(input.priced.lines);
+  if (planCents <= 0 && input.couponCode) {
+    throw new SaasBillingError(
+      "COUPON_INVALID",
+      "Cupom e crédito valem só na assinatura do plano.",
+    );
+  }
   let couponDiscountCents = 0;
   let redemptionId: string | null = null;
 
@@ -134,7 +165,7 @@ export async function applyChargeAdjustments(
       now: input.now,
       packageCode: input.packageCode,
       productKey: input.productKey,
-      baseAmountCents: base,
+      baseAmountCents: planCents,
     });
     if (!verdict.ok) {
       throw new SaasBillingError(
@@ -172,7 +203,7 @@ export async function applyChargeAdjustments(
         now: input.now,
         packageCode: input.packageCode,
         productKey: input.productKey,
-        baseAmountCents: base,
+        baseAmountCents: planCents,
       },
     );
     if (verdict.ok) {
@@ -200,7 +231,8 @@ export async function applyChargeAdjustments(
   }
 
   const plan = planAdjustments({
-    baseCents: base,
+    baseCents: planCents,
+    addonCents,
     couponDiscountCents,
     creditAvailableCents: creditAvailable,
   });
@@ -269,13 +301,21 @@ export async function previewChargeAdjustments(
     organizationId: string;
     productKey: string;
     packageCode: string;
+    /** Centavos da linha do plano. Complemento não entra aqui. */
     baseCents: number;
+    addonCents?: number;
     couponCode?: string | null;
     now: Date;
   },
 ): Promise<AdjustmentPreview> {
   let couponDiscountCents = 0;
   let couponCode: string | null = null;
+  if (input.couponCode && input.baseCents <= 0) {
+    throw new SaasBillingError(
+      "COUPON_INVALID",
+      "Cupom e crédito valem só na assinatura do plano.",
+    );
+  }
   if (input.couponCode) {
     const code = normalizeCouponCode(input.couponCode);
     const coupon = await db.saasCoupon.findFirst({
@@ -305,8 +345,13 @@ export async function previewChargeAdjustments(
     },
     select: { balanceCents: true },
   });
+  const addonCents =
+    Number.isFinite(input.addonCents) && (input.addonCents ?? 0) > 0
+      ? Math.floor(input.addonCents!)
+      : 0;
   const plan = planAdjustments({
     baseCents: input.baseCents,
+    addonCents,
     couponDiscountCents,
     creditAvailableCents: wallet?.balanceCents ?? 0,
   });

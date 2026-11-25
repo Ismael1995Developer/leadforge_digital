@@ -7,6 +7,7 @@
 
 import type { WelcomePlan } from "./welcome-plan";
 import { parseLegisproFacts, type LegisproFacts } from "./facts";
+import type { LegisproLimits } from "./modules";
 
 export interface BridgeConfig {
   baseUrl: string;
@@ -62,8 +63,8 @@ export interface ProvisionPayload {
     adultDeclaredAt?: string;
     adultDeclarationVersion?: string;
   };
-  /** Feature-042: limites do plano (OABs do DJEN, 1..5). LegisPro antigo ignora. */
-  limits?: { djenOabs: number };
+  /** Cotas do plano em operação. LegisPro antigo ignora chaves que não conhece. */
+  limits?: LegisproLimits;
   /**
    * Feature-048.5: acesso do escritório (`active`, `awaiting_payment` ou
    * `suspended_refund`). Só o servidor da LeadForge decide; o LegisPro aplica no

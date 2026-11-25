@@ -86,5 +86,21 @@ export const modulePublishSchema = z
   })
   .strict();
 
+export const usageCommandSchema = z
+  .object({
+    organizationId: z.string().trim().min(1).max(80),
+    productKey: z.enum(["erp_juridico", "leadforge_flow"]),
+    moduleKey: z.string().trim().min(3).max(80),
+    metric: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,40}$/),
+    cycleKey: z.string().regex(/^[0-9]{4}-[0-9]{2}$/),
+    included: z.number().int().min(0).max(1_000_000_000),
+    unlimited: z.boolean(),
+    action: z.enum(["reserve", "confirm", "release", "renew"]),
+    amount: z.number().int().min(0).max(1_000_000),
+    idempotencyKey: z.string().trim().min(8).max(120),
+  })
+  .strict();
+
 export type ModuleWrite = z.infer<typeof moduleWriteSchema>;
 export type ModulePublish = z.infer<typeof modulePublishSchema>;
+export type UsageCommandInput = z.infer<typeof usageCommandSchema>;

@@ -8849,7 +8849,8 @@ model SaasWaitlist {
   @@index([productKey, status])
 }
 
-/// Inscrito (Feature-055). Só o necessário: nome, e-mail e um interesse.
+/// Inscrito (Feature-055). Só o necessário: nome, e-mail, um interesse
+/// e, na landing, o Instagram.
 /// Único por lista e e-mail canônico: repetir não cria linha nova.
 model SaasWaitlistEntry {
   id                      String    @id @default(cuid())
@@ -8858,6 +8859,8 @@ model SaasWaitlistEntry {
   email                   String
   emailCanonical          String
   interest                String?
+  /// Instagram informado na landing. Opcional; apagado no descadastro.
+  instagram               String?
   consentAt               DateTime
   consentVersion          Int
   /// SUBSCRIBED | INVITED | CONVERTED | UNSUBSCRIBED.

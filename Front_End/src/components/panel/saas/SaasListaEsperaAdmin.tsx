@@ -32,6 +32,7 @@ interface EntryRow {
   id: string;
   name: string;
   email: string;
+  instagram?: string | null;
   interest: string | null;
   status: string;
   createdAt: string;
@@ -570,6 +571,9 @@ export function SaasListaEsperaAdmin() {
                       E-mail
                     </th>
                     <th scope="col" className="py-2 font-medium">
+                      Instagram
+                    </th>
+                    <th scope="col" className="py-2 font-medium">
                       Interesse
                     </th>
                     <th scope="col" className="py-2 font-medium">
@@ -585,6 +589,7 @@ export function SaasListaEsperaAdmin() {
                     <tr key={e.id}>
                       <td className="py-2">{e.name}</td>
                       <td className="py-2">{e.email}</td>
+                      <td className="py-2">{e.instagram ?? "—"}</td>
                       <td className="py-2">{e.interest ?? "—"}</td>
                       <td className="py-2">{SITUACAO[e.status] ?? e.status}</td>
                       <td className="py-2">

@@ -242,6 +242,7 @@ export async function listEntries(db: Db, listId: string, q: EntriesQuery) {
         name: true,
         email: true,
         interest: true,
+        instagram: true,
         status: true,
         createdAt: true,
         invitedAt: true,
@@ -280,10 +281,19 @@ export async function exportEntriesTable(
     take: 20_000,
   });
   return [
-    ["Nome", "E-mail", "Interesse", "Situação", "Inscrito em", "Convidado em"],
+    [
+      "Nome",
+      "E-mail",
+      "Instagram",
+      "Interesse",
+      "Situação",
+      "Inscrito em",
+      "Convidado em",
+    ],
     ...rows.map((r) => [
       r.name,
       r.email,
+      r.instagram ?? "",
       r.interest ?? "",
       STATUS_LABEL[r.status] ?? r.status,
       r.createdAt.toISOString().slice(0, 10),
@@ -391,6 +401,7 @@ export async function anonymizeClosedWaitlists(
         // Único por lista; some o e-mail de verdade.
         emailCanonical: `anon:${r.id}`,
         interest: null,
+        instagram: null,
         anonymizedAt: now,
       },
     });

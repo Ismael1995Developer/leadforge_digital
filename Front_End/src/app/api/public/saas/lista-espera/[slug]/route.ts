@@ -115,6 +115,11 @@ export async function POST(
         { error: "Escolha uma das opções oferecidas." },
         { status: 400, headers: NO_STORE },
       );
+    case "invalid_instagram":
+      return NextResponse.json(
+        { error: "Confira o Instagram e tente de novo." },
+        { status: 400, headers: NO_STORE },
+      );
     default:
       return NextResponse.json(
         { error: UNAVAILABLE },

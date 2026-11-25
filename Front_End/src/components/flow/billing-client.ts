@@ -21,6 +21,8 @@ export interface ChargeView {
   id: string;
   status: string;
   amountCents: number;
+  /** Ausente no tipo antigo. Sem moeda confirmada, o Purchase não é enviado. */
+  currency?: string;
   periodEnd: string;
   payment?: PaymentView | null;
 }

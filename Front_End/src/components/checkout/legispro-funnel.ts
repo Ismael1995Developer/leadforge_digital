@@ -32,7 +32,7 @@ export interface PaidCharge {
   id: string;
   status: string;
   amountCents: number;
-  currency: string;
+  currency?: string | null;
 }
 
 export function parseAttributionCookie(
@@ -110,7 +110,7 @@ export function buildPurchaseParams(
   plan: SignupPlanChoice,
 ): { eventId: string; params: Record<string, unknown> } | null {
   if (charge.status !== "paid") return null;
-  if (charge.currency.toUpperCase() !== "BRL") return null;
+  if (charge.currency?.toUpperCase() !== "BRL") return null;
   if (!Number.isFinite(charge.amountCents)) return null;
   return {
     eventId: charge.id,

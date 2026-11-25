@@ -53,6 +53,12 @@ describe("funil do LegisPro no navegador", () => {
         plan,
       ),
     ).toBeNull();
+    expect(
+      buildPurchaseParams(
+        { id: "ch_2", status: "paid", amountCents: 7900 },
+        plan,
+      ),
+    ).toBeNull();
     const paid = buildPurchaseParams(
       { id: "ch_1", status: "paid", amountCents: 7900, currency: "BRL" },
       plan,

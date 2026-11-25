@@ -51,7 +51,7 @@ para ele ler o valor novo.
 
 | # | O que fazer | Como conferir | Feito em |
 | - | ----------- | ------------- | -------- |
-| 1 | Medir a CPU do banco: `docker stats --no-stream leadforge_postgres` em horário de uso. Se ficar colada em ~25%, subir `cpus` do `postgres` de `"0.25"` para `"0.5"` ou `"1.0"` (e `mem_limit` de `256m` para `512m`) no compose da VPS (045.10) | CPU abaixo do teto no pico | |
+| 1 | CPU do banco (045.10): `leadforge_postgres` com `cpus` 0.5 → **1.0** (`mem_limit` já era `1g`); de quebra, `legispro_postgres` com `mem_limit` 512m → **1g** (CPU segue sem limite) e `legispro_app` com `cpus` 0.75 → **1.5** e `mem_limit` 512m → **768m**. Aplicado com `docker update` (sem reinício) e gravado nos compose da VPS | `docker inspect` com os limites novos; `docker stats --no-stream` abaixo do teto no pico | 25/11/2026 |
 | 2 | Contar conexões e, só se precisar, fixar `?connection_limit=8&pool_timeout=10` no `DATABASE_URL` (045.10) | sem erro de pool nos logs | |
 | 3 | `docker exec leadforge_api wget -qO- http://127.0.0.1:4000/health/ready` (045.10) | `dbMs` de poucos ms | |
 | 4 | Uma semana depois: Observabilidade → filtrar `slow_route` e `slow_query` (045.10) | lista do que atacar | |
@@ -86,13 +86,15 @@ leitura) para decidir o próximo ajuste com número na mão. Depois do deploy da
 (ações `slow_route` e `slow_query`, nível WARN), e `/health/ready` passa a
 devolver `dbMs`, o tempo de ida e volta até o banco.
 
-Ponto de atenção encontrado no compose: o `leadforge_postgres` roda com
-`mem_limit: 256m` e **`cpus: "0.25"`** (um quarto de núcleo). Com isso, a CPU do
-banco tende a ser o gargalo antes do número de conexões.
+Na época da 045.10 o compose tinha o `leadforge_postgres` com `mem_limit: 256m`
+e `cpus: "0.25"`. Isso já foi superado: antes de 25/11/2026 ele estava com
+`mem_limit: 1g` e `cpus: "0.5"`, e em 25/11/2026 passou para `cpus: "1.0"`
+(passo 1 abaixo). Se a CPU voltar a encostar no teto, o próximo gargalo a olhar
+é o número de conexões (passos 2 e 3).
 
 | # | Onde | O que fazer | Como conferir | Feito em |
 | - | ---- | ----------- | ------------- | -------- |
-| 1 | CPU do Postgres | `docker stats --no-stream leadforge_postgres` em horário de uso. CPU colada em ~25% significa que o banco está no teto: subir `cpus` do `postgres` para `"0.5"` ou `"1.0"` (a VPS tem folga, como já se fez no prospect-worker). | CPU% abaixo do teto em horário de pico. | |
+| 1 | CPU do Postgres | **Feito.** Limites antes → depois: `leadforge_postgres` `cpus` 0.5 → 1.0, `mem_limit` 1g (sem mudança); `legispro_postgres` sem limite de CPU (sem mudança), `mem_limit` 512m → 1g; `legispro_app` `cpus` 0.75 → 1.5, `mem_limit` 512m → 768m (era o mais estrangulado: ~36% dos períodos no teto de CPU). Aplicado com `docker update` (efeito imediato, **sem reinício** de nenhum container) e gravado nos compose da VPS (`/srv/sistemas/leadforge/docker-compose.yml` e `/srv/sistemas/legispro/infra/docker-compose.yml`) para persistir. Parâmetros do Postgres não foram alterados. Backups antes: `pg_dump -Fc` dos dois bancos e cópia dos compose (sufixo `.bak-forge-cpu-20261125`) em `/srv/backups/manual/<app>/` e na pasta do compose do LegisPro. Para medir de novo: `docker stats --no-stream leadforge_postgres legispro_postgres legispro_app` em horário de uso. | `docker inspect` com os limites novos; containers healthy; sites 200; `/health/ready` com `dbMs` ≈ 2,6 ms. | 25/11/2026 |
 | 2 | Conexões abertas | `docker exec leadforge_postgres psql -U leadforge -d leadforge -c "SELECT application_name, state, count(*) FROM pg_stat_activity WHERE datname = 'leadforge' GROUP BY 1,2 ORDER BY 3 DESC;"` e `-c "SHOW max_connections;"`. | Total bem abaixo de `max_connections` (padrão 100). | |
 | 3 | Limite por processo (só se o passo 2 mostrar muitas conexões ou erro de pool) | O Prisma abre por padrão `núcleos×2+1` conexões **por processo** (`frontcode` e `leadforge_api` contam cada um). Para fixar: `?connection_limit=8&pool_timeout=10` no fim do `DATABASE_URL` do `.env` (os dois containers o leem). | O passo 2 de novo; nenhum `Timed out fetching a new connection` nos logs. | |
 | 4 | Ida e volta até o banco | `docker exec leadforge_api wget -qO- http://127.0.0.1:4000/health/ready` | `dbMs` de poucos ms (API e banco no mesmo host); dezenas de ms indicam banco sobrecarregado (passo 1). | |

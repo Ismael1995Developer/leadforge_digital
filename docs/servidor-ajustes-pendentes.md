@@ -29,6 +29,7 @@ dos segredos**: use `printenv NOME | wc -c` para ver só o tamanho).
 | `.env` da LeadForge | `LEGISPRO_BRIDGE_URL` | URL do LegisPro que o container alcança, sem barra final | sincronizar módulos e plano | |
 | `.env` da LeadForge | `LEGISPRO_PUBLIC_URL` | `https://<domínio público do LegisPro>` | "Entrar no LegisPro" e link de demo | |
 | `.env` da LeadForge | `LEGISPRO_DEMO_TENANT_SLUG` | `demo-afiliados` (igual ao LegisPro) | demonstração dos afiliados (047) | |
+| `.env` da LeadForge (containers do site **e** `api`) | `META_CAPI_ACCESS_TOKEN` e `META_CAPI_API_VERSION` | token do pixel institucional `1558366032601563`; versão `vNN.0` | Subscribe da assinatura SaaS pelo servidor (061). O webhook roda no site; o reprocessamento pelo cron roda no `api`. Sem as duas no `api`, esse caminho só pula | |
 | `.env` da LeadForge | `SLOW_QUERY_LOG` | vazio (ligado) ou `off` | aviso de consulta lenta (045.10), opcional | |
 | `deploy/legispro/.env` | `LEGISPRO_PLATFORM_SECRET` | o **mesmo** da LeadForge | ponte | |
 | `deploy/legispro/.env` | `LEADFORGE_BRIDGE_URL` | URL da LeadForge que o container alcança | IA, suporte, plano (041, 044) | |

@@ -182,7 +182,21 @@ transação e depois do commit.
   só pula; o webhook do Next cobre o caso normal. Item para
   `docs/servidor-ajustes-pendentes.md`.
 
+- **Achado fora do escopo (InitiateCheckout da landing):** o
+  `legispro-funnel.ts` faz `trackSingle` no `1484249093573500`, mas nenhum
+  código chama `fbq('init', '1484249093573500')`. Sem `init`, o fbevents
+  descarta o evento: o InitiateCheckout no navegador provavelmente nunca
+  chegou a esse dataset. Não corrigido aqui (o pedido mantém o funil como
+  está); decidir numa correção à parte.
+- **Validação no navegador:** o Pixel só dispara nos domínios de produção
+  (`isMetaBrowserTrackingAllowed`), então em localhost não há evento para
+  ver. A conferência com o Pixel Helper e o "Testar eventos" fica para a
+  validação com o `test_event_code` do dono.
+
 ## 12. Andamento
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
+| 2026-11-25 | 061.1 | Atribuição na contratação; Subscribe no pós-pagamento (webhook e conciliação), uma vez por assinatura | — | Unitários 19/19, integração 10/10. `check-rapido`: 9 estouros de 5 s em suítes de outros domínios (Financeiro, Tickets, Precifica, Tarefas); isoladas, 95/95 |
+| 2026-11-25 | 061.2 | Subscribe no pixel institucional pelo navegador; sai o Purchase; removidos `meta-inscricao` e `legispro-subscribe.ts` do #621 | — | Checkout 20/20 (6 testes novos de comportamento) |
+| 2026-11-25 | 061.3 | Documentação: README de tracking, Feature-059, ajustes do servidor | — | |

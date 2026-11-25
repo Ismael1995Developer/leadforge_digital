@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildInitiateCheckoutParams,
   buildPurchaseParams,
+  buildSubscribeParams,
   claimOnce,
   LEGISPRO_FUNNEL_PIXEL_ID,
   parseAttributionCookie,
@@ -65,6 +66,18 @@ describe("funil do LegisPro no navegador", () => {
     );
     expect(paid?.params).toMatchObject({ value: 79, currency: "BRL" });
     expect(paid?.eventId).toBe("ch_1");
+    expect(
+      buildPurchaseParams(
+        { id: "ch_0", status: "paid", amountCents: 0, currency: "BRL" },
+        plan,
+      ),
+    ).toBeNull();
+    const subscription = buildSubscribeParams(
+      { id: "ch_1", status: "paid", amountCents: 18900, currency: "BRL" },
+      plan,
+    );
+    expect(subscription?.eventId).toBe("subscribe:ch_1");
+    expect(subscription?.params).toMatchObject({ value: 189, currency: "BRL" });
     expect(claimOnce(box, "lf_lp_purchase_ch_1")).toBe(true);
     expect(claimOnce(box, "lf_lp_purchase_ch_1")).toBe(false);
     expect(LEGISPRO_FUNNEL_PIXEL_ID).not.toBe("1558366032601563");
@@ -76,6 +89,7 @@ describe("funil do LegisPro no navegador", () => {
       "utf8",
     );
     expect(source).toContain("trackSingle");
+    expect(source).toContain("Subscribe");
     expect(source).not.toMatch(/fbq\(\s*["']track["']/);
     expect(source).not.toContain("1558366032601563");
   });

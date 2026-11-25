@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { Cookie, X, Settings, Check } from "lucide-react";
 import { Button } from "@frontend/components/ui/Button";
 import { useCookieConsent } from "@website/features/cookies/hooks/useCookieConsent";
@@ -16,6 +17,7 @@ import { useCookieConsent } from "@website/features/cookies/hooks/useCookieConse
  * pelo link "Preferências de Cookies" no rodapé (`CookiePreferences`).
  */
 export function CookieBanner() {
+  const pathname = usePathname();
   const [isMounted, setIsMounted] = useState(false);
   const [showPreferences, setShowPreferences] = useState(false);
   const [draft, setDraft] = useState({
@@ -50,6 +52,10 @@ export function CookieBanner() {
 
   const toggleDraft = (key: keyof typeof draft) =>
     setDraft((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  // O checkout do LegisPro não pede de novo: usa o aceite da landing
+  // (`lp_mkt_consent`), compartilhado no domínio pai.
+  if (pathname?.startsWith("/checkout")) return null;
 
   // Não renderiza até montar no cliente (evita hidratação divergente) nem
   // quando já existe uma decisão salva.

@@ -3,7 +3,7 @@
  *
  * Vão só para o dataset 1484249093573500, com `trackSingle`. O pixel
  * institucional não recebe Purchase desta venda.
- * Sem consentimento de marketing da LeadForge, nada é enviado.
+ * Sem o aceite de marketing da landing ou da LeadForge, nada é enviado.
  *
  * Pix aprovado depois que a pessoa fechou a aba não dispara aqui. Isso fica
  * para um envio pelo servidor (CAPI), ainda sem token.
@@ -15,6 +15,8 @@ import type { SignupPlanChoice } from "@backend/lib/saas-signup/destination";
 export const LEGISPRO_FUNNEL_PIXEL_ID = "1484249093573500";
 export const ATTRIBUTION_COOKIE = "lp_meta_attr";
 const PURCHASE_PREFIX = "lf_lp_purchase_";
+const SUBSCRIBE_PREFIX = "lf_lp_subscribe_";
+const LEGISPRO_CONSENT_COOKIE = "lp_mkt_consent";
 const CHECKOUT_PREFIX = "lf_lp_ic_";
 const FB_COOKIE = /^fb\.1\.\d{10,}\.[\w-]{1,180}$/;
 const UTM_KEYS = [
@@ -104,6 +106,14 @@ export function buildInitiateCheckoutParams(
   };
 }
 
+function hasFunnelConsent(): boolean {
+  if (hasLiveMarketingConsent()) return true;
+  if (typeof document === "undefined") return false;
+  return document.cookie
+    .split(";")
+    .some((part) => part.trim() === `${LEGISPRO_CONSENT_COOKIE}=granted`);
+}
+
 /** Só cobrança paga em BRL. Sem valor inventado e sem moeda trocada. */
 export function buildPurchaseParams(
   charge: PaidCharge,
@@ -112,16 +122,28 @@ export function buildPurchaseParams(
   if (charge.status !== "paid") return null;
   if (charge.currency?.toUpperCase() !== "BRL") return null;
   if (!Number.isFinite(charge.amountCents)) return null;
+  const value = charge.amountCents / 100;
+  if (!(value > 0)) return null;
   return {
     eventId: charge.id,
     params: {
-      value: charge.amountCents / 100,
+      value,
       currency: "BRL",
       content_name: plan.plano,
       content_ids: [`erp_juridico:${plan.plano}:${plan.ciclo}`],
       content_type: "product",
     },
   };
+}
+
+/** Mesmo valor da compra paga. O id é outro para a Meta não juntar os dois eventos. */
+export function buildSubscribeParams(
+  charge: PaidCharge,
+  plan: SignupPlanChoice,
+): { eventId: string; params: Record<string, unknown> } | null {
+  const paid = buildPurchaseParams(charge, plan);
+  if (!paid) return null;
+  return { eventId: `subscribe:${charge.id}`, params: paid.params };
 }
 
 function ensureFbq(): void {
@@ -156,11 +178,11 @@ function applyBrowserIds(attribution: Record<string, string>): void {
 }
 
 function send(
-  eventName: "InitiateCheckout" | "Purchase",
+  eventName: "InitiateCheckout" | "Purchase" | "Subscribe",
   params: Record<string, unknown>,
   eventId: string,
 ): void {
-  if (!hasLiveMarketingConsent() || typeof document === "undefined") return;
+  if (!hasFunnelConsent() || typeof document === "undefined") return;
   ensureFbq();
   applyBrowserIds(readAttributionFromDocument());
   window.fbq?.("consent", "grant");
@@ -172,7 +194,7 @@ function send(
 export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
   try {
     if (typeof sessionStorage === "undefined") return;
-    if (!hasLiveMarketingConsent()) return;
+    if (!hasFunnelConsent()) return;
     const key = `${CHECKOUT_PREFIX}${plan.plano}:${plan.ciclo}`;
     const eventId = sessionStorage.getItem(`${key}:id`) ?? crypto.randomUUID();
     sessionStorage.setItem(`${key}:id`, eventId);
@@ -194,9 +216,30 @@ export function trackLegisproPurchase(
   try {
     if (typeof localStorage === "undefined") return;
     const built = buildPurchaseParams(charge, plan);
-    if (!built || !hasLiveMarketingConsent()) return;
+    if (!built || !hasFunnelConsent()) return;
     if (!claimOnce(localStorage, `${PURCHASE_PREFIX}${charge.id}`)) return;
     send("Purchase", built.params, built.eventId);
+  } catch {
+    // Medição não pode derrubar o checkout.
+  }
+}
+
+export function trackLegisproSubscribe(
+  charge: PaidCharge,
+  plan: SignupPlanChoice,
+): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const built = buildSubscribeParams(charge, plan);
+    if (!built || !hasFunnelConsent()) return;
+    if (!claimOnce(localStorage, `${SUBSCRIBE_PREFIX}${charge.id}`)) return;
+    send("Subscribe", built.params, built.eventId);
+    void fetch("/api/saas/assinaturas/meta-inscricao", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chargeId: charge.id }),
+    }).catch(() => undefined);
   } catch {
     // Medição não pode derrubar o checkout.
   }

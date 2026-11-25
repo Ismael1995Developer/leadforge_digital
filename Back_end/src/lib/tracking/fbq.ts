@@ -12,8 +12,16 @@ type Fbq = {
     params?: Record<string, unknown>,
     options?: { eventID?: string },
   ): void;
+  (
+    command: "trackSingle",
+    pixelId: string,
+    eventName: string,
+    params?: Record<string, unknown>,
+    options?: { eventID?: string },
+  ): void;
 };
 
+import { META_PIXEL_ID } from "./config";
 import { isMetaBrowserTrackingAllowed } from "./metaEnvironment";
 import { hasLiveMarketingConsent } from "@backend/lib/tracking/cookieConsent";
 
@@ -46,7 +54,8 @@ export function trackFbqEvent(
   }
   try {
     window.fbq(
-      "track",
+      "trackSingle",
+      META_PIXEL_ID,
       eventName,
       params ?? {},
       eventId ? { eventID: eventId } : undefined,

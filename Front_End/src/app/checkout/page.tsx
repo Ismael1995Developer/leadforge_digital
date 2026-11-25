@@ -6,6 +6,7 @@ import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
 import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { CheckoutLegispro } from "@frontend/components/checkout/CheckoutLegispro";
+import { LegisproFunnelPixel } from "@frontend/components/checkout/LegisproFunnelPixel";
 import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
 
 export const dynamic = "force-dynamic";
@@ -80,16 +81,19 @@ export default async function CheckoutPage({
             </a>
           </div>
         ) : (
-          <CheckoutLegispro
-            initial={state.kind}
-            plan={plan}
-            email={state.kind === "anon" ? undefined : state.email}
-            organizationName={
-              state.kind === "anon" ? undefined : state.organizationName
-            }
-            contact={state.kind === "anon" ? undefined : state.contact}
-            plansUrl={PLANS_URL}
-          />
+          <>
+            <LegisproFunnelPixel plan={plan} />
+            <CheckoutLegispro
+              initial={state.kind}
+              plan={plan}
+              email={state.kind === "anon" ? undefined : state.email}
+              organizationName={
+                state.kind === "anon" ? undefined : state.organizationName
+              }
+              contact={state.kind === "anon" ? undefined : state.contact}
+              plansUrl={PLANS_URL}
+            />
+          </>
         )}
       </div>
     </main>

@@ -13,6 +13,12 @@ const getStatus = vi.fn();
 const getQuote = vi.fn();
 const simulatePayment = vi.fn();
 const refreshCheckout = vi.fn();
+const rememberSubscribeAttribution = vi.fn(async () => undefined);
+
+vi.mock("@backend/lib/tracking/saas-subscribe", () => ({
+  rememberSubscribeAttribution: (...args: unknown[]) =>
+    rememberSubscribeAttribution(...(args as [])),
+}));
 
 vi.mock("@backend/lib/auth-guard", () => ({
   requireSessionAuth: () => requireSessionAuth(),
@@ -111,6 +117,51 @@ describe("POST /api/saas/assinaturas", () => {
     });
     expect((await POST(post("/api/saas/assinaturas", { a: 1 }))).status).toBe(
       200,
+    );
+  });
+
+  it("Feature-061: guarda o aceite da landing, fbp/fbc e o user-agent da contratação", async () => {
+    subscribe.mockResolvedValueOnce({
+      created: true,
+      subscription: { id: "sub-1" },
+    });
+    const attr = encodeURIComponent(
+      JSON.stringify({ fbp: "fb.1.1732540000000.123456789" }),
+    );
+    await POST(
+      post(
+        "/api/saas/assinaturas",
+        { a: 1 },
+        {
+          cookie: `lp_mkt_consent=granted; lp_meta_attr=${attr}; _fbc=fb.1.1732540000000.AbCd`,
+          "user-agent": "Navegador/1.0",
+        },
+      ),
+    );
+    expect(rememberSubscribeAttribution).toHaveBeenCalledWith(
+      expect.anything(),
+      {
+        subscriptionId: "sub-1",
+        marketingConsent: true,
+        fbp: "fb.1.1732540000000.123456789",
+        fbc: "fb.1.1732540000000.AbCd",
+        userAgent: "Navegador/1.0",
+      },
+    );
+  });
+
+  it("Feature-061: sem aceite de marketing, a decisão vai como recusa", async () => {
+    subscribe.mockResolvedValueOnce({
+      created: true,
+      subscription: { id: "sub-2" },
+    });
+    await POST(post("/api/saas/assinaturas", { a: 1 }));
+    expect(rememberSubscribeAttribution).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        subscriptionId: "sub-2",
+        marketingConsent: false,
+      }),
     );
   });
 

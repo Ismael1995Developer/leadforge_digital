@@ -40,3 +40,10 @@ CompleteRegistration e Purchase no checkout da LeadForge.
 ## 4. Andamento
 
 - 059.1 Código e testes nos dois repositórios. Sem deploy.
+
+## 5. Mudança posterior (Feature-061, 2026-11-25)
+
+O Purchase do checkout saiu e o Subscribe passou para o pixel institucional
+(`1558366032601563`), com envio principal pelo servidor no webhook do Mercado
+Pago. O dataset `1484249093573500` fica com InitiateCheckout e
+CompleteRegistration. Ver `Feature-061-subscribe-saas-servidor.md`.

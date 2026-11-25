@@ -11,6 +11,8 @@ Back_end/src/lib/tracking/
 ├── metaCapi.ts            # Eventos server-side da Conversions API
 ├── metaCapiHash.ts        # Normalização e SHA-256 de user_data
 ├── metaEnvironment.ts     # Gate de localhost/preview e URL canônica
+├── saas-subscribe.ts      # Subscribe da assinatura SaaS pelo servidor (Feature-061)
+├── legispro-registration.ts # CompleteRegistration do LegisPro (dataset da landing)
 ├── fbq.ts                 # Helper client-safe de eventos do Pixel
 ├── attribution.ts         # Captura de atribuição (UTM, fbclid)
 ├── index.ts               # Exportações centralizadas (sem componentes)
@@ -130,6 +132,14 @@ site institucional.
 - **Escopo**: exclui painel, autenticação e rotas com tokens via `data-before-send`; query strings não são coletadas
 - **Estratégia**: `afterInteractive`; o tracker tem cerca de 5 kB
 - **Consentimento**: não usa cookies nem identificador persistente, conforme o contrato Umami adotado em `docs/architecture/umami-analytics.md`
+
+### Subscribe da assinatura SaaS (Feature-061)
+
+- Evento de conversão das campanhas de assinatura. LegisPro (`erp_juridico`) e Flow (`leadforge_flow`) vão ao pixel institucional (`META_PIXEL_ID`) com `META_CAPI_ACCESS_TOKEN`; o produto vai em `content_ids` (`produto:plano:ciclo`) e `content_category`.
+- Servidor primeiro: `notifySubscribeAfterSettlement` roda depois do pagamento confirmado (webhook do Mercado Pago e conciliação) e envia a **primeira** cobrança paga da assinatura, uma vez (`SaasBillingEvent` `meta:subscribe:<assinatura>`). Renovação e upgrade não repetem.
+- Aceite: gravado na contratação (`POST /api/saas/assinaturas`), com fbp/fbc e user-agent, só quando há aceite de marketing da LeadForge ou `lp_mkt_consent=granted`. IP não é guardado.
+- Navegador: `trackSaasSubscribe` (checkout do LegisPro) envia o mesmo `event_id` (`subscribe:<cobrança>`) para a Meta deduplicar.
+- Purchase não sai na assinatura SaaS; continua só no negócio ganho do CRM. O dataset da landing (`1484249093573500`) fica com InitiateCheckout e CompleteRegistration.
 
 ### User data da CAPI
 

@@ -2,7 +2,6 @@ import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
   buildInitiateCheckoutParams,
-  buildPurchaseParams,
   buildSubscribeParams,
   claimOnce,
   LEGISPRO_FUNNEL_PIXEL_ID,
@@ -40,7 +39,7 @@ describe("funil do LegisPro no navegador", () => {
     expect(params.content_ids).toEqual(["erp_juridico:plus:monthly"]);
   });
 
-  it("Purchase só com cobrança paga em BRL e trava na recarga", () => {
+  it("Subscribe só com cobrança paga em BRL, mesmo event_id do servidor, e trava na recarga", () => {
     const storage = new Map<string, string>();
     const box = {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -49,25 +48,19 @@ describe("funil do LegisPro no navegador", () => {
       },
     };
     expect(
-      buildPurchaseParams(
+      buildSubscribeParams(
         { id: "ch_1", status: "pending", amountCents: 7900, currency: "BRL" },
         plan,
       ),
     ).toBeNull();
     expect(
-      buildPurchaseParams(
+      buildSubscribeParams(
         { id: "ch_2", status: "paid", amountCents: 7900 },
         plan,
       ),
     ).toBeNull();
-    const paid = buildPurchaseParams(
-      { id: "ch_1", status: "paid", amountCents: 7900, currency: "BRL" },
-      plan,
-    );
-    expect(paid?.params).toMatchObject({ value: 79, currency: "BRL" });
-    expect(paid?.eventId).toBe("ch_1");
     expect(
-      buildPurchaseParams(
+      buildSubscribeParams(
         { id: "ch_0", status: "paid", amountCents: 0, currency: "BRL" },
         plan,
       ),
@@ -77,13 +70,20 @@ describe("funil do LegisPro no navegador", () => {
       plan,
     );
     expect(subscription?.eventId).toBe("subscribe:ch_1");
-    expect(subscription?.params).toMatchObject({ value: 189, currency: "BRL" });
-    expect(claimOnce(box, "lf_lp_purchase_ch_1")).toBe(true);
-    expect(claimOnce(box, "lf_lp_purchase_ch_1")).toBe(false);
+    expect(subscription?.params).toEqual({
+      value: 189,
+      currency: "BRL",
+      content_name: "plus",
+      content_ids: ["erp_juridico:plus:monthly"],
+      content_type: "product",
+      content_category: "erp_juridico",
+    });
+    expect(claimOnce(box, "lf_lp_subscribe_ch_1")).toBe(true);
+    expect(claimOnce(box, "lf_lp_subscribe_ch_1")).toBe(false);
     expect(LEGISPRO_FUNNEL_PIXEL_ID).not.toBe("1558366032601563");
   });
 
-  it("não usa fbq('track') genérico", () => {
+  it("não usa fbq('track') genérico nem Purchase no pagamento", () => {
     const source = readFileSync(
       new URL("./legispro-funnel.ts", import.meta.url),
       "utf8",
@@ -91,6 +91,7 @@ describe("funil do LegisPro no navegador", () => {
     expect(source).toContain("trackSingle");
     expect(source).toContain("Subscribe");
     expect(source).not.toMatch(/fbq\(\s*["']track["']/);
-    expect(source).not.toContain("1558366032601563");
+    expect(source).not.toContain('"Purchase"');
+    expect(source).not.toContain("meta-inscricao");
   });
 });

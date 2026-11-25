@@ -1,20 +1,22 @@
 /**
- * Eventos do funil do LegisPro no navegador.
+ * Eventos do checkout do LegisPro no navegador.
  *
- * Vão só para o dataset 1484249093573500, com `trackSingle`. O pixel
- * institucional não recebe Purchase desta venda.
+ * - InitiateCheckout: dataset da landing (1484249093573500), com `trackSingle`.
+ * - Subscribe (Feature-061): pixel institucional (`META_PIXEL_ID`), porque
+ *   toda cobrança é da LeadForge. Mesmo `event_id` do servidor
+ *   (`subscribe:<cobrança>`), para a Meta deduplicar. O servidor é a fonte
+ *   principal: o Pix pago com a aba fechada sai pelo webhook.
+ * - Purchase não sai no pagamento da assinatura.
  * Sem o aceite de marketing da landing ou da LeadForge, nada é enviado.
- *
- * Pix aprovado depois que a pessoa fechou a aba não dispara aqui. Isso fica
- * para um envio pelo servidor (CAPI), ainda sem token.
  */
 
+import { META_PIXEL_ID } from "@backend/lib/tracking/config";
 import { hasLiveMarketingConsent } from "@backend/lib/tracking/cookieConsent";
+import { isMetaBrowserTrackingAllowed } from "@backend/lib/tracking/metaEnvironment";
 import type { SignupPlanChoice } from "@backend/lib/saas-signup/destination";
 
 export const LEGISPRO_FUNNEL_PIXEL_ID = "1484249093573500";
 export const ATTRIBUTION_COOKIE = "lp_meta_attr";
-const PURCHASE_PREFIX = "lf_lp_purchase_";
 const SUBSCRIBE_PREFIX = "lf_lp_subscribe_";
 const LEGISPRO_CONSENT_COOKIE = "lp_mkt_consent";
 const CHECKOUT_PREFIX = "lf_lp_ic_";
@@ -114,8 +116,11 @@ function hasFunnelConsent(): boolean {
     .some((part) => part.trim() === `${LEGISPRO_CONSENT_COOKIE}=granted`);
 }
 
-/** Só cobrança paga em BRL. Sem valor inventado e sem moeda trocada. */
-export function buildPurchaseParams(
+/**
+ * Subscribe só com cobrança paga em BRL e valor maior que zero. Mesmos
+ * campos do servidor (`saasSubscribeCustomData`).
+ */
+export function buildSubscribeParams(
   charge: PaidCharge,
   plan: SignupPlanChoice,
 ): { eventId: string; params: Record<string, unknown> } | null {
@@ -125,25 +130,16 @@ export function buildPurchaseParams(
   const value = charge.amountCents / 100;
   if (!(value > 0)) return null;
   return {
-    eventId: charge.id,
+    eventId: `subscribe:${charge.id}`,
     params: {
       value,
       currency: "BRL",
       content_name: plan.plano,
       content_ids: [`erp_juridico:${plan.plano}:${plan.ciclo}`],
       content_type: "product",
+      content_category: "erp_juridico",
     },
   };
-}
-
-/** Mesmo valor da compra paga. O id é outro para a Meta não juntar os dois eventos. */
-export function buildSubscribeParams(
-  charge: PaidCharge,
-  plan: SignupPlanChoice,
-): { eventId: string; params: Record<string, unknown> } | null {
-  const paid = buildPurchaseParams(charge, plan);
-  if (!paid) return null;
-  return { eventId: `subscribe:${charge.id}`, params: paid.params };
 }
 
 function ensureFbq(): void {
@@ -178,7 +174,8 @@ function applyBrowserIds(attribution: Record<string, string>): void {
 }
 
 function send(
-  eventName: "InitiateCheckout" | "Purchase" | "Subscribe",
+  pixelId: string,
+  eventName: "InitiateCheckout" | "Subscribe",
   params: Record<string, unknown>,
   eventId: string,
 ): void {
@@ -186,9 +183,23 @@ function send(
   ensureFbq();
   applyBrowserIds(readAttributionFromDocument());
   window.fbq?.("consent", "grant");
-  window.fbq?.("trackSingle", LEGISPRO_FUNNEL_PIXEL_ID, eventName, params, {
+  window.fbq?.("trackSingle", pixelId, eventName, params, {
     eventID: eventId,
   });
+}
+
+/**
+ * O snippet do site só inicia o pixel institucional com o aceite da LeadForge.
+ * Com o aceite vindo só da landing, o Subscribe inicia o pixel aqui, uma vez.
+ */
+function ensureInstitutionalPixel(): void {
+  const w = window as Window & {
+    __lfMetaBooted?: boolean;
+    __lfMetaSubscribeInit?: boolean;
+  };
+  if (w.__lfMetaBooted || w.__lfMetaSubscribeInit) return;
+  w.__lfMetaSubscribeInit = true;
+  window.fbq?.("init", META_PIXEL_ID);
 }
 
 export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
@@ -200,6 +211,7 @@ export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
     sessionStorage.setItem(`${key}:id`, eventId);
     if (!claimOnce(sessionStorage, key)) return;
     send(
+      LEGISPRO_FUNNEL_PIXEL_ID,
       "InitiateCheckout",
       buildInitiateCheckoutParams(plan, readAttributionFromDocument()),
       eventId,
@@ -209,37 +221,20 @@ export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
   }
 }
 
-export function trackLegisproPurchase(
+/** Subscribe no pixel institucional, uma vez por cobrança, só com aceite. */
+export function trackSaasSubscribe(
   charge: PaidCharge,
   plan: SignupPlanChoice,
 ): void {
   try {
     if (typeof localStorage === "undefined") return;
-    const built = buildPurchaseParams(charge, plan);
-    if (!built || !hasFunnelConsent()) return;
-    if (!claimOnce(localStorage, `${PURCHASE_PREFIX}${charge.id}`)) return;
-    send("Purchase", built.params, built.eventId);
-  } catch {
-    // Medição não pode derrubar o checkout.
-  }
-}
-
-export function trackLegisproSubscribe(
-  charge: PaidCharge,
-  plan: SignupPlanChoice,
-): void {
-  try {
-    if (typeof localStorage === "undefined") return;
+    if (!isMetaBrowserTrackingAllowed()) return;
     const built = buildSubscribeParams(charge, plan);
     if (!built || !hasFunnelConsent()) return;
     if (!claimOnce(localStorage, `${SUBSCRIBE_PREFIX}${charge.id}`)) return;
-    send("Subscribe", built.params, built.eventId);
-    void fetch("/api/saas/assinaturas/meta-inscricao", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chargeId: charge.id }),
-    }).catch(() => undefined);
+    ensureFbq();
+    ensureInstitutionalPixel();
+    send(META_PIXEL_ID, "Subscribe", built.params, built.eventId);
   } catch {
     // Medição não pode derrubar o checkout.
   }

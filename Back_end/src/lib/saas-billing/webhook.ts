@@ -31,6 +31,7 @@ import type {
 import { saasTransaction } from "./transaction";
 import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 import { notifyBillingAfterChange } from "./mail";
+import { notifySubscribeAfterSettlement } from "../tracking/saas-subscribe";
 
 /** Depois disto o evento sem solução deixa de ser reprocessado. */
 export const MAX_WEBHOOK_PROCESSING_ATTEMPTS = 5;
@@ -357,6 +358,8 @@ export async function processReceivedEvents(
         notifyLegisproAfterSettlement(attempt.subscriptionId);
         // E-mail de pagamento confirmado/falha (033.A6), sem esperar nem lançar.
         notifyBillingAfterChange(db, attempt.subscriptionId);
+        // Feature-061: Subscribe da primeira cobrança paga, sem esperar.
+        notifySubscribeAfterSettlement(db, attempt.subscriptionId);
       } else summary.skipped += 1;
     } catch (error) {
       await recordProcessingFailure(

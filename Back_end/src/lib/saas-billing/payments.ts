@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { notifyLegisproAfterSettlement } from "../saas-legispro-bridge/after-settlement";
 import { notifyBillingAfterChange } from "./mail";
+import { notifySubscribeAfterSettlement } from "../tracking/saas-subscribe";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import {
@@ -710,6 +711,7 @@ export async function reconcileAttempts(
         // Pós-commit, sem esperar: libera os módulos no Legispro na hora.
         notifyLegisproAfterSettlement(attempt.subscriptionId);
         notifyBillingAfterChange(db, attempt.subscriptionId);
+        notifySubscribeAfterSettlement(db, attempt.subscriptionId);
       }
     } catch (error) {
       summary.failures.push(

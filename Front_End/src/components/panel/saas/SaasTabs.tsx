@@ -1,70 +1,59 @@
 "use client";
 
 import {
+  Blocks,
   Bot,
   Building2,
   Coins,
   LayoutGrid,
   LifeBuoy,
-  Sparkles,
   Megaphone,
-  TrendingUp,
+  Sparkles,
   Tags,
+  TrendingUp,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { TabBar } from "@frontend/components/ui/TabBar";
+import { SAAS_NAV } from "./saas-nav";
 
-/**
- * Abas da Gestão SaaS, da visão ao atendimento. Uma aba só entra aqui quando a
- * tela dela é entregue (sem "em breve").
- */
-const ABAS = [
-  {
-    href: "/dashboard/saas/visao-geral",
-    label: "Visão geral",
-    icon: <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/organizacoes",
-    label: "Organizações",
-    icon: <Building2 className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/planos",
-    label: "Planos",
-    icon: <Tags className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/financeiro",
-    label: "Financeiro",
-    icon: <Coins className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/comunicacao",
-    label: "Comunicação",
-    icon: <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/crescimento",
-    label: "Crescimento",
-    icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/experiencia",
-    label: "Experiência do Cliente",
-    icon: <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/ia",
-    label: "IA",
-    icon: <Bot className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-  {
-    href: "/dashboard/saas/suporte",
-    label: "Suporte",
-    icon: <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />,
-  },
-];
+const ICON: Record<(typeof SAAS_NAV)[number]["href"], ReactNode> = {
+  "/dashboard/saas/visao-geral": (
+    <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/organizacoes": (
+    <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/planos": <Tags className="h-3.5 w-3.5" aria-hidden="true" />,
+  "/dashboard/saas/financeiro": (
+    <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/comunicacao": (
+    <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/crescimento": (
+    <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/experiencia": (
+    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/ia": <Bot className="h-3.5 w-3.5" aria-hidden="true" />,
+  "/dashboard/saas/suporte": (
+    <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+  "/dashboard/saas/modulos": (
+    <Blocks className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
+};
 
+/** Abas da Gestão SaaS. Gestão de Módulos fica depois de Suporte. */
 export function SaasTabs() {
-  return <TabBar items={ABAS} ariaLabel="Seções da Gestão SaaS" />;
+  return (
+    <TabBar
+      items={SAAS_NAV.map((item) => ({
+        ...item,
+        icon: ICON[item.href],
+      }))}
+      ariaLabel="Seções da Gestão SaaS"
+    />
+  );
 }

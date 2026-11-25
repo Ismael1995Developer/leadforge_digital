@@ -7557,6 +7557,7 @@ model SaasCharge {
 
   versionTransition SaasVersionTransition?
   refundRequests    SaasRefundRequest[]
+  receipt           SaasReceipt?
   offerVersion      SaasOfferVersion       @relation(fields: [offerVersionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([subscriptionId, periodStart])
@@ -8897,6 +8898,26 @@ model SaasWaitlistInviteBatch {
 /// Política de período de teste por produto (Feature-048.1). Só inserção; vale a
 /// linha de maior `seq` cuja vigência já começou. Sem linha = como sempre foi
 /// (trial ligado, com os dias da versão da oferta): publicar nada muda sozinho.
+/// Recibo comercial de pagamento SaaS (Feature-060). Um por cobrança paga, só
+/// inserção: o snapshot é congelado na emissão. NÃO é documento fiscal (NFS-e).
+model SaasReceipt {
+  id             String   @id @default(cuid())
+  year           Int
+  seq            Int
+  /// REC-AAAA-NNNNNN, único.
+  number         String   @unique
+  chargeId       String   @unique
+  organizationId String
+  productKey     String
+  snapshot       Json
+  issuedAt       DateTime @default(now())
+
+  charge SaasCharge @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([year, seq])
+  @@index([organizationId, issuedAt])
+}
+
 model SaasTrialPolicy {
   id            String    @id @default(cuid())
   seq           Int       @unique @default(autoincrement())

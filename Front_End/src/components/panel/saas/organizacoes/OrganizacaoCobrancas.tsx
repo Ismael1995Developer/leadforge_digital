@@ -85,6 +85,7 @@ export function OrganizacaoCobrancas({
   const [refunding, setRefunding] = useState<{
     charge: BillingChargeRow;
   } | null>(null);
+  const [resending, setResending] = useState<BillingChargeRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -164,6 +165,7 @@ export function OrganizacaoCobrancas({
                   Período atual até {day(sub.currentPeriodEnd)}
                 </p>
               ) : null}
+              <NextCharge charges={sub.charges} />
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -210,17 +212,42 @@ export function OrganizacaoCobrancas({
                         </td>
                         <td className="py-1 pr-3">{day(charge.paidAt)}</td>
                         <td className="py-1">
-                          {charge.status === "paid" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              aria-label={`Estornar a cobrança de ${brl(charge.amountCents)} com vencimento em ${day(charge.dueAt)}`}
-                              onClick={() => setRefunding({ charge })}
-                            >
-                              Estornar
-                            </Button>
-                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {charge.paidAt ? (
+                              <a
+                                href={`${base}/${encodeURIComponent(charge.id)}/recibo`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-orange-300 underline underline-offset-2"
+                                aria-label={`Recibo em PDF do pagamento de ${day(charge.paidAt)}`}
+                              >
+                                Recibo
+                              </a>
+                            ) : null}
+                            {charge.paidAt &&
+                            sub.productKey === "erp_juridico" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                aria-label={`Reenviar a confirmação do pagamento de ${day(charge.paidAt)}`}
+                                onClick={() => setResending(charge)}
+                              >
+                                Reenviar confirmação
+                              </Button>
+                            ) : null}
+                            {charge.status === "paid" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                aria-label={`Estornar a cobrança de ${brl(charge.amountCents)} com vencimento em ${day(charge.dueAt)}`}
+                                onClick={() => setRefunding({ charge })}
+                              >
+                                Estornar
+                              </Button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -265,7 +292,136 @@ export function OrganizacaoCobrancas({
           }}
         />
       ) : null}
+      {resending ? (
+        <ReenviarModal
+          url={`${base}/${encodeURIComponent(resending.id)}/reenviar-confirmacao`}
+          charge={resending}
+          onClose={() => setResending(null)}
+          onDone={(message) => {
+            setResending(null);
+            setNotice(message);
+            reloadNow();
+          }}
+        />
+      ) : null}
     </section>
+  );
+}
+
+/** Próxima cobrança em aberto (a de vencimento mais próximo), se houver. */
+function NextCharge({ charges }: { charges: BillingChargeRow[] }) {
+  const next = charges
+    .filter((c) => c.status === "open")
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
+  if (!next) return null;
+  return (
+    <p className="text-xs">
+      Próxima cobrança: <strong>{brl(next.amountCents)}</strong> com vencimento
+      em {day(next.dueAt)}
+    </p>
+  );
+}
+
+function ReenviarModal({
+  url,
+  charge,
+  onClose,
+  onDone,
+}: {
+  url: string;
+  charge: BillingChargeRow;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const body = (await res.json().catch(() => null)) as {
+        outcome?: string;
+        attachment?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        setError(body?.error ?? "Não foi possível reenviar agora.");
+        return;
+      }
+      if (body?.outcome === "failed") {
+        setError(
+          "O envio falhou (e-mail do titular indisponível ou serviço de e-mail fora do ar). Tente de novo em instantes.",
+        );
+        return;
+      }
+      onDone(
+        body?.attachment === false
+          ? "Confirmação reenviada, mas sem o PDF (não foi possível gerá-lo agora)."
+          : "Confirmação reenviada ao titular com o recibo em PDF.",
+      );
+    } catch {
+      setError("Não foi possível reenviar agora.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Reenviar confirmação de pagamento"
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || reason.trim().length < 10}
+            onClick={() => void confirm()}
+          >
+            {busy ? "Reenviando…" : "Reenviar e-mail"}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        <p>
+          O titular recebe de novo o e-mail de pagamento confirmado (
+          <strong>{brl(charge.amountCents)}</strong>, pago em{" "}
+          {day(charge.paidAt)}) com o recibo em PDF. Esta ação fica registrada
+          com o seu nome e o motivo.
+        </p>
+        <label htmlFor="reenvio-motivo-master" className="block text-xs">
+          Motivo (mínimo 10 caracteres)
+        </label>
+        <textarea
+          id="reenvio-motivo-master"
+          rows={3}
+          maxLength={300}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white focus:border-orange-400/60 focus:outline-none focus:ring-1 focus:ring-orange-400/40"
+        />
+        {error ? (
+          <p role="alert" className="text-red-300">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
   );
 }
 

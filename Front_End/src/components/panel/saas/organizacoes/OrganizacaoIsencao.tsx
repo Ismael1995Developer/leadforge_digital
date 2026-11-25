@@ -182,7 +182,7 @@ export function OrganizacaoIsencao({
           <>
             <p className="text-sm">
               {view.exempt
-                ? `Sem cobrança, plano ${view.packageCode}. Motivo: ${view.reason ?? "—"}.`
+                ? `Sem cobrança, plano ${view.packageCode}${view.since ? `, desde ${day(view.since)}` : ""}. Motivo: ${view.reason ?? "—"}.`
                 : "Esta organização não está isenta neste produto."}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -221,6 +221,7 @@ export function OrganizacaoIsencao({
                       {h.periodEndsAt
                         ? ` · até ${day(h.periodEndsAt)}`
                         : ""} · {h.reason ?? "sem motivo"}
+                      {h.actorName ? ` · por ${h.actorName}` : ""}
                     </li>
                   ))}
                 </ul>

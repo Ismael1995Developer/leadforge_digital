@@ -104,6 +104,11 @@ describe("central de notificações", () => {
         ),
       ).toBe(true),
     );
+    // O botão fica desabilitado enquanto a ação anterior recarrega a lista:
+    // esperar liberar, senão o clique se perde quando o CI está lento.
+    await waitFor(() =>
+      expect(screen.getAllByText("Arquivar")[0]).toBeEnabled(),
+    );
     fireEvent.click(screen.getAllByText("Arquivar")[0]!);
     await waitFor(() =>
       expect(

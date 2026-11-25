@@ -14,6 +14,7 @@
  * volta a ser isentado ganha NOVA concessão, com novo motivo.
  */
 
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, TooManyRequestsError } from "@backend/lib/api-errors";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
@@ -27,6 +28,7 @@ import {
   AGENCY_CRM_SPACE,
   AGENCY_CRM_TENANT_ID,
 } from "@backend/lib/saas-crm/agency";
+import { notifyOrganization } from "@backend/lib/saas-client-notifications/notify";
 import { syncOrganizationToLegispro } from "@backend/lib/saas-legispro-bridge/sync";
 
 import { SaasCatalogError } from "./publication";
@@ -70,6 +72,8 @@ export interface ExemptionView {
     packageCode: string;
     periodEndsAt: string | null;
     reason: string | null;
+    /** Quem concedeu ou encerrou ("Sistema" quando o prazo venceu). */
+    actorName: string | null;
   }>;
 }
 
@@ -110,6 +114,22 @@ export async function getExemptionView(
         })
       : Promise.resolve([]),
   ]);
+  // Responsável de cada linha do histórico (Feature-060.4): nome, nunca e-mail.
+  const actorIds = [
+    ...new Set(
+      events
+        .map((e) => (e.payload ?? {}) as Record<string, unknown>)
+        .map((p) => (typeof p.actorId === "string" ? p.actorId : null))
+        .filter((id): id is string => id !== null && id !== "system"),
+    ),
+  ];
+  const actors = actorIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: actorIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const actorNames = new Map(actors.map((u) => [u.id, u.name]));
   const current = rows[0];
   const exempt =
     Boolean(current) &&
@@ -133,6 +153,12 @@ export async function getExemptionView(
         periodEndsAt:
           typeof p.periodEndsAt === "string" ? p.periodEndsAt : null,
         reason: typeof p.reason === "string" ? p.reason : null,
+        actorName:
+          p.actorId === "system"
+            ? "Sistema"
+            : typeof p.actorId === "string"
+              ? (actorNames.get(p.actorId) ?? null)
+              : null,
       };
     }),
   };
@@ -319,6 +345,131 @@ export async function setExemption(input: {
     if (body.productKey === "erp_juridico") {
       void syncOrganizationToLegispro(org.id).catch(() => undefined);
     }
+    await notifyExemption({
+      organizationId: org.id,
+      productKey: body.productKey,
+      event: body.action === "enable" ? "granted" : "revoked",
+      periodEndsAt,
+      // A idempotência vem do `changed`; o sufixo evita colidir com outra
+      // mudança no mesmo instante.
+      stamp: `${now.toISOString()}:${randomBytes(4).toString("hex")}`,
+    });
   }
   return { changed, view };
+}
+
+/**
+ * Aviso ao cliente na central de avisos (Feature-060): isenção concedida,
+ * encerrada pelo Master ou vencida. Só LegisPro (o Flow está desativado). O
+ * motivo escrito pelo Master é interno e NUNCA vai na mensagem. Nunca lança.
+ */
+async function notifyExemption(input: {
+  organizationId: string;
+  productKey: SaasProductKey;
+  event: "granted" | "revoked" | "expired";
+  periodEndsAt?: Date | null;
+  stamp: string;
+}): Promise<void> {
+  if (input.productKey !== "erp_juridico") return;
+  const until = input.periodEndsAt
+    ? new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "long",
+        timeZone: "America/Sao_Paulo",
+      }).format(input.periodEndsAt)
+    : null;
+  const text = {
+    granted: {
+      title: "Seu acesso foi liberado sem cobrança",
+      body: `Sua organização está isenta de cobrança no LegisPro ${until ? `até ${until}` : "sem data final"}. Nenhuma cobrança será gerada enquanto a isenção estiver ativa.`,
+    },
+    revoked: {
+      title: "A isenção de cobrança foi encerrada",
+      body: "A isenção de cobrança do LegisPro foi encerrada. Para continuar com o plano, contrate uma assinatura em Plano, extras e serviços. Seus dados foram preservados.",
+    },
+    expired: {
+      title: "Sua isenção de cobrança terminou",
+      body: "O prazo da isenção de cobrança do LegisPro terminou. Para continuar com o plano, contrate uma assinatura em Plano, extras e serviços. Seus dados foram preservados.",
+    },
+  }[input.event];
+  try {
+    await notifyOrganization(prisma, {
+      organizationId: input.organizationId,
+      productKey: input.productKey,
+      category: "FINANCIAL",
+      title: text.title,
+      body: text.body,
+      dedupKey: `exemption:${input.event}:${input.organizationId}:${input.productKey}:${input.stamp}`,
+    });
+  } catch {
+    // Efeito secundário: a concessão já foi gravada.
+  }
+}
+
+/**
+ * Bug-042: isenção com prazo vencido deixa de valer no banco. O cálculo do
+ * direito já a ignora pelo relógio (`repository.ts`); este passo grava o
+ * encerramento, com evento de histórico e sync da ponte do LegisPro.
+ * Idempotente: pacote já `ended` não volta a ser tocado. Nunca cria cobrança.
+ */
+export async function expireExemptions(
+  now: Date = new Date(),
+): Promise<{ expired: number }> {
+  const due = await prisma.saasPackageAssignment.findMany({
+    where: {
+      simulated: true,
+      standing: "active",
+      periodEndsAt: { not: null, lte: now },
+    },
+    select: {
+      id: true,
+      organizationId: true,
+      productId: true,
+      offerVersionId: true,
+      packageCode: true,
+      product: { select: { key: true } },
+    },
+    take: 200,
+  });
+  let expired = 0;
+  for (const row of due) {
+    const done = await saasTransaction(prisma, async (tx) => {
+      // Condicional ao estado: duas rodadas simultâneas encerram uma vez só.
+      const res = await tx.saasPackageAssignment.updateMany({
+        where: { id: row.id, standing: "active" },
+        data: { standing: "ended" },
+      });
+      if (res.count === 0) return false;
+      await tx.saasGrantEvent.create({
+        data: {
+          organizationId: row.organizationId,
+          productId: row.productId,
+          kind: "package_assigned",
+          payload: {
+            offerVersionId: row.offerVersionId,
+            packageCode: row.packageCode,
+            standing: "ended",
+            simulated: true,
+            assignmentId: row.id,
+            actorId: "system",
+            reason: "prazo da isenção encerrado",
+          },
+        },
+      });
+      return true;
+    });
+    if (!done) continue;
+    expired += 1;
+    if (row.product.key === "erp_juridico") {
+      void syncOrganizationToLegispro(row.organizationId).catch(
+        () => undefined,
+      );
+    }
+    await notifyExemption({
+      organizationId: row.organizationId,
+      productKey: row.product.key as SaasProductKey,
+      event: "expired",
+      stamp: row.id,
+    });
+  }
+  return { expired };
 }

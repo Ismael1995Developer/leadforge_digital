@@ -16,9 +16,19 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from "@nestjs/common";
+import type { Response } from "express";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
-import { ConflictError } from "@backend/lib/api-errors";
+import { ConflictError, TooManyRequestsError } from "@backend/lib/api-errors";
+import { z } from "zod";
+import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
+import { resendPaymentConfirmation } from "@backend/lib/saas-billing/mail";
+import {
+  getReceiptPdfForMaster,
+  listReceiptsForOrganization,
+} from "@backend/lib/saas-billing/receipt-access";
+import { documentDownloadHeaders } from "@backend/lib/tickets/attachment-serving";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import {
   exemptionBodySchema,
@@ -225,6 +235,92 @@ export class SaasCatalogController {
       ...parsed.data,
     }).catch(mapBillingError);
     return { ok: result.outcome === "confirmed", ...result };
+  }
+
+  /** Pagamentos e recibos da organização (Feature-060). Só Master; leitura. */
+  @Get("organizacoes/:id/recibos")
+  async recibos(@Param("id") id: string, @Query("produto") produto?: string) {
+    await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const product = receiptProductSchema.safeParse(produto);
+    return {
+      items: await listReceiptsForOrganization(
+        organizationId,
+        product.success ? product.data : undefined,
+      ),
+    };
+  }
+
+  /**
+   * PDF do recibo de uma cobrança paga da organização (Feature-060). Só Master;
+   * a cobrança precisa ser da organização da URL.
+   */
+  @Get("organizacoes/:id/cobrancas/:chargeId/recibo")
+  async reciboPdf(
+    @Param("id") id: string,
+    @Param("chargeId") chargeId: string,
+    @Res() res: Response,
+  ) {
+    await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    if (!CHARGE_ID.test(chargeId))
+      throw new NotFoundError("recibo inexistente");
+    const file = await getReceiptPdfForMaster(organizationId, chargeId).catch(
+      mapBillingError,
+    );
+    // Bug-026: o Nest em ESM serializa StreamableFile como JSON; envia o buffer.
+    res
+      .set({
+        ...documentDownloadHeaders(file.fileName, file.bytes),
+        "Cache-Control": "private, no-store",
+      })
+      .send(Buffer.from(file.bytes));
+  }
+
+  /**
+   * Reenvia a confirmação de pagamento (com o PDF) ao titular (Feature-060).
+   * Só Master, com motivo; limitado por ator para não virar disparo em massa.
+   */
+  @Post("organizacoes/:id/cobrancas/:chargeId/reenviar-confirmacao")
+  @HttpCode(200)
+  async reenviarConfirmacao(
+    @Param("id") id: string,
+    @Param("chargeId") chargeId: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    const organizationId = organizationIdOr404(id);
+    const parsed = resendConfirmationSchema.safeParse(body);
+    if (!parsed.success || !CHARGE_ID.test(chargeId)) {
+      throw new BadRequestError("dados inválidos");
+    }
+    const allowed = await consumeSharedRateLimit(
+      `saas-resend-confirmation:${actor.id}`,
+      10,
+      60_000,
+    );
+    if (!allowed.ok) throw new TooManyRequestsError();
+    // A cobrança precisa ser da organização da URL (nunca confiar só no id).
+    const owned = await prisma.saasCharge.findFirst({
+      where: { id: chargeId, organizationId },
+      select: { id: true },
+    });
+    if (!owned) throw new NotFoundError("cobrança inexistente");
+    const result = await resendPaymentConfirmation(prisma, {
+      chargeId,
+      actorUserId: actor.id,
+      reason: parsed.data.reason,
+    });
+    if (result.outcome === "not_paid") {
+      throw new ConflictError("Só há confirmação para pagamento confirmado.");
+    }
+    if (result.outcome === "not_found") {
+      throw new NotFoundError("cobrança inexistente");
+    }
+    if (result.outcome === "busy") {
+      throw new ConflictError("Este reenvio já está em andamento.");
+    }
+    return { ok: result.outcome === "sent", ...result };
   }
 
   /** Histórico (concessões e cobrança), do mais novo ao mais antigo. */
@@ -623,6 +719,12 @@ export class SaasCatalogController {
 }
 
 /** Id da organização na URL: formato inválido vira 404, sem pista. */
+const CHARGE_ID = /^[a-zA-Z0-9_-]{8,40}$/;
+const receiptProductSchema = z.enum(["leadforge_flow", "erp_juridico"]);
+const resendConfirmationSchema = z
+  .object({ reason: z.string().trim().min(10).max(300) })
+  .strict();
+
 function organizationIdOr404(id: string): string {
   const parsed = organizationIdSchema.safeParse(id);
   if (!parsed.success) throw new NotFoundError("organização inexistente");

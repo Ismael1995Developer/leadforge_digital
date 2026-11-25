@@ -103,6 +103,7 @@ describe("OrganizacaoIsencao", () => {
         exempt: true,
         packageCode: "plus",
         reason: "cortesia combinada",
+        since: "2026-12-01T10:00:00.000Z",
         history: [
           {
             createdAt: "2026-12-01T10:00:00.000Z",
@@ -110,6 +111,7 @@ describe("OrganizacaoIsencao", () => {
             packageCode: "plus",
             periodEndsAt: null,
             reason: "cortesia combinada",
+            actorName: "Ana Master",
           },
         ],
       }),
@@ -117,6 +119,9 @@ describe("OrganizacaoIsencao", () => {
     render(<OrganizacaoIsencao organizationId="org1" products={products} />);
     expect(await screen.findByText("Isento (sem prazo)")).toBeInTheDocument();
     expect(screen.getByText(/Motivo: cortesia combinada/)).toBeInTheDocument();
+    // Feature-060.4: início da isenção e responsável pela concessão.
+    expect(screen.getByText(/desde/)).toBeInTheDocument();
+    expect(screen.getByText(/por Ana Master/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Desativar isenção"));
     fireEvent.change(await screen.findByLabelText(/Motivo/), {
       target: { value: "fim da cortesia combinada" },

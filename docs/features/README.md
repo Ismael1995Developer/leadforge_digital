@@ -110,6 +110,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [056](Feature-056-programa-fidelidade-saas.md) | Programa de fidelidade por tempo de assinatura e renovações pagas, sobre a carteira de crédito (sem indicação) | Back_end + Front_End + database + legispro | Mesclada | `feat/feature-056-fidelidade` |
 | [057](Feature-057-recuperacao-clientes-saas.md) | Recuperação de clientes e assinaturas (trial, pagamento, cancelamento, inatividade, onboarding), só com canal interno; depois da 048 | Back_end + Front_End + database | Mesclada | `feat/feature-057-recuperacao` |
 | [059](Feature-059-pixel-funil-legispro.md) | Funil de contratação do LegisPro no dataset da landing | Front_End + Back_end + WebSite + legispro | Em execução | `feat/feature-059-pixel-funil-legispro` |
+| [060](Feature-060-recibos-pdf-confirmacao-pagamento.md) | Recibos PDF e confirmação de pagamento do SaaS (LegisPro): recibo com número único, e-mail completo com anexo, reenvio, histórico do cliente | Back_end + Front_End + database | Implementada no código | `feat/feature-060-recibos-pdf-confirmacao-pagamento` |
 
 ## Antes deste padrão
 

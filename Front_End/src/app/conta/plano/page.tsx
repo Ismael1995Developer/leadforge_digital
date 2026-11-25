@@ -7,6 +7,7 @@ import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
 import { FidelidadeCliente } from "@frontend/components/flow/FidelidadeCliente";
 import { FlowContratar } from "@frontend/components/flow/FlowContratar";
+import { PagamentosRecibos } from "@frontend/components/flow/PagamentosRecibos";
 import { SaldoIaCliente } from "@frontend/components/flow/SaldoIaCliente";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +80,7 @@ export default async function ContaPlanoPage({
         initialPackage={choice?.plano}
         initialCycle={choice?.ciclo}
       />
+      <PagamentosRecibos product={product} />
       <FidelidadeCliente product={product} />
       <SaldoIaCliente productKey={product} />
     </main>

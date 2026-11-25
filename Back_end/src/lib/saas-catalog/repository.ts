@@ -611,7 +611,7 @@ export async function loadEffectiveRights(
         }
       : null;
 
-  const packages = await db.saasPackageAssignment.findMany({
+  const packageRows = await db.saasPackageAssignment.findMany({
     where: {
       organizationId: bound.organizationId,
       productId: bound.productId,
@@ -619,6 +619,15 @@ export async function loadEffectiveRights(
     },
     orderBy: { createdAt: "desc" },
   });
+  // Bug-042: isenção (pacote concedido) com prazo vencido não vale, mesmo que o
+  // job ainda não tenha gravado o encerramento. O relógio manda.
+  const packages = packageRows.map((row) =>
+    row.simulated &&
+    row.periodEndsAt !== null &&
+    row.periodEndsAt.getTime() <= options.now.getTime()
+      ? { ...row, standing: "ended" as const }
+      : row,
+  );
   const inForce = packages.filter((row) => IN_FORCE.includes(row.standing));
   if (inForce.length > 1) {
     throw new SaasCatalogError(

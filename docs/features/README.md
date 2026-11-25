@@ -109,6 +109,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [055](Feature-055-lista-de-espera-saas.md) | Lista de espera dos SaaS: página pública, embed, consentimento, descadastro, convites e conversão | Back_end + Front_End + database | Mesclada | `feat/feature-055-lista-de-espera` |
 | [056](Feature-056-programa-fidelidade-saas.md) | Programa de fidelidade por tempo de assinatura e renovações pagas, sobre a carteira de crédito (sem indicação) | Back_end + Front_End + database + legispro | Mesclada | `feat/feature-056-fidelidade` |
 | [057](Feature-057-recuperacao-clientes-saas.md) | Recuperação de clientes e assinaturas (trial, pagamento, cancelamento, inatividade, onboarding), só com canal interno; depois da 048 | Back_end + Front_End + database | Mesclada | `feat/feature-057-recuperacao` |
+| [059](Feature-059-pixel-funil-legispro.md) | Funil de contratação do LegisPro no dataset da landing | Front_End + Back_end + WebSite + legispro | Em execução | `feat/feature-059-pixel-funil-legispro` |
 
 ## Antes deste padrão
 

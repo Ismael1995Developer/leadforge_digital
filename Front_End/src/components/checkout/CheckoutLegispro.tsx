@@ -11,6 +11,8 @@
  * a tela só mostra e envia o hash da cotação.
  */
 
+import { COOKIE_CONSENT_CHANGE_EVENT } from "@backend/lib/tracking/cookieConsent";
+import { trackLegisproPurchase } from "./legispro-funnel";
 import { RenewalTermsBox } from "./RenewalTermsBox";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
@@ -757,6 +759,24 @@ function PagamentoFase({
   useEffect(() => {
     if (current && current.status !== "pending_payment") onPaid();
   }, [current, onPaid]);
+
+  useEffect(() => {
+    const charge = current?.lastPaidCharge;
+    if (!charge) return;
+    const send = () =>
+      trackLegisproPurchase(
+        {
+          id: charge.id,
+          status: charge.status,
+          amountCents: charge.amountCents,
+          currency: charge.currency,
+        },
+        plan,
+      );
+    send();
+    window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);
+  }, [current, plan]);
 
   // Releitura do pagamento (Bug-030): 5 s → 30 s, para aos 10 min; 429 espera.
   const refresh = useCallback(async (): Promise<number | null> => {

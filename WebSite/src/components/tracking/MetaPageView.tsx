@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { META_PIXEL_ID } from "@backend/lib/tracking/config";
 import { isMetaBrowserTrackingAllowed } from "@backend/lib/tracking/metaEnvironment";
 import { hasLiveMarketingConsent } from "@backend/lib/tracking/cookieConsent";
 
@@ -24,7 +25,7 @@ export function MetaPageView() {
     ) {
       return;
     }
-    window.fbq("track", "PageView");
+    window.fbq("trackSingle", META_PIXEL_ID, "PageView");
   }, [pageKey]);
 
   return null;

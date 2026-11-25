@@ -36,6 +36,11 @@ import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-ema
 import { truncateIpForConsent } from "@backend/lib/saas-signup/terms";
 import { checkBirthDate } from "@backend/lib/saas-signup/age";
 import { signupBodySchema } from "@backend/lib/saas-signup/validation";
+import { hasMarketingConsentFromRequest } from "@backend/lib/tracking/cookieConsent";
+import {
+  readLegisproAttribution,
+  sendLegisproCompleteRegistration,
+} from "@backend/lib/tracking/legispro-registration";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -140,6 +145,24 @@ export async function POST(req: NextRequest) {
     });
     const userId =
       result.outcome === "created" ? result.userId : result.resendUserId;
+    if (result.outcome === "created" && productKey === "erp_juridico") {
+      const attribution = readLegisproAttribution(
+        req.cookies.get("lp_meta_attr")?.value,
+      );
+      await sendLegisproCompleteRegistration({
+        requestUrl: req.url,
+        marketingConsent: hasMarketingConsentFromRequest(req),
+        userId: result.userId,
+        plan: parseSignupPlanChoice(
+          parsed.data.plano && parsed.data.ciclo
+            ? `${parsed.data.plano}.${parsed.data.ciclo}`
+            : null,
+        ),
+        ...attribution,
+        clientIp: remoteIp ?? null,
+        userAgent: req.headers.get("user-agent"),
+      }).catch(() => undefined);
+    }
     // 033.C2: conta já verificada não recebe código; recebe o aviso "você já
     // tem conta", no endereço dono dela. A resposta HTTP continua idêntica e o
     // envio é limitado a um por 6 h por e-mail.

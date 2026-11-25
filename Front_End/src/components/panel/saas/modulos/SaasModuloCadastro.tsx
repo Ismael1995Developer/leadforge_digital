@@ -5,6 +5,12 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { MARKETPLACE_CATEGORIES } from "@backend/lib/saas-marketplace/validation";
 
+interface AdminAudit {
+  action: string;
+  reason: string;
+  createdAt: string;
+}
+
 interface AdminModule {
   moduleKey: string;
   commercialName: string;
@@ -15,7 +21,22 @@ interface AdminModule {
   monthlyCents: number | null;
   priceStage: string;
   publishedVersionNumber: number | null;
+  audits?: AdminAudit[];
 }
+
+const FORM_TABS = [
+  ["geral", "Geral"],
+  ["disponibilidade", "Disponibilidade"],
+  ["preco", "Preço e cobrança"],
+  ["limites", "Uso e limites"],
+  ["dependencias", "Dependências"],
+  ["licenca", "Licenciamento"],
+  ["teste", "Teste"],
+  ["custos", "Custos internos"],
+  ["auditoria", "Auditoria"],
+] as const;
+
+type FormTab = (typeof FORM_TABS)[number][0];
 
 const fieldCls =
   "w-full rounded-lg border border-white/10 bg-navy-950/60 px-3 py-2 text-sm text-white";
@@ -31,6 +52,7 @@ const EMPTY = {
   priceStage: "draft",
   metric: "",
   included: "",
+  unlimited: false,
   reason: "",
 };
 
@@ -46,6 +68,7 @@ function cents(value: string): number | null {
 export function SaasModuloCadastro() {
   const [items, setItems] = useState<AdminModule[] | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const [tab, setTab] = useState<FormTab>("geral");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -74,6 +97,9 @@ export function SaasModuloCadastro() {
     setMessage(null);
     const monthlyCents = cents(form.monthlyReais);
     const included = form.included.trim() === "" ? null : Number(form.included);
+    const hasLimit =
+      form.metric.trim().length > 0 &&
+      (form.unlimited || (included !== null && Number.isInteger(included)));
     const res = await fetch("/api/painel/saas/modulos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -89,10 +115,15 @@ export function SaasModuloCadastro() {
         monthlyCents,
         yearlyCents: null,
         priceStage: form.priceStage,
-        limits:
-          form.metric.trim() && included !== null && Number.isInteger(included)
-            ? [{ metric: form.metric.trim(), included, unlimited: false }]
-            : [],
+        limits: hasLimit
+          ? [
+              {
+                metric: form.metric.trim(),
+                included: form.unlimited ? 0 : Number(form.included),
+                unlimited: form.unlimited,
+              },
+            ]
+          : [],
         reason: form.reason.trim(),
       }),
     });
@@ -128,7 +159,7 @@ export function SaasModuloCadastro() {
     }
     setMessage(
       publish
-        ? "Versão publicada. A contratação continua desligada."
+        ? "Versão publicada. O checkout existente só abre para módulo que já tem caminho de cobrança."
         : "Rascunho salvo.",
     );
     setSaving(false);
@@ -165,85 +196,174 @@ export function SaasModuloCadastro() {
           Gravar rascunhos iniciais
         </Button>
       </div>
+      <div className="flex gap-2 overflow-x-auto" role="tablist">
+        {FORM_TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${
+              tab === id
+                ? "bg-white text-navy-950"
+                : "bg-white/10 text-navy-100"
+            }`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <Card>
         <CardContent className="grid gap-3 py-4 md:grid-cols-2">
-          <input
-            className={fieldCls}
-            placeholder="Nome comercial"
-            value={form.commercialName}
-            onChange={(e) => set("commercialName", e.target.value)}
-          />
-          <input
-            className={fieldCls}
-            placeholder="Código interno (legal.calculator)"
-            value={form.moduleKey}
-            onChange={(e) => set("moduleKey", e.target.value)}
-          />
-          <input
-            className={fieldCls}
-            placeholder="Slug (calculadora-juridica)"
-            value={form.slug}
-            onChange={(e) => set("slug", e.target.value)}
-          />
-          <select
-            className={fieldCls}
-            value={form.category}
-            onChange={(e) => set("category", e.target.value)}
-          >
-            {MARKETPLACE_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </select>
-          <input
-            className={fieldCls}
-            placeholder="Descrição curta"
-            value={form.shortDescription}
-            onChange={(e) => set("shortDescription", e.target.value)}
-          />
-          <select
-            className={fieldCls}
-            value={form.availability}
-            onChange={(e) => set("availability", e.target.value)}
-          >
-            <option value="draft">Rascunho</option>
-            <option value="in_development">Em desenvolvimento</option>
-            <option value="coming_soon">Em breve</option>
-            <option value="published">Publicado</option>
-            <option value="temporarily_unavailable">Indisponível</option>
-            <option value="discontinued">Descontinuado</option>
-            <option value="archived">Arquivado</option>
-          </select>
-          <input
-            className={fieldCls}
-            placeholder="Preço mensal em reais (vazio = sem preço)"
-            value={form.monthlyReais}
-            onChange={(e) => set("monthlyReais", e.target.value)}
-          />
-          <select
-            className={fieldCls}
-            value={form.priceStage}
-            onChange={(e) => set("priceStage", e.target.value)}
-          >
-            <option value="draft">Preço em rascunho</option>
-            <option value="internal_test">
-              Teste interno (não vai ao cliente)
-            </option>
-            <option value="approved">Preço aprovado para exibição</option>
-          </select>
-          <input
-            className={fieldCls}
-            placeholder="Métrica (calculations)"
-            value={form.metric}
-            onChange={(e) => set("metric", e.target.value)}
-          />
-          <input
-            className={fieldCls}
-            placeholder="Quantidade incluída (0 não é ilimitado)"
-            value={form.included}
-            onChange={(e) => set("included", e.target.value)}
-          />
+          {tab === "geral" ? (
+            <>
+              <input
+                className={fieldCls}
+                placeholder="Nome comercial"
+                value={form.commercialName}
+                onChange={(e) => set("commercialName", e.target.value)}
+              />
+              <input
+                className={fieldCls}
+                placeholder="Código interno (legal.calculator)"
+                value={form.moduleKey}
+                onChange={(e) => set("moduleKey", e.target.value)}
+              />
+              <input
+                className={fieldCls}
+                placeholder="Slug (calculadora-juridica)"
+                value={form.slug}
+                onChange={(e) => set("slug", e.target.value)}
+              />
+              <select
+                className={fieldCls}
+                value={form.category}
+                onChange={(e) => set("category", e.target.value)}
+              >
+                {MARKETPLACE_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+              <input
+                className={`${fieldCls} md:col-span-2`}
+                placeholder="Descrição curta"
+                value={form.shortDescription}
+                onChange={(e) => set("shortDescription", e.target.value)}
+              />
+            </>
+          ) : null}
+          {tab === "disponibilidade" ? (
+            <select
+              className={fieldCls}
+              value={form.availability}
+              onChange={(e) => set("availability", e.target.value)}
+            >
+              <option value="draft">Rascunho</option>
+              <option value="in_development">Em desenvolvimento</option>
+              <option value="coming_soon">Em breve</option>
+              <option value="published">Publicado</option>
+              <option value="temporarily_unavailable">Indisponível</option>
+              <option value="discontinued">Descontinuado</option>
+              <option value="archived">Arquivado</option>
+            </select>
+          ) : null}
+          {tab === "preco" ? (
+            <>
+              <input
+                className={fieldCls}
+                placeholder="Preço mensal em reais (vazio = sem preço)"
+                value={form.monthlyReais}
+                onChange={(e) => set("monthlyReais", e.target.value)}
+              />
+              <select
+                className={fieldCls}
+                value={form.priceStage}
+                onChange={(e) => set("priceStage", e.target.value)}
+              >
+                <option value="draft">Preço em rascunho</option>
+                <option value="internal_test">
+                  Teste interno (não vai ao cliente)
+                </option>
+                <option value="approved">Preço aprovado para exibição</option>
+              </select>
+              <p className="text-sm text-navy-100/70 md:col-span-2">
+                Preço de teste não entra na ficha pública. Publicar esta versão
+                não altera o preço dos planos nem das assinaturas atuais.
+              </p>
+            </>
+          ) : null}
+          {tab === "limites" ? (
+            <>
+              <input
+                className={fieldCls}
+                placeholder="Métrica (calculations)"
+                value={form.metric}
+                onChange={(e) => set("metric", e.target.value)}
+              />
+              <input
+                className={fieldCls}
+                placeholder="Quantidade incluída (0 não é ilimitado)"
+                value={form.included}
+                disabled={form.unlimited}
+                onChange={(e) => set("included", e.target.value)}
+              />
+              <label className="flex items-center gap-2 text-sm text-navy-100 md:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={form.unlimited}
+                  onChange={(e) => set("unlimited", e.target.checked)}
+                />
+                Ilimitado neste ciclo. Sem esta marca, zero significa não
+                incluído.
+              </label>
+            </>
+          ) : null}
+          {tab === "dependencias" ? (
+            <p className="text-sm text-navy-100/70 md:col-span-2">
+              Dependência entre módulos não cria outro catálogo. O que o plano
+              já inclui continua na oferta publicada.
+            </p>
+          ) : null}
+          {tab === "licenca" ? (
+            <p className="text-sm text-navy-100/70 md:col-span-2">
+              A liberação fica na assinatura e nos complementos que o checkout
+              já confirma. Esta ficha não ativa um módulo pago.
+            </p>
+          ) : null}
+          {tab === "teste" ? (
+            <p className="text-sm text-navy-100/70 md:col-span-2">
+              Período de teste não abre uma segunda assinatura por esta tela.
+              Quem for experimentar usa o fluxo de contratação já existente.
+            </p>
+          ) : null}
+          {tab === "custos" ? (
+            <p className="text-sm text-navy-100/70 md:col-span-2">
+              Custo e margem não são gravados aqui e não saem na API do
+              cliente.
+            </p>
+          ) : null}
+          {tab === "auditoria" ? (
+            <ul className="space-y-2 md:col-span-2">
+              {(items ?? []).flatMap((item) =>
+                (item.audits ?? []).map((audit) => (
+                  <li
+                    key={`${item.moduleKey}-${audit.createdAt}`}
+                    className="text-sm text-navy-100/80"
+                  >
+                    {item.commercialName}: {audit.action} — {audit.reason}
+                  </li>
+                )),
+              )}
+              {(items ?? []).every((item) => (item.audits ?? []).length === 0) ? (
+                <li className="text-sm text-navy-100/70">
+                  Nenhuma alteração gravada ainda.
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
           <input
             className={`${fieldCls} md:col-span-2`}
             placeholder="Justificativa da alteração"

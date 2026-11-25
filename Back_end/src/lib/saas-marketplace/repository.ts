@@ -33,6 +33,12 @@ interface VersionRow {
   publishedAt: Date | null;
 }
 
+interface AuditRow {
+  action: string;
+  reason: string;
+  createdAt: Date;
+}
+
 interface ModuleRow {
   id: string;
   moduleKey: string;
@@ -43,6 +49,7 @@ interface ModuleRow {
   availability: string;
   visible: boolean;
   versions: VersionRow[];
+  audits: AuditRow[];
 }
 
 export interface AdminModuleRecord {
@@ -61,6 +68,7 @@ export interface AdminModuleRecord {
   priceStage: PriceStage;
   limits: LimitMetric[];
   publishedVersionNumber: number | null;
+  audits: { action: string; reason: string; createdAt: string }[];
 }
 
 function asLimits(value: Prisma.JsonValue): LimitMetric[] {
@@ -143,11 +151,21 @@ function toAdmin(row: ModuleRow): AdminModuleRecord {
     priceStage: asStage(latest?.priceStage ?? "draft"),
     limits: latest ? asLimits(latest.limits) : [],
     publishedVersionNumber: published?.versionNumber ?? null,
+    audits: row.audits.map((audit) => ({
+      action: audit.action,
+      reason: audit.reason,
+      createdAt: audit.createdAt.toISOString(),
+    })),
   };
 }
 
 const include = {
   versions: { orderBy: { versionNumber: "asc" as const } },
+  audits: {
+    orderBy: { createdAt: "desc" as const },
+    take: 8,
+    select: { action: true, reason: true, createdAt: true },
+  },
 };
 
 async function productOr404(db: Db, productKey: string) {

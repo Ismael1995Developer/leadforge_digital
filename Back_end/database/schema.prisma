@@ -9149,3 +9149,42 @@ model SaasMarketplaceAudit {
 
   @@index([moduleId, createdAt])
 }
+
+/// Saldo de uso do módulo, por organização e ciclo. Não é cobrança.
+/// Cota 0 não é ilimitada; ilimitado só com a flag explícita.
+model SaasMarketplaceUsageBalance {
+  id             String   @id @default(cuid())
+  organizationId String
+  productKey     String
+  moduleKey      String
+  metric         String
+  cycleKey       String
+  included       Int
+  unlimited      Boolean  @default(false)
+  used           Int      @default(0)
+  reserved       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  events SaasMarketplaceUsageEvent[]
+
+  @@unique([organizationId, productKey, moduleKey, metric, cycleKey], map: "SaasMarketplaceUsageBalance_cycle_key")
+  @@index([organizationId, productKey])
+}
+
+/// Evento append-only da cota. A chave de idempotência não se repete.
+model SaasMarketplaceUsageEvent {
+  id             String   @id @default(cuid())
+  balanceId      String
+  idempotencyKey String   @unique
+  action         String
+  amount         Int
+  /// applied | rejected
+  status         String
+  code           String?
+  createdAt      DateTime @default(now())
+
+  balance SaasMarketplaceUsageBalance @relation(fields: [balanceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([balanceId, createdAt])
+}

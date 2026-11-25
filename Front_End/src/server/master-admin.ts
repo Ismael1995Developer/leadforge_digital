@@ -2,9 +2,25 @@ import {
   isMasterAdmin,
   requireMasterAdmin as requireMasterAdminSession,
 } from "@backend/lib/auth-guard";
-import { ForbiddenError } from "@backend/lib/api-errors";
+import { ForbiddenError, UnauthorizedError } from "@backend/lib/api-errors";
 import { getActiveSpace } from "@backend/lib/spaces/server";
+import { redirect } from "next/navigation";
 import { auth } from "@/auth";
+
+/**
+ * Bug-041: sessão vencida ou revogada com a aba aberta. O middleware ainda
+ * deixa passar (JWT válido) e o layout do painel já manda ao login, mas os
+ * layouts e a página rodam em paralelo: o `UnauthorizedError` daqui virava
+ * `request-error` no log técnico. Numa página, "sem sessão" é ir ao login.
+ */
+async function requireMasterAdminOrLogin(): Promise<void> {
+  try {
+    await requireMasterAdminSession();
+  } catch (error) {
+    if (error instanceof UnauthorizedError) redirect("/login");
+    throw error;
+  }
+}
 
 /**
  * A página nova não importa `@backend/lib/auth-guard`: o teste de arquitetura
@@ -12,7 +28,7 @@ import { auth } from "@/auth";
  * pela mesma leitura de `User.isMasterAdmin` antes de qualquer HTML.
  */
 export async function requireMasterAdmin(): Promise<void> {
-  await requireMasterAdminSession();
+  await requireMasterAdminOrLogin();
 }
 
 export type MasterAccess = "ok" | "sem-master" | "sem-2fa";
@@ -25,7 +41,7 @@ export type MasterAccess = "ok" | "sem-master" | "sem-2fa";
  */
 export async function resolveMasterAccess(): Promise<MasterAccess> {
   try {
-    await requireMasterAdminSession();
+    await requireMasterAdminOrLogin();
     return "ok";
   } catch (error) {
     if (!(error instanceof ForbiddenError)) throw error;

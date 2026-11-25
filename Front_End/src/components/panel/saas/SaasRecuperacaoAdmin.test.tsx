@@ -59,6 +59,9 @@ function mockApi(rules: unknown[]) {
         method: init?.method ?? "GET",
         body: init?.body as string | undefined,
       });
+      // A API nunca responde no mesmo tick: o formulário aparece antes dos
+      // dados. Sem este atraso o teste esconderia a corrida que quebrou o CI.
+      await new Promise((r) => setTimeout(r, 20));
       return { ok: true, json: async () => payload(rules) };
     }),
   );
@@ -113,9 +116,11 @@ describe("SaasRecuperacaoAdmin", () => {
   it("o cupom oferecido é só o de remarketing do motivo escolhido; canal com e-mail", async () => {
     const calls = mockApi([]);
     render(<SaasRecuperacaoAdmin />);
-    const cupom = (await screen.findByLabelText(
+    // O select existe antes de a API responder; espera os cupons chegarem.
+    await screen.findByRole("option", { name: "VOLTA10" });
+    const cupom = screen.getByLabelText(
       /Cupom de remarketing/,
-    )) as HTMLSelectElement;
+    ) as HTMLSelectElement;
     const codigos = Array.from(cupom.options).map((o) => o.value);
     expect(codigos).toContain("VOLTA10");
     expect(codigos).not.toContain("CANCELA20");

@@ -204,12 +204,16 @@ export function SitePackageLeadDialog({
         );
       }
       if (json.startTrialEventId) {
+        const trialValue = Number(json.value ?? pkg.price);
         trackFbqEvent(
           "StartTrial",
           {
             content_name: json.contentName ?? pkg.name,
             content_ids: [json.contentId ?? pkg.id],
             content_type: "product",
+            ...(Number.isFinite(trialValue) && trialValue > 0
+              ? { value: trialValue, currency: json.currency ?? "BRL" }
+              : {}),
           },
           json.startTrialEventId,
         );

@@ -12,7 +12,10 @@
  */
 
 import { COOKIE_CONSENT_CHANGE_EVENT } from "@backend/lib/tracking/cookieConsent";
-import { trackLegisproPurchase } from "./legispro-funnel";
+import {
+  trackLegisproPurchase,
+  trackLegisproSubscribe,
+} from "./legispro-funnel";
 import { RenewalTermsBox } from "./RenewalTermsBox";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
@@ -763,16 +766,16 @@ function PagamentoFase({
   useEffect(() => {
     const charge = current?.lastPaidCharge;
     if (!charge) return;
-    const send = () =>
-      trackLegisproPurchase(
-        {
-          id: charge.id,
-          status: charge.status,
-          amountCents: charge.amountCents,
-          currency: charge.currency,
-        },
-        plan,
-      );
+    const paid = {
+      id: charge.id,
+      status: charge.status,
+      amountCents: charge.amountCents,
+      currency: charge.currency,
+    };
+    const send = () => {
+      trackLegisproPurchase(paid, plan);
+      trackLegisproSubscribe(paid, plan);
+    };
     send();
     window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);
     return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);

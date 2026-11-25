@@ -7059,6 +7059,7 @@ model SaasProduct {
   releases           SaasOfferRelease[]
   drafts             SaasOfferDraft[]
   versionTransitions SaasVersionTransition[]
+  marketplaceModules SaasMarketplaceModule[]
 }
 
 model SaasModule {
@@ -9080,4 +9081,71 @@ model SaasRecoveryAttempt {
 
   @@index([organizationId, reason])
   @@index([status, sentAt])
+}
+
+/// Ficha do módulo no Marketplace. O preço cobrável não mora aqui: fica na
+/// versão comercial (`SaasMarketplaceVersion`), imutável depois de publicada.
+model SaasMarketplaceModule {
+  id               String   @id @default(cuid())
+  productId        String
+  moduleKey        String
+  slug             String
+  commercialName   String
+  shortDescription String
+  category         String
+  /// draft | in_development | private_beta | public_beta | coming_soon |
+  /// published | temporarily_unavailable | discontinued | archived
+  availability     String   @default("draft")
+  visible          Boolean  @default(false)
+  /// A aplicação recusa true enquanto a contratação real estiver desligada.
+  purchasable      Boolean  @default(false)
+  featured         Boolean  @default(false)
+  displayOrder     Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  product  SaasProduct                @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  versions SaasMarketplaceVersion[]
+  audits   SaasMarketplaceAudit[]
+
+  @@unique([productId, moduleKey])
+  @@unique([productId, slug])
+  @@index([productId, availability])
+}
+
+/// Versão comercial do módulo. Rascunho pode ser editado. Publicada, não.
+model SaasMarketplaceVersion {
+  id            String    @id @default(cuid())
+  moduleId      String
+  versionNumber Int
+  /// draft | published
+  status        String    @default("draft")
+  monthlyCents  Int?
+  yearlyCents   Int?
+  /// draft | internal_test | approved
+  priceStage    String    @default("draft")
+  limits        Json
+  publishedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  module SaasMarketplaceModule @relation(fields: [moduleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([moduleId, versionNumber])
+  @@index([moduleId, status])
+}
+
+/// Histórico append-only da ficha e das versões. Sem custo interno.
+model SaasMarketplaceAudit {
+  id          String   @id @default(cuid())
+  moduleId    String
+  actorUserId String
+  action      String
+  reason      String
+  before      Json?
+  after       Json
+  createdAt   DateTime @default(now())
+
+  module SaasMarketplaceModule @relation(fields: [moduleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([moduleId, createdAt])
 }

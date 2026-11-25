@@ -630,21 +630,37 @@ export async function releaseAwayReply(job: WaAwayReplyJob): Promise<void> {
   });
 }
 
+/** Quantas conversas novas criam acompanhamento ao mesmo tempo (Bug-043). */
+const ENSURE_BATCH = 5;
+
 export async function enrichChatsWithInbox(
   space: SpaceId,
   chats: WaChat[],
 ): Promise<WaChat[]> {
   const tenantId = await resolveTenantIdForChannelAccount(space);
-  await Promise.all(
-    chats.map((chat) => ensureInboxConversation(space, chat.id)),
-  );
-  const rows = await prisma.waInboxConversation.findMany({
-    where: {
-      tenantId,
-      space,
-      chatJid: { in: chats.map((chat) => chat.id) },
-    },
-  });
+  const jids = chats.map((chat) => chat.id);
+  const load = () =>
+    prisma.waInboxConversation.findMany({
+      where: { tenantId, space, chatJid: { in: jids } },
+    });
+  // Bug-043: antes, cada conversa passava por `ensureInboxConversation` em
+  // paralelo (2 consultas por conversa a cada polling de 5 s) e o painel todo
+  // ficava lento. Agora uma consulta traz o que existe e só as conversas SEM
+  // acompanhamento (normalmente nenhuma) seguem o caminho de criação, em
+  // lotes pequenos para não virar rajada no banco.
+  let rows = await load();
+  const have = new Set(rows.map((row) => row.chatJid));
+  const missing = jids.filter((jid) => !have.has(jid));
+  if (missing.length > 0) {
+    for (let i = 0; i < missing.length; i += ENSURE_BATCH) {
+      await Promise.all(
+        missing
+          .slice(i, i + ENSURE_BATCH)
+          .map((jid) => ensureInboxConversation(space, jid)),
+      );
+    }
+    rows = await load();
+  }
   const byJid = new Map(rows.map((row) => [row.chatJid, toConversation(row)]));
   return chats.map((chat) => ({ ...chat, inbox: byJid.get(chat.id) }));
 }

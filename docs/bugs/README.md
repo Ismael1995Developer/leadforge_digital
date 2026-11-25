@@ -152,6 +152,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [039](Bug-039-estaticos-com-cookie-sem-cache.md) | Imagens do site saem com cookie do NextAuth e o Cloudflare não guarda (BYPASS) | S3 | Corrigido (PR aberto) | `fix/bug-039-estaticos-com-cookie` |
 | [040](Bug-040-extra-essencial-recusado-pela-api.md) | Extra no Essencial (e com unidades/cobrança imediata) recusado pela API da oferta | S3 | Corrigido (mergeado) | #610 |
 | [042](Bug-042-isencao-com-prazo-nao-vence.md) | Isenção com prazo não vence: depois da data final o cliente segue operando com o plano da isenção | S2 | Corrigido no código | `fix/bug-042-isencao-com-prazo-nao-vence` |
+| [043](Bug-043-lista-whatsapp-consultas-por-conversa.md) | Lista do Atendimento fazia 2 consultas por conversa a cada 5 s e deixava o painel lento (rotas e consultas acima de 1 s) | S2 | Corrigido no código | `fix/bug-043-lista-whatsapp-consultas-por-conversa` |
 
 ## Antes deste padrão
 

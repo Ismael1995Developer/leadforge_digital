@@ -79,7 +79,11 @@ export function decideUsage(
 
   if (command.action === "confirm" || command.action === "release") {
     if (bucket.reserved < command.amount) {
-      return { status: "rejected", code: "unknown_reservation", bucket: current };
+      return {
+        status: "rejected",
+        code: "unknown_reservation",
+        bucket: current,
+      };
     }
     const reserved = bucket.reserved - command.amount;
     const used =
@@ -206,7 +210,13 @@ export async function commitUsage(
     });
     if (!row) {
       row = await tx.saasMarketplaceUsageBalance.create({
-        data: { ...key, included: input.included, unlimited: input.unlimited, used: 0, reserved: 0 },
+        data: {
+          ...key,
+          included: input.included,
+          unlimited: input.unlimited,
+          used: 0,
+          reserved: 0,
+        },
       });
     }
     if (seen) return { status: "duplicate", bucket: bucketFrom(row) };

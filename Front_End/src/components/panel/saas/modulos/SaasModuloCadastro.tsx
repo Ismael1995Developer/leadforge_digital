@@ -341,8 +341,7 @@ export function SaasModuloCadastro() {
           ) : null}
           {tab === "custos" ? (
             <p className="text-sm text-navy-100/70 md:col-span-2">
-              Custo e margem não são gravados aqui e não saem na API do
-              cliente.
+              Custo e margem não são gravados aqui e não saem na API do cliente.
             </p>
           ) : null}
           {tab === "auditoria" ? (
@@ -357,7 +356,9 @@ export function SaasModuloCadastro() {
                   </li>
                 )),
               )}
-              {(items ?? []).every((item) => (item.audits ?? []).length === 0) ? (
+              {(items ?? []).every(
+                (item) => (item.audits ?? []).length === 0,
+              ) ? (
                 <li className="text-sm text-navy-100/70">
                   Nenhuma alteração gravada ainda.
                 </li>

@@ -124,9 +124,9 @@ describe("gravação idempotente", () => {
         },
       }),
     ).rejects.toBeInstanceOf(UsageConflictError);
-    expect(db.events.some((event) => event.idempotencyKey === "corrida-cota")).toBe(
-      false,
-    );
+    expect(
+      db.events.some((event) => event.idempotencyKey === "corrida-cota"),
+    ).toBe(false);
   });
 });
 
@@ -143,7 +143,11 @@ function memory(): UsageDb & {
     used: number;
     reserved: number;
   }>;
-  events: Array<{ idempotencyKey: string; status: "applied" | "rejected"; code: string | null }>;
+  events: Array<{
+    idempotencyKey: string;
+    status: "applied" | "rejected";
+    code: string | null;
+  }>;
 } {
   const balances: Array<{
     id: string;
@@ -184,7 +188,11 @@ function memory(): UsageDb & {
       },
       async updateMany({ where, data }) {
         const row = balances.find((item) => item.id === where.id);
-        if (!row || row.used !== where.used || row.reserved !== where.reserved) {
+        if (
+          !row ||
+          row.used !== where.used ||
+          row.reserved !== where.reserved
+        ) {
           return { count: 0 };
         }
         Object.assign(row, data);
@@ -193,7 +201,11 @@ function memory(): UsageDb & {
     },
     saasMarketplaceUsageEvent: {
       async findUnique({ where }) {
-        return events.find((event) => event.idempotencyKey === where.idempotencyKey) ?? null;
+        return (
+          events.find(
+            (event) => event.idempotencyKey === where.idempotencyKey,
+          ) ?? null
+        );
       },
       async create({ data }) {
         events.push({

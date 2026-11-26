@@ -334,13 +334,7 @@ describe("download pelo Nest não usa StreamableFile (Bug-026)", () => {
   // Nest 12 é ESM e o `tsx` compila o projeto como CJS: o `instanceof
   // StreamableFile` do adaptador falha e o arquivo sai serializado em JSON.
   // Use `@Res() res` + `res.set(...).send(buffer)`. A lista só encolhe.
-  const PENDENTES_STREAMABLE: string[] = [
-    "Back_end/src/observabilidade/observabilidade.controller.ts",
-    "Back_end/src/onboarding/onboarding.controller.ts",
-    "Back_end/src/projetos/projetos.controller.ts",
-    "Back_end/src/tickets/tickets.controller.ts",
-    "Back_end/src/whatsapp/whatsapp-account.controller.ts",
-  ];
+  const PENDENTES_STREAMABLE: string[] = [];
   it("controllers novos não criam StreamableFile", () => {
     const achados = arquivos("Back_end/src")
       .filter((f) => !TESTE.test(f))

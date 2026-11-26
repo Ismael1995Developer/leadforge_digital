@@ -10,8 +10,6 @@
  * Adicionar/trocar modelo de uma concessionária = upload (sem deploy).
  */
 
-import path from "path";
-import { promises as fs } from "fs";
 import { prisma } from "@backend/lib/prisma";
 import type { DocTemplate } from "@prisma/client";
 import { NotFoundError } from "@backend/lib/api";
@@ -21,6 +19,7 @@ import {
   readUpload,
   deleteUpload,
 } from "@backend/lib/uploads/storage";
+import { lerModeloEmbutido } from "./builtin-docx";
 import { getProjectDocuments, type DocumentTemplate } from "./config";
 
 const TENANT_ID = "leadforge";
@@ -45,11 +44,6 @@ function toDTO(t: DocTemplate): DocTemplateDTO {
     active: t.active,
     createdAt: t.createdAt.toISOString(),
   };
-}
-
-/** Caminho do modelo EMBUTIDO (em Front_End/public/doc-templates). */
-function builtinPath(file: string): string {
-  return path.join(process.cwd(), "Front_End", "public", "doc-templates", file);
 }
 
 /** Há algum modelo (embutido ou enviado) disponível para o documento? */
@@ -105,14 +99,8 @@ export async function resolveTemplateBytes(
     return readUpload(uploads[0].filePath);
   }
 
-  // 3) Embutido.
-  if (doc.docxTemplate) {
-    try {
-      return await fs.readFile(builtinPath(doc.docxTemplate));
-    } catch {
-      return null;
-    }
-  }
+  // 3) Embutido (caminho a partir do módulo; a imagem da API inclui a pasta).
+  if (doc.docxTemplate) return lerModeloEmbutido(doc.docxTemplate);
   return null;
 }
 

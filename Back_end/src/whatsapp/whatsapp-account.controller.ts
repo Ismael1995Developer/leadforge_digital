@@ -19,8 +19,8 @@
  * • Multipart send-media / send-voice: `FileInterceptor` (multer) recebe
  *   o arquivo em memória, repassa os bytes ao gateway via `gwSendMedia`/
  *   `gwSendVoice`.
- * • GET media: proxy binário com `StreamableFile` — repassa content-type e
- *   content-disposition do gateway.
+ * • GET media: proxy binário com pipe no response — repassa content-type e
+ *   content-disposition do gateway. `StreamableFile` saía como JSON (Bug-026).
  */
 
 import {
@@ -35,7 +35,6 @@ import {
   Put,
   Query,
   Res,
-  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
@@ -455,18 +454,19 @@ export class WhatsappAccountController {
 
   /**
    * Proxy binário de mídia: repassa os bytes do gateway ao browser com os
-   * headers de content-type e content-disposition originais. Usa
-   * `StreamableFile` do NestJS para streaming sem buffer completo em memória.
+   * headers de content-type e content-disposition originais. O stream vai
+   * direto na resposta — sem buffer completo e sem `StreamableFile`
+   * (Bug-026: sob `tsx` o Nest serializava o arquivo como JSON).
    *
-   * BLOCKER parcial: se o gateway devolver um `ReadableStream` (web stream),
-   * o NestJS/Express precisa de um Node.js `Readable`. A conversão
-   * `Readable.fromWeb` está disponível desde Node 18.
+   * Se o gateway devolver um `ReadableStream` (web stream), o Express
+   * precisa de um Node.js `Readable`. `Readable.fromWeb` existe desde o
+   * Node 18.
    */
   @Get("media")
   async media(
     @Param("account") account: string,
     @Query("mid") mid: string,
-    @Res({ passthrough: true }) res: Response,
+    @Res() res: Response,
   ) {
     const ctx = await contaAutenticada(account);
     if (!mid) throw new BadRequestError("mid obrigatório");
@@ -477,12 +477,12 @@ export class WhatsappAccountController {
         `/sessions/${ctx.account}/media?mid=${encodeURIComponent(mid)}`,
       );
     } catch {
-      res.status(502);
-      return { error: "Gateway indisponível." };
+      res.status(502).json({ error: "Gateway indisponível." });
+      return;
     }
     if (!upstream.ok || !upstream.body) {
-      res.status(upstream.status || 502);
-      return { error: "Mídia indisponível." };
+      res.status(upstream.status || 502).json({ error: "Mídia indisponível." });
+      return;
     }
 
     const ct = upstream.headers.get("content-type");
@@ -494,7 +494,14 @@ export class WhatsappAccountController {
     const nodeStream = Readable.fromWeb(
       upstream.body as import("stream/web").ReadableStream,
     );
-    return new StreamableFile(nodeStream);
+    nodeStream.on("error", () => {
+      if (!res.headersSent) {
+        res.status(502).json({ error: "Mídia indisponível." });
+      } else {
+        res.destroy();
+      }
+    });
+    nodeStream.pipe(res);
   }
 
   // ── messages ──────────────────────────────────────────────────────────

@@ -2,7 +2,7 @@
 
 | Campo       | Valor                                                                       |
 | ----------- | --------------------------------------------------------------------------- |
-| Status      | Corrigido em 5 pontos; 5 arquivos (8 pontos) pendentes, travados por teste |
+| Status      | Corrigido (todos os `StreamableFile`; modelo .docx na imagem da API)       |
 | Gravidade   | S3                                                                          |
 | Tipo        | Defeito antigo (ambiente de execução)                                       |
 | Área        | Back_end (controllers Nest)                                                 |
@@ -44,8 +44,8 @@ O `@nestjs/common` 12 é ESM (`"type": "module"`); o projeto não declara
 controller e o que o `ExpressAdapter` usa em
 `body instanceof StreamableFile` (`@nestjs/platform-express/adapters/express-adapter.js:58`)
 passam a ser duas classes diferentes. O `instanceof` falha e o Nest serializa
-o objeto como JSON. Inferida da leitura do adaptador e do comportamento; não
-foi reproduzida em Node 20/Linux (a produção continua sem conferência).
+o objeto como JSON. A produção usa o mesmo `tsx` (`entrypoint.api.sh`) e
+o corpo JSON foi visto no painel em 2026-11-26.
 
 ## 5. Correção
 
@@ -60,13 +60,26 @@ encolher.
 
 ## 6. Alcance
 
-Pendentes, mesma causa, **fora do escopo da Gestão SaaS** (não alterados):
-`observabilidade`, `onboarding`, `projetos`, `tickets` e
-`whatsapp-account`. Não foram conferidos um a um. Antes de corrigi-los,
-confirmar se a imagem de produção sofre do mesmo problema.
+Produção sobe com `node --import tsx` (`entrypoint.api.sh`), o mesmo
+carregador em que o `instanceof` falha. Em 2026-11-26 o painel em
+`leadforgedigital.com.br` mostrou o corpo JSON no PDF do Anexo E, a imagem
+de chamado abriu como arquivo sem formato (o PNG de ~40 KB virou ~144 KB de
+JSON) e o Word respondeu "Nenhum modelo .docx disponível".
+
+Os cinco controllers que ainda usavam `StreamableFile` passaram a enviar os
+bytes com `@Res()` + `res.send` (mídia do WhatsApp faz `pipe`). A lista da
+trava em `test/architecture.test.ts` ficou vazia.
+
+Segunda causa, só do Word oficial: `resolveTemplateBytes` lia
+`process.cwd()/Front_End/public/doc-templates`, e `Dockerfile.api` não
+copiava essa pasta. O arquivo existe no repositório (`anexo_e.docx`,
+`anexo_f.docx`); na imagem da API a leitura caía no `catch` e virava 404.
+O caminho agora sobe a partir do módulo (`builtin-docx.ts`) e a imagem
+copia `Front_End/public/doc-templates`.
 
 ## 7. Andamento
 
-| Data       | O que aconteceu                                   | PR |
-| ---------- | ------------------------------------------------- | -- |
-| 2026-11-12 | Reproduzido no Chromium; 5 pontos corrigidos; trava | —  |
+| Data       | O que aconteceu                                      | PR |
+| ---------- | ---------------------------------------------------- | -- |
+| 2026-11-12 | Reproduzido no Chromium; 5 pontos corrigidos; trava  | —  |
+| 2026-11-26 | Restante do `StreamableFile` e o .docx embutido na imagem da API | —  |

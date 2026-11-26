@@ -21,7 +21,6 @@ import {
   Put,
   Query,
   Res,
-  StreamableFile,
 } from "@nestjs/common";
 import type { Response } from "express";
 import {
@@ -249,7 +248,7 @@ export class TicketsController {
   async baixarAnexo(
     @Param("id") id: string,
     @Param("attachmentId") attachmentId: string,
-    @Res({ passthrough: true }) res: Response,
+    @Res() res: Response,
   ) {
     await requireTicketsUser();
 
@@ -269,10 +268,9 @@ export class TicketsController {
 
     // Mesma regra dos documentos de Projetos: tipo pela extensão, `inline`
     // só para imagem raster e PDF confirmados pelos bytes (Word, Excel e o
-    // resto descem como download), com nosniff/CSP/no-store. A Nest não
-    // sobrescreve cabeçalho já definido ao servir o `StreamableFile`.
-    res.set(documentDownloadHeaders(anexo.fileName, buf));
-    return new StreamableFile(new Uint8Array(buf));
+    // resto descem como download), com nosniff/CSP/no-store.
+    // Bug-026: envio direto. `StreamableFile` sai como JSON sob `tsx`.
+    res.set(documentDownloadHeaders(anexo.fileName, buf)).send(buf);
   }
 
   // ── GET/POST /api/painel/tickets/:id/comunicacao ────────────────────

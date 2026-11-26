@@ -5,7 +5,8 @@
  * Master. Fase 11: reservas Next removidas — Nest é a única borda HTTP deste prefixo.
  */
 
-import { Controller, Get, Param, Query, StreamableFile } from "@nestjs/common";
+import { Controller, Get, Param, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { NotFoundError } from "@backend/lib/api";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { exportLogs } from "@backend/lib/observability/exportLogs";
@@ -52,14 +53,15 @@ export class ObservabilidadeController {
 
   @Get("logs/export")
   async exportar(
-    @Query("source") source?: string,
+    @Query("source") source: string | undefined,
     @Query("from") from = "",
     @Query("to") to = "",
-    @Query("level") level?: string,
-    @Query("scope") scope?: string,
-    @Query("action") action?: string,
-    @Query("requestId") requestId?: string,
-    @Query("message") message?: string,
+    @Query("level") level: string | undefined,
+    @Query("scope") scope: string | undefined,
+    @Query("action") action: string | undefined,
+    @Query("requestId") requestId: string | undefined,
+    @Query("message") message: string | undefined,
+    @Res() res: Response,
   ) {
     await requireMasterAdmin();
     const levelTyped = level as LogLevel | undefined;
@@ -77,10 +79,15 @@ export class ObservabilidadeController {
           })
         : await exportLogs({ from, to, level: levelTyped, scope });
 
-    return new StreamableFile(Buffer.from(result.content, "utf8"), {
-      type: result.contentType,
-      disposition: `attachment; filename="${result.filename}"`,
-    });
+    // Bug-026: envio direto. `StreamableFile` sai como JSON sob `tsx`.
+    const body = Buffer.from(result.content, "utf8");
+    res
+      .set({
+        "Content-Type": result.contentType,
+        "Content-Disposition": `attachment; filename="${result.filename}"`,
+        "Content-Length": String(body.length),
+      })
+      .send(body);
   }
 
   @Get("logs/:id")

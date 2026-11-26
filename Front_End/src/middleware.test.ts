@@ -24,10 +24,12 @@ vi.mock("next-auth", () => ({
 
 import {
   adultPendingResponse,
+  publicMarketingCacheResponse,
   signupDashboardRedirect,
   ticketsVanityPathResponse,
   waitlistEmbedResponse,
 } from "./middleware";
+import { PUBLIC_PAGE_CACHE } from "@/lib/public-cache";
 
 const MAIN_HOST = "leadforgedigital.com.br";
 const WWW_HOST = "www.leadforgedigital.com.br";
@@ -322,5 +324,60 @@ describe("waitlistEmbedResponse (Feature-058.5)", () => {
     expect(res2!.headers.get("content-security-policy")).toBe(
       "frame-ancestors 'self'",
     );
+  });
+});
+
+describe("cache público das páginas de marketing", () => {
+  it("a home sai com o header que a Cloudflare pode guardar", () => {
+    const res = publicMarketingCacheResponse(
+      new NextRequest("https://leadforgedigital.com.br/"),
+    );
+    expect(res).not.toBeNull();
+    expect(res!.headers.get("cache-control")).toBe(PUBLIC_PAGE_CACHE);
+    expect(PUBLIC_PAGE_CACHE).toBe(
+      "public, s-maxage=300, stale-while-revalidate=600",
+    );
+    expect(res!.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("serviço, produto e a LP de anúncio também", () => {
+    for (const path of [
+      "/servicos/gestor-trafego",
+      "/produtos/crm",
+      "/crm-whatsapp-ia",
+      "/crm-whatsapp-ia-lp",
+      "/atendimento/rs",
+    ]) {
+      const res = publicMarketingCacheResponse(
+        new NextRequest(`https://leadforgedigital.com.br${path}`),
+      );
+      expect(res!.headers.get("cache-control")).toBe(PUBLIC_PAGE_CACHE);
+    }
+  });
+
+  it("painel, API, login e resultado com token continuam fora do cache", () => {
+    for (const path of [
+      "/dashboard",
+      "/dashboard/comercial",
+      "/api/public/site",
+      "/login",
+      "/checkout",
+      "/cadastro",
+      "/conta/plano",
+      "/ferramentas/bio-instagram/resultado/abc",
+    ]) {
+      expect(
+        publicMarketingCacheResponse(
+          new NextRequest(`https://leadforgedigital.com.br${path}`),
+        ),
+      ).toBeNull();
+    }
+  });
+
+  it("POST na home não é cacheável (escrita segue para a sessão)", () => {
+    const res = publicMarketingCacheResponse(
+      new NextRequest("https://leadforgedigital.com.br/", { method: "POST" }),
+    );
+    expect(res).toBeNull();
   });
 });

@@ -8,19 +8,25 @@ import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
 import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { Container } from "@frontend/components/ui/Container";
 import { Section } from "@frontend/components/ui/Section";
-import { Pacotes } from "@website/components/sections/Pacotes";
-import { getProduto, plansOf, produtoPath } from "@website/content/produtos";
-import { cachedPublicSitePackages } from "@backend/lib/public-site/cached";
+import { ProdutoPlanos } from "@website/components/sections/ProdutoPlanos";
+import { getProduto, produtoPath, PRODUTOS } from "@website/content/produtos";
 import { EMPRESA } from "@backend/lib/site";
 
 /**
  * Página de produto (PR 5A.11) — conteúdo de `content/produtos`, planos do
  * `SitePackage` (preço, trial, CTA e checkout são os do pacote / do 4E). O
- * nome do fornecedor não existe aqui. Dinâmica: os planos vêm do banco.
+ * nome do fornecedor não existe aqui. O preço chega no cliente, então a
+ * página pode ser gerada no build. O 300 é literal (mesmo valor de
+ * PUBLIC_PAGE_REVALIDATE_SECONDS).
  */
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
+export const dynamicParams = false;
 
 type Params = { params: Promise<{ slug: string }> };
+
+export function generateStaticParams() {
+  return PRODUTOS.map((produto) => ({ slug: produto.slug }));
+}
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
@@ -51,8 +57,6 @@ export default async function ProdutoPage({ params }: Params) {
   const produto = getProduto(slug);
   if (!produto) notFound();
 
-  const packages = await cachedPublicSitePackages({ slugs: produto.planSlugs });
-  const plans = plansOf(produto, packages);
   const path = produtoPath(produto.slug);
 
   const faqSchema =
@@ -93,10 +97,10 @@ export default async function ProdutoPage({ params }: Params) {
               {produto.hero.subheadline}
             </p>
             <Link
-              href={plans.length > 0 ? "#planos" : "/contato"}
+              href="#planos"
               className="group inline-flex items-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-6 py-3 font-semibold text-white shadow"
             >
-              {plans.length > 0 ? "Ver planos" : "Falar com a equipe"}
+              Ver planos
               <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
             </Link>
           </Container>
@@ -128,14 +132,7 @@ export default async function ProdutoPage({ params }: Params) {
           </Section>
         )}
 
-        <Pacotes
-          sitePackages={plans}
-          id="planos"
-          title={`Planos ${produto.name}`}
-          description="Escolha o plano e comece agora. Preço, período e condições aparecem em cada plano."
-          footnote={null}
-          origin={`Produto:${produto.slug}`}
-        />
+        <ProdutoPlanos produto={produto} />
 
         {produto.faq.length > 0 && (
           <Section>

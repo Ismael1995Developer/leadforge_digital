@@ -193,10 +193,6 @@ describe("Front_End e WebSite falam com o backend por contrato, não por banco",
   const PENDENTES_IMPUROS: string[] = [
     "Front_End/src/components/panel/SpaceSwitcher.tsx => @backend/lib/spaces/actions",
     "Front_End/src/components/panel/notificacoes/NotificationBell.tsx => @backend/lib/spaces/actions",
-    // Feature-045.13: as 4 leituras diretas viraram 2, pelo cache das páginas
-    // públicas (mesma dívida, menos pontos de entrada).
-    "WebSite/src/components/plataforma/CrmWhatsappIaBody.tsx => @backend/lib/public-site/cached",
-    "WebSite/src/components/plataforma/ProvaSocial.tsx => @backend/lib/public-site/cached",
   ];
   it("componentes só importam do backend módulos puros — o contrato (lista só encolhe)", () => {
     const achados = FRONT_E_SITE.flatMap(arquivos)

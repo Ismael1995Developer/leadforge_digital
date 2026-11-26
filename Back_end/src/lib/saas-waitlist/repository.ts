@@ -25,17 +25,12 @@ export const subscribeSchema = z
       .trim()
       .max(40)
       .optional()
-      .superRefine((value, ctx) => {
-        if (value === undefined || value === "") return;
-        const handle = value.replace(/^@+/, "");
-        if (!/^[A-Za-z0-9._]{2,30}$/.test(handle)) {
-          ctx.addIssue({ code: "custom", message: "instagram" });
-        }
-      })
-      .transform((value) => {
-        if (!value) return undefined;
-        return `@${value.replace(/^@+/, "")}`;
-      }),
+      .refine(
+        (value) =>
+          value === undefined ||
+          value === "" ||
+          /^@?[A-Za-z0-9._]{2,30}$/.test(value),
+      ),
     consent: z.literal(true),
     consentVersion: z.number().int().min(1),
     turnstileToken: z.string().max(4096).optional(),
@@ -45,6 +40,16 @@ export const subscribeSchema = z
   })
   .strict();
 export type SubscribeInput = z.infer<typeof subscribeSchema>;
+
+/** `@usuario` ou `null`. `"invalid"` quando o texto não é um perfil. */
+export function normalizeInstagram(
+  value: string | undefined,
+): string | null | "invalid" {
+  if (value === undefined || value.trim() === "") return null;
+  const handle = value.trim().replace(/^@+/, "");
+  if (!/^[A-Za-z0-9._]{2,30}$/.test(handle)) return "invalid";
+  return `@${handle}`;
+}
 
 export interface PublicWaitlistDTO {
   title: string;
@@ -110,12 +115,8 @@ export async function subscribeToWaitlist(
   if (input.interest && !list.interests.includes(input.interest)) {
     return { kind: "invalid_interest" };
   }
-  if (
-    input.instagram !== undefined &&
-    !/^@[A-Za-z0-9._]{2,30}$/.test(input.instagram)
-  ) {
-    return { kind: "invalid_instagram" };
-  }
+  const instagram = normalizeInstagram(input.instagram);
+  if (instagram === "invalid") return { kind: "invalid_instagram" };
   if (list.capacity !== null) {
     const taken = await db.saasWaitlistEntry.count({
       where: {
@@ -144,7 +145,7 @@ export async function subscribeToWaitlist(
           name: input.name,
           email: input.email,
           interest: input.interest ?? null,
-          instagram: input.instagram ?? null,
+          instagram,
           consentAt: now,
           consentVersion: list.consentVersion,
           unsubscribedAt: null,
@@ -163,7 +164,7 @@ export async function subscribeToWaitlist(
         email: input.email,
         emailCanonical,
         interest: input.interest ?? null,
-        instagram: input.instagram ?? null,
+        instagram,
         consentAt: now,
         consentVersion: list.consentVersion,
       },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { subscribeSchema } from "./repository";
+import { normalizeInstagram, subscribeSchema } from "./repository";
 
 const base = {
   name: "Ana Souza",
@@ -15,7 +15,8 @@ describe("instagram na inscrição da lista de espera", () => {
       instagram: " escritorio.ana ",
     });
     expect(parsed.success).toBe(true);
-    if (parsed.success) expect(parsed.data.instagram).toBe("@escritorio.ana");
+    expect(normalizeInstagram(" escritorio.ana ")).toBe("@escritorio.ana");
+    expect(normalizeInstagram("@escritorio.ana")).toBe("@escritorio.ana");
   });
 
   it("aceita inscrição sem Instagram", () => {
@@ -30,5 +31,6 @@ describe("instagram na inscrição da lista de espera", () => {
       instagram: "não é um perfil",
     });
     expect(parsed.success).toBe(false);
+    expect(normalizeInstagram("não é um perfil")).toBe("invalid");
   });
 });

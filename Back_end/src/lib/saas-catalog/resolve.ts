@@ -10,6 +10,7 @@
  * O trial de 7 dias do ciclo de vida não entra nesta conta.
  */
 
+import { addonOnlyMetrics } from "./draft-catalog";
 import type {
   AddonGrant,
   CatalogModule,
@@ -88,6 +89,24 @@ function promotionApplies(
   if (!grant || !sameScope(grant, input)) return false;
   const now = input.now.getTime();
   return now >= grant.startsAt.getTime() && now < grant.endsAt.getTime();
+}
+
+/**
+ * Promoção, teste e pacote gratuito trazem só as cotas do próprio pacote.
+ * Métrica que só existe em extra (`djenOabs` e qualquer `stack: add`) não
+ * entra por esses caminhos; o extra pago soma depois, em `applyAddons`.
+ */
+function packageLimitsOnly(
+  module: CatalogModule,
+  productKey: string,
+): CatalogModule {
+  const banned = addonOnlyMetrics(productKey).filter(
+    (item) => item.moduleKey === module.key,
+  );
+  if (banned.length === 0) return module;
+  const limits = { ...module.limits };
+  for (const item of banned) delete limits[item.metric];
+  return { ...module, limits };
 }
 
 function put(
@@ -214,7 +233,12 @@ export function resolveEffectiveRights(
   // gratuito — quem não assinou fica só com a promoção (e, depois, leitura).
   if (!input.offer.pricing?.packages.free) {
     for (const catalogModule of input.offer.packages.free) {
-      put(free, catalogModule, "free", "max");
+      put(
+        free,
+        packageLimitsOnly(catalogModule, input.productKey),
+        "free",
+        "max",
+      );
     }
   }
 
@@ -235,7 +259,12 @@ export function resolveEffectiveRights(
 
   if (promoOn && input.offer.promotion) {
     for (const catalogModule of input.offer.promotion.modules) {
-      put(operate, catalogModule, "promotion", "max");
+      put(
+        operate,
+        packageLimitsOnly(catalogModule, input.productKey),
+        "promotion",
+        "max",
+      );
     }
   }
 
@@ -307,7 +336,15 @@ function preservedFromPromotion(
   if (!input.promotionForfeited && promotionApplies(grant, input)) return map;
   for (const catalogModule of input.offer.promotion.modules) {
     if (operatedKeys.has(catalogModule.key)) continue;
-    put(map, { ...catalogModule, write: false }, "expired_promotion", "max");
+    put(
+      map,
+      {
+        ...packageLimitsOnly(catalogModule, input.productKey),
+        write: false,
+      },
+      "expired_promotion",
+      "max",
+    );
   }
   return map;
 }

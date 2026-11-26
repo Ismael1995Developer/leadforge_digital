@@ -3,6 +3,7 @@ import {
   CHARGE_FLOOR_CENTS,
   isAdjustmentLine,
   planAdjustments,
+  splitChargeBase,
 } from "./adjustments";
 import { assertChargeConsistent } from "./pricing";
 
@@ -45,6 +46,57 @@ describe("planAdjustments (desconto e crédito com piso)", () => {
         creditAvailableCents: 50,
       }),
     ).toEqual({ discountCents: 0, creditCents: 0, totalCents: 80 });
+  });
+
+  it("cupom de 10% e crédito abatem só os R$ 39,90 do plano; o adicional de R$ 19,90 entra inteiro", () => {
+    expect(
+      planAdjustments({
+        baseCents: 3990,
+        addonCents: 1990,
+        couponDiscountCents: 399,
+        creditAvailableCents: 500,
+      }),
+    ).toEqual({
+      discountCents: 399,
+      creditCents: 500,
+      totalCents: 5081,
+    });
+  });
+
+  it("adicional não aumenta o teto do desconto: o piso continua na linha do plano", () => {
+    expect(
+      planAdjustments({
+        baseCents: 3990,
+        addonCents: 1990,
+        couponDiscountCents: 99999,
+        creditAvailableCents: 99999,
+      }),
+    ).toEqual({
+      discountCents: 3890,
+      creditCents: 0,
+      totalCents: 100 + 1990,
+    });
+  });
+
+  it("pedido só de adicional sai sem desconto", () => {
+    expect(
+      planAdjustments({
+        baseCents: 0,
+        addonCents: 1990,
+        couponDiscountCents: 199,
+        creditAvailableCents: 500,
+      }),
+    ).toEqual({ discountCents: 0, creditCents: 0, totalCents: 1990 });
+  });
+
+  it("separa plano e adicional pelas linhas", () => {
+    expect(
+      splitChargeBase([
+        { code: "plus.monthly", amountCents: 3990 },
+        { code: "addon.extra_user.monthly", amountCents: 1990 },
+        { code: "discount.abcdefgh", amountCents: -399 },
+      ]),
+    ).toEqual({ planCents: 3990, addonCents: 1990 });
   });
 
   it("ignora valores negativos, fracionários ou inválidos", () => {

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { FLOW_OFFER_DRAFT_V1, FLOW_PROJECTS_ADDON } from "./draft-catalog";
+import {
+  ERP_OFFER_DRAFT_V1,
+  FLOW_OFFER_DRAFT_V1,
+  FLOW_PROJECTS_ADDON,
+} from "./draft-catalog";
 import { moduleByKey, resolveEffectiveRights } from "./resolve";
 import type {
   AddonGrant,
@@ -355,5 +359,76 @@ describe("Basic pago (028.2)", () => {
   it("versão sem preço no Basic mantém o piso gratuito de sempre", () => {
     const rights = resolveEffectiveRights(input());
     expect(moduleByKey(rights, "flow.crm")?.limits.openDeals).toBe(50);
+  });
+
+  it("promoção e pacote gratuito não somam cota de extra; o extra pago soma", () => {
+    const offer = structuredClone(ERP_OFFER_DRAFT_V1);
+    const promoProcessos = offer.promotion!.modules.find(
+      (module) => module.key === "jur.processos",
+    )!;
+    promoProcessos.limits.djenOabs = 4;
+    const freeProcessos = offer.packages.free.find(
+      (module) => module.key === "jur.processos",
+    )!;
+    freeProcessos.limits.djenOabs = 3;
+
+    const promoOnly = resolveEffectiveRights({
+      organizationId: ORG,
+      productKey: "erp_juridico",
+      offer,
+      promotion: {
+        organizationId: ORG,
+        productKey: "erp_juridico",
+        offerVersionId: offer.id,
+        startsAt: new Date(NOW.getTime() - DAY),
+        endsAt: new Date(NOW.getTime() + DAY),
+      },
+      paidPackage: null,
+      addons: [],
+      usage: {},
+      now: NOW,
+    });
+    expect(promoOnly.promotionApplies).toBe(true);
+    expect(
+      moduleByKey(promoOnly, "jur.processos")?.limits.djenOabs,
+    ).toBeUndefined();
+    expect(moduleByKey(promoOnly, "jur.essencial")?.limits.users).toBe(20);
+    expect(
+      moduleByKey(promoOnly, "jur.processos")?.limits.activeProcesses,
+    ).toBe(2_000);
+
+    const withPaidExtra = resolveEffectiveRights({
+      organizationId: ORG,
+      productKey: "erp_juridico",
+      offer,
+      promotion: {
+        organizationId: ORG,
+        productKey: "erp_juridico",
+        offerVersionId: offer.id,
+        startsAt: new Date(NOW.getTime() - DAY),
+        endsAt: new Date(NOW.getTime() + DAY),
+      },
+      paidPackage: null,
+      addons: [
+        {
+          organizationId: ORG,
+          productKey: "erp_juridico",
+          offerVersionId: offer.id,
+          moduleKey: "jur.processos",
+          stack: "add",
+          metric: "djenOabs",
+          amount: 2,
+          standing: "active",
+          periodEndsAt: null,
+          module: null,
+        },
+      ],
+      usage: {},
+      now: NOW,
+    });
+    expect(moduleByKey(withPaidExtra, "jur.processos")?.limits.djenOabs).toBe(
+      2,
+    );
+    expect(moduleByKey(withPaidExtra, "jur.essencial")?.limits.users).toBe(20);
   });
 });

@@ -6,7 +6,11 @@
 import { describe, expect, it } from "vitest";
 
 import { addonOnlyMetrics } from "@backend/lib/saas-catalog/draft-catalog";
-import { DJEN_OABS_MAX, djenOabsFromRights } from "./modules";
+import {
+  DJEN_OABS_MAX,
+  djenOabsFromRights,
+  legisproLimitsFromRights,
+} from "./modules";
 
 const processos = (
   djenOabs: number | undefined,
@@ -41,6 +45,36 @@ describe("OABs do DJEN pela ponte", () => {
     expect(
       djenOabsFromRights({ modules: [processos(3, { killedByFlag: true })] }),
     ).toBe(1);
+  });
+
+  it("envia usuários, armazenamento e processos do módulo em operação e omite o que não calculou", () => {
+    const limits = legisproLimitsFromRights({
+      modules: [
+        {
+          moduleKey: "jur.essencial",
+          access: "operate",
+          killedByFlag: false,
+          limits: { users: 5 },
+        },
+        {
+          moduleKey: "jur.processos",
+          access: "operate",
+          killedByFlag: false,
+          limits: { activeProcesses: 300, djenOabs: 1 },
+        },
+        {
+          moduleKey: "jur.documentos",
+          access: "read_export",
+          killedByFlag: false,
+          limits: { storageGb: 100 },
+        },
+      ] as never,
+    });
+    expect(limits).toEqual({
+      djenOabs: 2,
+      users: 5,
+      activeProcesses: 300,
+    });
   });
 
   it("o editor oferece a cota de OABs para criar o extra", () => {

@@ -88,6 +88,55 @@ export function legacySijApplies(input: {
 export const DJEN_OABS_INCLUDED = 1;
 export const DJEN_OABS_MAX = 5;
 
+export interface LegisproLimits {
+  djenOabs: number;
+  users?: number;
+  storageGb?: number;
+  activeProcesses?: number;
+}
+
+function operateQuota(
+  modules: EffectiveRights["modules"],
+  moduleKey: string,
+  metric: string,
+): number | undefined {
+  const found = modules.find(
+    (module) =>
+      module.moduleKey === moduleKey &&
+      module.access === "operate" &&
+      !module.killedByFlag,
+  );
+  const value = found?.limits[metric];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return undefined;
+  }
+  const floored = Math.floor(value);
+  return Number.isSafeInteger(floored) ? floored : undefined;
+}
+
+/**
+ * Cotas que o LegisPro deve aplicar. Só entra número calculado de um módulo
+ * em operação. Cota que não deu para calcular fica de fora: o LegisPro fecha,
+ * em vez de tratar ausência como ilimitado. OABs seguem a inclusa + extras.
+ */
+export function legisproLimitsFromRights(
+  rights: Pick<EffectiveRights, "modules">,
+): LegisproLimits {
+  const users = operateQuota(rights.modules, "jur.essencial", "users");
+  const storageGb = operateQuota(rights.modules, "jur.documentos", "storageGb");
+  const activeProcesses = operateQuota(
+    rights.modules,
+    "jur.processos",
+    "activeProcesses",
+  );
+  return {
+    djenOabs: djenOabsFromRights(rights),
+    ...(users !== undefined ? { users } : {}),
+    ...(storageGb !== undefined ? { storageGb } : {}),
+    ...(activeProcesses !== undefined ? { activeProcesses } : {}),
+  };
+}
+
 /**
  * Quantas OABs o escritório monitora no DJEN: a inclusa mais o que os extras
  * somaram na cota `djenOabs` do módulo de Processos em operação, até o teto.

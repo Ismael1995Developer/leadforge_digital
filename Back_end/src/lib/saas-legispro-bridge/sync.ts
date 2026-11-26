@@ -28,10 +28,11 @@ import {
 } from "./client";
 import {
   SIJ_CATALOG_KEY,
-  djenOabsFromRights,
   legacySijApplies,
+  legisproLimitsFromRights,
   legisproModulesFromRights,
   offerKnowsModule,
+  type LegisproLimits,
 } from "./modules";
 import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
 import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
@@ -174,7 +175,7 @@ export async function syncOrganizationToLegispro(
   let modules: string[];
   // Nulo = não deu para calcular agora: o sync segue sem mexer no acesso.
   let access: "active" | "awaiting_payment" | "suspended_refund" | null = null;
-  let djenOabs = 1;
+  let limits: LegisproLimits = { djenOabs: 1 };
   let packageCode: SaasPackageCode | undefined;
   try {
     const rights = await loadEffectiveRights(
@@ -195,7 +196,7 @@ export async function syncOrganizationToLegispro(
     modules = legisproModulesFromRights(rights, {
       legacySij: legacySijApplies({ versionKnowsSij, rights }),
     });
-    djenOabs = djenOabsFromRights(rights);
+    limits = legisproLimitsFromRights(rights);
     packageCode = rights.packageCode;
     access = await loadProductAccess(
       prisma,
@@ -219,7 +220,7 @@ export async function syncOrganizationToLegispro(
   const result = await deps.push(deps.config, organizationTenantSlug(org.id), {
     name: org.name,
     modules,
-    limits: { djenOabs },
+    limits,
     ...(access ? { access } : {}),
     owner: {
       name: owner.user.name,

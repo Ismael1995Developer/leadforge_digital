@@ -29,6 +29,7 @@ vi.mock("./modules", () => ({
   offerKnowsModule: () => true,
   legacySijApplies: () => false,
   djenOabsFromRights: () => 1,
+  legisproLimitsFromRights: () => ({ djenOabs: 1 }),
 }));
 vi.mock("@backend/lib/saas-catalog/scope", () => ({
   AuthorizedOrganizationScope: { fromLoadedRow: () => ({}) },

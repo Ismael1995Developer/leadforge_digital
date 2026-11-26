@@ -1,6 +1,7 @@
 /**
- * Lista de espera dos SaaS (Feature-055). Só o necessário: nome, e-mail e um
- * interesse, com o aceite da finalidade (texto e versão gravados). A resposta
+ * Lista de espera dos SaaS (Feature-055). Só o necessário: nome, e-mail, um
+ * interesse e, quando a landing pede, o Instagram. O aceite grava o texto e a
+ * versão. A resposta
  * ao inscrever é a MESMA para e-mail novo e repetido: a rota pública nunca
  * revela quem já está na lista, nem quantos são.
  */
@@ -19,6 +20,17 @@ export const subscribeSchema = z
     name: z.string().transform(cleanText).pipe(z.string().min(2).max(100)),
     email: z.string().trim().toLowerCase().max(200).pipe(z.string().email()),
     interest: z.string().max(60).optional(),
+    instagram: z
+      .string()
+      .trim()
+      .max(40)
+      .optional()
+      .refine(
+        (value) =>
+          value === undefined ||
+          value === "" ||
+          /^@?[A-Za-z0-9._]{2,30}$/.test(value),
+      ),
     consent: z.literal(true),
     consentVersion: z.number().int().min(1),
     turnstileToken: z.string().max(4096).optional(),
@@ -28,6 +40,16 @@ export const subscribeSchema = z
   })
   .strict();
 export type SubscribeInput = z.infer<typeof subscribeSchema>;
+
+/** `@usuario` ou `null`. `"invalid"` quando o texto não é um perfil. */
+export function normalizeInstagram(
+  value: string | undefined,
+): string | null | "invalid" {
+  if (value === undefined || value.trim() === "") return null;
+  const handle = value.trim().replace(/^@+/, "");
+  if (!/^[A-Za-z0-9._]{2,30}$/.test(handle)) return "invalid";
+  return `@${handle}`;
+}
 
 export interface PublicWaitlistDTO {
   title: string;
@@ -71,7 +93,8 @@ export type SubscribeOutcome =
   | { kind: "unavailable" }
   /** O texto do aceite mudou desde que a página foi aberta. */
   | { kind: "consent_outdated" }
-  | { kind: "invalid_interest" };
+  | { kind: "invalid_interest" }
+  | { kind: "invalid_instagram" };
 
 export async function subscribeToWaitlist(
   db: Db,
@@ -92,6 +115,8 @@ export async function subscribeToWaitlist(
   if (input.interest && !list.interests.includes(input.interest)) {
     return { kind: "invalid_interest" };
   }
+  const instagram = normalizeInstagram(input.instagram);
+  if (instagram === "invalid") return { kind: "invalid_instagram" };
   if (list.capacity !== null) {
     const taken = await db.saasWaitlistEntry.count({
       where: {
@@ -120,6 +145,7 @@ export async function subscribeToWaitlist(
           name: input.name,
           email: input.email,
           interest: input.interest ?? null,
+          instagram,
           consentAt: now,
           consentVersion: list.consentVersion,
           unsubscribedAt: null,
@@ -138,6 +164,7 @@ export async function subscribeToWaitlist(
         email: input.email,
         emailCanonical,
         interest: input.interest ?? null,
+        instagram,
         consentAt: now,
         consentVersion: list.consentVersion,
       },
@@ -195,6 +222,7 @@ export async function unsubscribeFromWaitlist(
       name: "Removido",
       email: emailCanonical,
       interest: null,
+      instagram: null,
     },
   });
   return { removed: result.count > 0 };

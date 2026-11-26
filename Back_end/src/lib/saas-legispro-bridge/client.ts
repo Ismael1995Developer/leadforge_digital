@@ -6,6 +6,7 @@
  */
 
 import type { WelcomePlan } from "./welcome-plan";
+import { parseLegisproCapacity, type LegisproCapacity } from "./capacity";
 import { parseLegisproFacts, type LegisproFacts } from "./facts";
 import type { LegisproLimits } from "./modules";
 
@@ -172,6 +173,46 @@ export async function fetchLegisproSijStatus(
     if (response.ok && body.ok && body.sij)
       return { kind: "ok", sij: body.sij };
     return { kind: "rejected", status: response.status };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+export type CapacityResult =
+  | { kind: "ok"; capacity: LegisproCapacity }
+  | { kind: "bridge_off" }
+  | { kind: "rejected"; status: number }
+  | { kind: "unreachable" };
+
+/**
+ * Consulta `GET {LEGISPRO_BRIDGE_URL}/api/platform/capacity`. Nunca lança.
+ * Corpo fora do formato vira recusa, sem número inventado.
+ */
+export async function fetchLegisproCapacity(
+  config: BridgeConfig | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<CapacityResult> {
+  if (!config) return { kind: "bridge_off" };
+  try {
+    const response = await fetchImpl(
+      `${config.baseUrl}/api/platform/capacity`,
+      {
+        method: "GET",
+        headers: { "x-platform-secret": config.secret },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      capacity?: unknown;
+    };
+    if (!response.ok || !body.ok) {
+      return { kind: "rejected", status: response.status };
+    }
+    const capacity = parseLegisproCapacity(body.capacity);
+    return capacity
+      ? { kind: "ok", capacity }
+      : { kind: "rejected", status: 422 };
   } catch {
     return { kind: "unreachable" };
   }

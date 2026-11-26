@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import HeaderHome from "@website/components/layout/HeaderHome";
@@ -9,6 +8,7 @@ import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { Container } from "@frontend/components/ui/Container";
 import { Section } from "@frontend/components/ui/Section";
 import { ProdutoPlanos } from "@website/components/sections/ProdutoPlanos";
+import { SectionLink } from "@website/components/shared/SectionLink";
 import { getProduto, produtoPath, PRODUTOS } from "@website/content/produtos";
 import { EMPRESA } from "@backend/lib/site";
 
@@ -96,13 +96,13 @@ export default async function ProdutoPage({ params }: Params) {
             <p className="max-w-3xl text-lg leading-relaxed text-navy-100/85 sm:text-xl">
               {produto.hero.subheadline}
             </p>
-            <Link
-              href="#planos"
+            <SectionLink
+              section="planos"
               className="group inline-flex items-center rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-6 py-3 font-semibold text-white shadow"
             >
               Ver planos
               <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </Link>
+            </SectionLink>
           </Container>
         </Section>
 

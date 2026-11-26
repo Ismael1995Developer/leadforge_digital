@@ -2,9 +2,10 @@
  * Leituras do banco das páginas públicas do site, com cache de 60 s no
  * processo (Feature-045.13).
  *
- * A home e as landings continuam dinâmicas (o build do CI não tem banco), mas
- * cada visita (e cada robô) deixava de custar as mesmas consultas ao Postgres,
- * que roda com um quarto de núcleo. Efeito aceito: uma edição em Comercial >
+ * A home e as landings não chamam isto no render: o navegador busca
+ * `/api/public/site`. O cache de 60 s fica nessa rota, para cada visita e
+ * cada robô não repetirem as mesmas consultas ao Postgres, que roda com um
+ * quarto de núcleo. Efeito aceito: uma edição em Comercial >
  * Website / Combos Site leva até 1 minuto para aparecer no site.
  *
  * Desligado nos testes (cada caso simula o próprio banco).

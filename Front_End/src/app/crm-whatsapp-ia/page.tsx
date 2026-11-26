@@ -9,10 +9,9 @@ import { ServicoLocalLinks } from "@website/components/shared/ServicoLocalLinks"
 const BASE_URL = "https://leadforgedigital.com.br";
 const PAGE_PATH = "/crm-whatsapp-ia";
 
-// <ProvaSocial /> (dentro de CrmWhatsappIaBody) lê os indicadores numéricos
-// do banco (editáveis em Comercial > Website) — a página precisa ser
-// dinâmica para não congelar esse valor no build.
-export const dynamic = "force-dynamic";
+// Preço, vídeos e indicadores chegam no cliente. O 300 é literal e tem de
+// bater com PUBLIC_PAGE_REVALIDATE_SECONDS.
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   // Sem a marca no fim: o template do layout raiz já anexa "| LeadForge Digital".

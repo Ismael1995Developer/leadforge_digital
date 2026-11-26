@@ -9,23 +9,18 @@ import { BioGeneratorSection } from "@website/components/sections/BioGeneratorSe
 import { MarketingSection } from "@website/components/sections/MarketingSection";
 import { DesenvolvimentoSection } from "@website/components/sections/DesenvolvimentoSection";
 import { BeyondWebsiteSection } from "@website/components/sections/BeyondWebsiteSection";
-import { Pacotes } from "@website/components/sections/Pacotes";
+import { HomeCommercial } from "@website/components/sections/HomeCommercial";
 import { ProcessSection } from "@website/components/sections/ProcessSection";
 import { Projects } from "@website/components/sections/Projects";
 import { FAQ } from "@website/components/sections/FAQ";
 import { Contact } from "@website/components/sections/Contact";
 import { WhatsAppFloat } from "@website/components/shared/WhatsAppFloat";
 import { NewsletterPopup } from "@website/components/shared/NewsletterPopup";
-import { cachedPublicSitePackages } from "@backend/lib/public-site/cached";
-import { buildHomeItems, produtosDaHome } from "@website/content/produtos";
-import { ProdutosHome } from "@website/components/sections/ProdutosHome";
-
-// <Pacotes /> lê os pacotes (Presença/Crescimento/Operação Digital) do banco
-// (editáveis em Comercial > Combos Site) — a página precisa ser dinâmica pra
-// não congelar esse conteúdo no build (mesmo trade-off já aceito em
-// /crm-whatsapp-ia para ProvaSocialStats/CompanyInfo: consulta única e
-// indexada, sem custo relevante de LCP).
-export const dynamic = "force-dynamic";
+// Pacotes e preços chegam no cliente (`/api/public/site`). A página não lê
+// cookie nem o banco, então o build pode guardá-la. O número é literal: o
+// Next não aceita constante importada aqui. Tem de bater com
+// PUBLIC_PAGE_REVALIDATE_SECONDS (300).
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: {
@@ -35,21 +30,7 @@ export const metadata: Metadata = {
     "Agência de marketing digital: tráfego pago, criação de sites, CRM e automação para pequenos negócios de todo o Brasil que querem gerar leads e organizar o atendimento.",
 };
 
-export default async function HomePage() {
-  const sitePackages = await cachedPublicSitePackages({
-    placement: "PACKAGES",
-    category: "PACOTES_DIGITAIS",
-  });
-  // Seção de produtos (5A.11): preço e período vêm dos SitePackages dos planos.
-  const produtosHome = produtosDaHome();
-  const produtoPlans =
-    produtosHome.length > 0
-      ? await cachedPublicSitePackages({
-          slugs: [...new Set(produtosHome.flatMap((p) => p.planSlugs))],
-        })
-      : [];
-  const produtoItems = buildHomeItems(produtosHome, produtoPlans);
-
+export default function HomePage() {
   return (
     <>
       <HeaderHome />
@@ -61,8 +42,7 @@ export default async function HomePage() {
         <DesenvolvimentoSection />
         <BeyondWebsiteSection />
         <Projects showStack={false} />
-        <ProdutosHome items={produtoItems} />
-        <Pacotes sitePackages={sitePackages} />
+        <HomeCommercial />
         <WhatsAppIaSection />
         <BioGeneratorSection />
         <ProcessSection />

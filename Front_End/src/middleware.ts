@@ -26,8 +26,9 @@
 
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import type { NextFetchEvent, NextMiddleware, NextRequest } from "next/server";
 import { authConfig } from "@/auth.config";
+import { isPublicMarketingPath, PUBLIC_PAGE_CACHE } from "@/lib/public-cache";
 import { spaceForTicketsVanityPath } from "@backend/lib/spaces/config";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import {
@@ -108,6 +109,22 @@ export function adultPendingResponse(
 
 const { auth } = NextAuth(authConfig);
 
+const SAFE_READ = new Set(["GET", "HEAD"]);
+
+/**
+ * HTML de marketing, sem sessão. Não chama `auth()`: ele grava `authjs.*`
+ * e a Cloudflare não guarda resposta com `Set-Cookie`.
+ */
+export function publicMarketingCacheResponse(
+  request: NextRequest,
+): NextResponse | null {
+  if (!SAFE_READ.has(request.method)) return null;
+  if (!isPublicMarketingPath(request.nextUrl.pathname)) return null;
+  const response = NextResponse.next();
+  response.headers.set("Cache-Control", PUBLIC_PAGE_CACHE);
+  return response;
+}
+
 const EMBED_PATH = /^\/lista-espera\/([a-z0-9-]{1,80})\/embed\/?$/;
 const EMBED_TTL_MS = 30_000;
 const embedCache = new Map<string, { origins: string[]; at: number }>();
@@ -172,7 +189,10 @@ export function supportWriteResponse(req: NextRequest): NextResponse | null {
     : null;
 }
 
-export default auth(async (req) => {
+// O `auth()` tem duas formas (middleware e route handler). Sem o recorte,
+// o TypeScript escolhe a de rota e recusa o `NextFetchEvent`. Em runtime
+// as duas são a mesma função: ela recebe o pedido e o evento.
+const sessionMiddleware = auth(async (req) => {
   const embed = await waitlistEmbedResponse(req);
   if (embed) return embed;
   const readOnly = supportWriteResponse(req);
@@ -189,13 +209,23 @@ export default auth(async (req) => {
   const signupRedirect = signupDashboardRedirect(signup === true, req);
   if (signupRedirect) return signupRedirect;
   return NextResponse.next();
-});
+}) as unknown as NextMiddleware;
+
+export default function middleware(
+  request: NextRequest,
+  event: NextFetchEvent,
+) {
+  const cached = publicMarketingCacheResponse(request);
+  if (cached) return cached;
+  return sessionMiddleware(request, event);
+}
 
 export const config = {
   // Bug-039: fora também as mídias estáticas de `public/`. O `auth()` grava os
   // cookies `authjs.*` em toda resposta que passa por aqui, e resposta com
-  // `Set-Cookie` o Cloudflare não guarda (BYPASS) — o cache da Feature-045.13
-  // não tinha efeito. Nenhuma regra deste arquivo vale para esses arquivos.
+  // `Set-Cookie` o Cloudflare não guarda (BYPASS). As páginas de marketing
+  // saem antes disso, com cache público. Nenhuma regra de sessão vale para
+  // os arquivos estáticos.
   matcher: [
     "/((?!_next/static|_next/image|imgs/|brand/|portfolio/|icon/|favicon\\.ico|favicon-32\\.png|favicon-192\\.png|apple-touch-icon\\.png|icon\\.svg|og-image\\.jpg|logo-leadforge\\.png).*)",
   ],

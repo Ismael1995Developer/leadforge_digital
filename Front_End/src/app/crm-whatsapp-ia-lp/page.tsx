@@ -10,9 +10,8 @@ const PAGE_PATH = "/crm-whatsapp-ia-lp";
  * links de saída, foco único em iniciar o trial. `noindex, nofollow` para
  * não competir com /crm-whatsapp-ia no SEO (ver Tarefa 6 do briefing).
  */
-// <ProvaSocial /> (dentro de CrmWhatsappIaBody) lê do banco — mesma razão
-// de force-dynamic da página /crm-whatsapp-ia.
-export const dynamic = "force-dynamic";
+// Mesma página de marketing, sem menu. Preço e indicadores vêm no cliente.
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "CRM com IA no WhatsApp: Atenda e Venda 24h",

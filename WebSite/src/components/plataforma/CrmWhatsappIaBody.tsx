@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { NotaOfertaFlow } from "./NotaOfertaFlow";
 import { Container } from "@frontend/components/ui/Container";
 import { Section } from "@frontend/components/ui/Section";
@@ -6,7 +9,7 @@ import { PlanosPricing } from "./PlanosPricing";
 import { PlataformaFAQ } from "./PlataformaFAQ";
 import { ArteWhatsApp } from "./ArteWhatsApp";
 import { PlataformaPixelEvents } from "./PlataformaPixelEvents";
-import { ProvaSocial } from "./ProvaSocial";
+import { ProvaSocial, type ProvaSocialPublic } from "./ProvaSocial";
 import { ComparativoPreco } from "./ComparativoPreco";
 import { VideoDemo } from "./VideoDemo";
 import { PerguntasQueTravam } from "./PerguntasQueTravam";
@@ -43,11 +46,7 @@ import {
   FAQ_PLATAFORMA,
   type Recurso,
 } from "../../content/plataforma";
-import {
-  cachedPlatformVideosConfig,
-  cachedPublicSitePackages,
-  cachedVideoDemoConfig,
-} from "@backend/lib/public-site/cached";
+import type { PublicClientLogoDTO } from "@backend/lib/clientLogos/types";
 import type { PublicSitePackageDTO } from "@backend/lib/sitePackages/types";
 import { AREA_ATENDIDA, EMPRESA } from "@backend/lib/site";
 
@@ -150,14 +149,39 @@ interface CrmWhatsappIaBodyProps {
  * — compartilhado entre `/crm-whatsapp-ia` (indexável) e `/crm-whatsapp-ia-lp`
  * (variante noindex para tráfego pago, ver Tarefa 6).
  */
-export async function CrmWhatsappIaBody({
+export function CrmWhatsappIaBody({
   ctaOrigin = "crm-whatsapp-ia",
   notaFlow = false,
 }: CrmWhatsappIaBodyProps) {
-  const sitePackages = await cachedPublicSitePackages({
-    placement: "WHATSAPP_AI",
-    category: "WHATSAPP_IA",
+  const [sitePackages, setSitePackages] = useState<PublicSitePackageDTO[]>([]);
+  const [videoDemo, setVideoDemo] = useState({
+    videoDemoUrl: "",
+    videoDemoTitle: "",
   });
+  const [platformVideos, setPlatformVideos] = useState({
+    videoFunilUrl: "",
+    videoTarefasUrl: "",
+  });
+  const [stats, setStats] = useState<ProvaSocialPublic | null>(null);
+  const [logos, setLogos] = useState<PublicClientLogoDTO[]>([]);
+
+  useEffect(() => {
+    let cancel = false;
+    void fetch("/api/public/site?view=whatsapp")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (cancel || !body) return;
+        if (Array.isArray(body.packages)) setSitePackages(body.packages);
+        if (body.videoDemo) setVideoDemo(body.videoDemo);
+        if (body.platformVideos) setPlatformVideos(body.platformVideos);
+        if (body.stats) setStats(body.stats);
+        if (Array.isArray(body.logos)) setLogos(body.logos);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, []);
 
   // Menor preço resolvido entre os pacotes ativos desta página — única fonte
   // do "a partir de R$ X" em <ComparativoPreco />, nunca um valor fixo (ver
@@ -167,8 +191,6 @@ export async function CrmWhatsappIaBody({
     .filter((price): price is number => price != null);
   const lowestPrice = activePrices.length ? Math.min(...activePrices) : null;
   const faqItems = buildPlatformFaq(sitePackages);
-  const videoDemo = await cachedVideoDemoConfig();
-  const platformVideos = await cachedPlatformVideosConfig();
 
   // JSON-LD: produto de software + ofertas (planos) — SEO/GEO/IAO.
   const softwareSchema = {
@@ -331,7 +353,7 @@ export async function CrmWhatsappIaBody({
                   Digital.
                 </p>
               </div>
-              <ProvaSocial />
+              <ProvaSocial stats={stats} logos={logos} />
             </Container>
           </ScrollReveal>
         </Section>

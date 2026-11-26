@@ -5,10 +5,13 @@ import {
   CASES_AGENCIA_SLUGS,
 } from "../../content/provaSocial";
 import { projects } from "../../content/projects";
-import {
-  cachedClientLogos,
-  cachedProvaSocialStats,
-} from "@backend/lib/public-site/cached";
+import type { PublicClientLogoDTO } from "@backend/lib/clientLogos/types";
+
+export type ProvaSocialPublic = {
+  negociosAtendidos: string;
+  leadsProcessados: string;
+  tempoRespostaMedio: string;
+};
 
 const casesAgencia = projects.filter((p) =>
   (CASES_AGENCIA_SLUGS as readonly string[]).includes(p.slug),
@@ -20,34 +23,44 @@ const casesAgencia = projects.filter((p) =>
  * existirem, mostra os cases de portfólio da agência com rótulo honesto —
  * nunca finge que são clientes da plataforma.
  *
- * Os 3 indicadores numéricos e os logos de clientes vêm do banco
- * (configuráveis em Comercial > Website no painel) — por isso este
- * componente é async.
+ * Os 3 indicadores e os logos chegam já prontos. A página em cache não
+ * consulta o banco; o cliente busca `/api/public/site`.
  */
-export async function ProvaSocial() {
-  const stats = await cachedProvaSocialStats();
-  const logosClientes = await cachedClientLogos();
-  const indicadores = [
-    { valor: stats.negociosAtendidos, label: "negócios atendidos" },
-    { valor: stats.leadsProcessados, label: "leads processados pela IA" },
-    { valor: stats.tempoRespostaMedio, label: "tempo médio de resposta" },
-  ];
+export function ProvaSocial({
+  stats,
+  logos,
+}: {
+  stats: ProvaSocialPublic | null;
+  logos: PublicClientLogoDTO[];
+}) {
+  const logosClientes = logos;
+  const indicadores = stats
+    ? [
+        { valor: stats.negociosAtendidos, label: "negócios atendidos" },
+        { valor: stats.leadsProcessados, label: "leads processados pela IA" },
+        {
+          valor: stats.tempoRespostaMedio,
+          label: "tempo médio de resposta",
+        },
+      ]
+    : [];
 
   return (
     <div>
-      {/* Indicadores numéricos */}
-      <div className="mb-14 grid gap-6 sm:grid-cols-3">
-        {indicadores.map((ind) => (
-          <div key={ind.label} className="text-center">
-            <p className="text-3xl font-extrabold text-navy-900 sm:text-4xl">
-              {ind.valor}
-            </p>
-            <p className="mt-1 text-sm font-medium text-gray-500">
-              {ind.label}
-            </p>
-          </div>
-        ))}
-      </div>
+      {indicadores.length > 0 ? (
+        <div className="mb-14 grid gap-6 sm:grid-cols-3">
+          {indicadores.map((ind) => (
+            <div key={ind.label} className="text-center">
+              <p className="text-3xl font-extrabold text-navy-900 sm:text-4xl">
+                {ind.valor}
+              </p>
+              <p className="mt-1 text-sm font-medium text-gray-500">
+                {ind.label}
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       {DEPOIMENTOS_FLOW.length > 0 ? (
         <div className="grid gap-6 md:grid-cols-3">

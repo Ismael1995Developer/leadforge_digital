@@ -137,7 +137,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [023](Bug-023-faturamento-horas-numero-chamado-sorteado.md) | Número de chamado sorteado colidia no teste de faturamento por horas (flake) | S4 | Corrigido no código | `docs/feature-017-roadmap-ciclo-6` |
 | [024](Bug-024-financeiro-panel-teste-corrida-fetch.md) | Teste do FinanceiroPanel corre contra o fetch e falha no CI | S4 | Corrigido no código | `fix/bug-024-financeiro-panel-flake` |
 | [025](Bug-025-chat-saas-mensagem-tardia-perdida.md) | Chat SaaS perde mensagem gravada em transação lenta | S3 | Corrigido no código | `feat/feature-022-lancamento-saas-mercadopago` |
-| [026](Bug-026-nest-streamablefile-serializado-em-json.md) | Download pelo Nest sai como JSON (`StreamableFile`) | S3 | Corrigido em 5 pontos; 5 arquivos pendentes | `feat/feature-022-lancamento-saas-mercadopago` |
+| [026](Bug-026-nest-streamablefile-serializado-em-json.md) | Download pelo Nest sai como JSON (`StreamableFile`) | S2 | Corrigido no código (falta publicar a imagem da API) | `fix/bug-026-downloads-binarios` |
 | [028](Bug-028-legispro-404-no-site.md) | `/legispro` responde 404 e "Entrar › Legispro" não leva ao login | S2 | Corrigido no código | `fix/bug-028-legispro-404-entrar`, sem commit |
 | [029](Bug-029-ci-main-testes-data-e-auth-secret.md) | CI da `main` vermelho após a Feature-033: teste com data vencida e cookie sem `AUTH_SECRET` | S3 | Corrigido no código | `fix/bug-029-ci-main-testes-data-e-auth-secret` |
 | [030](Bug-030-webhook-mp-saas-na-rota-da-agencia.md) | Pagamento do SaaS chega pela rota de webhook da agência e vira "Falha crítica"; poll da tela estoura 429 | S2 | Corrigido no código | `fix/bug-030-webhook-mp-repasse-saas` |

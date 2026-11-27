@@ -33,6 +33,10 @@ COPY --from=builder /app/tsconfig.json ./
 COPY --from=builder /app/Back_end ./Back_end
 COPY --from=builder /app/Front_End/src ./Front_End/src
 COPY --from=builder /app/Front_End/tsconfig.json ./Front_End/tsconfig.json
+# Modelos oficiais (Anexo E/F). O Nest lê Front_End/public/doc-templates
+# a partir da raiz da imagem; sem esta pasta o Word responde
+# "Nenhum modelo .docx disponível".
+COPY Front_End/public/doc-templates ./Front_End/public/doc-templates
 
 COPY Back_end/infra/docker/entrypoint.api.sh ./entrypoint.api.sh
 RUN sed -i 's/\r$//' ./entrypoint.api.sh && chmod +x ./entrypoint.api.sh

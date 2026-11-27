@@ -14,7 +14,6 @@ import {
   Param,
   Post,
   Res,
-  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
@@ -65,19 +64,15 @@ export class OnboardingController {
   }
 
   @Get("documentos/:docId/download")
-  async baixarDocumento(
-    @Param("docId") docId: string,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async baixarDocumento(@Param("docId") docId: string, @Res() res: Response) {
     await this.usuarioAutenticado();
     const found = await getOnboardingDocumentForDownload(docId);
     if (!found) throw new NotFoundError("Documento não encontrado");
     const buf = await readUpload(found.doc.filePath);
     // SEC-008: tipo e `inline` decididos pelos bytes, nunca pelo `mimeType`
-    // que o navegador declarou no upload. A Nest não sobrescreve cabeçalho
-    // já definido ao servir o `StreamableFile`.
-    res.set(documentDownloadHeaders(found.doc.fileName, buf));
-    return new StreamableFile(new Uint8Array(buf));
+    // que o navegador declarou no upload.
+    // Bug-026: envio direto. `StreamableFile` sai como JSON sob `tsx`.
+    res.set(documentDownloadHeaders(found.doc.fileName, buf)).send(buf);
   }
 
   @Post(":id/documentos")

@@ -21,7 +21,6 @@ import {
   Post,
   Query,
   Res,
-  StreamableFile,
   UnsupportedMediaTypeException,
   UploadedFile,
   UseInterceptors,
@@ -82,6 +81,27 @@ const MAX_BYTES = 15 * 1024 * 1024; // 15 MB por arquivo
 const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/**
+ * Envio direto dos bytes. `StreamableFile` falha no `instanceof` quando o
+ * Nest 12 (ESM) roda sob `tsx` (CJS) e o arquivo sai serializado em JSON
+ * (Bug-026). `@Res()` sem passthrough: o Nest não reenvia o retorno.
+ */
+function enviarBytes(
+  res: Response,
+  bytes: Uint8Array | Buffer,
+  type: string,
+  disposition: string,
+) {
+  const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  res
+    .set({
+      "Content-Type": type,
+      "Content-Disposition": disposition,
+      "Content-Length": String(body.length),
+    })
+    .send(body);
+}
 
 type Query_ = Record<string, unknown>;
 
@@ -216,10 +236,7 @@ export class ProjetosController {
   // ── Anexos por documentoId (estático: antes de `:id`) ──────────────
 
   @Get("documentos/:docId/download")
-  async baixarAnexo(
-    @Param("docId") docId: string,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async baixarAnexo(@Param("docId") docId: string, @Res() res: Response) {
     await this.usuarioAutenticado();
     const found = await getProjectDocumentForDownload(docId);
     if (!found?.doc.filePath) {
@@ -228,10 +245,8 @@ export class ProjetosController {
     const buf = await readUpload(found.doc.filePath);
     const fileName = found.doc.fileName || "arquivo";
     // SEC-008: tipo e `inline` decididos pelos bytes, nunca pelo `mimeType`
-    // que o navegador declarou no upload. A Nest não sobrescreve cabeçalho
-    // já definido ao servir o `StreamableFile`.
-    res.set(documentDownloadHeaders(fileName, buf));
-    return new StreamableFile(new Uint8Array(buf));
+    // que o navegador declarou no upload.
+    res.set(documentDownloadHeaders(fileName, buf)).send(buf);
   }
 
   @Delete("documentos/:docId")
@@ -305,7 +320,11 @@ export class ProjetosController {
   }
 
   @Get(":id/pdf")
-  async resumoPdf(@Param("id") id: string, @Query() query: Query_) {
+  async resumoPdf(
+    @Param("id") id: string,
+    @Query() query: Query_,
+    @Res() res: Response,
+  ) {
     await this.usuarioAutenticado();
     const project = await getProject(id);
     if (!project) throw new NotFoundError("Projeto não encontrado");
@@ -317,11 +336,12 @@ export class ProjetosController {
     }
     const bytes = await generateProjectPdf(project, formatFromQueryString(sp));
     const safe = nomeSeguro(project.code || project.title || "projeto", 60);
-    return new StreamableFile(Buffer.from(bytes), {
-      type: "application/pdf",
-      disposition: `inline; filename="resumo-${safe}.pdf"`,
-      length: bytes.length,
-    });
+    enviarBytes(
+      res,
+      Buffer.from(bytes),
+      "application/pdf",
+      `inline; filename="resumo-${safe}.pdf"`,
+    );
   }
 
   /** ?format=pdf → PDF dos campos; caso contrário .docx oficial. */
@@ -330,6 +350,7 @@ export class ProjetosController {
     @Param("id") id: string,
     @Param("docId") docId: string,
     @Query() query: Query_,
+    @Res() res: Response,
   ) {
     await this.usuarioAutenticado();
     const wantPdf = texto(query.format) === "pdf";
@@ -358,11 +379,13 @@ export class ProjetosController {
 
     if (wantPdf) {
       const bytes = await generateOfficialDocumentPdf(doc, bag, project.title);
-      return new StreamableFile(Buffer.from(bytes), {
-        type: "application/pdf",
-        disposition: `attachment; filename="${docId}-${safe}.pdf"`,
-        length: bytes.length,
-      });
+      enviarBytes(
+        res,
+        Buffer.from(bytes),
+        "application/pdf",
+        `attachment; filename="${docId}-${safe}.pdf"`,
+      );
+      return;
     }
 
     const templateBytes = await resolveTemplateBytes(
@@ -375,10 +398,11 @@ export class ProjetosController {
       );
     }
     const bytes = generateOfficialDocx(doc, bag, templateBytes);
-    return new StreamableFile(Buffer.from(bytes), {
-      type: DOCX_MIME,
-      disposition: `attachment; filename="${docId}-${safe}.docx"`,
-      length: bytes.length,
-    });
+    enviarBytes(
+      res,
+      Buffer.from(bytes),
+      DOCX_MIME,
+      `attachment; filename="${docId}-${safe}.docx"`,
+    );
   }
 }

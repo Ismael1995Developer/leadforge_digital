@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
-import type { LegisproCapacity } from "@backend/lib/saas-legispro-bridge/capacity";
+import {
+  isCapacityV2,
+  type LegisproCapacity,
+} from "@backend/lib/saas-legispro-bridge/capacity";
 
 type Result =
   | { kind: "ok"; capacity: LegisproCapacity }
@@ -83,10 +86,12 @@ function Metric({
   label,
   value,
   ratio,
+  note,
 }: {
   label: string;
   value: string;
   ratio: number | null;
+  note?: string;
 }) {
   return (
     <div className="text-sm">
@@ -95,8 +100,69 @@ function Metric({
         <span>{value}</span>
       </div>
       {ratio == null ? null : <Bar ratio={ratio} />}
+      {note ? <p className="mt-0.5 text-xs text-navy-100/50">{note}</p> : null}
     </div>
   );
+}
+
+function poolDisplay(capacity: LegisproCapacity): {
+  value: string;
+  ratio: number | null;
+  note?: string;
+} {
+  if (isCapacityV2(capacity)) {
+    if (capacity.prismaPool.status === "indisponivel") {
+      return {
+        value: "Ocupação indisponível",
+        ratio: null,
+        note:
+          capacity.prismaPool.limit == null
+            ? "Sem fonte confiável da ocupação do pool."
+            : `Limite configurado: ${capacity.prismaPool.limit}. Sem ocupação medida.`,
+      };
+    }
+    if (capacity.prismaPool.occupancy == null) {
+      return { value: "Ocupação indisponível", ratio: null };
+    }
+    return {
+      value: percent(capacity.prismaPool.occupancy),
+      ratio: capacity.prismaPool.occupancy,
+    };
+  }
+  if (!capacity.pool) return { value: "Sem leitura", ratio: null };
+  return {
+    value: `${capacity.pool.active} / ${capacity.pool.max}`,
+    ratio: capacity.pool.ratio,
+  };
+}
+
+function postgresDisplay(capacity: LegisproCapacity): {
+  value: string;
+  ratio: number | null;
+  note?: string;
+} {
+  if (isCapacityV2(capacity)) {
+    if (capacity.collection.database === "falhou") {
+      return {
+        value: "Coleta falhou",
+        ratio: null,
+        note: "Não é utilização zero.",
+      };
+    }
+    if (!capacity.postgres) {
+      return { value: "Sem leitura", ratio: null };
+    }
+    return {
+      value: `${capacity.postgres.open} / ${capacity.postgres.max}`,
+      ratio: capacity.postgres.ratio,
+      note: "Conexões abertas no servidor (não ocupadas).",
+    };
+  }
+  if (!capacity.database) return { value: "Sem leitura", ratio: null };
+  return {
+    value: `${capacity.database.active} / ${capacity.database.max}`,
+    ratio: capacity.database.ratio,
+  };
 }
 
 /** Capacidade do processo do LegisPro. Sem nome de escritório nem de pessoa. */
@@ -131,10 +197,14 @@ export function CapacidadeLegisproCard() {
 
   const state = result ? describe(result, now) : null;
   const capacity = result?.kind === "ok" ? result.capacity : null;
+  const stale = capacity ? isStale(capacity.checkedAt, now) : false;
   const history = capacity?.history;
   const points = history ? history[range] : [];
   const maxPoint = Math.max(1, ...points.map((point) => point.online));
   const simOccupancy = simPeople / simCeiling;
+  const pool = capacity ? poolDisplay(capacity) : null;
+  const postgres = capacity ? postgresDisplay(capacity) : null;
+  const v2 = capacity && isCapacityV2(capacity) ? capacity : null;
 
   return (
     <Card className="border-white/10 bg-white/5">
@@ -165,6 +235,22 @@ export function CapacidadeLegisproCard() {
         ) : (
           <p className="text-sm text-navy-100/60">Lendo o servidor…</p>
         )}
+        {stale && capacity ? (
+          <p className="text-xs text-amber-200">
+            Métricas desatualizadas. Última leitura:{" "}
+            {new Date(capacity.checkedAt).toLocaleString("pt-BR")}.
+          </p>
+        ) : null}
+        {v2 && v2.levelReasons.length > 0 && !stale ? (
+          <ul className="list-disc space-y-1 pl-5 text-sm text-navy-100/80">
+            {v2.levelReasons.map((reason) => (
+              <li key={`${reason.metric}-${reason.level}`}>
+                {reason.level === "critico" ? "Crítico" : "Atenção"} (
+                {reason.metric}): {reason.detail}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {capacity ? (
           <>
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -220,22 +306,34 @@ export function CapacidadeLegisproCard() {
               />
               <Metric
                 label="PostgreSQL — conexões"
-                value={
-                  capacity.database
-                    ? `${capacity.database.active} / ${capacity.database.max}`
-                    : "Sem leitura"
-                }
-                ratio={capacity.database?.ratio ?? null}
+                value={postgres?.value ?? "Sem leitura"}
+                ratio={postgres?.ratio ?? null}
+                note={postgres?.note}
               />
+              {v2 ? (
+                <Metric
+                  label="Conexões da aplicação"
+                  value={
+                    v2.collection.database === "falhou"
+                      ? "Coleta falhou"
+                      : v2.application
+                        ? `${v2.application.open} abertas · ${v2.application.active} ativas · ${v2.application.idle} ociosas · ${v2.application.waitingLocks} em lock`
+                        : "Sem leitura"
+                  }
+                  ratio={null}
+                  note={
+                    v2.application
+                      ? `${v2.application.idleInTransaction} ociosas em transação`
+                      : undefined
+                  }
+                />
+              ) : null}
               <Metric label="Redis" value="Não adotado" ratio={null} />
               <Metric
                 label="Pool Prisma"
-                value={
-                  capacity.pool
-                    ? `${capacity.pool.active} / ${capacity.pool.max}`
-                    : "Sem leitura"
-                }
-                ratio={capacity.pool?.ratio ?? null}
+                value={pool?.value ?? "Sem leitura"}
+                ratio={pool?.ratio ?? null}
+                note={pool?.note}
               />
             </div>
             <dl className="grid gap-3 border-t border-white/10 pt-3 text-sm sm:grid-cols-2">
@@ -244,7 +342,7 @@ export function CapacidadeLegisproCard() {
                 <dd>
                   {capacity.traffic
                     ? `${Math.round(capacity.traffic.p95Ms)} ms`
-                    : "Sem amostra"}
+                    : "Sem amostras"}
                 </dd>
               </div>
               <div>
@@ -252,7 +350,7 @@ export function CapacidadeLegisproCard() {
                 <dd>
                   {capacity.traffic
                     ? `${Math.round(capacity.traffic.p99Ms)} ms`
-                    : "Sem amostra"}
+                    : "Sem amostras"}
                 </dd>
               </div>
               <div>
@@ -260,7 +358,7 @@ export function CapacidadeLegisproCard() {
                 <dd>
                   {capacity.traffic
                     ? capacity.traffic.rps.toFixed(2)
-                    : "Sem amostra"}
+                    : "Sem amostras"}
                 </dd>
               </div>
               <div>
@@ -268,7 +366,7 @@ export function CapacidadeLegisproCard() {
                 <dd>
                   {capacity.traffic
                     ? percent(capacity.traffic.errorRatio)
-                    : "Sem amostra"}
+                    : "Sem amostras"}
                 </dd>
               </div>
               <div>
@@ -278,9 +376,11 @@ export function CapacidadeLegisproCard() {
               <div>
                 <dt className="text-navy-100/60">Jobs do SIJ</dt>
                 <dd>
-                  {capacity.jobs
-                    ? `${capacity.jobs.pending} na fila, ${capacity.jobs.running} rodando, ${capacity.jobs.failed} falhas em 24 h`
-                    : "Sem leitura"}
+                  {v2?.collection.jobs === "falhou"
+                    ? "Coleta falhou"
+                    : capacity.jobs
+                      ? `${capacity.jobs.pending} na fila, ${capacity.jobs.running} rodando, ${capacity.jobs.failed} falhas em 24 h`
+                      : "Sem leitura"}
                 </dd>
               </div>
             </dl>
@@ -328,8 +428,9 @@ export function CapacidadeLegisproCard() {
               )}
             </div>
             <p className="text-xs text-navy-100/50">
-              Atualizado em{" "}
+              Última leitura:{" "}
               {new Date(capacity.checkedAt).toLocaleString("pt-BR")}
+              {stale ? " (desatualizada)" : ""}
             </p>
             <div className="space-y-3 border-t border-white/10 pt-3">
               <h3 className="text-sm font-medium">Simulador de ocupação</h3>

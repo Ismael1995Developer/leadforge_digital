@@ -1443,6 +1443,10 @@ function QualificacaoTab({
             {okCount}/{visibleItems.length} requisitos atendidos
             {result.qualified && " · completo"}
           </p>
+          <p className="mt-1 text-xs text-navy-100/40">
+            Gerar a proposta não exige este checklist. Ele continua valendo para
+            concluir a qualificação e para o contrato.
+          </p>
         </div>
         <div className="h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-white/5">
           <div
@@ -1969,6 +1973,8 @@ export function PropostasTab({
   const [setCurrentError, setSetCurrentError] = useState<string | null>(null);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
   const [sendEmailError, setSendEmailError] = useState<string | null>(null);
+  const [resendingId, setResendingId] = useState<string | null>(null);
+  const [resendNote, setResendNote] = useState<string | null>(null);
   const [renegotiatingId, setRenegotiatingId] = useState<string | null>(null);
   const [renegotiateError, setRenegotiateError] = useState<string | null>(null);
 
@@ -2038,6 +2044,42 @@ export function PropostasTab({
       );
     } finally {
       setSendingEmailId(null);
+    }
+  }
+
+  async function handleResendRegistration(proposalId: string) {
+    setResendingId(proposalId);
+    setResendNote(null);
+    setSendEmailError(null);
+    try {
+      const res = await fetch(
+        `/api/painel/propostas/${proposalId}/reenviar-cadastro`,
+        { method: "POST" },
+      );
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+        sent?: boolean;
+        url?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(data?.error ?? "Não foi possível reenviar o link.");
+      }
+      if (data?.url && !data.sent) {
+        await navigator.clipboard.writeText(
+          `${window.location.origin}${data.url}`,
+        );
+        setResendNote("Sem e-mail no contato. O link foi copiado.");
+      } else {
+        setResendNote("Link de cadastro reenviado.");
+      }
+    } catch (err) {
+      setSendEmailError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível reenviar o link.",
+      );
+    } finally {
+      setResendingId(null);
     }
   }
 
@@ -2115,6 +2157,7 @@ export function PropostasTab({
       {sendEmailError && (
         <p className="text-xs text-red-400">{sendEmailError}</p>
       )}
+      {resendNote && <p className="text-xs text-emerald-300">{resendNote}</p>}
       {renegotiateError && (
         <p className="text-xs text-red-400">{renegotiateError}</p>
       )}
@@ -2141,13 +2184,24 @@ export function PropostasTab({
                 )}
               </p>
               <p className="text-xs text-navy-100/50">
-                {PROPOSAL_STATUS_LABELS[p.status]}
+                {p.journeyLabel ?? PROPOSAL_STATUS_LABELS[p.status]}
                 {p.validUntil ? ` · válida até ${fmtDate(p.validUntil)}` : ""}
               </p>
             </a>
             <span className="text-sm font-medium text-emerald-300">
               {brl.format(p.total)}
             </span>
+            {(p.journeyLabel === "Cadastro pendente" ||
+              p.journeyLabel === "Pagamento confirmado") && (
+              <button
+                type="button"
+                disabled={resendingId === p.id}
+                onClick={() => handleResendRegistration(p.id)}
+                className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-semibold text-blue-300 transition-colors hover:bg-blue-500/20 disabled:opacity-50"
+              >
+                {resendingId === p.id ? "..." : "Reenviar link"}
+              </button>
+            )}
             {canSendEmail && (
               <button
                 type="button"

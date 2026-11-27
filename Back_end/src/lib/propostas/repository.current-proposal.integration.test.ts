@@ -328,7 +328,7 @@ describe("resolveClientId — fix de escopo/gate ausente em updateProposal (PR 6
     ).rejects.toThrow(/não encontrado/);
   });
 
-  it("8. PATCH clientId pra um Client com cadastro incompleto: rejeita (gate de qualificação agora se aplica)", async () => {
+  it("8. PATCH clientId pra um Client com cadastro incompleto: grava (Feature-062, CPF não bloqueia a proposta)", async () => {
     const client = await createQualifiedClient("leadforge", "marketing");
     const avulsa = await createProposal({
       title: "Avulsa qualificada",
@@ -339,14 +339,13 @@ describe("resolveClientId — fix de escopo/gate ausente em updateProposal (PR 6
 
     const incomplete = await createIncompleteClient("leadforge", "marketing");
 
-    await expect(
-      updateProposal(
-        avulsa.id,
-        { clientId: incomplete.id },
-        undefined,
-        "marketing",
-      ),
-    ).rejects.toThrow(/cadastro incompleto/);
+    const updated = await updateProposal(
+      avulsa.id,
+      { clientId: incomplete.id },
+      undefined,
+      "marketing",
+    );
+    expect(updated.clientId).toBe(incomplete.id);
   });
 
   it("9. PATCH que não toca dealId nem clientId: continua funcionando sem revalidar (nenhum comportamento novo)", async () => {

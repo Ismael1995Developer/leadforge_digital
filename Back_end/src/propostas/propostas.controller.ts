@@ -55,7 +55,9 @@ import {
   createProposalSchema,
   updateProposalSchema,
 } from "@backend/lib/propostas/validation";
+import { resendProposalRegistration } from "@backend/lib/propostas/registration";
 import { rateLimit } from "@backend/lib/rate-limit";
+import { getActiveSpaceId } from "@backend/lib/spaces/server";
 
 const STATUS_VALIDOS: ProposalStatus[] = [
   "DRAFT",
@@ -234,6 +236,25 @@ export class PropostasController {
       sentTo: result.sentTo,
       error: result.error,
     };
+  }
+
+  /** Novo link de cadastro complementar. Só depois do pagamento, sem cliente. */
+  @Post(":id/reenviar-cadastro")
+  @HttpCode(200)
+  async reenviarCadastro(@Param("id") id: string, @Req() req: ExpressRequest) {
+    const user = await this.usuarioAutenticado();
+    const limite = rateLimit(
+      `proposal-registration:${user.id}:${ipDoCliente(req)}`,
+      5,
+      10 * 60_000,
+    );
+    if (!limite.ok) {
+      throw new TooManyRequestsError(
+        `Muitas tentativas seguidas. Tente novamente em ${limite.retryAfterSeconds}s.`,
+      );
+    }
+    const space = await getActiveSpaceId();
+    return resendProposalRegistration(id, space);
   }
 
   /** Cria um negócio no funil a partir da proposta. */

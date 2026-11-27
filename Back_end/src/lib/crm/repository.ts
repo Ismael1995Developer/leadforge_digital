@@ -2388,9 +2388,11 @@ export async function advanceDealAfterInitialChargeSettled(
 
   const proposal = await prisma.proposal.findFirst({
     where: { id: proposalId, tenantId, space, deletedAt: null },
-    select: { dealId: true },
+    select: { dealId: true, clientId: true },
   });
   if (!proposal?.dealId) return;
+  // Feature-062: sem cliente, o ganho espera o cadastro complementar.
+  if (!proposal.clientId) return;
 
   const gate = await evaluateInitialChargeGate({ tenantId, space, proposalId });
   if (!gate.eligibleForWon) return;

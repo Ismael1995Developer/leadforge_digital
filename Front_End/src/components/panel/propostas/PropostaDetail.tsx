@@ -300,6 +300,11 @@ export function PropostaDetail({
             ))}
           </select>
           <BillingStatusBadges billingStatus={proposal.billingStatus} />
+          {proposal.journeyLabel ? (
+            <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-navy-100/80">
+              {proposal.journeyLabel}
+            </span>
+          ) : null}
           {(proposal.status === "DRAFT" ||
             proposal.status === "SENT" ||
             proposal.status === "VIEWED") && (

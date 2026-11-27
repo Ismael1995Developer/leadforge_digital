@@ -37,6 +37,7 @@ export default async function CobrancaPage({ params }: Params) {
     invoice,
     clientName,
     clientEmail,
+    registrationPending,
     clientDocType,
     clientDocNumber,
     clientPhone,
@@ -94,7 +95,9 @@ export default async function CobrancaPage({ params }: Params) {
                   Pagamento confirmado
                 </h2>
                 <p className="mt-2 text-sm text-slate-600">
-                  Esta cobrança já foi paga. Obrigado!
+                  {registrationPending
+                    ? "Pagamento confirmado. O link para completar o cadastro foi enviado no e-mail do contato."
+                    : "Esta cobrança já foi paga. Obrigado!"}
                 </p>
               </div>
             ) : cancelled ? (

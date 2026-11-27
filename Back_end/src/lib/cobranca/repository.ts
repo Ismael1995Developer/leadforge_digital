@@ -30,6 +30,7 @@ import { logCritical, logWarn } from "@backend/lib/observability/logger";
 import { getProposal } from "@backend/lib/propostas/repository";
 import { hasAnyRecurringItem } from "@backend/lib/propostas/types";
 import { advanceDealAfterInitialChargeSettled } from "@backend/lib/crm/repository";
+import { issueProposalRegistration } from "@backend/lib/propostas/registration";
 import { mercadoPagoExternalReference } from "@backend/lib/pagamentos/mercadopago";
 import type { PaymentResult } from "@backend/lib/pagamentos/types";
 import {
@@ -140,6 +141,29 @@ export async function getInvoiceByShareToken(
   const brandName = isSpaceId(inv.space)
     ? getSpace(inv.space).name
     : "LeadForge";
+  let payerName = inv.client?.companyName ?? null;
+  let payerEmail = inv.client?.email ?? null;
+  let payerPhone = inv.client?.whatsapp ?? null;
+  if (!inv.client && inv.proposalId) {
+    const lead = await prisma.proposal.findFirst({
+      where: {
+        id: inv.proposalId,
+        tenantId: inv.tenantId,
+        space: inv.space,
+        deletedAt: null,
+      },
+      select: {
+        deal: {
+          select: {
+            contact: { select: { name: true, email: true, whatsapp: true } },
+          },
+        },
+      },
+    });
+    payerName = lead?.deal?.contact?.name ?? null;
+    payerEmail = lead?.deal?.contact?.email ?? null;
+    payerPhone = lead?.deal?.contact?.whatsapp ?? null;
+  }
   const cpfCnpjDigits = inv.client?.cpfCnpj?.replace(/\D/g, "") || null;
   const allowedMethods = await resolveInvoiceAllowedMethods(inv.id);
   return {
@@ -152,8 +176,9 @@ export async function getInvoiceByShareToken(
       status: inv.status,
       space: inv.space,
     },
-    clientName: inv.client?.companyName ?? null,
-    clientEmail: inv.client?.email ?? null,
+    clientName: payerName,
+    clientEmail: payerEmail,
+    registrationPending: !inv.client && Boolean(inv.proposalId),
     clientDocType:
       cpfCnpjDigits && inv.client?.personType
         ? inv.client.personType === "PJ"
@@ -163,7 +188,7 @@ export async function getInvoiceByShareToken(
     clientDocNumber: cpfCnpjDigits,
     // WhatsApp do cliente — sinal antifraude opcional pro checkout do
     // Mercado Pago (não coletado de novo, já existe no cadastro).
-    clientPhone: inv.client?.whatsapp ?? null,
+    clientPhone: payerPhone,
     // Endereço já cadastrado — alimenta o payerAddress (obrigatório pro
     // boleto; sinal antifraude via shipment.address no Pix/cartão). Só
     // devolve quando os campos essenciais existem (cliente pode ser antigo,
@@ -521,6 +546,11 @@ export async function afterInvoiceSettled(
   if (inv.proposalId) {
     try {
       await advanceDealAfterInitialChargeSettled({
+        proposalId: inv.proposalId,
+        tenantId: inv.tenantId,
+        space: inv.space,
+      });
+      await issueProposalRegistration({
         proposalId: inv.proposalId,
         tenantId: inv.tenantId,
         space: inv.space,

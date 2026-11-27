@@ -95,6 +95,8 @@ export type CommercialEventType =
   | "deal.recovery_window_reset"
   // Proposta
   | "proposal.sent"
+  | "proposal.registration_email_failed"
+  | "proposal.registration_completed"
   // Revisão final PR #266/#267 (blocker "diferenciar email de send
   // não-email"): marcador transacional — "o 1º e-mail desta Proposal foi
   // de fato aceito pelo SMTP". Gravado DENTRO da mesma transação do envio

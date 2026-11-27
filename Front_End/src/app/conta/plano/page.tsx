@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
-import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
+import {
+  parseSignupPlanChoice,
+  publicPlanCode,
+} from "@backend/lib/saas-signup/destination";
 import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
 import { FidelidadeCliente } from "@frontend/components/flow/FidelidadeCliente";
@@ -52,7 +55,7 @@ export default async function ContaPlanoPage({
   if (!session?.user?.id) {
     const back = new URLSearchParams({ produto: product });
     if (choice) {
-      back.set("plano", choice.plano);
+      back.set("plano", publicPlanCode(choice.plano));
       back.set("ciclo", choice.ciclo);
     }
     redirect(`/login?next=${encodeURIComponent(`/conta/plano?${back}`)}`);
@@ -63,7 +66,7 @@ export default async function ContaPlanoPage({
     const state = await loadCheckoutState(session.user.id);
     if (state.kind === "ready" || state.kind === "needs_org") {
       redirect(
-        `/checkout?produto=erp_juridico&plano=${choice.plano}&ciclo=${choice.ciclo}`,
+        `/checkout?produto=erp_juridico&plano=${publicPlanCode(choice.plano)}&ciclo=${choice.ciclo}`,
       );
     }
   }

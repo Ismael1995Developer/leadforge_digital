@@ -22,6 +22,7 @@ import {
   newChargeId,
   restoreChargeAdjustments,
 } from "./adjustments";
+import { assertNotExempt } from "./exemption-guard";
 import { lockSubscription } from "./locks";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import { anchorFromFirstStart, firstPeriod, nextPeriod } from "./periods";
@@ -179,6 +180,12 @@ export async function createSubscriptionIntent(
       "já existe assinatura em andamento para este produto",
     );
   }
+  // Bug-044: sob o mesmo lock da intenção, para não competir com a concessão.
+  await assertNotExempt(tx, {
+    organizationId,
+    product: { id: binding.productId },
+    now: input.now,
+  });
 
   // Preço só do snapshot congelado da versão, no servidor.
   const priced = priceCharge(

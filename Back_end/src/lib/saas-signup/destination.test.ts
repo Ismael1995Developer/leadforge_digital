@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatSignupPlanChoice,
   parseSignupPlanChoice,
+  publicPlanCode,
   signupDestination,
 } from "./destination";
 
@@ -51,5 +52,18 @@ describe("signupDestination (Feature-032.3)", () => {
       ciclo: "yearly",
     });
     expect(parseSignupPlanChoice("basico.monthly")).toBeNull();
+  });
+
+  // Bug-044: o pacote `free` é o Basic pago; na URL ele sai como `basic`.
+  it("na URL pública o Basic aparece como basic, nunca como free", () => {
+    expect(publicPlanCode("free")).toBe("basic");
+    expect(publicPlanCode("plus")).toBe("plus");
+    expect(signupDestination("erp_juridico", "basic.monthly")).toBe(
+      "/conta/plano?produto=erp_juridico&plano=basic&ciclo=monthly",
+    );
+    const roundTrip = parseSignupPlanChoice(
+      `${publicPlanCode("free")}.monthly`,
+    );
+    expect(roundTrip).toEqual({ plano: "free", ciclo: "monthly" });
   });
 });

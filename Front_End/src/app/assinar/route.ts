@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import { resolveSignupProduct } from "@backend/lib/saas-signup/products";
-import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
+import {
+  parseSignupPlanChoice,
+  publicPlanCode,
+} from "@backend/lib/saas-signup/destination";
 import { trackReferralClick } from "@backend/lib/saas-referral/click";
 import {
   REFERRAL_COOKIE,
@@ -57,7 +60,7 @@ export async function GET(req: NextRequest) {
     query.set("cupom", cupom.toUpperCase());
   }
   if (choice) {
-    query.set("plano", choice.plano);
+    query.set("plano", publicPlanCode(choice.plano));
     query.set("ciclo", choice.ciclo);
   }
   // Feature-036: o LegisPro vai para o checkout único (cadastro + pagamento

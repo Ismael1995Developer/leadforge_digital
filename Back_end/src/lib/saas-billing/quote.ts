@@ -14,6 +14,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
 import type { AuthorizedOrganizationScope } from "../saas-catalog/scope";
+import { assertNotExempt } from "./exemption-guard";
 import { assertChargeConsistent, priceCharge } from "./pricing";
 import { SAAS_RENEWAL_TERMS_VERSION } from "./renewal-terms";
 import { SaasBillingError } from "./types";
@@ -63,11 +64,16 @@ export function quoteHash(quote: Quote): string {
 }
 
 export async function buildQuote(
-  db: Pick<PrismaClient, "saasOrganizationProduct">,
+  db: Pick<PrismaClient, "saasOrganizationProduct" | "saasPackageAssignment">,
   scope: AuthorizedOrganizationScope,
   request: SubscribeInput,
   issuedAt: Date,
 ): Promise<{ quote: Quote; hash: string }> {
+  await assertNotExempt(db, {
+    organizationId: scope.organizationId,
+    product: { key: request.productKey },
+    now: issuedAt,
+  });
   const binding = await db.saasOrganizationProduct.findFirst({
     where: {
       organizationId: scope.organizationId,
@@ -118,7 +124,7 @@ function sameHash(a: string, b: string): boolean {
  * hash que não seja o da cotação que o servidor refaz agora.
  */
 export async function verifyPresentedQuote(
-  db: Pick<PrismaClient, "saasOrganizationProduct">,
+  db: Pick<PrismaClient, "saasOrganizationProduct" | "saasPackageAssignment">,
   scope: AuthorizedOrganizationScope,
   request: SubscribeInput,
   presented: { hash: string; issuedAt: string },

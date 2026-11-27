@@ -41,6 +41,14 @@ export function formatSignupPlanChoice(choice: SignupPlanChoice): string {
   return `${choice.plano}.${choice.ciclo}`;
 }
 
+/**
+ * Bug-044: nome do plano na URL pública. O pacote interno `free` é o Basic
+ * PAGO; `plano=free` na barra de endereço parecia plano gratuito.
+ */
+export function publicPlanCode(plano: SignupPlanChoice["plano"]): string {
+  return plano === "free" ? "basic" : plano;
+}
+
 export function signupDestination(
   productKey: string,
   planCookie?: string | null,
@@ -49,7 +57,7 @@ export function signupDestination(
   const choice = parseSignupPlanChoice(planCookie);
   const query = new URLSearchParams({ produto: productKey });
   if (choice) {
-    query.set("plano", choice.plano);
+    query.set("plano", publicPlanCode(choice.plano));
     query.set("ciclo", choice.ciclo);
   }
   return `/conta/plano?${query.toString()}`;

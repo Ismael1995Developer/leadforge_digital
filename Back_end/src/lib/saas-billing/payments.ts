@@ -28,6 +28,7 @@ import type {
   ProviderPaymentStatus,
   SaasBillingProvider,
 } from "./provider/types";
+import { assertNotExempt } from "./exemption-guard";
 import { isTerminal } from "./state-machine";
 import {
   attemptReferenceFor,
@@ -268,7 +269,9 @@ export async function startPayment(
     const charge = await tx.saasCharge.findFirst({
       where: { id: input.chargeId, subscriptionId: input.subscriptionId },
       include: {
-        subscription: { select: { status: true, paymentMethod: true } },
+        subscription: {
+          select: { status: true, paymentMethod: true, productId: true },
+        },
       },
     });
     if (!charge) {
@@ -277,6 +280,12 @@ export async function startPayment(
     if (charge.status !== "open" || isTerminal(charge.subscription.status)) {
       throw new SaasBillingError("CHARGE_NOT_OPEN", "cobrança não está aberta");
     }
+    // Bug-044: cobrança aberta antes da isenção não vira tentativa de pagamento.
+    await assertNotExempt(tx, {
+      organizationId: charge.organizationId,
+      product: { id: charge.subscription.productId },
+      now: input.now,
+    });
     const method: SaasPaymentMethodCode =
       input.method ?? charge.subscription.paymentMethod;
     const inFlight = await tx.saasPaymentAttempt.findFirst({

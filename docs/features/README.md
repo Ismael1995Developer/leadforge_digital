@@ -112,6 +112,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [059](Feature-059-pixel-funil-legispro.md) | Funil de contratação do LegisPro no dataset da landing | Front_End + Back_end + WebSite + legispro | Em execução | `feat/feature-059-pixel-funil-legispro` |
 | [060](Feature-060-recibos-pdf-confirmacao-pagamento.md) | Recibos PDF e confirmação de pagamento do SaaS (LegisPro): recibo com número único, e-mail completo com anexo, reenvio, histórico do cliente | Back_end + Front_End + database | Implementada no código | `feat/feature-060-recibos-pdf-confirmacao-pagamento` |
 | [061](Feature-061-subscribe-saas-servidor.md) | Subscribe da assinatura SaaS pelo servidor (webhook do Mercado Pago) no pixel institucional, com o navegador deduplicando; sai o Purchase do checkout | Back_end + Front_End | Em execução | `feat/feature-061-subscribe-saas-servidor` |
+| [062](Feature-062-proposta-lead-cadastro-pos-pagamento.md) | Proposta para lead sem cliente e cadastro complementar depois do pagamento | Back_end + Front_End + database | Implementada no código | `feat/feature-062-proposta-lead` |
 
 ## Antes deste padrão
 

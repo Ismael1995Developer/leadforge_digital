@@ -93,6 +93,7 @@ import {
 } from "./repository";
 
 const dealIds: string[] = [];
+const contactIds: string[] = [];
 const clientIds: string[] = [];
 const proposalIds: string[] = [];
 const serviceIds: string[] = [];
@@ -127,10 +128,24 @@ async function createTestClient(
   return client;
 }
 
+async function createTestContact(
+  tenantId: string,
+  space: string,
+  name: string,
+  email = `contato-${randomUUID()}@example.com`,
+) {
+  const contact = await prisma.crmContact.create({
+    data: { tenantId, space, name, email },
+  });
+  contactIds.push(contact.id);
+  return contact;
+}
+
 async function createTestDeal(
   tenantId: string,
   space: string,
   clientId: string | null,
+  contactId?: string,
 ) {
   const deal = await prisma.deal.create({
     data: {
@@ -138,6 +153,7 @@ async function createTestDeal(
       space,
       title: `Deal teste gate ${randomUUID()}`,
       clientId,
+      contactId: contactId ?? null,
     },
   });
   dealIds.push(deal.id);
@@ -163,6 +179,9 @@ afterEach(async () => {
     where: { id: { in: proposalIds.splice(0) } },
   });
   await prisma.deal.deleteMany({ where: { id: { in: dealIds.splice(0) } } });
+  await prisma.crmContact.deleteMany({
+    where: { id: { in: contactIds.splice(0) } },
+  });
   await prisma.client.deleteMany({
     where: { id: { in: clientIds.splice(0) } },
   });
@@ -209,14 +228,52 @@ describe("assertProposalQualification — chamada direta (regras A/B/C)", () => 
     ).resolves.toEqual({ clientId: client.id });
   });
 
-  it("3. Deal sem Client vinculado: bloqueia", async () => {
+  it("3. Deal sem cliente e sem contato com nome: bloqueia", async () => {
     const tenantId = "leadforge";
     const space = "marketing";
     const deal = await createTestDeal(tenantId, space, null);
 
     await expect(
       assertProposalQualification({ tenantId, space, dealId: deal.id }),
-    ).rejects.toThrow(/não tem um cliente vinculado/);
+    ).rejects.toThrow(/contato com nome/);
+  });
+
+  it("3b. Deal com contato nomeado e sem cliente: a proposta nasce sem clientId", async () => {
+    const tenantId = "leadforge";
+    const space = "marketing";
+    const contact = await createTestContact(tenantId, space, "Maria Lead");
+    const deal = await createTestDeal(tenantId, space, null, contact.id);
+
+    await expect(
+      assertProposalQualification({ tenantId, space, dealId: deal.id }),
+    ).resolves.toEqual({ clientId: null });
+
+    const service = await createCatalogService(tenantId, space);
+    const proposal = await createProposal({
+      title: "Proposta de lead",
+      dealId: deal.id,
+      items: [{ kind: "service", refId: service.id }],
+    });
+    proposalIds.push(proposal.id);
+    expect(proposal.clientId).toBeNull();
+  });
+
+  it("3c. contato sem nome não entra na mensagem de erro", async () => {
+    const tenantId = "leadforge";
+    const space = "marketing";
+    const email = "segredo-contato@example.com";
+    const contact = await createTestContact(tenantId, space, "   ", email);
+    const deal = await createTestDeal(tenantId, space, null, contact.id);
+
+    await expect(
+      assertProposalQualification({ tenantId, space, dealId: deal.id }),
+    ).rejects.toThrow(/contato com nome/);
+    try {
+      await assertProposalQualification({ tenantId, space, dealId: deal.id });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      expect(message).not.toContain(email);
+    }
   });
 
   it("4. Nem dealId nem clientId: bloqueia", async () => {
@@ -261,7 +318,7 @@ describe("assertProposalQualification — chamada direta (regras A/B/C)", () => 
     ).resolves.toEqual({ clientId: client.id });
   });
 
-  it("6. Client incompleto (sem CPF/CNPJ válido): bloqueia listando só nomes de campo", async () => {
+  it("6. Client incompleto (sem CPF/CNPJ): a proposta segue com esse cliente", async () => {
     const tenantId = "leadforge";
     const space = "marketing";
     const client = await createTestClient(tenantId, space, {
@@ -271,31 +328,7 @@ describe("assertProposalQualification — chamada direta (regras A/B/C)", () => 
 
     await expect(
       assertProposalQualification({ tenantId, space, clientId: client.id }),
-    ).rejects.toThrow(/CPF\/CNPJ/);
-  });
-
-  it("6b. mensagem de erro nunca contém o valor do CPF/CNPJ nem outros dados do cliente", async () => {
-    const tenantId = "leadforge";
-    const space = "marketing";
-    const client = await createTestClient(tenantId, space, {
-      personType: "PJ",
-      cpfCnpj: null,
-      contactName: null,
-    });
-
-    try {
-      await assertProposalQualification({
-        tenantId,
-        space,
-        clientId: client.id,
-      });
-      expect.unreachable();
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      expect(message).not.toContain(client.companyName);
-      expect(message).toMatch(/CPF\/CNPJ/);
-      expect(message).toMatch(/Responsável/);
-    }
+    ).resolves.toEqual({ clientId: client.id });
   });
 
   it("7. cross-tenant: Client de outro tenant não é encontrado (bloqueia)", async () => {
@@ -368,20 +401,20 @@ describe("gate integrado em createProposal/createProposalFromQuote", () => {
     ).rejects.toThrow(/sem cliente vinculado/);
   });
 
-  it("12. createProposal com clientId incompleto: rejeita", async () => {
+  it("12. createProposal com clientId incompleto: grava a proposta", async () => {
     const client = await createTestClient("leadforge", "marketing", {
       personType: null,
       cpfCnpj: null,
     });
     const service = await createCatalogService("leadforge", "marketing");
 
-    await expect(
-      createProposal({
-        title: "Proposta com cliente incompleto",
-        clientId: client.id,
-        items: [{ kind: "service", refId: service.id }],
-      }),
-    ).rejects.toThrow(/cadastro incompleto/);
+    const proposal = await createProposal({
+      title: "Proposta com cliente incompleto",
+      clientId: client.id,
+      items: [{ kind: "service", refId: service.id }],
+    });
+    proposalIds.push(proposal.id);
+    expect(proposal.clientId).toBe(client.id);
   });
 
   it("13. createProposalFromQuote com dealId (Client qualificado) e sim.clientId AUSENTE: Proposal.clientId === Deal.clientId, fim a fim (revisão final #253, item 1 — BLOCKER)", async () => {

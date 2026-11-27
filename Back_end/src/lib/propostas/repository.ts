@@ -52,10 +52,6 @@ import {
 import { createInvoice } from "@backend/lib/financeiro/repository";
 import { getClient } from "@backend/lib/clientes/repository";
 import { assertClientNotBlocked } from "@backend/lib/clientes/blocking";
-import {
-  computeClientQualification,
-  QUALIFICATION_FIELD_LABELS,
-} from "@backend/lib/clientes/qualification";
 import { simulate } from "@backend/lib/precifica/simulacao";
 import type { SimulationInput } from "@backend/lib/precifica/simulacao";
 import type { SimulationResult } from "@backend/lib/precifica/simulacao";
@@ -108,6 +104,7 @@ import {
   worstInitialChargeState,
   type ProposalBillingStatus,
 } from "./billing-status";
+import { proposalJourneyLabel } from "./jornada";
 import { estadoCobranca } from "@backend/lib/cobranca/gate";
 import { pageArgs, type Paginated } from "@backend/lib/shared/pagination";
 import { proposalListStats, type ProposalListStats } from "./list-stats";
@@ -263,41 +260,57 @@ const includeRelations = {
  * por sessão, pra funcionar igual nos dois contextos.
  *
  * Regras (nunca aceita bypass por flag tipo `skipQualification`/`force`):
- * A) `dealId` presente — carrega o Deal (escopado), exige `Deal.clientId`;
- *    se um `clientId` também vier e divergir do Deal, rejeita conflito
- *    (nunca decide arbitrariamente qual prevalece).
- * B) sem `dealId`, `clientId` presente — usa esse Client diretamente.
- * C) nem `dealId` nem `clientId` — bloqueia (Proposal sempre precisa de
- *    Client, mesmo a "avulsa" criada direto na lista de Propostas).
+ * A) `dealId` com cliente — o cliente do negócio prevalece. CPF incompleto
+ *    não bloqueia a proposta (Feature-062): a qualificação continua valendo
+ *    para o contrato e para o cliente pronto, não para gerar a proposta.
+ * B) `dealId` sem cliente — aceita se o contato do negócio tem nome.
+ *    A proposta nasce com `clientId` nulo.
+ * C) sem `dealId`, `clientId` presente — usa esse Client, mesmo incompleto.
+ * D) nem `dealId` nem `clientId` — bloqueia.
  *
- * Devolve o `clientId` REALMENTE resolvido (revisão de PR): quando `dealId`
- * é dado sem `clientId` explícito, o cliente vem do Deal — quem chama
- * precisa desse valor pra persistir a Proposal com o cliente certo, nunca
- * `null` só porque não veio no payload (senão o gate aprova um cliente que
- * a Proposal criada nem chega a referenciar).
+ * Devolve o `clientId` resolvido, ou `null` quando a proposta é do lead.
  */
 export async function assertProposalQualification(input: {
   tenantId: string;
   space: string;
   dealId?: string | null;
   clientId?: string | null;
-}): Promise<{ clientId: string }> {
+}): Promise<{ clientId: string | null }> {
   const { tenantId, space } = input;
   const dealId = input.dealId || null;
   const suppliedClientId = input.clientId || null;
 
-  let resolvedClientId: string;
+  let resolvedClientId: string | null;
 
   if (dealId) {
     const deal = await prisma.deal.findFirst({
       where: { id: dealId, tenantId, space, deletedAt: null },
-      select: { clientId: true },
+      select: { clientId: true, contactId: true },
     });
     if (!deal) throw new NotFoundError("Negócio não encontrado.");
     if (!deal.clientId) {
-      throw new BadRequestError(
-        "Este negócio não tem um cliente vinculado. Vincule um cliente antes de gerar a proposta.",
-      );
+      if (suppliedClientId) {
+        throw new BadRequestError(
+          "O cliente informado não corresponde ao cliente vinculado a este negócio.",
+        );
+      }
+      const contact = deal.contactId
+        ? await prisma.crmContact.findFirst({
+            where: {
+              id: deal.contactId,
+              tenantId,
+              space,
+              deletedAt: null,
+            },
+            select: { name: true },
+          })
+        : null;
+      if (!contact?.name.trim()) {
+        throw new BadRequestError(
+          "Este negócio precisa de um contato com nome para gerar a proposta.",
+        );
+      }
+      return { clientId: null };
     }
     if (suppliedClientId && suppliedClientId !== deal.clientId) {
       throw new BadRequestError(
@@ -315,26 +328,9 @@ export async function assertProposalQualification(input: {
 
   const client = await prisma.client.findFirst({
     where: { id: resolvedClientId, tenantId, space, deletedAt: null },
-    select: {
-      personType: true,
-      cpfCnpj: true,
-      companyName: true,
-      email: true,
-      whatsapp: true,
-      contactName: true,
-    },
+    select: { id: true },
   });
   if (!client) throw new NotFoundError("Cliente não encontrado.");
-
-  const result = computeClientQualification(client);
-  if (!result.qualified) {
-    const labels = result.missing
-      .filter((f) => f !== "client")
-      .map((f) => QUALIFICATION_FIELD_LABELS[f]);
-    throw new BadRequestError(
-      `Cliente com cadastro incompleto para gerar proposta: ${labels.join(", ")}.`,
-    );
-  }
 
   return { clientId: resolvedClientId };
 }
@@ -686,6 +682,7 @@ async function resolveClientId(
     // de qualificação — um PATCH podia re-vincular a Proposal a um Deal de
     // outro space/tenant, ou a um Client com cadastro incompleto,
     // silenciosamente. Agora usa o MESMO gate de criação, escopado.
+    // CPF ausente não bloqueia (Feature-062).
     const { clientId } = await assertProposalQualification({
       tenantId,
       space,
@@ -1358,8 +1355,20 @@ async function attachBillingStatus(
   const ids = rows
     .filter((p) => p.status === "ACCEPTED" || p.status === "COMPLETED")
     .map((p) => p.id);
-  if (ids.length === 0) return rows;
-  const [invoices, contracts] = await Promise.all([
+  if (ids.length === 0) {
+    return rows.map((p) => ({
+      ...p,
+      journeyLabel: proposalJourneyLabel({
+        status: p.status,
+        hasClient: Boolean(p.clientId),
+        invoicePaid: false,
+        registrationIssued: false,
+        registrationCompleted: false,
+        onboardingStarted: false,
+      }),
+    }));
+  }
+  const [invoices, contracts, registrations, tasks] = await Promise.all([
     prisma.invoice.findMany({
       where: {
         tenantId: TENANT_ID,
@@ -1386,7 +1395,20 @@ async function attachBillingStatus(
         deletedAt: null,
       },
       orderBy: { createdAt: "desc" },
-      select: { proposalId: true, status: true },
+      select: { id: true, proposalId: true, status: true },
+    }),
+    prisma.proposalRegistration.findMany({
+      where: { tenantId: TENANT_ID, space, proposalId: { in: ids } },
+      select: { proposalId: true, completedAt: true },
+    }),
+    prisma.task.findMany({
+      where: {
+        tenantId: TENANT_ID,
+        space,
+        deletedAt: null,
+        proposalId: { in: ids },
+      },
+      select: { proposalId: true },
     }),
   ]);
   const today = startOfOperationDayUtc(
@@ -1394,7 +1416,18 @@ async function attachBillingStatus(
     await operationTimeZoneSafe(),
   );
   return rows.map((p) => {
-    if (!ids.includes(p.id)) return p;
+    const registration = registrations.find((r) => r.proposalId === p.id);
+    const journeyLabel = proposalJourneyLabel({
+      status: p.status,
+      hasClient: Boolean(p.clientId),
+      invoicePaid: invoices.some(
+        (i) => i.proposalId === p.id && i.status === "PAID",
+      ),
+      registrationIssued: Boolean(registration),
+      registrationCompleted: Boolean(registration?.completedAt),
+      onboardingStarted: tasks.some((t) => t.proposalId === p.id),
+    });
+    if (!ids.includes(p.id)) return { ...p, journeyLabel };
     const own = invoices.filter((i) => i.proposalId === p.id);
     const states = own.map((i) =>
       initialChargeStateOf(
@@ -1422,7 +1455,7 @@ async function attachBillingStatus(
           : contract.status
         : null,
     };
-    return { ...p, billingStatus };
+    return { ...p, billingStatus, journeyLabel };
   });
 }
 
@@ -2262,9 +2295,20 @@ async function generateAndSendContractForAccepted(
   // E-mail é pré-requisito: é por ele que o contrato vai. Sem e-mail válido o
   // contrato NÃO é gerado — gerar um documento que ninguém recebe só criaria
   // um contrato órfão contando prazo de 48h contra o cliente.
-  const client = proposal.clientId
-    ? await getClient(proposal.clientId, space)
-    : null;
+  if (!proposal.clientId) {
+    const message =
+      "Proposta de lead sem cliente: o contrato fica para depois do cadastro complementar.";
+    await logCommercialEvent({
+      space,
+      type: "contract.generation_blocked",
+      message,
+      proposalId: proposal.id,
+      userId,
+    });
+    return { kind: "unresolved", reason: message };
+  }
+
+  const client = await getClient(proposal.clientId, space);
   if (!isValidContractEmail(client?.email)) {
     const message =
       "Cliente sem e-mail válido cadastrado: o contrato não foi gerado nem enviado. Cadastre ou corrija o e-mail do cliente e gere o contrato pela aba Contratos.";
@@ -4026,6 +4070,11 @@ export async function createProposalFromQuote(
   // acima já bloqueou (regra C) o caso de nem dealId nem clientId.
   let dealId = input.dealId || null;
   if (!dealId) {
+    if (!clientId) {
+      throw new BadRequestError(
+        "Não é possível gerar uma proposta sem cliente vinculado.",
+      );
+    }
     try {
       const deal = await createDealFromProposal(
         {

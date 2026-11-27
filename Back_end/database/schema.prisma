@@ -2645,16 +2645,36 @@ model Proposal {
   updatedAt                     DateTime       @updatedAt
   deletedAt                     DateTime?
 
-  client    Client?            @relation(fields: [clientId], references: [id])
-  deal      Deal?              @relation(fields: [dealId], references: [id])
-  versions  ProposalVersion[]
-  followUps ProposalFollowUp[]
+  client       Client?                 @relation(fields: [clientId], references: [id])
+  deal         Deal?                   @relation(fields: [dealId], references: [id])
+  registration ProposalRegistration?
+  versions     ProposalVersion[]
+  followUps    ProposalFollowUp[]
 
   @@index([tenantId, space, status])
   @@index([tenantId, space, dealId])
   // Feature-045.8: listas por cliente, vencimento e data (ver a migration).
   @@index([tenantId, space, clientId])
   @@index([tenantId, space, createdAt])
+}
+
+// Cadastro complementar depois do pagamento (Feature-062). Um por proposta.
+// O token do link só existe como hash. Não guarda CPF nem cartão.
+model ProposalRegistration {
+  id          String    @id @default(cuid())
+  tenantId    String
+  space       String
+  proposalId  String    @unique
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  completedAt DateTime?
+  payerEmail  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  proposal Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, space])
 }
 
 // Versões da proposta (§24 versionamento obrigatório): a cada mudança relevante

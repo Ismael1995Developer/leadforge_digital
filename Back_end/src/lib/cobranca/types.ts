@@ -17,6 +17,8 @@ export interface CobrancaView {
   };
   clientName: string | null;
   clientEmail: string | null;
+  /** Proposta de lead: o pagamento não cria o cliente. O link vai por e-mail. */
+  registrationPending?: boolean;
   /** CPF/CNPJ do cliente já cadastrado (quando houver) — pré-preenche a
    *  identificação no checkout, obrigatória pro boleto. */
   clientDocType: "CPF" | "CNPJ" | null;

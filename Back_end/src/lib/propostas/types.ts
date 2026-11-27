@@ -165,6 +165,8 @@ export interface ProposalDTO
     kind: "PAYMENT" | "SIGN_CONTRACT" | "NONE";
     url: string | null;
   };
+  /** Rótulo derivado (Feature-062). Não é um status gravado. */
+  journeyLabel?: string | null;
 }
 
 /**

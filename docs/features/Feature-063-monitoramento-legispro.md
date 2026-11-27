@@ -85,7 +85,7 @@ Preços, inclusão por plano, OAB adicional, retroativo e custo do fornecedor s�
 ## 5. Arquitetura escolhida
 
 - **Backend** (`Back_end/src/lib/saas-legispro-bridge/monitoring/`, TypeScript puro, no padrão `repository` / `types` / `validation` / `status`):
-  - `types.ts`: operações (`ACTIVATE`, `RETRO`, `SUSPEND`, `CANCEL`) e estados da equipe (`NEW` → `IN_PROGRESS` → `REGISTERED_AT_VENDOR` → `ACTIVATED`, ou `WAITING_INFO`, `FAILED`, `SUSPENDED`, `CANCELLED`).
+  - `types.ts`: operações recebidas do LegisPro (`ACTIVATE`, `DEACTIVATE`, esta gerada por cancelamento, reembolso ou SIJ fora do plano), mais o retroativo pago (`RETRO`), e estados da equipe (`NEW` → `IN_PROGRESS` → `REGISTERED_AT_VENDOR` → `ACTIVATED`, ou `WAITING_INFO`, `FAILED`, `SUSPENDED`, `CANCELLED`).
   - `repository.ts`: recebe o pedido (idempotente), cria o pedido de suporte, aplica as ações da equipe numa transação e grava a saída pendente para o LegisPro.
   - `outbox.ts`: envia as ações ao LegisPro com `Idempotency-Key` estável (`lf063:<pedido>:<ação>`). Falha fica pendente e o agendador reenvia, com o mesmo padrão de tentativas do materializador.
   - `sla.ts`: varredura de prazo (agendador já existente).
@@ -165,12 +165,15 @@ Também: categoria `LEGAL_MONITORING` em `SUPPORT_CATEGORIES` (enum em código, 
 | 063.6 | Gestão SaaS: seção "Monitoramento LegisPro" (fila, atrasos, retroativos, custo, receita por módulo, cancelamentos) |
 | 063.7 | Testes direcionados + gate; commits locais por etapa; push da branch depois do gate e da revisão dos workflows |
 
-**Mudanças necessárias no LegisPro** (Bloco A, ainda não publicado):
+**Lado LegisPro: feito em 2026-11-27, em dev, não publicado.** Contrato: `docs/monitoramento-juridico/LEADFORGE-CONTRACT.md` (repositório legispro).
 
-- enviar o pedido para `sij/v1/ativacoes` (o suporte em texto livre fica como reserva);
-- incluir `register` na ponte v1, para refletir "cadastrada no fornecedor";
-- garantir um `requester.email` válido, porque hoje pode ir vazio e a LeadForge recusaria;
-- incluir `sijOabsActive` nos fatos, para o custo.
+- envio estruturado para `sij/v1/ativacoes`, com o corpo v1 (`requestId`, `idempotencyKey`, `operation`, `reason`, `oab`, `professionalName`, `retro`, `slaDueAt`, `requester?`);
+- o suporte em texto livre só como reserva, se esta rota responder 404 ou 501; o canal fica fixo por pedido;
+- `requester` só de usuário autenticado e com e-mail válido; nunca vazio. Pedido de desativação vai sem solicitante;
+- `register` na ponte v1;
+- `DEACTIVATE` gerado pela reconciliação do LegisPro;
+- `sijOabsActive` e `sijOabsPending` nos fatos;
+- lista v1 com `operation` e `updatedSince` para a reconciliação.
 
 ## 10. Validação
 
@@ -199,4 +202,5 @@ Também: categoria `LEGAL_MONITORING` em `SUPPORT_CATEGORIES` (enum em código, 
 
 ## 12. Andamento
 
-- 2026-11-27: auditoria e plano. **Aguardando aprovação para executar.**
+- 2026-11-27: auditoria e plano.
+- 2026-11-27: contrato alinhado com o lado LegisPro (já implementado em dev). **Execução do lado LeadForge aguardando aprovação.**

@@ -3,7 +3,10 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
-import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
+import {
+  parseSignupPlanChoice,
+  publicPlanCode,
+} from "@backend/lib/saas-signup/destination";
 import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { CheckoutLegispro } from "@frontend/components/checkout/CheckoutLegispro";
 import { LegisproFunnelPixel } from "@frontend/components/checkout/LegisproFunnelPixel";
@@ -48,16 +51,18 @@ export default async function CheckoutPage({
   if (state.kind === "anon" && !publicSignupEnabled()) {
     const back = new URLSearchParams({ produto: "erp_juridico" });
     if (fromUrl) {
-      back.set("plano", fromUrl.plano);
+      back.set("plano", publicPlanCode(fromUrl.plano));
       back.set("ciclo", fromUrl.ciclo);
     }
     redirect(`/login?next=${encodeURIComponent(`/checkout?${back}`)}`);
   }
 
-  const plan = fromUrl ??
+  // Bug-044: sem plano válido não há contratação. Nunca cai em Basic mensal.
+  const plan =
+    fromUrl ??
     (state.kind === "ready" || state.kind === "needs_org"
       ? state.draftPlan
-      : null) ?? { plano: "free" as const, ciclo: "monthly" as const };
+      : null);
 
   return (
     <main className="min-h-screen bg-zinc-50">
@@ -78,6 +83,16 @@ export default async function CheckoutPage({
             {MASTER_MESSAGE}{" "}
             <a href="/dashboard/saas" className="font-medium underline">
               Abrir a Gestão SaaS
+            </a>
+          </div>
+        ) : !plan ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            O plano escolhido não foi reconhecido. Nenhuma cobrança foi criada.{" "}
+            <a href={PLANS_URL} className="font-medium underline">
+              Escolher o plano
             </a>
           </div>
         ) : (

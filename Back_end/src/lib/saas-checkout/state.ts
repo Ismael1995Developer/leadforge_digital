@@ -18,6 +18,7 @@ import {
   parseSignupPlanChoice,
   type SignupPlanChoice,
 } from "../saas-signup/destination";
+import { hasActiveExemption } from "../saas-billing/exemption-guard";
 import { PAID_STATUSES } from "../saas-billing/state-machine";
 import { organizationIdForUser } from "../client-hub/access";
 
@@ -107,6 +108,16 @@ export async function loadCheckoutState(
       },
     });
     if (paid > 0) return { kind: "subscriber" };
+    // Bug-044: isento não passa pelo checkout; o plano concedido aparece em /conta/plano.
+    if (
+      await hasActiveExemption(db, {
+        organizationId: organization.id,
+        product: { key: PRODUCT_KEY },
+        now: new Date(),
+      })
+    ) {
+      return { kind: "subscriber" };
+    }
     return {
       kind: "ready",
       email: user.email,

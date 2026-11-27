@@ -344,7 +344,7 @@ export class ProjetosController {
     );
   }
 
-  /** ?format=pdf → PDF dos campos; caso contrário .docx oficial. */
+  /** ?format=pdf → o modelo oficial preenchido, em PDF; senão .docx. */
   @Get(":id/docx/:docId")
   async documentoOficial(
     @Param("id") id: string,
@@ -377,17 +377,6 @@ export class ProjetosController {
       }
     }
 
-    if (wantPdf) {
-      const bytes = await generateOfficialDocumentPdf(doc, bag, project.title);
-      enviarBytes(
-        res,
-        Buffer.from(bytes),
-        "application/pdf",
-        `attachment; filename="${docId}-${safe}.pdf"`,
-      );
-      return;
-    }
-
     const templateBytes = await resolveTemplateBytes(
       doc,
       project.concessionaria,
@@ -397,6 +386,23 @@ export class ProjetosController {
         "Nenhum modelo .docx disponível para este documento.",
       );
     }
+
+    if (wantPdf) {
+      const bytes = await generateOfficialDocumentPdf(
+        doc,
+        bag,
+        templateBytes,
+        project.title,
+      );
+      enviarBytes(
+        res,
+        Buffer.from(bytes),
+        "application/pdf",
+        `attachment; filename="${docId}-${safe}.pdf"`,
+      );
+      return;
+    }
+
     const bytes = generateOfficialDocx(doc, bag, templateBytes);
     enviarBytes(
       res,

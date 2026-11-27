@@ -1,7 +1,6 @@
 /**
- * Gerador do PDF de resumo do projeto (informações do formulário + documentos).
- * Usado no arquivamento e no botão "Baixar resumo". Base do gerador de
- * documentos; o preenchimento do modelo oficial (.docx) é uma fase seguinte.
+ * PDF de resumo do projeto (formulário + documentos), no botão "Baixar resumo".
+ * O PDF do Anexo E/F, no modelo da concessionária, é desenhado em `docx-pdf.ts`.
  *
  * pdf-lib é puro JS (sem binários) — leve para o VPS.
  */
@@ -25,6 +24,8 @@ import {
   type ProjectFlowId,
 } from "./config";
 import { PRIORITY_LABELS, type Priority } from "@backend/lib/tarefas/types";
+import { generateOfficialDocx } from "./docx";
+import { renderDocxAsPdf } from "./docx-pdf";
 import type { ProjectDTO } from "./types";
 import {
   DEFAULT_FORMAT,
@@ -266,41 +267,17 @@ export async function generateProjectPdf(
 }
 
 /**
- * Gera o PDF do documento oficial preenchido (Anexo E, F, etc.)
- * a partir dos dados já salvos — mesmo conteúdo do .docx, em PDF.
+ * PDF do documento oficial (Anexo E, F, etc.) no modelo da concessionária.
+ *
+ * Preenche o .docx resolvido — upload da RGE, senão o formulário embutido —
+ * e desenha esse arquivo. A lista genérica de campos não é o padrão salvo.
  */
 export async function generateOfficialDocumentPdf(
   doc: DocumentTemplate,
   bag: Record<string, unknown>,
-  projectTitle: string,
-  format: DocumentFormatOptions = DEFAULT_FORMAT,
+  templateBytes: Buffer | Uint8Array,
+  projectTitle = "",
 ): Promise<Uint8Array> {
-  const w = await Writer.create(format);
-
-  w.title(doc.label);
-  w.field("Projeto", projectTitle);
-
-  const byGroup = new Map<string, FieldDef[]>();
-  for (const f of doc.fields) {
-    if (f.type === "file") continue;
-    const g = f.group ?? "Dados";
-    if (!byGroup.has(g)) byGroup.set(g, []);
-    byGroup.get(g)!.push(f);
-  }
-  for (const [group, gfields] of byGroup) {
-    w.section(group);
-    for (const f of gfields) w.field(f.label, formatValue(f, bag[f.name]));
-  }
-
-  const gen = new Date().toLocaleString("pt-BR");
-  w.spacer(10);
-  w.page.drawText(`Gerado em ${gen}`, {
-    x: w.margin,
-    y: w.margin - 16,
-    size: 7,
-    font: w.regular,
-    color: MUTED,
-  });
-
-  return w.pdf.save();
+  const filled = generateOfficialDocx(doc, bag, templateBytes);
+  return renderDocxAsPdf(filled, projectTitle);
 }

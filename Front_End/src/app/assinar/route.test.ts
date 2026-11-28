@@ -43,11 +43,16 @@ describe("GET /assinar", () => {
     );
   });
 
-  it("basic vira o pacote free e o apelido legispro vira o produto", async () => {
+  // Bug-044: o Basic é pago; a URL nunca troca para `plano=free`.
+  it("basic continua basic na URL e o apelido legispro vira o produto", async () => {
     authMock.mockResolvedValue(null);
     const res = await call("produto=legispro&plano=basic&ciclo=monthly");
     expect(res.headers.get("location")).toBe(
-      "http://localhost:3000/checkout?produto=erp_juridico&plano=free&ciclo=monthly",
+      "http://localhost:3000/checkout?produto=erp_juridico&plano=basic&ciclo=monthly",
+    );
+    const direct = await call("produto=erp_juridico&plano=basic&ciclo=monthly");
+    expect(direct.headers.get("location")).toBe(
+      "http://localhost:3000/checkout?produto=erp_juridico&plano=basic&ciclo=monthly",
     );
   });
 

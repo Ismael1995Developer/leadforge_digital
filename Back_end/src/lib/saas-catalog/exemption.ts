@@ -311,6 +311,23 @@ export async function setExemption(input: {
         );
       }
     }
+    // Bug-044: contratação ainda não paga é abandonada e a cobrança aberta
+    // fica anulada (`void`); isento não recebe cobrança.
+    const unpaid = await tx.saasSubscription.findMany({
+      where: { ...productFilter, status: "pending_payment" },
+      select: { id: true },
+    });
+    for (const sub of unpaid) {
+      await applySubscriptionEvent(tx, {
+        subscriptionId: sub.id,
+        event: { type: "CANCEL_REQUESTED" },
+        now,
+        source: "admin",
+        dedupKey: `admin:exempt-abandon:${sub.id}`,
+        actorUserId: input.actorId,
+        reason: body.reason,
+      });
+    }
     await endOccupying(`substituída: ${body.reason}`.slice(0, 300));
     await assignSimulatedPackage(tx, {
       scope,

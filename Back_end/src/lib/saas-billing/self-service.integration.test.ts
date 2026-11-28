@@ -33,6 +33,7 @@ import { sendEmail } from "@backend/lib/email/sender";
 import { prisma } from "@backend/lib/prisma";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import {
+  assignSimulatedPackage,
   bindOrganizationProduct,
   grantInitialPromotion,
   insertModule,
@@ -118,6 +119,7 @@ import {
   getExemptionView,
   setExemption,
 } from "../saas-catalog/exemption";
+import { startPayment } from "./payments";
 import { quoteHash, QUOTE_TTL_MS, SUBSCRIPTION_TERMS_VERSION } from "./quote";
 import { applySubscriptionEvent, runSubscriptionJob } from "./repository";
 import {
@@ -3908,6 +3910,115 @@ describe("isenção de cobrança (048.7)", () => {
         where: { organizationId: h.organizationId },
       }),
     ).toBe(0);
+  });
+
+  // Bug-044: isento não recebe cotação, assinatura, cobrança nem tentativa.
+  const countBilling = async (organizationId: string) => ({
+    subscriptions: await prisma.saasSubscription.count({
+      where: { organizationId },
+    }),
+    openCharges: await prisma.saasCharge.count({
+      where: { organizationId, status: "open" },
+    }),
+    attempts: await prisma.saasPaymentAttempt.count({
+      where: { subscription: { organizationId } },
+    }),
+  });
+
+  it("Bug-044: isento não cota nem contrata, nem com cotação obtida antes da isenção", async () => {
+    const h = await holder("ex-044-a");
+    const { body } = await proposal(h.userId, "plus");
+    await exempt(h.organizationId);
+
+    const quoteError = await getQuote(h.userId, request("plus"), ctx).catch(
+      (e: unknown) => e,
+    );
+    expect(quoteError).toMatchObject({ code: "EXEMPT" });
+    expect(describeBillingError(quoteError)?.status).toBe(409);
+    await expect(sub(h.userId, body)).rejects.toMatchObject({
+      code: "EXEMPT",
+    });
+    expect(await countBilling(h.organizationId)).toEqual({
+      subscriptions: 0,
+      openCharges: 0,
+      attempts: 0,
+    });
+  });
+
+  it("Bug-044: conceder a isenção abandona a contratação pendente e anula a cobrança aberta", async () => {
+    const h = await holder("ex-044-b");
+    const { body } = await proposal(h.userId, "plus");
+    const created = await sub(h.userId, body);
+    expect(created.subscription.status).toBe("pending_payment");
+
+    await exempt(h.organizationId);
+    expect((await subRow(created.subscription.id)).status).toBe("abandoned");
+    expect(await countBilling(h.organizationId)).toMatchObject({
+      openCharges: 0,
+      attempts: 0,
+    });
+    await expect(
+      startCheckout(
+        h.userId,
+        { subscriptionId: created.subscription.id, paymentMethod: "pix" },
+        ctx,
+      ),
+    ).rejects.toThrow();
+    expect((await countBilling(h.organizationId)).attempts).toBe(0);
+  });
+
+  it("Bug-044: cobrança aberta que sobrou de antes da correção não vira tentativa de pagamento", async () => {
+    const h = await holder("ex-044-c");
+    const { body } = await proposal(h.userId, "plus");
+    const created = await sub(h.userId, body);
+    // Estado do incidente: isenção gravada sem passar por `setExemption`.
+    await prisma.$transaction(async (tx) =>
+      assignSimulatedPackage(tx, {
+        scope: AuthorizedOrganizationScope.fromLoadedRow(
+          await tx.saasOrganization.findUniqueOrThrow({
+            where: { id: h.organizationId },
+          }),
+        ),
+        productKey: KEY,
+        packageCode: "plus",
+        standing: "active",
+        periodEndsAt: null,
+      }),
+    );
+    const charge = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: created.subscription.id, status: "open" },
+    });
+    await expect(
+      startPayment(prisma, {
+        subscriptionId: created.subscription.id,
+        chargeId: charge.id,
+        provider: fake(),
+        now: NOW0,
+        mode: "simulated",
+      }),
+    ).rejects.toMatchObject({ code: "EXEMPT" });
+    expect((await countBilling(h.organizationId)).attempts).toBe(0);
+  });
+
+  it("Bug-044: isenção desativada ou vencida volta a permitir a contratação", async () => {
+    const off = await holder("ex-044-d");
+    await exempt(off.organizationId);
+    await exempt(off.organizationId, {
+      action: "disable",
+      reason: "fim da cortesia combinada",
+    });
+    expect(
+      (await getQuote(off.userId, request("plus"), ctx)).quote.amountCents,
+    ).toBeGreaterThan(0);
+
+    const due = await holder("ex-044-e");
+    await exempt(due.organizationId, {
+      periodEndsAt: new Date(NOW0.getTime() + 30 * DAY).toISOString(),
+    });
+    const later = { ...ctx, now: new Date(NOW0.getTime() + 31 * DAY) };
+    expect(
+      (await getQuote(due.userId, request("plus"), later)).quote.amountCents,
+    ).toBeGreaterThan(0);
   });
 });
 

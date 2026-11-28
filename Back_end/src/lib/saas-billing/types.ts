@@ -59,7 +59,8 @@ export type SaasBillingErrorCode =
   | "TRANSITION_CHARGE_ISSUED"
   | "PAYMENT_NOT_APPLIED"
   | "SERVICE_UNKNOWN"
-  | "SERVICE_NOT_AVAILABLE";
+  | "SERVICE_NOT_AVAILABLE"
+  | "EXEMPT";
 
 export class SaasBillingError extends Error {
   readonly code: SaasBillingErrorCode;

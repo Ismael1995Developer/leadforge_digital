@@ -993,6 +993,7 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   TEST_ACCOUNT_IN_LIVE: 404,
   SERVICE_UNKNOWN: 409,
   SERVICE_NOT_AVAILABLE: 409,
+  EXEMPT: 409,
 };
 
 const UNAVAILABLE_OFFER = new Set<SaasBillingError["code"]>([

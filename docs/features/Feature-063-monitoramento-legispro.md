@@ -227,4 +227,3 @@ Também: categoria `LEGAL_MONITORING` em `SUPPORT_CATEGORIES` (enum em código, 
 - 2026-11-27: **063.1 a 063.6 implementadas no código; 063.7 com os testes escritos.**
   - Unitários rodando e verdes.
   - Integração escrita, mas **não executada**: Docker Desktop parado, sem `TEST_DATABASE_URL`. Gate completo e push pendentes.
-

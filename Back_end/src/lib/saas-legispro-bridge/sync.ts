@@ -196,7 +196,9 @@ export async function syncOrganizationToLegispro(
     modules = legisproModulesFromRights(rights, {
       legacySij: legacySijApplies({ versionKnowsSij, rights }),
     });
-    limits = legisproLimitsFromRights(rights);
+    limits = legisproLimitsFromRights(rights, {
+      sijLimits: process.env.LEGISPRO_SEND_SIJ_LIMITS?.trim() === "1",
+    });
     packageCode = rights.packageCode;
     access = await loadProductAccess(
       prisma,

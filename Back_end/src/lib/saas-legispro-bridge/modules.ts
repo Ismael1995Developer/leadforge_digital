@@ -90,6 +90,9 @@ export const DJEN_OABS_MAX = 5;
 
 export interface LegisproLimits {
   djenOabs: number;
+  /** Feature-063: OABs no SIJ (inclusas + extras) e meses do retroativo. */
+  sijOabs?: number;
+  sijRetroMonths?: number;
   users?: number;
   storageGb?: number;
   activeProcesses?: number;
@@ -121,6 +124,11 @@ function operateQuota(
  */
 export function legisproLimitsFromRights(
   rights: Pick<EffectiveRights, "modules">,
+  /**
+   * Feature-063: só manda `sijOabs`/`sijRetroMonths` com o LegisPro que já os
+   * conhece (Bloco A). O LegisPro antigo recusa chave desconhecida em `limits`.
+   */
+  options: { sijLimits?: boolean } = {},
 ): LegisproLimits {
   const users = operateQuota(rights.modules, "jur.essencial", "users");
   const storageGb = operateQuota(rights.modules, "jur.documentos", "storageGb");
@@ -129,8 +137,20 @@ export function legisproLimitsFromRights(
     "jur.processos",
     "activeProcesses",
   );
+  // Feature-063: teto do LegisPro (sijOabs 0–50, sijRetroMonths 1–12); fora
+  // da faixa o LegisPro recusaria o JSON inteiro, então o valor é limitado aqui.
+  const sijOabs = options.sijLimits
+    ? operateQuota(rights.modules, "jur.sij", "sijOabs")
+    : undefined;
+  const sijRetroMonths = options.sijLimits
+    ? operateQuota(rights.modules, "jur.sij", "sijRetroMonths")
+    : undefined;
   return {
     djenOabs: djenOabsFromRights(rights),
+    ...(sijOabs !== undefined ? { sijOabs: Math.min(50, sijOabs) } : {}),
+    ...(sijRetroMonths !== undefined && sijRetroMonths >= 1
+      ? { sijRetroMonths: Math.min(12, sijRetroMonths) }
+      : {}),
     ...(users !== undefined ? { users } : {}),
     ...(storageGb !== undefined ? { storageGb } : {}),
     ...(activeProcesses !== undefined ? { activeProcesses } : {}),

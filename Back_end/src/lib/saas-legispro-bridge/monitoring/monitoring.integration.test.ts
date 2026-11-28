@@ -11,6 +11,7 @@ import { requireTestDatabaseUrl } from "../../../../../test/guard-database";
 
 requireTestDatabaseUrl();
 
+vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@backend/lib/tickets/on-opened", () => ({
   runTicketOpenedSideEffects: vi.fn().mockResolvedValue(undefined),
 }));
@@ -282,23 +283,34 @@ describe("Feature-063 — monitoramento SIJ (Postgres)", () => {
 
   it("retroativo adicional: só com pagamento pago, e um pagamento libera um retroativo só", async () => {
     const org = await office("g");
-    const product = await prisma.saasProduct.findFirst({
-      select: { id: true },
-    });
-    const version = await prisma.saasOfferVersion.findFirst({
-      select: { id: true },
-    });
-    if (!product || !version) return; // banco de teste sem catálogo: coberto no unitário
+    // Pedido pago sintético (só a organização é chave estrangeira; a versão da
+    // oferta é imutável no banco e não precisa existir). O teste sempre
+    // exercita a regra, nunca passa sem verificar.
     const order = await prisma.saasServiceOrder.create({
       data: {
         organizationId: org,
-        productId: product.id,
-        offerVersionId: version.id,
+        productId: `${RUN}-produto`,
+        offerVersionId: `${RUN}-versao`,
         serviceKey: SIJ_RETRO_SERVICE_KEY,
         label: "Retroativo",
         amountCents: 1000,
         status: "paid",
         paidAt: new Date(),
+        paymentId: `${RUN}-pagamento-${randomUUID()}`,
+        requestedByUserId: master,
+        idempotencyKey: `${RUN}-${randomUUID()}`,
+      },
+    });
+    // Pedido ainda não pago não libera.
+    const unpaid = await prisma.saasServiceOrder.create({
+      data: {
+        organizationId: org,
+        productId: `${RUN}-produto`,
+        offerVersionId: `${RUN}-versao`,
+        serviceKey: SIJ_RETRO_SERVICE_KEY,
+        label: "Retroativo",
+        amountCents: 1000,
+        status: "open",
         requestedByUserId: master,
         idempotencyKey: `${RUN}-${randomUUID()}`,
       },
@@ -310,6 +322,16 @@ describe("Feature-063 — monitoramento SIJ (Postgres)", () => {
     };
     const r1 = await receiveMonitoringRequest(prisma, org, body({ retro }));
     const r2 = await receiveMonitoringRequest(prisma, org, body({ retro }));
+    await expect(
+      applyMonitoringAction(
+        prisma,
+        r1.requestId,
+        { acao: "liberar-retro", serviceOrderId: unpaid.id },
+        actor(),
+        deps,
+      ),
+    ).rejects.toThrow(/não pago/);
+    expect(calls).toHaveLength(0);
     await applyMonitoringAction(
       prisma,
       r1.requestId,

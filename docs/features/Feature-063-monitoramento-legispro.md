@@ -195,7 +195,7 @@ Também: categoria `LEGAL_MONITORING` em `SUPPORT_CATEGORIES` (enum em código, 
 ## 11. Riscos e pontos em aberto
 
 1. **Retroativo adicional como extra avulso:** confirmar se o catálogo do produto LegisPro aceita extra de cobrança única. Se não aceitar, entra como extra mensal de um mês, ou fica para outra feature.
-2. **Unidades do custo:** usar as OABs **ativas** informadas pelo LegisPro. É preciso confirmar com o fornecedor se o R$ 29,90 é mensal por OAB ativa, ou por cadastro.
+2. **Unidades do custo: resolvido em 2026-11-28.** O fornecedor confirmou que o custo é **mensal por OAB ativa**: `costBillingMode = PER_UNIT_MONTHLY`, R$ 29,90.
 3. **Preço da OAB adicional e do retroativo:** o dono cadastra no catálogo. Nada é inventado aqui.
 4. **Conta compartilhada no SIJ:** a autorização do fornecedor está pendente (pergunta 5 do LegisPro).
 5. **O passo de onboarding depende** do LegisPro publicar o Bloco A, onde está a coleta de OAB, UF e retroativo.
@@ -205,9 +205,9 @@ Também: categoria `LEGAL_MONITORING` em `SUPPORT_CATEGORIES` (enum em código, 
 - **Custo do fornecedor:** um recurso externo (`ExternalAddon`) no dono `leadforge`/`marketing`, cadastrado pela tela que já existe:
   - `featureKey` = `legispro.sij_oab`;
   - `costAmount` = 29,90;
-  - `costBillingMode` = `PER_UNIT_MONTHLY` (mensal por OAB ativa) ou `ONE_TIME` (por cadastro).
+  - `costBillingMode` = `PER_UNIT_MONTHLY`: mensal por OAB ativa, confirmado pelo fornecedor em 2026-11-28.
 
-  A periodicidade fica configurável até o fornecedor confirmar. Sem o recurso, o painel mostra "Não configurado". Nenhum valor no código.
+  O modo `ONE_TIME` continua disponível, se o contrato mudar. Sem o recurso, o painel mostra "Não configurado". Nenhum valor no código.
 - **Retroativo adicional:** cobrança única pelo catálogo (serviço de cobrança única da Feature-029.4), com a chave `sij_retroativo` em `pricing.services` da versão da oferta. Não precisou de mudança no catálogo.
   - A equipe libera com "Liberar retroativo", informando o pedido pago.
   - Um pagamento libera um retroativo só (`retroServiceOrderId` único).

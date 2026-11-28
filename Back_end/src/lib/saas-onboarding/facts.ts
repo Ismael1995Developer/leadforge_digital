@@ -21,6 +21,8 @@ export const LEGISPRO_FACT_KEYS = [
   "lp.process",
   "lp.monitoring",
   "lp.profile",
+  // Feature-063: SIJ ativo no fornecedor (confirmado pela equipe).
+  "lp.sij",
 ] as const;
 
 export type FlowFactKey = (typeof FLOW_FACT_KEYS)[number];
@@ -73,6 +75,9 @@ export function isLegisproFactDone(factKey: string, f: LegisproFacts): boolean {
     // monitoramento de publicações não funciona).
     case "lp.profile":
       return f.officeContactFilled && f.oabConfigured;
+    // Feature-063: ao menos uma OAB com SIJ ativo. LegisPro sem o dado = não.
+    case "lp.sij":
+      return (f.sijOabsActive ?? 0) > 0;
     default:
       return false;
   }

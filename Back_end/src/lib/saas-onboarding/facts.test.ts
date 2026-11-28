@@ -69,8 +69,9 @@ describe("fatos do LegisPro (052.4)", () => {
     ageDays: 1,
   };
   it("escritório novo: nada concluído", () => {
+    // Feature-063: + `lp.sij` (SIJ ativo), também falso no escritório novo.
     expect(LEGISPRO_FACT_KEYS.map((k) => isLegisproFactDone(k, vazio))).toEqual(
-      [false, false, false, false, false],
+      [false, false, false, false, false, false],
     );
   });
   it("cada fato depende só do seu dado", () => {

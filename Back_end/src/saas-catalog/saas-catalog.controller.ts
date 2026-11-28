@@ -90,6 +90,14 @@ import { loadSaasLedger } from "@backend/lib/saas-metrics/ledger";
 import { loadSaasMetrics } from "@backend/lib/saas-metrics/load";
 import { listOrganizationRisks } from "@backend/lib/saas-risk/repository";
 import { listSupportRequestsAdmin } from "@backend/lib/saas-support/admin";
+import {
+  applyMonitoringAction,
+  loadMonitoringAdmin,
+} from "@backend/lib/saas-legispro-bridge/monitoring/repository";
+import {
+  monitoringActionSchema,
+  monitoringListSchema,
+} from "@backend/lib/saas-legispro-bridge/monitoring/validation";
 import { getSaasAdminOverview } from "@backend/lib/saas-catalog/admin-overview";
 import {
   getSignupAccess,
@@ -138,6 +146,38 @@ export class SaasCatalogController {
   }
 
   /** Risco de cancelamento por organização (021.4). Só leitura, só Master. */
+  /** Feature-063: fila e números do monitoramento SIJ do LegisPro. Só Master. */
+  @Get("monitoramento-legispro")
+  async monitoramentoLegispro(@Query() query: Record<string, unknown>) {
+    await requireMasterAdmin();
+    const parsed = monitoringListSchema.safeParse(query);
+    if (!parsed.success) throw new BadRequestError("filtro inválido");
+    return loadMonitoringAdmin(prisma, parsed.data);
+  }
+
+  /**
+   * Feature-063: ação da equipe (iniciar, pedir informações, cadastrado no SIJ,
+   * ativar, desativado, falha, liberar retroativo, suspender, cancelar). Vai ao
+   * LegisPro pela ponte v1 idempotente; `ativar` exige o cadastro já registrado
+   * e `confirmacao: true`.
+   */
+  @Post("monitoramento-legispro/:id/acao")
+  @HttpCode(200)
+  async monitoramentoLegisproAcao(
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await requireMasterAdmin();
+    if (!/^[a-z0-9]{8,40}$/i.test(id))
+      throw new BadRequestError("pedido inválido");
+    const parsed = monitoringActionSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestError("dados inválidos");
+    return applyMonitoringAction(prisma, id, parsed.data, {
+      userId: actor.id,
+      name: actor.name || actor.email || "Equipe LeadForge",
+    });
+  }
+
   @Get("risco")
   async risco() {
     await requireMasterAdmin();

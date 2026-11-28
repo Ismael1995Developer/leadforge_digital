@@ -49,6 +49,10 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Chamados do cliente SaaS (Feature-019.8): vira o pedido em Ticket na fila
   // da LeadForge. Só grava ticket e avisa a equipe; nada sai para o cliente.
   { key: "saas-suporte-materializar", schedule: { every: 5 } },
+  // Monitoramento SIJ do LegisPro (Feature-063): envia as ações da equipe ao
+  // LegisPro (fila com novas tentativas) e avisa prazo de 24 h. Só ponte de
+  // máquina e sino da equipe; nada sai para o cliente por e-mail.
+  { key: "saas-legispro-monitoramento", schedule: { every: 5 } },
   // Comunicados ao cliente SaaS (Feature-053.2): entrega à central de cada
   // organização elegível; só notificação interna, nada sai por e-mail.
   { key: "saas-comunicados", schedule: { every: 15 } },

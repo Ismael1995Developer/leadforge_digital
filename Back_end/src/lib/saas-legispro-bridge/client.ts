@@ -256,3 +256,62 @@ export async function fetchLegisproFacts(
     return { kind: "unreachable" };
   }
 }
+
+/* ---------- Feature-063: ações da equipe no monitoramento SIJ ---------- */
+
+export type ActivationActionResult =
+  | { kind: "ok" }
+  | { kind: "bridge_off" }
+  /** 4xx definitivo (transição recusada, corpo inválido): não repetir. */
+  | { kind: "rejected"; status: number; error: string }
+  /** Rede, 5xx, 408 ou 429: repetir com a MESMA chave. */
+  | { kind: "retry"; status?: number };
+
+/**
+ * `POST {LEGISPRO_BRIDGE_URL}/api/platform/sij/v1/activation-requests/:id/:acao`
+ * com `Idempotency-Key`: repetir a mesma chave não repete o efeito no LegisPro.
+ * Nunca lança.
+ */
+export async function postLegisproActivationAction(
+  config: BridgeConfig | null,
+  legisproRequestId: number,
+  action: string,
+  body: Record<string, unknown>,
+  idempotencyKey: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ActivationActionResult> {
+  if (!config) return { kind: "bridge_off" };
+  try {
+    const response = await fetchImpl(
+      `${config.baseUrl}/api/platform/sij/v1/activation-requests/${legisproRequestId}/${encodeURIComponent(action)}`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-platform-secret": config.secret,
+          "idempotency-key": idempotencyKey,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    if (response.ok) return { kind: "ok" };
+    const status = response.status;
+    if (status >= 500 || status === 408 || status === 429) {
+      return { kind: "retry", status };
+    }
+    const payload = (await response.json().catch(() => ({}))) as {
+      error?: unknown;
+    };
+    return {
+      kind: "rejected",
+      status,
+      error:
+        typeof payload.error === "string"
+          ? payload.error.slice(0, 60)
+          : `HTTP_${status}`,
+    };
+  } catch {
+    return { kind: "retry" };
+  }
+}

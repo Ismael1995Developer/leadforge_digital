@@ -113,7 +113,8 @@ export async function createSupportRequest(
      * LegisPro limita por escritório e por quem abriu lá.
      */
     rateKey?: string;
-    data: SupportRequestInput;
+    /** Feature-063: o sistema pode abrir com categoria própria (`LEGAL_MONITORING`). */
+    data: Omit<SupportRequestInput, "category"> & { category: SupportCategory };
   },
 ): Promise<{ request: SupportRequestDTO; created: boolean }> {
   const existing = await db.saasSupportRequest.findUnique({

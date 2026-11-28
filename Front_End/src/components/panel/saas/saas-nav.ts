@@ -11,6 +11,7 @@ export const SAAS_NAV = [
   { href: "/dashboard/saas/crescimento", label: "Crescimento" },
   { href: "/dashboard/saas/experiencia", label: "Experiência do Cliente" },
   { href: "/dashboard/saas/ia", label: "IA" },
+  { href: "/dashboard/saas/monitoramento", label: "Monitoramento LegisPro" },
   { href: "/dashboard/saas/suporte", label: "Suporte" },
   { href: "/dashboard/saas/modulos", label: "Gestão de Módulos" },
 ] as const;

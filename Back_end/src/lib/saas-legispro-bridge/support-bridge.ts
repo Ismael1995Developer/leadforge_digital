@@ -43,8 +43,9 @@ function signed(text: string, requester: { name: string; email: string }) {
   return `${text}\n\n— Enviado pelo LegisPro por ${requester.name} <${requester.email}>`;
 }
 
-/** Titular do escritório na LeadForge: dono ATIVO do tenant da organização. */
-async function organizationOwnerUserId(
+/** Titular do escritório na LeadForge: dono ATIVO do tenant da organização.
+ * Feature-063: também usado pelo pedido estruturado do monitoramento SIJ. */
+export async function organizationOwnerUserId(
   db: PrismaClient,
   organizationId: string,
 ): Promise<string | null> {

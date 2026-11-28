@@ -7037,6 +7037,8 @@ model SaasOrganization {
   versionTransitions      SaasVersionTransition[]
   deals                   Deal[]
   supportRequests         SaasSupportRequest[]
+  /// Feature-063: monitoramento SIJ do LegisPro.
+  legisproMonitoringRequests LegisproMonitoringRequest[]
   npsResponses            SaasNpsResponse[]
   featureIdeas            SaasFeatureIdea[]
   referralCode            SaasReferralCode?
@@ -8015,6 +8017,8 @@ enum SaasSupportCategory {
   PLAN
   COUPON
   OTHER
+  /// Feature-063: aberta só pelo sistema (pedido estruturado do LegisPro).
+  LEGAL_MONITORING
 }
 
 model SaasSupportRequest {
@@ -8038,6 +8042,8 @@ model SaasSupportRequest {
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   requester    User?            @relation(fields: [requesterUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   ticket       Ticket?          @relation(fields: [ticketId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  /// Feature-063: pedido estruturado do monitoramento SIJ que gerou este chamado.
+  monitoringRequest LegisproMonitoringRequest?
 
   @@index([organizationId, createdAt])
   @@index([materializedAt, createdAt])
@@ -8567,6 +8573,8 @@ model SaasServiceOrder {
 
   organization SaasOrganization       @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   addon        SaasSubscriptionAddon? @relation(fields: [addonId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// Feature-063: retroativo do SIJ liberado com este pagamento (uma vez só).
+  retroForMonitoring LegisproMonitoringRequest?
 
   @@index([organizationId, status])
   @@index([productId])
@@ -9210,4 +9218,68 @@ model SaasMarketplaceUsageEvent {
   balance SaasMarketplaceUsageBalance @relation(fields: [balanceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([balanceId, createdAt])
+}
+
+// ---------- MONITORAMENTO SIJ DO LEGISPRO (Feature-063) ----------
+// Pedido estruturado que o LegisPro envia (`/api/platform/legispro/sij/v1/ativacoes`)
+// quando o escritório contrata o SIJ e cadastra a OAB, ou quando perde o
+// direito (desativação no fornecedor). A equipe atende pela Gestão SaaS; cada
+// ação volta ao LegisPro pela ponte v1 (fila `pendingAction`, idempotente).
+// Nenhum conteúdo jurídico: escritório, OAB, nome profissional e estados.
+
+model LegisproMonitoringRequest {
+  id                  String    @id @default(cuid())
+  organizationId      String
+  /// Id do pedido no LegisPro (usado nas chamadas da ponte v1).
+  legisproRequestId   Int
+  /// Chave do LegisPro: repetir o envio (ou a reserva pelo suporte) não duplica.
+  idempotencyKey      String    @unique
+  /// ACTIVATE | DEACTIVATE
+  operation           String
+  /// DEACTIVATE: SUBSCRIPTION_CANCELED | REFUND | SIJ_REMOVED
+  reason              String?
+  /// NEW | IN_PROGRESS | WAITING_INFO | REGISTERED_AT_VENDOR | ACTIVATED |
+  /// DEACTIVATED | FAILED | SUSPENDED | CANCELLED
+  status              String    @default("NEW")
+  professionalName    String?
+  oabUf               String
+  oabNumber           String
+  /// Estado da OAB no LegisPro no último envio (NONE … ACTIVE).
+  legisproOabStatus   String?
+  /// Pacote do erp_juridico quando o pedido chegou (free | plus | premium).
+  packageCode         String?
+  /// active | awaiting_payment | suspended_refund | unknown
+  paymentStatus       String
+  requesterName       String?
+  requesterEmail      String?
+  /// FREE | PAID (nulo = sem retroativo)
+  retroKind           String?
+  retroMonths         Int?
+  retroStatus         String?
+  /// Pedido de cobrança única pago que liberou o retroativo adicional.
+  retroServiceOrderId String?   @unique
+  slaDueAt            DateTime
+  /// OK | NEAR (vence em até 4 h) | LATE (passou de 24 h)
+  slaStage            String    @default("OK")
+  supportRequestId    String?   @unique
+  /// Ação aguardando envio ao LegisPro: { action, body, key }.
+  pendingAction       Json?
+  actionSeq           Int       @default(0)
+  actionAttempts      Int       @default(0)
+  actionNextAt        DateTime?
+  lastError           String?
+  /// Histórico de atendimento (append-only, sem conteúdo jurídico).
+  history             Json      @default("[]")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  closedAt            DateTime?
+
+  organization       SaasOrganization    @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  supportRequest     SaasSupportRequest? @relation(fields: [supportRequestId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  retroServiceOrder  SaasServiceOrder?   @relation(fields: [retroServiceOrderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([organizationId, legisproRequestId])
+  @@index([status, slaDueAt])
+  @@index([actionNextAt])
+  @@index([organizationId, oabUf, oabNumber])
 }

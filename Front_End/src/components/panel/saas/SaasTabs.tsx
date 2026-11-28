@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   LifeBuoy,
   Megaphone,
+  Scale,
   Sparkles,
   Tags,
   TrendingUp,
@@ -37,6 +38,9 @@ const ICON: Record<(typeof SAAS_NAV)[number]["href"], ReactNode> = {
     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
   ),
   "/dashboard/saas/ia": <Bot className="h-3.5 w-3.5" aria-hidden="true" />,
+  "/dashboard/saas/monitoramento": (
+    <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+  ),
   "/dashboard/saas/suporte": (
     <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
   ),

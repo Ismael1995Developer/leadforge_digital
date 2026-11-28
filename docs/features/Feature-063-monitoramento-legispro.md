@@ -2,7 +2,7 @@
 
 | Campo        | Valor |
 | ------------ | ----- |
-| Status       | Planejada (aguarda aprovação) |
+| Status       | Implementada no código (gate de integração pendente) |
 | Área         | Back_end + Front_End + database + legispro |
 | Branch       | `feat/feature-063-monitoramento-legispro` |
 | Criado em    | 2026-11-27 |
@@ -200,7 +200,31 @@ Também: categoria `LEGAL_MONITORING` em `SUPPORT_CATEGORIES` (enum em código, 
 4. **Conta compartilhada no SIJ:** a autorização do fornecedor está pendente (pergunta 5 do LegisPro).
 5. **O passo de onboarding depende** do LegisPro publicar o Bloco A, onde está a coleta de OAB, UF e retroativo.
 
+## 11.1 Operação e configuração (implementado)
+
+- **Custo do fornecedor:** um recurso externo (`ExternalAddon`) no dono `leadforge`/`marketing`, cadastrado pela tela que já existe:
+  - `featureKey` = `legispro.sij_oab`;
+  - `costAmount` = 29,90;
+  - `costBillingMode` = `PER_UNIT_MONTHLY` (mensal por OAB ativa) ou `ONE_TIME` (por cadastro).
+
+  A periodicidade fica configurável até o fornecedor confirmar. Sem o recurso, o painel mostra "Não configurado". Nenhum valor no código.
+- **Retroativo adicional:** cobrança única pelo catálogo (serviço de cobrança única da Feature-029.4), com a chave `sij_retroativo` em `pricing.services` da versão da oferta. Não precisou de mudança no catálogo.
+  - A equipe libera com "Liberar retroativo", informando o pedido pago.
+  - Um pagamento libera um retroativo só (`retroServiceOrderId` único).
+  - Nunca vira assinatura.
+- **OABs inclusas e OAB adicional:** métrica `sijOabs` no módulo `jur.sij` (inclusa por pacote) e extra `stack: "add"` com preço. Período: `sijRetroMonths`. Esses limites só vão ao LegisPro com `LEGISPRO_SEND_SIJ_LIMITS=1`: o LegisPro sem o Bloco A recusa chave desconhecida em `limits`.
+- **Ordem de publicação:**
+  1. LegisPro com o Bloco A;
+  2. LeadForge com esta feature;
+  3. ligar `LEGISPRO_SEND_SIJ_LIMITS`;
+  4. cadastrar o custo e os preços no catálogo.
+- **Agendador:** `saas-legispro-monitoramento`, a cada 5 min. Envia as ações pendentes ao LegisPro e faz a varredura do prazo.
+
 ## 12. Andamento
 
 - 2026-11-27: auditoria e plano.
-- 2026-11-27: contrato alinhado com o lado LegisPro (já implementado em dev). **Execução do lado LeadForge aguardando aprovação.**
+- 2026-11-27: contrato alinhado com o lado LegisPro.
+- 2026-11-27: **063.1 a 063.6 implementadas no código; 063.7 com os testes escritos.**
+  - Unitários rodando e verdes.
+  - Integração escrita, mas **não executada**: Docker Desktop parado, sem `TEST_DATABASE_URL`. Gate completo e push pendentes.
+

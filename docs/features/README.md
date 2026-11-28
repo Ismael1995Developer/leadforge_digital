@@ -113,7 +113,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [060](Feature-060-recibos-pdf-confirmacao-pagamento.md) | Recibos PDF e confirmação de pagamento do SaaS (LegisPro): recibo com número único, e-mail completo com anexo, reenvio, histórico do cliente | Back_end + Front_End + database | Implementada no código | `feat/feature-060-recibos-pdf-confirmacao-pagamento` |
 | [061](Feature-061-subscribe-saas-servidor.md) | Subscribe da assinatura SaaS pelo servidor (webhook do Mercado Pago) no pixel institucional, com o navegador deduplicando; sai o Purchase do checkout | Back_end + Front_End | Em execução | `feat/feature-061-subscribe-saas-servidor` |
 | [062](Feature-062-proposta-lead-cadastro-pos-pagamento.md) | Proposta para lead sem cliente e cadastro complementar depois do pagamento | Back_end + Front_End + database | Implementada no código | `feat/feature-062-proposta-lead` |
-| [063](Feature-063-monitoramento-legispro.md) | Gestão operacional do monitoramento SIJ do LegisPro: chamado estruturado com prazo de 24 h, ações da equipe refletidas no LegisPro, configuração comercial, custo do fornecedor e painel | Back_end + Front_End + database + legispro | Planejada | `feat/feature-063-monitoramento-legispro` |
+| [063](Feature-063-monitoramento-legispro.md) | Gestão operacional do monitoramento SIJ do LegisPro: chamado estruturado com prazo de 24 h, ações da equipe refletidas no LegisPro, configuração comercial, custo do fornecedor e painel | Back_end + Front_End + database + legispro | Implementada no código | `feat/feature-063-monitoramento-legispro` |
 
 ## Antes deste padrão
 

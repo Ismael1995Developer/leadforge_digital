@@ -16,7 +16,18 @@ export const SUPPORT_CATEGORIES = [
   "COUPON",
   "OTHER",
 ] as const;
-export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
+/** O que o cliente escolhe no formulário (a validação só aceita estas). */
+export type ClientSupportCategory = (typeof SUPPORT_CATEGORIES)[number];
+
+/**
+ * Feature-063: categorias abertas só pelo sistema, nunca pelo formulário do
+ * cliente. `LEGAL_MONITORING` = pedido estruturado do monitoramento SIJ do
+ * LegisPro.
+ */
+export const SYSTEM_SUPPORT_CATEGORIES = ["LEGAL_MONITORING"] as const;
+export type SupportCategory =
+  | ClientSupportCategory
+  | (typeof SYSTEM_SUPPORT_CATEGORIES)[number];
 
 /** Rótulo mostrado ao cliente e à equipe. */
 export const SUPPORT_CATEGORY_LABEL: Record<SupportCategory, string> = {
@@ -25,6 +36,7 @@ export const SUPPORT_CATEGORY_LABEL: Record<SupportCategory, string> = {
   PLAN: "Planos e valores",
   COUPON: "Descontos e cupons",
   OTHER: "Outro assunto",
+  LEGAL_MONITORING: "LegisPro — Monitoramento Jurídico",
 };
 
 /**
@@ -37,6 +49,7 @@ export const SUPPORT_TICKET_TYPE: Record<SupportCategory, string> = {
   PLAN: "duvida",
   COUPON: "duvida",
   OTHER: "solicitacao",
+  LEGAL_MONITORING: "solicitacao",
 };
 
 export type SupportStatusKey =

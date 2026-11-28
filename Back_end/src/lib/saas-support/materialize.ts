@@ -47,7 +47,9 @@ function ticketSubject(
   orgName: string,
   subject: string,
 ): string {
-  const text = `[Flow · ${SUPPORT_CATEGORY_LABEL[category]}] ${orgName} — ${subject}`;
+  // Feature-063: o pedido do monitoramento vem do LegisPro, não do Flow.
+  const product = category === "LEGAL_MONITORING" ? "LegisPro" : "Flow";
+  const text = `[${product} · ${SUPPORT_CATEGORY_LABEL[category]}] ${orgName} — ${subject}`;
   return text.length <= SUBJECT_MAX
     ? text
     : `${text.slice(0, SUBJECT_MAX - 1)}…`;

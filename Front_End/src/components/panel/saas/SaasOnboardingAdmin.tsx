@@ -29,6 +29,7 @@ const FATO_LABEL: Record<string, string> = {
   "lp.client": "Existe ao menos um cliente",
   "lp.process": "Existe ao menos um processo (cadastrado ou importado)",
   "lp.monitoring": "OAB cadastrada para o monitoramento",
+  "lp.sij": "Monitoramento SIJ ativo",
   "lp.profile":
     "Perfil ideal: contato do escritório preenchido e OAB cadastrada",
 };

@@ -34,6 +34,10 @@ import {
 } from "@backend/lib/contratos/repository";
 import { runDealIdleSweep } from "@backend/lib/crm/idle-sweep";
 import { materializeSupportRequests } from "@backend/lib/saas-support/materialize";
+import {
+  processMonitoringOutbox,
+  sweepMonitoringSla,
+} from "@backend/lib/saas-legispro-bridge/monitoring/repository";
 import { prisma } from "@backend/lib/prisma";
 import { processConversions } from "@backend/lib/saas-referral/repository";
 import { runRecovery } from "@backend/lib/saas-recovery/repository";
@@ -351,6 +355,23 @@ export class CronController {
     this.requireCronSecret(cronSecret);
     const result = await materializeSupportRequests();
     return { ok: true, ...result };
+  }
+
+  // ── saas-legispro-monitoramento (Feature-063) ───────────────────────────
+
+  /**
+   * Envia ao LegisPro as ações pendentes do monitoramento SIJ (mesma chave de
+   * idempotência em toda tentativa) e avisa a equipe do prazo de 24 h.
+   */
+  @Post("saas-legispro-monitoramento")
+  @HttpCode(200)
+  async saasLegisproMonitoramento(
+    @Headers("x-cron-secret") cronSecret?: string,
+  ) {
+    this.requireCronSecret(cronSecret);
+    const outbox = await processMonitoringOutbox(prisma);
+    const sla = await sweepMonitoringSla(prisma);
+    return { ok: true, outbox, sla };
   }
 
   // ── saas-comunicados (Feature-053.2) ─────────────────────────────────────

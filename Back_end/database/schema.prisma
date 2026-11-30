@@ -7924,6 +7924,8 @@ model SaasVersionTransition {
 enum SaasAnnouncementKind {
   PROMO
   NEWS
+  /// Feature-064: aviso de manutenção programada (só informativo; não bloqueia).
+  MAINTENANCE
 }
 
 enum SaasAnnouncementFormat {
@@ -7965,6 +7967,14 @@ model SaasAnnouncement {
   startsAt    DateTime?
   endsAt      DateTime?
   priority    Int                    @default(0)
+  /// Feature-064 (só `MAINTENANCE`): janela da manutenção, mostrada ao
+  /// cliente. A entrega usa `startsAt`/`endsAt` (`endsAt` = expiração).
+  maintenanceStartsAt DateTime?
+  maintenanceEndsAt   DateTime?
+  /// Feature-064: false = só no histórico, sem pop-up.
+  showPopup           Boolean   @default(true)
+  /// Feature-064: primeira ativação; nunca é sobrescrito ao reativar.
+  publishedAt         DateTime?
   createdById String?
   updatedById String?
   createdAt   DateTime               @default(now())

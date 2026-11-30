@@ -114,6 +114,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [061](Feature-061-subscribe-saas-servidor.md) | Subscribe da assinatura SaaS pelo servidor (webhook do Mercado Pago) no pixel institucional, com o navegador deduplicando; sai o Purchase do checkout | Back_end + Front_End | Em execução | `feat/feature-061-subscribe-saas-servidor` |
 | [062](Feature-062-proposta-lead-cadastro-pos-pagamento.md) | Proposta para lead sem cliente e cadastro complementar depois do pagamento | Back_end + Front_End + database | Implementada no código | `feat/feature-062-proposta-lead` |
 | [063](Feature-063-monitoramento-legispro.md) | Gestão operacional do monitoramento SIJ do LegisPro: chamado estruturado com prazo de 24 h, ações da equipe refletidas no LegisPro, configuração comercial, custo do fornecedor e painel | Back_end + Front_End + database + legispro | Implementada no código | `feat/feature-063-monitoramento-legispro` |
+| [064](Feature-064-manutencao-programada.md) | Manutenção programada: aviso informativo da Gestão SaaS ao LegisPro, pop-up uma vez por usuário, ciência no servidor, histórico e números de alcance | Back_end + Front_End + database + legispro | Implementada no código | `feat/feature-064-manutencao-programada` |
 
 ## Antes deste padrão
 

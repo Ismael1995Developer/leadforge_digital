@@ -5,6 +5,7 @@
  * e repetir depois (a rota do Legispro é idempotente).
  */
 
+import { z } from "zod";
 import type { WelcomePlan } from "./welcome-plan";
 import { parseLegisproCapacity, type LegisproCapacity } from "./capacity";
 import { parseLegisproFacts, type LegisproFacts } from "./facts";
@@ -252,6 +253,76 @@ export async function fetchLegisproFacts(
     }
     const facts = parseLegisproFacts(body.facts);
     return facts ? { kind: "ok", facts } : { kind: "rejected", status: 422 };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+/* ---------- Feature-064: alcance e ciência dos avisos de manutenção ---------- */
+
+const receiptsSchema = z.object({
+  ok: z.literal(true),
+  items: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        reached: z.number().int().min(0),
+        acknowledged: z.number().int().min(0),
+      }),
+    )
+    .max(100),
+});
+
+export type AnnouncementReceiptsResult =
+  | {
+      kind: "ok";
+      counts: Map<string, { reached: number; acknowledged: number }>;
+    }
+  | { kind: "bridge_off" }
+  | { kind: "rejected"; status: number }
+  | { kind: "unreachable" };
+
+/**
+ * Lê `GET /api/platform/comunicacao/recibos?ids=` do LegisPro: quantos
+ * usuários viram e quantos confirmaram cada aviso, somados entre escritórios.
+ * Só números (nenhum usuário, nenhum escritório). Nunca lança: a Gestão SaaS
+ * mostra "indisponível" em vez de quebrar.
+ */
+export async function fetchLegisproAnnouncementReceipts(
+  config: BridgeConfig | null,
+  ids: readonly string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<AnnouncementReceiptsResult> {
+  if (!config) return { kind: "bridge_off" };
+  if (ids.length === 0) return { kind: "ok", counts: new Map() };
+  try {
+    const query = new URLSearchParams({ ids: ids.slice(0, 100).join(",") });
+    const response = await fetchImpl(
+      `${config.baseUrl}/api/platform/comunicacao/recibos?${query.toString()}`,
+      {
+        method: "GET",
+        headers: { "x-platform-secret": config.secret },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) return { kind: "rejected", status: response.status };
+    const parsed = receiptsSchema.safeParse(
+      await response.json().catch(() => null),
+    );
+    if (!parsed.success) return { kind: "rejected", status: 422 };
+    return {
+      kind: "ok",
+      counts: new Map(
+        parsed.data.items.map((item) => [
+          item.id,
+          // Confirmado nunca passa de alcançado (cada ciência também é alcance).
+          {
+            reached: Math.max(item.reached, item.acknowledged),
+            acknowledged: item.acknowledged,
+          },
+        ]),
+      ),
+    };
   } catch {
     return { kind: "unreachable" };
   }

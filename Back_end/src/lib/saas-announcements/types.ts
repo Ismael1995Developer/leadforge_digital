@@ -75,6 +75,27 @@ export interface FlowNewsDTO {
 }
 
 /**
+ * Aviso de manutenção programada que a ponte entrega (Feature-064). Só texto;
+ * a ciência de cada usuário fica no LegisPro.
+ */
+export interface MaintenanceNoticeDTO {
+  id: string;
+  title: string;
+  body: string;
+  /** Janela da manutenção (ISO). `endsAt` null = sem previsão. */
+  startsAt: string;
+  endsAt: string | null;
+  /** false = só no histórico, sem pop-up. */
+  showPopup: boolean;
+  publishedAt: string;
+  /**
+   * true = vigente (pode abrir o pop-up). false = desativado ou expirado,
+   * enviado só para o histórico do cliente.
+   */
+  live: boolean;
+}
+
+/**
  * O que a ponte do LegisPro recebe (Bug-033): avisos elegíveis em ordem (o
  * LegisPro escolhe um por formato entre os não dispensados pelo usuário dele)
  * e novidades sem o "lido", que o LegisPro guarda por usuário.
@@ -82,6 +103,43 @@ export interface FlowNewsDTO {
 export interface BridgeCommunicationsDTO {
   announcements: FlowAnnouncementDTO[];
   news: Omit<FlowNewsDTO, "read">[];
+  /** Feature-064. O LegisPro sem a Feature-064 ignora a chave. */
+  maintenance: MaintenanceNoticeDTO[];
+}
+
+/**
+ * Sistemas que exibem o aviso de manutenção (Feature-064). Hoje só o LegisPro
+ * tem pop-up e ciência por usuário; "ALL" grava público vazio (todos os
+ * compatíveis, inclusive os que vierem depois).
+ */
+export const MAINTENANCE_TARGETS = ["erp_juridico", "ALL"] as const;
+export type MaintenanceTarget = (typeof MAINTENANCE_TARGETS)[number];
+
+export type MaintenanceState = "ACTIVE" | "SCHEDULED" | "EXPIRED" | "INACTIVE";
+
+/** Números lidos do LegisPro; null quando a ponte não respondeu. */
+export interface MaintenanceReach {
+  reached: number;
+  acknowledged: number;
+  pending: number;
+}
+
+/** O que a Gestão SaaS vê de cada aviso de manutenção. */
+export interface AdminMaintenanceDTO {
+  id: string;
+  title: string;
+  body: string;
+  active: boolean;
+  state: MaintenanceState;
+  target: MaintenanceTarget;
+  maintenanceStartsAt: string;
+  maintenanceEndsAt: string | null;
+  showPopup: boolean;
+  expiresAt: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reach: MaintenanceReach | null;
 }
 
 /** O que a equipe da agência vê e edita. */

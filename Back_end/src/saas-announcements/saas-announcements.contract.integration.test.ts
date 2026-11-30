@@ -6,7 +6,15 @@
  */
 import "reflect-metadata";
 import { randomUUID } from "crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { requireTestDatabaseUrl } from "../../../test/guard-database";
 
 requireTestDatabaseUrl();
@@ -233,5 +241,153 @@ describe("Nest saas — anúncios (019.6)", () => {
         .send({ status: "ACTIVE" });
       expect(res.status, id).toBe(404);
     }
+  });
+});
+
+describe("Nest saas — manutenção programada (Feature-064)", () => {
+  const M = `${URL}/manutencao`;
+  const futuro = (horas: number) =>
+    new Date(Date.now() + horas * 3_600_000).toISOString();
+  const aviso = (over: object = {}) => ({
+    active: true,
+    target: "erp_juridico",
+    title: `${RUN} Manutenção`,
+    body: "Fora do ar por 1 hora.",
+    maintenanceStartsAt: futuro(10),
+    maintenanceEndsAt: futuro(11),
+    expiresAt: futuro(24),
+    ...over,
+  });
+
+  async function criarAviso(over: object = {}) {
+    const res = await http()
+      .post(M)
+      .set("Cookie", masterCookie)
+      .send(aviso(over))
+      .expect(201);
+    created.push(res.body.id);
+    return res.body as { id: string; active: boolean; publishedAt: string };
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("só o Master: anônimo 401, colaborador e admin comum 403, e nada é gravado", async () => {
+    const colab = await pessoa("colaborador");
+    const admin = await pessoa("admin");
+    const antes = await prisma.saasAnnouncement.count({
+      where: { kind: "MAINTENANCE" },
+    });
+    for (const cookie of [undefined, colab.cookie, admin.cookie]) {
+      const esperado = cookie ? 403 : 401;
+      const c = cookie ?? "";
+      expect((await http().get(M).set("Cookie", c)).status).toBe(esperado);
+      expect((await http().post(M).set("Cookie", c).send(aviso())).status).toBe(
+        esperado,
+      );
+      expect(
+        (
+          await http()
+            .patch(`${M}/${"c".repeat(25)}`)
+            .set("Cookie", c)
+            .send({ active: false })
+        ).status,
+      ).toBe(esperado);
+      expect(
+        (
+          await http()
+            .post(`${M}/${"c".repeat(25)}/ativo`)
+            .set("Cookie", c)
+            .send({ active: true })
+        ).status,
+      ).toBe(esperado);
+    }
+    expect(
+      await prisma.saasAnnouncement.count({ where: { kind: "MAINTENANCE" } }),
+    ).toBe(antes);
+  });
+
+  it("cria ativo, liga e desliga pelo mesmo id, e recusa corpo inválido", async () => {
+    const row = await criarAviso();
+    expect(row.active).toBe(true);
+    const off = await http()
+      .post(`${M}/${row.id}/ativo`)
+      .set("Cookie", masterCookie)
+      .send({ active: false })
+      .expect(200);
+    expect(off.body).toMatchObject({ id: row.id, active: false });
+    const on = await http()
+      .post(`${M}/${row.id}/ativo`)
+      .set("Cookie", masterCookie)
+      .send({ active: true })
+      .expect(200);
+    expect(on.body).toMatchObject({
+      id: row.id,
+      active: true,
+      publishedAt: row.publishedAt,
+    });
+    for (const extra of [
+      { tenantId: "outro" },
+      { status: "ACTIVE" },
+      { target: "leadforge_flow" },
+      { bodyHtml: "<b>x</b>" },
+    ]) {
+      const res = await http()
+        .post(M)
+        .set("Cookie", masterCookie)
+        .send(aviso(extra));
+      expect(res.status, JSON.stringify(extra)).toBe(400);
+    }
+    const lixo = await http()
+      .post(`${M}/${row.id}/ativo`)
+      .set("Cookie", masterCookie)
+      .send({ active: "sim" });
+    expect(lixo.status).toBe(400);
+  });
+
+  it("a rota genérica de anúncios não edita o aviso de manutenção (404)", async () => {
+    const row = await criarAviso();
+    const res = await http()
+      .patch(`${URL}/${row.id}`)
+      .set("Cookie", masterCookie)
+      .send({ status: "PAUSED" });
+    expect(res.status).toBe(404);
+  });
+
+  it("lista com os números do LegisPro; ponte fora do ar devolve a lista sem números", async () => {
+    const row = await criarAviso();
+    vi.stubEnv("LEGISPRO_BRIDGE_URL", "https://legispro.test");
+    vi.stubEnv("LEGISPRO_PLATFORM_SECRET", "segredo-ponte-teste-0123456789");
+    const fetchMock = vi.fn<(url: string | URL | Request) => Promise<Response>>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            items: [{ id: row.id, reached: 8, acknowledged: 5 }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const ok = await http().get(M).set("Cookie", masterCookie).expect(200);
+    expect(ok.body.reachAvailable).toBe(true);
+    const item = ok.body.items.find((i: { id: string }) => i.id === row.id);
+    expect(item.reach).toEqual({ reached: 8, acknowledged: 5, pending: 3 });
+    const chamada = String(fetchMock.mock.calls[0]?.[0]);
+    expect(chamada).toContain("/api/platform/comunicacao/recibos?ids=");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+    );
+    const fora = await http().get(M).set("Cookie", masterCookie).expect(200);
+    expect(fora.body.reachAvailable).toBe(false);
+    expect(
+      fora.body.items.find((i: { id: string }) => i.id === row.id).reach,
+    ).toBeNull();
   });
 });

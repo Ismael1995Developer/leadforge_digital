@@ -1,8 +1,10 @@
 name: CD - Build & Push wpp-gateway
 
-# Deploy manual do gateway WhatsApp. Mesmo padrão pull-based: publica a imagem
-# :latest no Docker Hub e o Watchtower na VPS redeploya em ~2 min.
-# CUIDADO: recriar o container derruba sessões WhatsApp conectadas.
+# Publicação manual da imagem do gateway WhatsApp, só por SHA (:<sha>, nunca :latest).
+# NÃO FAZ DEPLOY: desde 30/11/2026 o Watchtower não vigia o wpp-gateway e ele nunca
+# entra no deploy automático (recriar derruba as sessões WhatsApp conectadas).
+# Troca de imagem na VPS: manual, aprovada pelo Ismael, com registro das sessões
+# antes/depois (DEPLOY-POLICY.md). O digest sai no resumo do job.
 
 on:
   workflow_dispatch:
@@ -52,16 +54,31 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build & Push da imagem
+        id: push
         uses: docker/build-push-action@v5
         with:
           context: ./Back_end/gateway
           file: ./Back_end/gateway/Dockerfile
           push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:latest
-            ${{ env.IMAGE_NAME }}:${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
-          cache-to: type=inline
+          # Só a tag imutável do commit. :latest não é mais publicada (não é deploy).
+          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: |
+            type=registry,ref=${{ env.IMAGE_NAME }}:buildcache
+            type=registry,ref=${{ env.IMAGE_NAME }}:latest
+          cache-to: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache,mode=max
 
-      - name: Resumo
-        run: echo "✅ Imagem wpp-gateway publicada. Watchtower fará o redeploy em ~2 min."
+      - name: Resumo (SHA + digest)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          test -n "$DIGEST"
+          {
+            echo "### Imagem wpp-gateway publicada do commit \`$GITHUB_SHA\`"
+            echo ""
+            echo "Referência imutável: \`$IMAGE_NAME:$GITHUB_SHA@$DIGEST\`"
+            echo ""
+            echo "Nenhum deploy foi feito. wpp-gateway: troca só manual, aprovada, com registro das sessões WhatsApp."
+          } >> "$GITHUB_STEP_SUMMARY"

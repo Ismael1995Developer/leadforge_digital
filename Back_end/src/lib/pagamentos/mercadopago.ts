@@ -14,6 +14,7 @@
 import crypto from "node:crypto";
 import { MercadoPagoConfig, Order } from "mercadopago";
 import { mpAccessToken, mpStatementDescriptor } from "./config";
+import { toUf } from "./uf";
 import type {
   CreatePaymentInput,
   PaymentGateway,
@@ -276,6 +277,31 @@ export function mercadoPagoIdempotencyKey(
   return input.idempotencyKey ?? crypto.randomUUID();
 }
 
+/**
+ * Endereço no formato da Orders API. `state` sai só como sigla: o nome
+ * por extenso estoura o limite de 2 caracteres e a order inteira volta 400.
+ */
+export function mercadoPagoAddress(
+  addr: NonNullable<CreatePaymentInput["payerAddress"]>,
+): {
+  zip_code?: string;
+  street_name?: string;
+  street_number?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+} {
+  const state = toUf(addr.state);
+  return {
+    zip_code: addr.zipCode,
+    street_name: addr.streetName,
+    street_number: addr.streetNumber,
+    neighborhood: addr.neighborhood,
+    city: addr.city,
+    ...(state ? { state } : {}),
+  };
+}
+
 export const mercadoPagoGateway: PaymentGateway = {
   async createPayment(input: CreatePaymentInput): Promise<PaymentResult> {
     const order = new Order(client());
@@ -313,22 +339,10 @@ export const mercadoPagoGateway: PaymentGateway = {
         // payer.address: OBRIGATÓRIO pro boleto (400 sem ele); nos outros
         // métodos é recomendação da "Qualidade da integração" (seção
         // "Transacional" — CEP/rua/número/cidade/UF do pagador, campos
-        // payer.address.*). Enviado sempre que o endereço está disponível
-        // (boleto via form do Brick; Pix/cartão via payerAddress externo —
-        // hoje o endereço já cadastrado do cliente, ver lib/cobranca).
-        // `state` vira `state` do MP (o Brick manda como `federal_unit`).
-        ...(addr
-          ? {
-              address: {
-                zip_code: addr.zipCode,
-                street_name: addr.streetName,
-                street_number: addr.streetNumber,
-                neighborhood: addr.neighborhood,
-                city: addr.city,
-                state: addr.state,
-              },
-            }
-          : {}),
+        // payer.address.*). O boleto coleta o endereço no nosso formulário
+        // (seletor de UF + CEP). Pix/cartão usam o endereço já cadastrado.
+        // `state` sai sempre como sigla (mercadoPagoAddress).
+        ...(addr ? { address: mercadoPagoAddress(addr) } : {}),
       },
       // Descrição do pedido (aparece no painel do MP). Máx. 150 na Orders API.
       description: mercadoPagoOrderDescription(input.description),
@@ -342,14 +356,7 @@ export const mercadoPagoGateway: PaymentGateway = {
         ? {
             shipment: {
               mode: "not_specified" as const,
-              address: {
-                zip_code: addr.zipCode,
-                street_name: addr.streetName,
-                street_number: addr.streetNumber,
-                neighborhood: addr.neighborhood,
-                city: addr.city,
-                state: addr.state,
-              },
+              address: mercadoPagoAddress(addr),
             },
           }
         : {}),

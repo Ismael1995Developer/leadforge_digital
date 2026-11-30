@@ -5,11 +5,10 @@
  * próprio que pula a etapa nativa do Payment Brick ("insira o e-mail para
  * receber o código Pix") e vai direto pra tela de QR code: já temos o e-mail
  * do pagador (da fatura/cliente) na maioria dos casos, então não faz sentido
- * pedir de novo — o Brick cuida só de cartão e boleto (que realmente
- * precisam de um formulário: número do cartão, CPF/CNPJ do boleto etc.).
- * Cartão/boleto tokenizam no navegador com a public key; ambos os fluxos
- * terminam no mesmo backend (/api/pagamentos/criar), que cria o pagamento de
- * fato. Chama onResult com o status normalizado.
+ * pedir de novo. O boleto também é nosso: o Brick consulta o CEP no Mercado
+ * Pago (401) e manda a UF por extenso, que a Orders API recusa. O Brick fica
+ * só com cartão. Os dois fluxos terminam no mesmo backend
+ * (/api/pagamentos/criar). Chama onResult com o status normalizado.
  *
  * Props: amount (R$), description, reference?, payerEmail?, space?, onResult.
  */
@@ -17,6 +16,8 @@
 import { useEffect, useRef, useState } from "react";
 import { initMercadoPago, Payment } from "@mercadopago/sdk-react";
 import { Loader2, ShieldCheck, Zap } from "lucide-react";
+import { toUf } from "@backend/lib/pagamentos/uf";
+import { BoletoForm } from "./BoletoForm";
 import { mensagemParaPagador } from "./mensagem-pagador";
 
 export interface CheckoutResult {
@@ -54,10 +55,9 @@ interface CheckoutBrickProps {
   payerName?: string;
   /** Telefone do pagador (ex.: WhatsApp já cadastrado). Qualquer formato. */
   payerPhone?: string;
-  /** Endereço já cadastrado do cliente — usado como FALLBACK quando o método
-   *  de pagamento não coleta endereço no próprio formulário (Pix, cartão —
-   *  só o boleto pergunta). Obrigatório pro boleto (o Brick pede de novo
-   *  nesse caso, mais atualizado); sinal antifraude opcional no Pix/cartão. */
+  /** Endereço já cadastrado do cliente. O boleto mostra esses campos para
+   *  conferência (CEP completa o resto; UF é seletor). Pix e cartão usam o
+   *  mesmo endereço como sinal antifraude, quando existe. */
   payerAddress?: {
     zipCode?: string;
     streetName?: string;
@@ -88,9 +88,8 @@ const PUBLIC_KEY = process.env.NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY ?? "";
 // initMercadoPago só pode rodar uma vez por sessão de página.
 let mpInitialized = false;
 
-// Formato do formData que o Payment Brick entrega no onSubmit. No boleto o
-// Brick também manda nome + endereço do pagador (resolvido do CEP); `address`
-// usa `federal_unit` pra UF (mapeado pra `state` ao enviar ao backend).
+// Formato do formData que o Payment Brick entrega no onSubmit do cartão.
+// `federal_unit`, se vier, é convertido para a sigla antes de ir ao backend.
 interface BrickFormData {
   token?: string;
   issuer_id?: string;
@@ -216,7 +215,7 @@ export function CheckoutBrick({
   const showCard = allows("credit_card");
   const showDebit = allows("debit_card");
   const showTicket = allows("boleto");
-  const showBrick = showCard || showDebit || showTicket;
+  const showBrick = showCard || showDebit;
   const [ready, setReady] = useState(false);
   const [pixEmail, setPixEmail] = useState("");
   const [pixLoading, setPixLoading] = useState(false);
@@ -271,7 +270,9 @@ export function CheckoutBrick({
         payerFirstName: splitName(payerName).first,
         payerLastName: splitName(payerName).last,
         payerPhone,
-        payerAddress: payerAddressProp,
+        payerAddress: payerAddressProp
+          ? { ...payerAddressProp, state: toUf(payerAddressProp.state) }
+          : undefined,
         deviceId: getDeviceId(),
       });
       onResult?.(result);
@@ -290,7 +291,6 @@ export function CheckoutBrick({
     formData: BrickFormData;
   }) => {
     try {
-      // Boleto: o Brick manda nome + endereço (do CEP) que a API Orders exige.
       const addr = formData.payer?.address;
       const result = await createPayment({
         amount: ctx.current.amount,
@@ -312,9 +312,8 @@ export function CheckoutBrick({
         payerFirstName:
           formData.payer?.first_name || splitName(payerName).first,
         payerLastName: formData.payer?.last_name || splitName(payerName).last,
-        // Endereço do Brick (só o boleto pergunta, mais atualizado) tem
-        // prioridade; sem ele, cai pro endereço já cadastrado do cliente —
-        // assim cartão também manda shipment.address (sinal antifraude).
+        // Cartão não pergunta endereço. Se o Brick mandar um, a UF vira
+        // sigla; senão usa o endereço já cadastrado do cliente.
         payerAddress: addr
           ? {
               zipCode: addr.zip_code,
@@ -325,9 +324,11 @@ export function CheckoutBrick({
                   : undefined,
               neighborhood: addr.neighborhood,
               city: addr.city,
-              state: addr.federal_unit,
+              state: toUf(addr.federal_unit),
             }
-          : payerAddressProp,
+          : payerAddressProp
+            ? { ...payerAddressProp, state: toUf(payerAddressProp.state) }
+            : undefined,
         payerPhone,
         deviceId: getDeviceId(),
       });
@@ -385,17 +386,54 @@ export function CheckoutBrick({
         </div>
       )}
 
-      {showPix && showBrick && (
+      {showPix && showBrick && !showTicket && (
         <p className="text-center text-xs uppercase tracking-wide text-slate-400">
-          ou pague com cartão / boleto
+          ou pague com cartão
+        </p>
+      )}
+
+      {showTicket && (
+        <BoletoForm
+          payerEmail={payerEmail}
+          payerName={payerName}
+          payerDocType={payerDocType}
+          payerDocNumber={payerDocNumber}
+          payerAddress={payerAddressProp}
+          onSubmit={async (fields) => {
+            const result = await createPayment({
+              amount: ctx.current.amount,
+              description: ctx.current.description,
+              reference: ctx.current.reference,
+              chargeToken: ctx.current.chargeToken,
+              attemptId: paymentAttemptId(),
+              space: ctx.current.space,
+              paymentMethodId: "bolbradesco",
+              paymentType: "ticket",
+              payerEmail: fields.email,
+              payerDocType: fields.docType,
+              payerDocNumber: fields.docNumber,
+              payerFirstName: fields.firstName,
+              payerLastName: fields.lastName,
+              payerAddress: fields.address,
+              payerPhone,
+              deviceId: getDeviceId(),
+            });
+            onResult?.(result);
+          }}
+        />
+      )}
+
+      {showTicket && showBrick && (
+        <p className="text-center text-xs uppercase tracking-wide text-slate-400">
+          ou pague com cartão
         </p>
       )}
 
       {!showBrick ? null : !PUBLIC_KEY ? (
         <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
-          Cartão/boleto indisponível: chave pública do Mercado Pago não
-          configurada (NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY). O Pix acima continua
-          funcionando normalmente.
+          Cartão indisponível: chave pública do Mercado Pago não configurada
+          (NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY). Pix e boleto continuam
+          funcionando.
         </div>
       ) : !ready ? null : (
         <Payment
@@ -422,8 +460,9 @@ export function CheckoutBrick({
               // Lista vazia = método escondido (cobrança que não o aceita).
               creditCard: showCard ? "all" : [],
               debitCard: showDebit ? "all" : [],
-              // Boleto (via API Orders → payment_method type "ticket")
-              ticket: showTicket ? "all" : [],
+              // Boleto fica no BoletoForm (UF em seletor + CEP nosso). Lista
+              // vazia esconde o boleto dentro do Brick.
+              ticket: [],
               maxInstallments: 12,
             },
           }}

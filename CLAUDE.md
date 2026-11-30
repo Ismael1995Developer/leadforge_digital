@@ -222,9 +222,10 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
   da branch** (não na `main`); push novo cancela o anterior e `[skip ci]` evita
   o run. Fluxo: plano pronto → `make check` local → push → CI da branch verde →
   `make merge PR=N` (recusa CI vermelho/pendente, branch atrás da `main`,
-  rascunho ou fork; o GitHub Free não tem proteção de branch, esta é a trava) →
-  a `main` só roda o **deploy** (`main.yml`), automático a cada merge, e o
-  portão `ci-verde` só libera código cuja árvore passou no CI do PR. Mudança só
+  rascunho ou fork; a `main` também exige pull request e o check `ci`) →
+  o merge publica a imagem por SHA. Isso não troca o container em produção:
+  a troca continua na fila aprovada da FORGE. O portão `ci-verde` só libera
+  código cuja árvore passou no CI do PR. Mudança só
   de documentação não gera deploy. Merge fora do `make merge` ou hotfix:
   dispare o CI à mão na `main` (workflow_dispatch) e reexecute o deploy.
   Detalhes: `docs/politica-de-validacao.md`.
@@ -238,3 +239,15 @@ duplo clique, replay de webhook e reprocessamento manual acontecem.
 Qual agente e modelo usar (Claude é o padrão; Codex só a pedido; Haiku, Sonnet
 ou Opus conforme a tarefa) e a operação, comandos e limites do modelo local
 estão no **`AGENTS.md`** — não duplique aqui.
+
+## Repositório público
+
+O GitHub deste projeto é público. Antes de qualquer commit ou push:
+
+- Revise `git diff` e os arquivos novos. Não use `git add .` nem `git add -A`.
+- Com as mudanças já no stage, rode `powershell -File scripts/verificar-segredos.ps1`. A saída não mostra o valor de segredo.
+- Não versione `.env` real, token, chave privada, certificado, dump, backup, dado de cliente, peça jurídica, preço, margem, roadmap interno ou relatório da FORGE.
+- Documentação necessária ao desenvolvimento usa exemplo fictício. O original sensível fica fora do Git, em disco privado.
+- Não publique relatório de auditoria de segurança.
+- Não reescreva histórico e não faça force push. Não rotacione credencial de produção sem a FORGE.
+- A `main` exige pull request e o check `ci`. Publicar a imagem não troca o container em produção.

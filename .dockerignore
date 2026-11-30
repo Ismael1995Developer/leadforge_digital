@@ -27,3 +27,18 @@ Back_end/workers/**/.env*
 
 *.log
 *.tsbuildinfo
+
+# Documentos, preços, chaves e scripts operacionais de cliente não entram na imagem.
+docs
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.sql.gz
+*.bak
+id_rsa
+id_ed25519
+client_secret_*.json
+Back_end/database/seed-comercial.ts
+Back_end/database/sql/conciliacao-horas-myfamily.sql

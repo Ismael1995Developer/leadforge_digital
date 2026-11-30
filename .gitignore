@@ -101,6 +101,11 @@ next-env.d.ts
 
 # Dumps locais do banco (dados reais — nunca versionar)
 /.backups/
+*.dump
+*.sql.gz
+*.bak
+id_rsa
+id_ed25519
 
 # Worktrees locais (git worktree add .worktrees/…) — não entram no gate
 /.worktrees/

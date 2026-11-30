@@ -51,6 +51,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# SEC-009: IP do cliente só pelo X-Real-IP que o proxy reverso grava (ele
+# resolve o IP real pelas faixas da Cloudflare). O .env pode sobrescrever.
+ENV TRUSTED_PROXY=x-real-ip
+
 # Diretório de uploads (montado como volume persistente no docker-compose).
 ENV UPLOAD_DIR=/app/uploads
 

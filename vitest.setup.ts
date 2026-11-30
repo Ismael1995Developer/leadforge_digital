@@ -43,6 +43,11 @@ import {
 const { url, blocked } = resolveTestDatabaseUrl(process.env.TEST_DATABASE_URL);
 process.env.DATABASE_URL = url;
 
+// SEC-009: os testes simulam UM proxy confiável que anexa o IP ao
+// X-Forwarded-For (contrato `xff:1`). Sem contrato, nenhum cabeçalho de IP
+// vale — testado em `Back_end/src/lib/security/client-ip.test.ts`.
+process.env.TRUSTED_PROXY ??= "xff:1";
+
 // Nenhum teste alcança o SMTP real (ver test/guard-smtp.ts). Antes de qualquer
 // import que instancie o Prisma, que carrega o `.env` com as credenciais.
 neutralizeSmtp(process.env);

@@ -52,6 +52,7 @@ import { prisma } from "@backend/lib/prisma";
 import { SPACE_IDS } from "@backend/lib/spaces/config";
 import { getCurrentTenantId } from "@backend/lib/tenant/context";
 import { requireTenantAdmin } from "@backend/lib/tenant/ownership";
+import { resolveClientIp } from "@backend/lib/security/client-ip";
 
 const ACCESS_KINDS = new Set([
   "LOGIN_SUCCESS",
@@ -79,12 +80,13 @@ function asSearchParams(
   return params;
 }
 
+/** IP pelo contrato do proxy (SEC-009), nunca pelo que o cliente escreve. */
 async function clientIp(): Promise<string | null> {
-  return (
-    (await readRequestHeader("cf-connecting-ip")) ||
-    (await readRequestHeader("x-forwarded-for"))?.split(",")[0]?.trim() ||
-    null
-  );
+  const values = new Map<string, string | null>();
+  for (const name of ["x-real-ip", "x-forwarded-for", "cf-connecting-ip"]) {
+    values.set(name, await readRequestHeader(name));
+  }
+  return resolveClientIp({ get: (name) => values.get(name) ?? null });
 }
 
 @Controller("api/painel/monitoramento")

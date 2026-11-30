@@ -104,45 +104,66 @@ describe("handleApiError — erro inesperado", () => {
   });
 });
 
-describe("getClientIp — IP do cliente atrás do Cloudflare", () => {
+describe("getClientIp — só o contrato TRUSTED_PROXY decide (SEC-009)", () => {
   function req(headers: Record<string, string>): Request {
     return new Request("https://exemplo.test/api", { headers });
   }
+  const viaProxy = { TRUSTED_PROXY: "x-real-ip" };
 
-  it("cf-connecting-ip vence o x-forwarded-for forjado pelo cliente", () => {
+  it("com o contrato x-real-ip, vale só o X-Real-IP gravado pelo proxy", () => {
+    expect(
+      getClientIp(
+        req({
+          "x-real-ip": "198.51.100.10",
+          "cf-connecting-ip": "203.0.113.7",
+          "x-forwarded-for": "192.0.2.66, 198.51.100.10",
+        }),
+        viaProxy,
+      ),
+    ).toBe("198.51.100.10");
+  });
+
+  it("CF-Connecting-IP e X-Forwarded-For sozinhos nunca viram o IP", () => {
     expect(
       getClientIp(
         req({
           "cf-connecting-ip": "203.0.113.7",
-          "x-forwarded-for": "1.1.1.1, 203.0.113.7",
-          "x-real-ip": "172.70.0.1",
+          "x-forwarded-for": "192.0.2.66",
         }),
+        viaProxy,
       ),
-    ).toBe("203.0.113.7");
+    ).toBe("unknown");
   });
 
-  it("nunca usa o 1º valor do x-forwarded-for (é o que o cliente manda)", () => {
-    expect(
-      getClientIp(req({ "x-forwarded-for": "1.1.1.1, 198.51.100.9" })),
-    ).toBe("198.51.100.9");
-  });
-
-  it("sem Cloudflare, usa o x-real-ip do proxy", () => {
+  it("valor legado cloudflare = Cloudflare → NPM: lê o X-Real-IP do NPM", () => {
     expect(
       getClientIp(
-        req({ "x-real-ip": "198.51.100.2", "x-forwarded-for": "1.1.1.1" }),
+        req({ "x-real-ip": "198.51.100.10", "cf-connecting-ip": "192.0.2.99" }),
+        { TRUSTED_PROXY: "cloudflare" },
       ),
-    ).toBe("198.51.100.2");
+    ).toBe("198.51.100.10");
   });
 
-  it("x-forwarded-for de um valor só continua valendo", () => {
-    expect(getClientIp(req({ "x-forwarded-for": " 10.0.0.5 " }))).toBe(
-      "10.0.0.5",
+  it("sem contrato, nenhum cabeçalho vale (falha fechada)", () => {
+    expect(
+      getClientIp(
+        req({
+          "x-real-ip": "198.51.100.2",
+          "cf-connecting-ip": "203.0.113.7",
+          "x-forwarded-for": "198.51.100.9",
+        }),
+        {},
+      ),
+    ).toBe("unknown");
+  });
+
+  it("IPv6 é aceito e normalizado; lixo no cabeçalho vira unknown", () => {
+    expect(
+      getClientIp(req({ "x-real-ip": "2001:DB8:abcd:12::7" }), viaProxy),
+    ).toBe("2001:db8:abcd:12::7");
+    expect(getClientIp(req({ "x-real-ip": "<script>" }), viaProxy)).toBe(
+      "unknown",
     );
-  });
-
-  it("sem cabeçalho nenhum → unknown", () => {
-    expect(getClientIp(req({}))).toBe("unknown");
   });
 });
 

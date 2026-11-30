@@ -73,7 +73,7 @@ function post(body: unknown, ip: string, cookie?: string) {
     new NextRequest("http://localhost/api/auth/cadastro", {
       method: "POST",
       headers: {
-        "cf-connecting-ip": ip,
+        "x-real-ip": ip,
         "x-forwarded-for": "198.51.100.99",
         "content-type": "application/json",
         ...(cookie ? { cookie } : {}),
@@ -84,6 +84,7 @@ function post(body: unknown, ip: string, cookie?: string) {
 }
 
 const previousAuthSecret = process.env.AUTH_SECRET;
+const previousTrustedProxy = process.env.TRUSTED_PROXY;
 
 function enable() {
   // Bug-029: o CI não tem AUTH_SECRET; sem ele o cookie assinado de cadastro
@@ -117,7 +118,9 @@ afterEach(async () => {
   else process.env.AUTH_SECRET = previousAuthSecret;
   delete process.env.SAAS_PUBLIC_SIGNUP;
   delete process.env.TURNSTILE_SECRET_KEY;
-  delete process.env.TRUSTED_PROXY;
+  // SEC-009: volta ao contrato do setup, não some (vazaria para outro arquivo).
+  if (previousTrustedProxy === undefined) delete process.env.TRUSTED_PROXY;
+  else process.env.TRUSTED_PROXY = previousTrustedProxy;
   delete process.env.NEXT_PUBLIC_BASE_URL;
   vi.mocked(sendEmail).mockClear();
   if (ids.length === 0) return;

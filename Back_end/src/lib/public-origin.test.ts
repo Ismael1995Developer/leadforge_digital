@@ -76,8 +76,17 @@ describe("origem autorizada", () => {
     expect(
       trustedClientIp(headers({ "x-forwarded-for": "198.51.100.9" })),
     ).toBe("untrusted");
+    // SEC-009: CF-Connecting-IP não é lido direto; vale o X-Real-IP do proxy.
     expect(
       trustedClientIp(headers({ "cf-connecting-ip": "203.0.113.8" })),
+    ).toBe("untrusted");
+    expect(
+      trustedClientIp(
+        headers({
+          "x-real-ip": "203.0.113.8",
+          "cf-connecting-ip": "192.0.2.99",
+        }),
+      ),
     ).toBe("203.0.113.8");
   });
 });

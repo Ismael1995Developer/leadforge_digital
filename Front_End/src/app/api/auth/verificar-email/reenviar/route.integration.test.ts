@@ -16,7 +16,13 @@ import { POST } from "./route";
 
 const ids: string[] = [];
 
+// SEC-009: o contrato do proxy volta ao do setup ao fim de cada teste, para
+// não vazar para o próximo arquivo do mesmo worker.
+const previousTrustedProxy = process.env.TRUSTED_PROXY;
+
 afterEach(async () => {
+  if (previousTrustedProxy === undefined) delete process.env.TRUSTED_PROXY;
+  else process.env.TRUSTED_PROXY = previousTrustedProxy;
   await prisma.emailVerificationCode.deleteMany({
     where: { userId: { in: ids } },
   });
@@ -27,6 +33,15 @@ afterEach(async () => {
   vi.mocked(sendEmail).mockClear();
 });
 
+/**
+ * IP válido e único por execução (IPv6 de documentação): os contadores por IP
+ * vivem no banco por 15 min, então IP fixo ou malformado colide entre rodadas.
+ */
+function ipUnico(): string {
+  const hex = randomUUID().replace(/-/g, "");
+  return `2001:db8::${hex.slice(0, 4)}:${hex.slice(4, 8)}`;
+}
+
 function post(email: string, ip: string) {
   process.env.TRUSTED_PROXY = "cloudflare";
   process.env.NEXT_PUBLIC_BASE_URL = "https://leadforgedigital.com.br";
@@ -34,7 +49,7 @@ function post(email: string, ip: string) {
     new NextRequest("http://localhost/api/auth/verificar-email/reenviar", {
       method: "POST",
       headers: {
-        "cf-connecting-ip": ip,
+        "x-real-ip": ip,
         "x-forwarded-for": "203.0.113.99",
         "content-type": "application/json",
       },
@@ -55,9 +70,8 @@ describe("POST /api/auth/verificar-email/reenviar", () => {
       },
     });
     ids.push(confirmado.id);
-    const ip = `198.51.100.${randomUUID().slice(0, 2)}`;
-    const sumido = await post(`${randomUUID()}@reenvio.test`, `${ip}.1`);
-    const ja = await post(confirmado.email, `${ip}.2`);
+    const sumido = await post(`${randomUUID()}@reenvio.test`, ipUnico());
+    const ja = await post(confirmado.email, ipUnico());
     expect(sumido.status).toBe(200);
     expect(ja.status).toBe(200);
     expect(await sumido.json()).toEqual({ ok: true });
@@ -76,7 +90,7 @@ describe("POST /api/auth/verificar-email/reenviar", () => {
       },
     });
     ids.push(user.id);
-    const res = await post(user.email, `203.0.113.${randomUUID().slice(0, 2)}`);
+    const res = await post(user.email, ipUnico());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(sendEmail).toHaveBeenCalledTimes(1);
@@ -108,10 +122,7 @@ describe("POST /api/auth/verificar-email/reenviar", () => {
         },
       });
       ids.push(user.id);
-      const res = await post(
-        user.email,
-        `203.0.113.${randomUUID().slice(0, 2)}`,
-      );
+      const res = await post(user.email, ipUnico());
       expect(res.status).toBe(200);
       expect(sendEmail).toHaveBeenCalledTimes(1);
       const html = String(vi.mocked(sendEmail).mock.calls[0]?.[0].html ?? "");
@@ -124,7 +135,7 @@ describe("POST /api/auth/verificar-email/reenviar", () => {
   });
 
   it("a sexta chamada do mesmo IP responde 429", async () => {
-    const ip = `203.0.113.${randomUUID().replace(/-/g, "").slice(0, 4)}`;
+    const ip = ipUnico();
     const email = `${randomUUID()}@reenvio.test`;
     for (let i = 0; i < 5; i++) {
       expect((await post(email, ip)).status).toBe(200);

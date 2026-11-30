@@ -10,6 +10,7 @@ import {
   resetSharedRateLimit,
 } from "@backend/lib/rate-limit-store";
 import { trustedClientIp } from "@backend/lib/public-origin";
+import { resolveClientIp } from "@backend/lib/security/client-ip";
 import {
   verifyTotp,
   decryptTotpSecret,
@@ -136,10 +137,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         // `recordAccess`; o cru nunca é gravado.
         const userAgent = request?.headers.get("user-agent") ?? null;
         const origem = () => ({
-          ip:
-            request?.headers.get("cf-connecting-ip") ||
-            request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-            null,
+          ip: request ? resolveClientIp(request.headers) : null,
           userAgent,
         });
         /**
@@ -304,10 +302,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
       credentials: {},
       authorize: async (_credentials, request) => {
         const userAgent = request?.headers.get("user-agent") ?? null;
-        const ip =
-          request?.headers.get("cf-connecting-ip") ||
-          request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-          null;
+        const ip = request ? resolveClientIp(request.headers) : null;
         const userId = await consumeCheckoutLoginTicket(
           prisma,
           readCookie(request, CHECKOUT_TICKET_COOKIE),

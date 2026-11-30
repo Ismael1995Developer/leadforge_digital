@@ -21,6 +21,7 @@ import {
   hashNameForCapi,
 } from "./metaCapiHash";
 import { hasMarketingConsentFromRequest } from "@backend/lib/tracking/cookieConsent";
+import { resolveClientIp } from "@backend/lib/security/client-ip";
 
 export type MetaCapiEventName =
   | "Lead"
@@ -80,10 +81,9 @@ interface CapiRequestContext {
 
 let warnedNotConfigured = false;
 
+/** IP pelo contrato do proxy (SEC-009); o 1º valor do XFF é do cliente. */
 function clientIpFromRequest(req: NextRequest): string | null {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || null;
-  return req.headers.get("x-real-ip");
+  return resolveClientIp(req.headers);
 }
 
 function requestContext(req: NextRequest): CapiRequestContext {

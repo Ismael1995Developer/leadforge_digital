@@ -1,12 +1,15 @@
 name: CD - Build & Push LeadForge Digital
 
-# Deploy pull-based: builda e pusha as imagens :latest no Docker Hub. Os testes
+# Publicação por SHA: builda e pusha as imagens :<sha> no Docker Hub (nunca :latest). Os testes
 # e checagens ficam no workflow CI (ci.yml), que roda no push da BRANCH, antes do
 # merge; este workflow só builda e publica. Desde a Feature-040 ele roda
 # sozinho a cada push na main (merge de PR) e também manualmente
 # (workflow_dispatch, p. ex. para reexecutar). O portão ci-verde só libera
-# código cuja árvore passou no CI. O Watchtower na VPS detecta a nova imagem e
-# recria o container em ~2 min.
+# código cuja árvore passou no CI. ESTE WORKFLOW NÃO FAZ DEPLOY: desde 30/11/2026
+# o Watchtower não vigia mais os containers da LeadForge; a VPS só troca de
+# imagem pela fila aprovada do forge-deploy (repo:<sha>@sha256:<digest>, janela
+# 01:05 BRT — ver DEPLOY-POLICY.md na VPS). O digest de cada imagem sai no
+# resumo do job, pronto para a fila. Imagens levam a label OCI de revisão.
 # Sem SSH de entrada (a Hostinger bloqueia IPs de datacenter).
 # Ver: Skills/Projetos/DEPLOY-CICD.md
 
@@ -31,7 +34,7 @@ on:
 permissions:
   contents: read
 
-# Dois disparos seguidos não publicam :latest fora de ordem: o segundo espera.
+# Dois disparos seguidos não publicam fora de ordem: o segundo espera.
 concurrency:
   group: deploy-producao
   cancel-in-progress: false
@@ -136,7 +139,12 @@ jobs:
             NEXT_PUBLIC_FACEBOOK_VERIFICATION=${{ secrets.NEXT_PUBLIC_FACEBOOK_VERIFICATION }}
             API_NEST_URL=http://api:4000
             API_NEST_PREFIXOS=${{ steps.nest.outputs.prefixos }}
-          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
+          labels: &web_labels |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: &web_cache_from |
+            type=registry,ref=${{ env.IMAGE_NAME }}:buildcache
+            type=registry,ref=${{ env.IMAGE_NAME }}:latest
 
       - name: Build da imagem Nest (api)
         uses: docker/build-push-action@v5
@@ -144,7 +152,12 @@ jobs:
           context: .
           file: ./Back_end/infra/docker/Dockerfile.api
           push: false
-          cache-from: type=registry,ref=${{ env.API_IMAGE_NAME }}:latest
+          labels: &api_labels |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: &api_cache_from |
+            type=registry,ref=${{ env.API_IMAGE_NAME }}:buildcache
+            type=registry,ref=${{ env.API_IMAGE_NAME }}:latest
 
       - name: Conferir de novo o CI verde antes de publicar
         env:
@@ -152,31 +165,45 @@ jobs:
         run: bash scripts/ci-verde.sh
 
       - name: Push da imagem Next (website)
+        id: push_web
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Back_end/infra/docker/Dockerfile
           push: true
           build-args: *web_build_args
-          tags: |
-            ${{ env.IMAGE_NAME }}:latest
-            ${{ env.IMAGE_NAME }}:${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:latest
-          cache-to: type=inline
+          # Só a tag imutável do commit. :latest não é mais publicada (não é deploy).
+          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          labels: *web_labels
+          cache-from: *web_cache_from
+          cache-to: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache,mode=max
 
       - name: Push da imagem Nest (api)
+        id: push_api
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Back_end/infra/docker/Dockerfile.api
           push: true
-          tags: |
-            ${{ env.API_IMAGE_NAME }}:latest
-            ${{ env.API_IMAGE_NAME }}:${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.API_IMAGE_NAME }}:latest
-          cache-to: type=inline
+          tags: ${{ env.API_IMAGE_NAME }}:${{ github.sha }}
+          labels: *api_labels
+          cache-from: *api_cache_from
+          cache-to: type=registry,ref=${{ env.API_IMAGE_NAME }}:buildcache,mode=max
 
-      - name: Resumo
+      # Digest de cada imagem no resumo, no formato aceito pela fila do forge-deploy.
+      - name: Resumo (SHA + digest)
+        env:
+          WEB_DIGEST: ${{ steps.push_web.outputs.digest }}
+          API_DIGEST: ${{ steps.push_api.outputs.digest }}
         run: |
-          echo "✅ Imagens publicadas (website + api) do commit $GITHUB_SHA."
-          echo "Watchtower na VPS fará o redeploy em ~2 min."
+          test -n "$WEB_DIGEST" && test -n "$API_DIGEST"
+          {
+            echo "### Imagens publicadas do commit \`$GITHUB_SHA\`"
+            echo ""
+            echo "| serviço | referência imutável (para a fila do forge-deploy) |"
+            echo "|---|---|"
+            echo "| frontcode | \`$IMAGE_NAME:$GITHUB_SHA@$WEB_DIGEST\` |"
+            echo "| leadforge_api | \`$API_IMAGE_NAME:$GITHUB_SHA@$API_DIGEST\` |"
+            echo ""
+            echo "Nenhum deploy foi feito. Produção só muda pela fila aprovada (janela 01:05 BRT)."
+          } >> "$GITHUB_STEP_SUMMARY"

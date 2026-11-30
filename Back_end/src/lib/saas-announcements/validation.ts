@@ -10,6 +10,7 @@ import {
   ANNOUNCEMENT_FORMATS,
   ANNOUNCEMENT_KINDS,
   ANNOUNCEMENT_STATUSES,
+  MAINTENANCE_TARGETS,
 } from "./types";
 
 const CONTROL_ANY = /[\u0000-\u001F]/;
@@ -163,3 +164,72 @@ export const announcementIdSchema = z
 
 export type AnnouncementCreate = z.infer<typeof announcementCreateSchema>;
 export type AnnouncementUpdate = z.infer<typeof announcementUpdateSchema>;
+
+/* ------------------------- Feature-064: manutenção programada ------------------------- */
+
+/**
+ * Campos sem padrão (a edição parcial nunca preenche o que não veio). Texto
+ * puro: o aviso não aceita HTML nem link. As datas chegam em ISO com fuso; a
+ * tela converte o horário de America/Sao_Paulo antes de enviar.
+ */
+const maintenanceShape = {
+  active: z.boolean(),
+  target: z.enum(MAINTENANCE_TARGETS),
+  title: plain(80),
+  body: plain(500, true),
+  maintenanceStartsAt: isoDate,
+  maintenanceEndsAt: isoDate.nullable(),
+  showPopup: z.boolean(),
+  expiresAt: isoDate,
+};
+
+interface MaintenanceDates {
+  maintenanceStartsAt?: string;
+  maintenanceEndsAt?: string | null;
+}
+
+function refineMaintenance(v: MaintenanceDates, ctx: z.RefinementCtx) {
+  if (
+    v.maintenanceStartsAt &&
+    v.maintenanceEndsAt &&
+    new Date(v.maintenanceEndsAt).getTime() <=
+      new Date(v.maintenanceStartsAt).getTime()
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["maintenanceEndsAt"],
+      message: "a previsão de encerramento precisa ser depois do início",
+    });
+  }
+}
+
+export const maintenanceCreateSchema = z
+  .object({
+    ...maintenanceShape,
+    maintenanceEndsAt: maintenanceShape.maintenanceEndsAt.default(null),
+    showPopup: maintenanceShape.showPopup.default(true),
+  })
+  .strict()
+  .superRefine(refineMaintenance);
+
+export const maintenanceUpdateSchema = z
+  .object({
+    active: maintenanceShape.active.optional(),
+    target: maintenanceShape.target.optional(),
+    title: maintenanceShape.title.optional(),
+    body: maintenanceShape.body.optional(),
+    maintenanceStartsAt: maintenanceShape.maintenanceStartsAt.optional(),
+    maintenanceEndsAt: maintenanceShape.maintenanceEndsAt.optional(),
+    showPopup: maintenanceShape.showPopup.optional(),
+    expiresAt: maintenanceShape.expiresAt.optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, { message: "nada para alterar" })
+  .superRefine(refineMaintenance);
+
+export const maintenanceActiveSchema = z
+  .object({ active: z.boolean() })
+  .strict();
+
+export type MaintenanceCreate = z.infer<typeof maintenanceCreateSchema>;
+export type MaintenanceUpdate = z.infer<typeof maintenanceUpdateSchema>;

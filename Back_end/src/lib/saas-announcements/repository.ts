@@ -33,24 +33,32 @@ import {
 } from "@backend/lib/uploads/logo-image";
 import { ANNOUNCEMENT_OWNER } from "./owner";
 import {
+  MAINTENANCE_HISTORY_DAYS,
   rankAnnouncements,
   selectAnnouncements,
+  selectMaintenance,
   selectNews,
   selectPublic,
   type AnnouncementRow,
 } from "./select";
+import { maintenanceState } from "./schedule";
 import type {
   AdminAnnouncementDTO,
+  AdminMaintenanceDTO,
   BridgeCommunicationsDTO,
   AnnouncementPlacement,
   FlowAnnouncementDTO,
   FlowNewsDTO,
+  MaintenanceTarget,
   PublicAnnouncementDTO,
 } from "./types";
 import {
   announcementCreateSchema,
+  maintenanceCreateSchema,
   type AnnouncementCreate,
   type AnnouncementUpdate,
+  type MaintenanceCreate,
+  type MaintenanceUpdate,
 } from "./validation";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -61,10 +69,17 @@ const ACTIVE_OWNER = {
   deletedAt: null,
 } as const;
 
+/**
+ * Feature-064: os caminhos genéricos de anúncio (lista, edição, exclusão,
+ * imagem) não enxergam o aviso de manutenção, que tem regra e tela próprias.
+ */
+const NOT_MAINTENANCE = { kind: { not: "MAINTENANCE" } } as const;
+
 function toAdminDTO(row: SaasAnnouncement): AdminAnnouncementDTO {
   return {
     id: row.id,
-    kind: row.kind,
+    // A lista genérica exclui MAINTENANCE (NOT_MAINTENANCE).
+    kind: row.kind as AdminAnnouncementDTO["kind"],
     format: row.format,
     status: row.status,
     title: row.title,
@@ -90,7 +105,7 @@ export async function listAnnouncements(
   db: Db,
 ): Promise<AdminAnnouncementDTO[]> {
   const rows = await db.saasAnnouncement.findMany({
-    where: ACTIVE_OWNER,
+    where: { ...ACTIVE_OWNER, ...NOT_MAINTENANCE },
     orderBy: [{ createdAt: "desc" }],
     take: 200,
   });
@@ -99,7 +114,14 @@ export async function listAnnouncements(
 
 async function audit(
   actorId: string,
-  action: "created" | "updated" | "deleted" | "image_set" | "image_cleared",
+  action:
+    | "created"
+    | "updated"
+    | "deleted"
+    | "image_set"
+    | "image_cleared"
+    | "activated"
+    | "deactivated",
   row: Pick<SaasAnnouncement, "id" | "format" | "status" | "kind">,
 ) {
   // Depois do commit; nunca lança. Só ids e enums, sem o texto do anúncio.
@@ -155,7 +177,7 @@ export async function createAnnouncement(
 
 async function ownedOr404(db: Db, id: string): Promise<SaasAnnouncement> {
   const row = await db.saasAnnouncement.findFirst({
-    where: { id, ...ACTIVE_OWNER },
+    where: { id, ...ACTIVE_OWNER, ...NOT_MAINTENANCE },
   });
   if (!row) throw new NotFoundError("anúncio inexistente");
   return row;
@@ -352,10 +374,26 @@ export async function listBridgeCommunications(
     now,
   );
   const rows = (await db.saasAnnouncement.findMany({
-    where: { ...ACTIVE_OWNER, status: "ACTIVE" },
+    where: {
+      ...ACTIVE_OWNER,
+      OR: [
+        { status: "ACTIVE" },
+        // Feature-064: manutenção já publicada e depois desligada ou vencida
+        // segue no histórico do cliente (`selectMaintenance` corta em 30 dias).
+        // Anúncios e novidades continuam exigindo ACTIVE em `isEligible`.
+        {
+          kind: "MAINTENANCE",
+          publishedAt: { not: null },
+          endsAt: {
+            gt: new Date(now.getTime() - MAINTENANCE_HISTORY_DAYS * 86_400_000),
+          },
+        },
+      ],
+    },
     take: 200,
   })) as AnnouncementRow[];
-  if (rows.length === 0) return { announcements: [], news: [] };
+  if (rows.length === 0)
+    return { announcements: [], news: [], maintenance: [] };
   const ctx = {
     now,
     packageCode: segment.packageCode,
@@ -374,7 +412,198 @@ export async function listBridgeCommunications(
       linkUrl: item.linkUrl,
       publishedAt: item.publishedAt,
     })),
+    maintenance: selectMaintenance(rows, ctx),
   };
+}
+
+/* ------------------------- Feature-064: manutenção programada ------------------------- */
+
+const MAINTENANCE = { ...ACTIVE_OWNER, kind: "MAINTENANCE" } as const;
+
+function targetOf(products: readonly string[]): MaintenanceTarget {
+  return products.length === 0 ? "ALL" : "erp_juridico";
+}
+
+const productsOf = (target: MaintenanceTarget): string[] =>
+  target === "ALL" ? [] : [target];
+
+function toAdminMaintenance(
+  row: SaasAnnouncement,
+  now: Date,
+): AdminMaintenanceDTO {
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    active: row.status === "ACTIVE",
+    state: maintenanceState(row, now),
+    target: targetOf(row.products),
+    // Gravado sempre na criação; o `??` só cobre dado antigo inconsistente.
+    maintenanceStartsAt: (
+      row.maintenanceStartsAt ?? row.createdAt
+    ).toISOString(),
+    maintenanceEndsAt: row.maintenanceEndsAt?.toISOString() ?? null,
+    showPopup: row.showPopup,
+    expiresAt: (row.endsAt ?? row.createdAt).toISOString(),
+    publishedAt: row.publishedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    reach: null,
+  };
+}
+
+/** Avisos de manutenção, do mais novo ao mais antigo (sem os números). */
+export async function listMaintenance(
+  db: Db,
+  now: Date = new Date(),
+): Promise<AdminMaintenanceDTO[]> {
+  const rows = await db.saasAnnouncement.findMany({
+    where: MAINTENANCE,
+    orderBy: [{ createdAt: "desc" }],
+    take: 100,
+  });
+  return rows.map((row) => toAdminMaintenance(row, now));
+}
+
+async function maintenanceOr404(db: Db, id: string) {
+  const row = await db.saasAnnouncement.findFirst({
+    where: { id, ...MAINTENANCE },
+  });
+  if (!row) throw new NotFoundError("aviso de manutenção inexistente");
+  return row;
+}
+
+/** Ativar exige expiração no futuro: um aviso já vencido não chegaria a ninguém. */
+function assertCanActivate(expiresAt: Date, now: Date) {
+  if (expiresAt.getTime() <= now.getTime()) {
+    throw new BadRequestError("a data de expiração já passou");
+  }
+}
+
+/**
+ * Nova manutenção = novo id (as ciências do aviso anterior não valem para
+ * este). Ativo na criação já publica.
+ */
+export async function createMaintenance(
+  db: Db,
+  actorId: string,
+  input: MaintenanceCreate,
+  now: Date = new Date(),
+): Promise<AdminMaintenanceDTO> {
+  const expiresAt = new Date(input.expiresAt);
+  if (input.active) assertCanActivate(expiresAt, now);
+  const row = await db.saasAnnouncement.create({
+    data: {
+      ...ANNOUNCEMENT_OWNER,
+      kind: "MAINTENANCE",
+      // O LegisPro decide a apresentação; o formato só cumpre a coluna.
+      format: "MODAL",
+      status: input.active ? "ACTIVE" : "PAUSED",
+      title: input.title,
+      body: input.body,
+      products: productsOf(input.target),
+      packages: [],
+      placements: [],
+      startsAt: null,
+      endsAt: expiresAt,
+      maintenanceStartsAt: new Date(input.maintenanceStartsAt),
+      maintenanceEndsAt: date(input.maintenanceEndsAt),
+      showPopup: input.showPopup,
+      publishedAt: input.active ? now : null,
+      createdById: actorId,
+      updatedById: actorId,
+    },
+  });
+  await audit(actorId, input.active ? "activated" : "created", row);
+  return toAdminMaintenance(row, now);
+}
+
+/**
+ * Edita o mesmo aviso (mesmo id: quem já deu ciência não vê de novo). Ativar
+ * pela primeira vez grava `publishedAt`; reativar nunca o troca.
+ */
+export async function updateMaintenance(
+  db: Db,
+  actorId: string,
+  id: string,
+  patch: MaintenanceUpdate,
+  now: Date = new Date(),
+): Promise<AdminMaintenanceDTO> {
+  const current = await maintenanceOr404(db, id);
+  const merged = maintenanceCreateSchema.safeParse({
+    active: patch.active ?? current.status === "ACTIVE",
+    target: patch.target ?? targetOf(current.products),
+    title: patch.title ?? current.title,
+    body: patch.body ?? current.body,
+    maintenanceStartsAt:
+      patch.maintenanceStartsAt ??
+      (current.maintenanceStartsAt ?? current.createdAt).toISOString(),
+    maintenanceEndsAt:
+      patch.maintenanceEndsAt === undefined
+        ? (current.maintenanceEndsAt?.toISOString() ?? null)
+        : patch.maintenanceEndsAt,
+    showPopup: patch.showPopup ?? current.showPopup,
+    expiresAt:
+      patch.expiresAt ?? (current.endsAt ?? current.createdAt).toISOString(),
+  });
+  if (!merged.success) throw new BadRequestError("dados inválidos");
+  const input = merged.data;
+  const expiresAt = new Date(input.expiresAt);
+  const wasActive = current.status === "ACTIVE";
+  if (input.active && !wasActive) assertCanActivate(expiresAt, now);
+  const row = await db.saasAnnouncement.update({
+    where: { id },
+    data: {
+      status: input.active ? "ACTIVE" : "PAUSED",
+      title: input.title,
+      body: input.body,
+      products: productsOf(input.target),
+      endsAt: expiresAt,
+      maintenanceStartsAt: new Date(input.maintenanceStartsAt),
+      maintenanceEndsAt: date(input.maintenanceEndsAt),
+      showPopup: input.showPopup,
+      publishedAt: current.publishedAt ?? (input.active ? now : null),
+      updatedById: actorId,
+    },
+  });
+  const action =
+    input.active === wasActive
+      ? "updated"
+      : input.active
+        ? "activated"
+        : "deactivated";
+  await audit(actorId, action, row);
+  return toAdminMaintenance(row, now);
+}
+
+/**
+ * Liga ou desliga sem tocar no conteúdo. Repetir o mesmo valor não muda nada
+ * nem gera trilha (duplo clique). Desligar para as exibições novas e preserva
+ * o histórico e as ciências.
+ */
+export async function setMaintenanceActive(
+  db: Db,
+  actorId: string,
+  id: string,
+  active: boolean,
+  now: Date = new Date(),
+): Promise<AdminMaintenanceDTO> {
+  const current = await maintenanceOr404(db, id);
+  const wasActive = current.status === "ACTIVE";
+  if (wasActive === active) return toAdminMaintenance(current, now);
+  if (active) {
+    assertCanActivate(current.endsAt ?? current.createdAt, now);
+  }
+  const row = await db.saasAnnouncement.update({
+    where: { id },
+    data: {
+      status: active ? "ACTIVE" : "PAUSED",
+      publishedAt: current.publishedAt ?? (active ? now : null),
+      updatedById: actorId,
+    },
+  });
+  await audit(actorId, active ? "activated" : "deactivated", row);
+  return toAdminMaintenance(row, now);
 }
 
 /* ------------------------- Feature-038.4: mídia, público e métricas ------------------------- */

@@ -31,3 +31,17 @@ export function scheduleState(
   if (end !== null && end <= at) return "ENDED";
   return "LIVE";
 }
+
+/**
+ * Situação de um aviso de manutenção na Gestão SaaS (Feature-064). Expirado
+ * vence tudo (a entrega já parou); fora isso, desativado ou a janela.
+ */
+export function maintenanceState(
+  row: { status: string; startsAt: When; endsAt: When },
+  now: Date,
+): "ACTIVE" | "SCHEDULED" | "EXPIRED" | "INACTIVE" {
+  const state = scheduleState(row, now);
+  if (state === "ENDED") return "EXPIRED";
+  if (row.status !== "ACTIVE") return "INACTIVE";
+  return state === "SCHEDULED" ? "SCHEDULED" : "ACTIVE";
+}

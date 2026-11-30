@@ -20,12 +20,15 @@ import type {
   AnnouncementStatus,
   FlowAnnouncementDTO,
   FlowNewsDTO,
+  MaintenanceNoticeDTO,
+  MaintenanceReach,
   PublicAnnouncementDTO,
 } from "./types";
 
 export interface AnnouncementRow {
   id: string;
-  kind: AnnouncementKind;
+  /** Feature-064: `MAINTENANCE` só sai por `selectMaintenance`. */
+  kind: AnnouncementKind | "MAINTENANCE";
   format: AnnouncementFormat;
   status: AnnouncementStatus;
   title: string;
@@ -43,6 +46,10 @@ export interface AnnouncementRow {
   priority: number;
   createdAt: Date;
   deletedAt: Date | null;
+  maintenanceStartsAt?: Date | null;
+  maintenanceEndsAt?: Date | null;
+  showPopup?: boolean;
+  publishedAt?: Date | null;
 }
 
 export interface SelectionContext {
@@ -51,7 +58,7 @@ export interface SelectionContext {
   productKey: string;
   dismissedIds: ReadonlySet<string>;
   /** Padrão: só promoções. As novidades têm a própria tela (Feature-020). */
-  kind?: AnnouncementKind;
+  kind?: AnnouncementRow["kind"];
   /** Posição (Feature-038.4); padrão `DASHBOARD`, o painel do cliente. */
   placement?: string;
 }
@@ -115,7 +122,8 @@ export function selectNews(
 function toFlowDTO(row: AnnouncementRow): FlowAnnouncementDTO {
   return {
     id: row.id,
-    kind: row.kind,
+    // Só chegam aqui PROMO e NEWS: `isEligible` filtra por `kind`.
+    kind: row.kind as AnnouncementKind,
     format: row.format,
     title: row.title,
     body: row.body,
@@ -196,6 +204,98 @@ export function rankAnnouncements(
       )
       .map(toFlowDTO),
   );
+}
+
+const MAINTENANCE_LIMIT = 10;
+/** Quanto tempo um aviso encerrado continua no histórico do cliente. */
+export const MAINTENANCE_HISTORY_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Avisos de manutenção de uma organização num produto (Feature-064):
+ *
+ * - **vigentes** (`live: true`): mesma elegibilidade dos anúncios (ativo,
+ *   janela até a expiração, produto). Só estes abrem pop-up;
+ * - **histórico** (`live: false`): já publicados (`publishedAt`) e depois
+ *   desativados ou expirados há até 30 dias. Desativar ou expirar para as
+ *   exibições novas, mas o aviso continua na central do cliente.
+ *
+ * Sem dispensa: a ciência é guardada por usuário no LegisPro. Ordem: vigentes
+ * primeiro (manutenção mais próxima antes), depois o histórico (mais recente
+ * antes). Sem `maintenanceStartsAt` (dado ruim) o aviso fica de fora.
+ */
+export function selectMaintenance(
+  rows: readonly AnnouncementRow[],
+  ctx: { now: Date; packageCode: string; productKey: string },
+): MaintenanceNoticeDTO[] {
+  const historySince = ctx.now.getTime() - MAINTENANCE_HISTORY_DAYS * DAY_MS;
+  const candidates = rows.filter(
+    (row) =>
+      row.kind === "MAINTENANCE" &&
+      row.deletedAt === null &&
+      row.maintenanceStartsAt instanceof Date &&
+      (row.products.length === 0 || row.products.includes(ctx.productKey)),
+  );
+  const live = candidates
+    .filter((row) =>
+      isEligible(row, { ...ctx, kind: "MAINTENANCE", dismissedIds: new Set() }),
+    )
+    .sort(
+      (a, b) =>
+        a.maintenanceStartsAt!.getTime() - b.maintenanceStartsAt!.getTime() ||
+        b.createdAt.getTime() - a.createdAt.getTime(),
+    );
+  const liveIds = new Set(live.map((row) => row.id));
+  const history = candidates
+    .filter((row) => {
+      if (liveIds.has(row.id) || !row.publishedAt) return false;
+      // Expirado: conta a partir da expiração. Desligado antes de expirar:
+      // fica enquanto a expiração não tiver passado há mais de 30 dias.
+      const end = row.endsAt?.getTime() ?? row.publishedAt.getTime();
+      return end > historySince;
+    })
+    .sort(
+      (a, b) =>
+        b.maintenanceStartsAt!.getTime() - a.maintenanceStartsAt!.getTime(),
+    );
+  const toDto = (row: AnnouncementRow, isLive: boolean) => ({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    startsAt: row.maintenanceStartsAt!.toISOString(),
+    endsAt: row.maintenanceEndsAt?.toISOString() ?? null,
+    showPopup: row.showPopup ?? true,
+    publishedAt: (row.publishedAt ?? row.createdAt).toISOString(),
+    live: isLive,
+  });
+  return [
+    ...live.map((row) => toDto(row, true)),
+    ...history.map((row) => toDto(row, false)),
+  ].slice(0, MAINTENANCE_LIMIT);
+}
+
+/**
+ * Junta os números lidos do LegisPro aos avisos (Feature-064). `null` = a
+ * ponte não respondeu: a tela diz "indisponível", nunca mostra zero inventado.
+ * Aviso sem nenhum recibo ainda tem alcance zero.
+ */
+export function withMaintenanceReach<T extends { id: string }>(
+  items: readonly T[],
+  counts: ReadonlyMap<string, { reached: number; acknowledged: number }> | null,
+): Array<T & { reach: MaintenanceReach | null }> {
+  return items.map((item) => {
+    if (!counts) return { ...item, reach: null };
+    const c = counts.get(item.id) ?? { reached: 0, acknowledged: 0 };
+    const reached = Math.max(c.reached, c.acknowledged);
+    return {
+      ...item,
+      reach: {
+        reached,
+        acknowledged: c.acknowledged,
+        pending: reached - c.acknowledged,
+      },
+    };
+  });
 }
 
 export function selectAnnouncements(

@@ -32,6 +32,7 @@ import {
 import { logCritical, logWarn } from "@backend/lib/observability/logger";
 import { prisma } from "@backend/lib/prisma";
 import { isMercadoPagoNotFound } from "@backend/lib/pagamentos/mercadopago";
+import { toUf } from "@backend/lib/pagamentos/uf";
 import {
   forwardMercadoPagoNotification,
   isSaasOnlyTopic,
@@ -93,7 +94,23 @@ const criarSchema = z.object({
       streetNumber: z.string().trim().max(20).optional(),
       neighborhood: z.string().trim().max(120).optional(),
       city: z.string().trim().max(120).optional(),
-      state: z.string().trim().max(40).optional(),
+      state: z
+        .string()
+        .trim()
+        .max(40)
+        .optional()
+        .transform((value, ctx) => {
+          if (!value) return undefined;
+          const uf = toUf(value);
+          if (!uf) {
+            ctx.addIssue({
+              code: "custom",
+              message: "Informe a UF com 2 letras.",
+            });
+            return z.NEVER;
+          }
+          return uf;
+        }),
     })
     .optional(),
   issuerId: z.string().trim().max(40).optional(),

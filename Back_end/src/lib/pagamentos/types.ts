@@ -38,9 +38,8 @@ export interface CreatePaymentInput {
    *  Payment Brick coleta no formulário do boleto). */
   payerFirstName?: string;
   payerLastName?: string;
-  /** Endereço do pagador. OBRIGATÓRIO pro boleto na API Orders (o Payment
-   *  Brick resolve a partir do CEP). `state` = UF (o Brick chama de
-   *  `federal_unit`; o gateway faz o mapeamento). */
+  /** Endereço do pagador. OBRIGATÓRIO pro boleto na API Orders. `state`
+   *  precisa ser a sigla da UF; o gateway converte o nome por extenso. */
   payerAddress?: {
     zipCode?: string;
     streetName?: string;

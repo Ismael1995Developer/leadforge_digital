@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import {
   isMercadoPagoNotFound,
+  mercadoPagoAddress,
   mercadoPagoExternalReference,
   mercadoPagoIdempotencyKey,
   mercadoPagoItemExternalCode,
@@ -69,6 +70,24 @@ describe("mercadoPagoItemExternalCode", () => {
   it("sem referência, usa um código fixo (o campo nunca vai vazio)", () => {
     expect(mercadoPagoItemExternalCode(undefined)).toBe("servico");
     expect(mercadoPagoItemExternalCode(":::")).toBe("servico");
+  });
+});
+
+describe("mercadoPagoAddress", () => {
+  it("manda a sigla da UF, nunca o nome por extenso", () => {
+    expect(
+      mercadoPagoAddress({
+        city: "Caxias do Sul",
+        state: "Rio Grande do Sul",
+      }).state,
+    ).toBe("RS");
+    expect(mercadoPagoAddress({ state: "rs" }).state).toBe("RS");
+  });
+
+  it("omite state quando o texto não é uma UF", () => {
+    expect(
+      mercadoPagoAddress({ state: "Brasil", city: "Caxias" }).state,
+    ).toBeUndefined();
   });
 });
 

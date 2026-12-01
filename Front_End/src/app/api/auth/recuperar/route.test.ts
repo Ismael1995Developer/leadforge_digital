@@ -4,7 +4,7 @@
  * quantos e-mails quisesse para a mesma conta. Rate limit real (em memória);
  * banco, token e envio mockados — nunca chega ao SMTP.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@backend/lib/prisma", () => ({
@@ -37,11 +37,19 @@ function req(email: string): NextRequest {
     headers: {
       "content-type": "application/json",
       // IP diferente a cada pedido: o limite por IP nunca dispara aqui.
-      "cf-connecting-ip": `203.0.113.${ipSeq}`,
+      // SEC-009: vale o X-Real-IP gravado pelo proxy, não o CF-Connecting-IP.
+      "x-real-ip": `203.0.113.${ipSeq}`,
     },
     body: JSON.stringify({ email }),
   });
 }
+
+// SEC-009: restaura o contrato do proxy do setup (não vaza para outro arquivo).
+const previousTrustedProxy = process.env.TRUSTED_PROXY;
+afterAll(() => {
+  if (previousTrustedProxy === undefined) delete process.env.TRUSTED_PROXY;
+  else process.env.TRUSTED_PROXY = previousTrustedProxy;
+});
 
 beforeEach(() => {
   process.env.TRUSTED_PROXY = "cloudflare";

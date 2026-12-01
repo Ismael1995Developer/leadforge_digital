@@ -39,6 +39,8 @@ const SOLICITANTE = "joana.solicitante@cliente.test";
 const tickets: string[] = [];
 const equipe: string[] = [];
 let ipSeq = 0;
+/** IP válido e único por chamada (IPv6 de documentação; o contador passa de 255). */
+const ipDoTeste = () => `2001:db8::${ipSeq.toString(16)}`;
 
 function abertura(assunto: string) {
   // IP diferente por chamada: o rate limit (5/min por IP) não é o assunto.
@@ -48,7 +50,7 @@ function abertura(assunto: string) {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-forwarded-for": `198.51.100.${ipSeq}`,
+        "x-forwarded-for": ipDoTeste(),
       },
       body: JSON.stringify({
         space: SPACE,
@@ -263,7 +265,7 @@ describe("concorrência e recusas", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-forwarded-for": `198.51.100.${ipSeq}`,
+          "x-forwarded-for": ipDoTeste(),
         },
         body: JSON.stringify({ space: SPACE }),
       }),
@@ -283,7 +285,7 @@ describe("concorrência e recusas", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "x-forwarded-for": `198.51.100.${ipSeq}`,
+          "x-forwarded-for": ipDoTeste(),
         },
         body: JSON.stringify({
           space: SPACE,

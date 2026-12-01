@@ -16,6 +16,8 @@ import {
 import { POST } from "./route";
 
 const ids: string[] = [];
+// SEC-009: restaura o contrato do proxy do setup (não vaza para outro arquivo).
+const previousTrustedProxy = process.env.TRUSTED_PROXY;
 
 beforeEach(() => {
   process.env.AUTH_SECRET ||= "segredo-de-teste-nao-real";
@@ -23,6 +25,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  if (previousTrustedProxy === undefined) delete process.env.TRUSTED_PROXY;
+  else process.env.TRUSTED_PROXY = previousTrustedProxy;
   await prisma.emailVerificationCode.deleteMany({
     where: { userId: { in: ids } },
   });
@@ -51,7 +55,7 @@ function post(body: unknown, cookie?: string) {
     new NextRequest("http://localhost/api/auth/verificar-email/codigo", {
       method: "POST",
       headers: {
-        "cf-connecting-ip": `198.51.100.${Math.floor(Math.random() * 250)}`,
+        "x-real-ip": `198.51.100.${Math.floor(Math.random() * 250)}`,
         "content-type": "application/json",
         ...(cookie ? { cookie: `${PENDING_VERIFY_COOKIE}=${cookie}` } : {}),
       },

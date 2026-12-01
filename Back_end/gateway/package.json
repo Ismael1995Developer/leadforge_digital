@@ -17,7 +17,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "@whiskeysockets/baileys": "6.7.23",
-    "fastify": "^5.9.0",
+    "fastify": "^5.12.6",
     "pino": "^9.5.0",
     "telegram": "2.26.22"
   },

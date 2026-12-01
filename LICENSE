@@ -1,21 +1,54 @@
-MIT License
+Licença proprietária
+Copyright (c) 2025 José Ismael Correia. Todos os direitos reservados.
 
-Copyright (c) 2025 José ismael correia
+1. Alcance
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Este aviso se aplica ao código-fonte, ao código-objeto, à documentação,
+às interfaces e aos demais materiais originais protegidos distribuídos
+sob seus termos, na extensão dos direitos detidos pelo titular.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. Autorização de uso
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Qualquer uso, comercial ou não comercial, exige autorização prévia,
+expressa e por escrito do titular ou de seu representante autorizado,
+observadas as permissões legais aplicáveis. A autorização se limita aos
+materiais, atos e finalidades descritos no instrumento que a concede.
+
+A exigência de autorização abrange, no todo ou em parte, a instalação, a
+execução, a cópia, a reprodução, a modificação, a incorporação em outro
+produto, a publicação, a distribuição, o sublicenciamento, a locação, a
+venda e a oferta como serviço. Aplica-se também ao reaproveitamento de
+trechos ou componentes originais protegidos. Nos limites permitidos por
+lei, a mesma regra se aplica à engenharia reversa, à descompilação e à
+desmontagem. Preserve os avisos de titularidade nas cópias autorizadas.
+
+3. Permissões existentes e materiais de terceiros
+
+As autorizações já concedidas e as permissões de versões distribuídas sob
+a licença MIT continuam regidas pelos seus próprios termos. Componentes
+de terceiros conservam suas licenças e seus avisos de titularidade.
+Consulte os arquivos de licença mantidos junto aos componentes.
+
+A visualização e o fork na própria plataforma, quando o repositório for
+público, seguem os termos de serviço aplicáveis à hospedagem.
+
+4. Medidas em caso de infração
+
+Em caso de infração a direitos sobre o material protegido, o titular pode
+buscar medidas judiciais para impedir ou fazer cessar a prática e pedir
+indenização por perdas e danos, quando cabível. O descumprimento de ordem
+judicial pode resultar na multa fixada pelo juízo. Multas contratuais
+podem ser exigidas quando pactuadas em cláusula válida, observados os
+requisitos e limites legais.
+
+No Brasil, essas medidas observam a Lei nº 9.609/1998, em especial o
+art. 14, e, no caso da cláusula penal, os arts. 408 a 416 do Código Civil.
+
+5. Garantias e responsabilidades
+
+Nos limites da legislação, o material é fornecido no estado em que se
+encontra, sem garantias adicionais. As garantias e responsabilidades
+previstas em lei ou em contrato aplicável são preservadas.
+
+Pedidos de autorização podem ser encaminhados pelos canais oficiais da
+LeadForge Digital. https://leadforgedigital.com.br/

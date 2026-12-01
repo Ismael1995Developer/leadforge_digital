@@ -11,9 +11,9 @@ type CompleteRegistrationInput = Parameters<
   typeof import("@backend/lib/tracking/legispro-registration").sendLegisproCompleteRegistration
 >[0];
 
-const sendLegisproCompleteRegistration = vi.fn(
-  async (_input: CompleteRegistrationInput) => "skipped" as const,
-);
+const sendLegisproCompleteRegistration = vi
+  .fn<(input: CompleteRegistrationInput) => Promise<"skipped">>()
+  .mockResolvedValue("skipped");
 const fetchMock = vi.fn(async (url: unknown) => {
   if (String(url).includes("graph.facebook.com")) {
     throw new Error("teste não pode chamar a Graph API");

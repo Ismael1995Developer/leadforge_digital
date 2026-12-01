@@ -1,0 +1,25 @@
+#!/bin/sh
+# Checagem de segredos obrigatória antes do push (scripts/verificar-segredos.ps1).
+# Ativação, uma vez por clone: git config core.hooksPath .githooks
+# Falha fechada: sem PowerShell ou sem gitleaks, o push é bloqueado.
+commits=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in
+    *[!0]*) commits="$commits $local_sha" ;;
+    *) ;; # exclusão de branch no remoto: nada a conferir
+  esac
+done
+[ -n "$commits" ] || exit 0
+
+if command -v pwsh >/dev/null 2>&1; then
+  ps=pwsh
+elif command -v powershell.exe >/dev/null 2>&1; then
+  ps=powershell.exe
+else
+  echo "pre-push: PowerShell nao encontrado; a checagem de segredos nao rodou. Push bloqueado." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel) || exit 1
+# shellcheck disable=SC2086 # cada SHA é um argumento
+exec "$ps" -NoProfile -ExecutionPolicy Bypass -File "$root/scripts/verificar-segredos.ps1" -Push $commits

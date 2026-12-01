@@ -440,6 +440,15 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+# A checagem de segredos roda no hook .githooks/pre-push. Sem ele ativo,
+# nada é commitado nem enviado.
+if [ "$(git config --get core.hooksPath)" != ".githooks" ]; then
+  echo ""
+  echo "Hook de segredos inativo. Rode uma vez: git config core.hooksPath .githooks"
+  echo "As verificações passaram; nada foi commitado."
+  exit 1
+fi
+
 # Nunca commita/publica direto na branch principal: o fluxo é branch -> PR ->
 # merge, e o CI só roda no push pra main (ver CLAUDE.md). Sem esta trava, um
 # "make ship" rodado sem querer na main empurraria o commit direto pro

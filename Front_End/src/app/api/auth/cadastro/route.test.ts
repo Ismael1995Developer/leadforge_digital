@@ -7,7 +7,13 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const sendLegisproCompleteRegistration = vi.fn(async () => "skipped" as const);
+type CompleteRegistrationInput = Parameters<
+  typeof import("@backend/lib/tracking/legispro-registration").sendLegisproCompleteRegistration
+>[0];
+
+const sendLegisproCompleteRegistration = vi.fn(
+  async (_input: CompleteRegistrationInput) => "skipped" as const,
+);
 const fetchMock = vi.fn(async (url: unknown) => {
   if (String(url).includes("graph.facebook.com")) {
     throw new Error("teste não pode chamar a Graph API");
@@ -145,10 +151,7 @@ describe("POST /api/auth/cadastro — CompleteRegistration", () => {
         userAgent: "Navegador/1.0",
       }),
     );
-    const sent = sendLegisproCompleteRegistration.mock.calls[0]?.[0] as Record<
-      string,
-      unknown
-    >;
+    const sent = sendLegisproCompleteRegistration.mock.calls[0][0];
     expect(sent).not.toHaveProperty("email");
     expect(sent).not.toHaveProperty("phone");
     expect(JSON.stringify(sent)).not.toMatch(/529\.982\.247-25|99999-0000/);

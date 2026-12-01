@@ -47,7 +47,7 @@ describe("trackLegisproInitiateCheckout", () => {
     expect(LEGISPRO_FUNNEL_PIXEL_ID).toBe("1484249093573500");
     trackLegisproInitiateCheckout(plan);
     trackLegisproInitiateCheckout(plan);
-    trackLegisproInitiateCheckout({ plano: "basic", ciclo: "yearly" });
+    trackLegisproInitiateCheckout({ plano: "premium", ciclo: "yearly" });
 
     expect(calls("init")).toEqual([["init", "1484249093573500"]]);
     const order = fbq.mock.calls.map((c) => c[0]);
@@ -71,7 +71,7 @@ describe("trackLegisproInitiateCheckout", () => {
         "1484249093573500",
         "InitiateCheckout",
         expect.objectContaining({
-          content_ids: ["erp_juridico:basic:yearly"],
+          content_ids: ["erp_juridico:premium:yearly"],
         }),
         { eventID: expect.any(String) },
       ],

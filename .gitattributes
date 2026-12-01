@@ -28,3 +28,6 @@
 *.dll binary
 *.so binary
 *.dylib binary
+
+# Hooks versionados rodam no sh do Git; CRLF quebraria o shebang.
+.githooks/* text eol=lf

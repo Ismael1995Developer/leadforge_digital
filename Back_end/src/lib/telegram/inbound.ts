@@ -124,13 +124,28 @@ const visualSchema = z.object({
   file_size: countSchema.optional(),
 });
 
+/** Teto do Telegram em unidades UTF-16 (`String.length`). */
+function fitsTelegramText(value: string): boolean {
+  return value.length <= TELEGRAM_MAX_TEXT;
+}
+
 const contentSchema = z.object({
-  // Texto do Telegram tem 1 a 4096 caracteres (UTF-16, como `.length`).
-  text: z.string().min(1).max(TELEGRAM_MAX_TEXT).optional(),
+  // Texto do Telegram tem 1 a 4096 unidades UTF-16. O `.max()` do Zod 4.6
+  // conta ponto de código, então um emoji de 2 unidades passaria do teto.
+  text: z
+    .string()
+    .min(1)
+    .max(TELEGRAM_MAX_TEXT)
+    .refine(fitsTelegramText)
+    .optional(),
   // Legenda: o teto de ENVIO do bot é 1024, mas conta Premium manda maior —
   // limitar a 1024 descartaria mensagem legítima de cliente. O teto é o da
   // mensagem.
-  caption: z.string().max(TELEGRAM_MAX_TEXT).optional(),
+  caption: z
+    .string()
+    .max(TELEGRAM_MAX_TEXT)
+    .refine(fitsTelegramText)
+    .optional(),
   photo: z.array(photoSizeSchema).min(1).max(32).optional(),
   animation: visualSchema.optional(),
   video: visualSchema.optional(),

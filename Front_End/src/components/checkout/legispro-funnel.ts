@@ -1,7 +1,9 @@
 /**
  * Eventos do checkout do LegisPro no navegador.
  *
- * - InitiateCheckout: dataset da landing (1484249093573500), com `trackSingle`.
+ * - InitiateCheckout: dataset da landing (1484249093573500). O snippet do
+ *   site não inicia esse pixel; `ensureLandingPixel` faz o `init` uma vez
+ *   por página e o evento sai com `trackSingle`.
  * - Subscribe (Feature-061): pixel institucional (`META_PIXEL_ID`), porque
  *   toda cobrança é da LeadForge. Mesmo `event_id` do servidor
  *   (`subscribe:<cobrança>`), para a Meta deduplicar. O servidor é a fonte
@@ -202,6 +204,17 @@ function ensureInstitutionalPixel(): void {
   window.fbq?.("init", META_PIXEL_ID);
 }
 
+/**
+ * O snippet do site só inicia o pixel institucional. Sem este `init`, o
+ * `trackSingle` do dataset da landing é descartado pelo fbevents.
+ */
+function ensureLandingPixel(): void {
+  const w = window as Window & { __lfMetaLandingInit?: boolean };
+  if (w.__lfMetaLandingInit) return;
+  w.__lfMetaLandingInit = true;
+  window.fbq?.("init", LEGISPRO_FUNNEL_PIXEL_ID);
+}
+
 export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
   try {
     if (typeof sessionStorage === "undefined") return;
@@ -210,6 +223,8 @@ export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
     const eventId = sessionStorage.getItem(`${key}:id`) ?? crypto.randomUUID();
     sessionStorage.setItem(`${key}:id`, eventId);
     if (!claimOnce(sessionStorage, key)) return;
+    ensureFbq();
+    ensureLandingPixel();
     send(
       LEGISPRO_FUNNEL_PIXEL_ID,
       "InitiateCheckout",

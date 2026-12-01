@@ -151,7 +151,10 @@ export async function POST(req: NextRequest) {
       );
       await sendLegisproCompleteRegistration({
         requestUrl: req.url,
-        marketingConsent: hasMarketingConsentFromRequest(req),
+        // Mesma regra do Subscribe: aceite da LeadForge ou da landing.
+        marketingConsent:
+          hasMarketingConsentFromRequest(req) ||
+          req.cookies.get("lp_mkt_consent")?.value === "granted",
         userId: result.userId,
         plan: parseSignupPlanChoice(
           parsed.data.plano && parsed.data.ciclo

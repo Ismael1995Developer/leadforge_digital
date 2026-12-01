@@ -3,9 +3,12 @@
  * O header Host só entra se estiver na lista, ou se for loopback no redirect.
  * Um Host arbitrário não vira destino.
  */
+import {
+  parseTrustedProxy,
+  resolveClientIp,
+} from "@backend/lib/security/client-ip";
 
 const LOOPBACK = /^(localhost|127\.0\.0\.1)(:\d+)?$/i;
-const ADDRESS = /^[0-9a-fA-F:.]+$/;
 
 function parseOrigin(raw: string | undefined): string | null {
   const value = raw?.trim();
@@ -67,17 +70,15 @@ export function authorizedRedirectOrigin(
 }
 
 /**
- * IP da chave de limite. Sem `TRUSTED_PROXY=cloudflare`, o cliente não
- * escolhe o balde: todos caem em `direct`. Cabeçalhos encaminhados são
- * ignorados, inclusive `X-Forwarded-For`.
+ * IP da chave de limite. Sem o contrato `TRUSTED_PROXY`, o cliente não
+ * escolhe o balde: todos caem em `direct`. Com o contrato, vale só o
+ * cabeçalho escrito pelo proxy confiável (`lib/security/client-ip.ts`,
+ * SEC-009); origem não validável cai em `untrusted`.
  */
-export function trustedClientIp(req: {
-  headers: { get(name: string): string | null };
-}): string {
-  if (process.env.TRUSTED_PROXY?.trim().toLowerCase() !== "cloudflare") {
-    return "direct";
-  }
-  const cf = req.headers.get("cf-connecting-ip")?.trim() ?? "";
-  if (!cf || cf.length > 64 || !ADDRESS.test(cf)) return "untrusted";
-  return cf;
+export function trustedClientIp(
+  req: { headers: { get(name: string): string | null } },
+  env: { TRUSTED_PROXY?: string; NODE_ENV?: string } = process.env,
+): string {
+  if (parseTrustedProxy(env.TRUSTED_PROXY).kind === "none") return "direct";
+  return resolveClientIp(req.headers, env) ?? "untrusted";
 }

@@ -23,6 +23,11 @@ ENV NODE_ENV=production
 ENV NEST_PORT=4000
 ENV NEST_HOST=0.0.0.0
 ENV UPLOAD_DIR=/app/uploads
+
+# SEC-009: IP do cliente só pelo X-Real-IP que o proxy reverso grava (ele
+# resolve o IP real pelas faixas da Cloudflare). O .env pode sobrescrever.
+ENV TRUSTED_PROXY=x-real-ip
+
 ENV NODE_OPTIONS="--max-old-space-size=384"
 
 RUN apk add --no-cache wget openssl

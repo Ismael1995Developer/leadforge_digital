@@ -35,6 +35,7 @@ import {
   type EventRequest,
 } from "./repository";
 import { SaasBillingError } from "./types";
+import { loadConfirmedHiring } from "../saas-legispro-bridge/hiring";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f152-${Date.now()}`;
@@ -1710,5 +1711,87 @@ describe("promoções na cobrança: cupom e crédito (Feature-038.3)", () => {
         where: { id: redemption.id },
       });
     });
+  });
+});
+
+describe("contratação confirmada para a ponte do LegisPro (Guia Inteligente)", () => {
+  const hiringOf = (organizationId: string) =>
+    loadConfirmedHiring(prisma, organizationId);
+
+  it("assinatura pendente (sem pagamento confirmado) não é contratação", async () => {
+    const org = await organization("hire-pendente");
+    await subscribe(org);
+    expect(await hiringOf(org.id)).toBeNull();
+  });
+
+  it("pagamento confirmado: o id é o da assinatura; renovação e mudança de plano não o trocam", async () => {
+    const { org, sub, first } = await activeSubscription("hire-ativa");
+    const confirmed = (await hiringOf(org.id))!;
+    expect(confirmed.id).toBe(sub.id);
+    const paid = await prisma.saasCharge.findUniqueOrThrow({
+      where: { id: first.id },
+    });
+    expect(confirmed.confirmedAt).toBe(paid.paidAt!.toISOString());
+
+    // Renovação: nova cobrança paga da MESMA assinatura.
+    await job([sub.id], new Date("2032-02-04T12:00:00Z"));
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: sub.id, status: "open" },
+    });
+    await pay(sub.id, renewal.id, new Date("2032-02-05T12:00:00Z"));
+    expect(await hiringOf(org.id)).toEqual(confirmed);
+
+    // Mudança de plano agendada: mesma assinatura, mesma contratação.
+    await schedulePlan(org.id, sub.id, "plus");
+    expect(await hiringOf(org.id)).toMatchObject({
+      id: confirmed.id,
+      confirmedAt: confirmed.confirmedAt,
+    });
+  });
+
+  it("atraso e regularização: a assinatura é a mesma, a contratação não muda", async () => {
+    const { org, sub } = await activeSubscription("hire-atraso");
+    const before = (await hiringOf(org.id))!;
+    // Mesma régua do teste de inadimplência: o job chega ao vencido e o
+    // pagamento da renovação reativa a assinatura.
+    await job([sub.id], new Date("2032-02-04T12:00:00Z"));
+    const renewal = await prisma.saasCharge.findFirstOrThrow({
+      where: { subscriptionId: sub.id, status: "open" },
+    });
+    await job([sub.id], new Date("2032-02-14T12:00:00Z"));
+    expect(
+      (
+        await prisma.saasSubscription.findUniqueOrThrow({
+          where: { id: sub.id },
+        })
+      ).status,
+    ).not.toBe("pending_payment");
+    expect(await hiringOf(org.id)).toEqual(before);
+    await pay(sub.id, renewal.id, new Date("2032-02-15T12:00:00Z")).catch(
+      () => undefined,
+    );
+    expect(await hiringOf(org.id)).toEqual(before);
+  });
+
+  it("reembolso encerra a contratação; assinar de novo gera outro id e confirmação mais nova", async () => {
+    const { org, sub, first } = await activeSubscription("hire-reembolso");
+    const original = (await hiringOf(org.id))!;
+    await apply(
+      sub.id,
+      { type: "REFUND_CONFIRMED", chargeId: first.id },
+      new Date("2032-01-12T12:00:00Z"),
+      undefined,
+      "admin",
+    );
+    // Reembolsada: já não há contratação paga vigente.
+    expect(await hiringOf(org.id)).toBeNull();
+
+    const later = new Date("2032-06-01T12:00:00Z");
+    const again = await subscribe(org, { now: later });
+    await pay(again.subscription.id, again.charge!.id, later);
+    const renewed = (await hiringOf(org.id))!;
+    expect(renewed.id).toBe(again.subscription.id);
+    expect(renewed.id).not.toBe(original.id);
+    expect(renewed.confirmedAt > original.confirmedAt).toBe(true);
   });
 });

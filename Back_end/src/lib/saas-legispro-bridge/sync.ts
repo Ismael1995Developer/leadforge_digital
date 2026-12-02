@@ -36,6 +36,7 @@ import {
 } from "./modules";
 import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
 import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
+import { loadConfirmedHiring, type LegisproHiring } from "./hiring";
 import { notifyLegisproSync } from "../saas-notifications/events";
 
 export type OrganizationSyncOutcome =
@@ -54,6 +55,12 @@ export interface SyncDeps {
   push: typeof provisionLegisproTenant;
   /** Fatos de uso (Feature-052.1); nunca lança. */
   pullFacts: typeof fetchLegisproFacts;
+  /**
+   * Contratação confirmada vigente (ponte → Guia Inteligente do LegisPro).
+   * Falha vira "sem hiring nesta rodada": o resto do sync segue e a próxima
+   * rodada repete.
+   */
+  loadHiring: (organizationId: string) => Promise<LegisproHiring | null>;
   /** Plano e oferta do boas-vindas (Feature-037); nunca lança. */
   welcomePlan: (
     organizationId: string,
@@ -67,6 +74,7 @@ function defaultDeps(): SyncDeps {
     now: new Date(),
     push: provisionLegisproTenant,
     pullFacts: fetchLegisproFacts,
+    loadHiring: (organizationId) => loadConfirmedHiring(prisma, organizationId),
     welcomePlan: (organizationId, packageCode) =>
       packageCode
         ? legisproWelcomePlan(prisma, { organizationId, packageCode })
@@ -219,11 +227,23 @@ export async function syncOrganizationToLegispro(
     return { kind: "failed", reason: "rights_unavailable" };
   }
 
+  // Só com acesso ativo e pagamento confirmado: regularização de pagamento,
+  // renovação e upgrade mantêm a mesma assinatura, logo o mesmo `hiring.id`.
+  let hiring: LegisproHiring | null = null;
+  if (access === "active") {
+    try {
+      hiring = await deps.loadHiring(org.id);
+    } catch {
+      hiring = null;
+    }
+  }
+
   const result = await deps.push(deps.config, organizationTenantSlug(org.id), {
     name: org.name,
     modules,
     limits,
     ...(access ? { access } : {}),
+    ...(hiring ? { hiring } : {}),
     owner: {
       name: owner.user.name,
       email: owner.user.email,

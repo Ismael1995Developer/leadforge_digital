@@ -74,6 +74,13 @@ export interface ProvisionPayload {
    */
   syncedAt?: string;
   /**
+   * A5.6: `read_only` quando nenhum módulo do escritório pode gravar (carência
+   * vencida, assinatura encerrada). O LegisPro aplica no servidor: consulta e
+   * regularização seguem; cadastro e alteração são recusados. LegisPro antigo
+   * ignora o campo.
+   */
+  commercialMode?: "normal" | "read_only";
+  /**
    * Feature-048.5: acesso do escritório (`active`, `awaiting_payment` ou
    * `suspended_refund`). Só o servidor da LeadForge decide; o LegisPro aplica no
    * login (048.6). LegisPro antigo ignora o campo.

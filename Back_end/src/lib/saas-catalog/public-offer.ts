@@ -17,8 +17,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   SAAS_PACKAGE_LABEL,
   catalogLabelsFor,
-  metricAmountLabel,
-  metricLabel,
+  addonAmountText,
 } from "./labels";
 import { loadPackageLabels } from "./package-labels";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
@@ -131,7 +130,11 @@ export function toPublicOffer(
       label: addon.label ?? key,
       summary:
         addon.stack === "add" && addon.metric && addon.amount
-          ? `+${addon.amount} ${metricAmountLabel(catalog.metrics[addon.metric]?.label ?? metricLabel(addon.metric), addon.amount)}`
+          ? addonAmountText(
+              addon.metric,
+              addon.amount,
+              catalog.metrics[addon.metric],
+            )
           : null,
       packages: [...addon.packages],
       monthlyCents: addon.monthlyCents,

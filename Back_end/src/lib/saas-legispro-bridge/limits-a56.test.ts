@@ -13,7 +13,11 @@ import type {
   PaidStanding,
   SaasPackageCode,
 } from "../saas-catalog/types";
-import { legisproLimitsFromRights, legisproModulesFromRights } from "./modules";
+import {
+  legisproCommercialMode,
+  legisproLimitsFromRights,
+  legisproModulesFromRights,
+} from "./modules";
 
 const ORG = "org-a56";
 const NOW = new Date("2026-12-03T12:00:00Z");
@@ -189,5 +193,101 @@ describe("A5.6 — cotas enviadas ao LegisPro", () => {
       }),
     );
     expect(limits.users).toBeUndefined();
+  });
+});
+
+describe("A5.6 — promoção só com direito explícito (vigência, sem plano pago, pacote autorizado)", () => {
+  it("Essencial (Basic) ativo com promoção ainda vigente NÃO recebe os limites do pacote promocional", () => {
+    const r = rights({
+      paidPackage: paid("free"),
+      promotion: promotionInWindow,
+    });
+    expect(r.promotionApplies).toBe(false);
+    const limits = legisproLimitsFromRights(r);
+    expect(limits.users).toBe(1);
+    expect(limits.users).not.toBe(20);
+    expect(legisproModulesFromRights(r)).not.toContain("sij");
+  });
+
+  it("Plus ativo com promoção vigente fica no teto do Plus, nunca no do pacote promocional", () => {
+    const limits = legisproLimitsFromRights(
+      rights({ paidPackage: paid("plus"), promotion: promotionInWindow }),
+    );
+    expect(limits.users).toBe(5);
+  });
+
+  it("sem concessão explícita (linha de promoção) não há limite promocional", () => {
+    const limits = legisproLimitsFromRights(rights({ promotion: null }));
+    expect(limits.users).toBeUndefined();
+  });
+
+  it("promoção de outra versão comercial é ignorada", () => {
+    const limits = legisproLimitsFromRights(
+      rights({
+        promotion: { ...promotionInWindow, offerVersionId: "outra-versao" },
+      }),
+    );
+    expect(limits.users).toBeUndefined();
+  });
+
+  it("promoção que ainda não começou não concede", () => {
+    const limits = legisproLimitsFromRights(
+      rights({
+        promotion: {
+          ...promotionInWindow,
+          startsAt: new Date(NOW.getTime() + DAY),
+          endsAt: new Date(NOW.getTime() + 91 * DAY),
+        },
+      }),
+    );
+    expect(limits.users).toBeUndefined();
+  });
+
+  it("segunda trava na saída: módulo só-promoção não gera cota se a promoção não vale ou há plano pago", () => {
+    const base = rights({ promotion: promotionInWindow });
+    expect(legisproLimitsFromRights(base).users).toBe(20);
+    // Direito inconsistente (não deveria sair do cálculo): a trava corta.
+    expect(
+      legisproLimitsFromRights({ ...base, promotionApplies: false }).users,
+    ).toBeUndefined();
+    expect(
+      legisproLimitsFromRights({ ...base, paidPackageApplies: true }).users,
+    ).toBeUndefined();
+  });
+});
+
+describe("A5.6 — modo comercial enviado ao LegisPro", () => {
+  it("pacote pago em vigor opera: normal", () => {
+    expect(legisproCommercialMode(rights({ paidPackage: paid("plus") }))).toBe(
+      "normal",
+    );
+  });
+
+  it("promoção vigente opera: normal", () => {
+    expect(
+      legisproCommercialMode(rights({ promotion: promotionInWindow })),
+    ).toBe("normal");
+  });
+
+  it("carência vencida (somente leitura): read_only", () => {
+    expect(
+      legisproCommercialMode(
+        rights({ paidPackage: paid("plus", "read_only") }),
+      ),
+    ).toBe("read_only");
+  });
+
+  it("sem direito nenhum (nenhum módulo): normal — quem decide é o bloqueio de acesso", () => {
+    expect(legisproCommercialMode({ modules: [] })).toBe("normal");
+  });
+
+  it("promoção vencida em oferta sem piso gratuito: nada opera, só leitura", () => {
+    const expired = rights({
+      promotion: {
+        ...promotionInWindow,
+        endsAt: new Date(NOW.getTime() - DAY),
+      },
+    });
+    expect(legisproCommercialMode(expired)).toBe("read_only");
   });
 });

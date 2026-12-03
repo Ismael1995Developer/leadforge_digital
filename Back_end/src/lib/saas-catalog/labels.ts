@@ -113,3 +113,56 @@ export function metricAmountLabel(label: string, amount: number): string {
 export function metricLabel(key: string): string {
   return ADMIN_METRIC_LABELS[key] ?? key;
 }
+
+/**
+ * Texto do que um recurso extra soma ("+5 GB de armazenamento", "+1 Usuário").
+ * A unidade vem do catálogo (`unit`), nunca do rótulo livre do extra.
+ */
+export function addonAmountText(
+  metric: string,
+  amount: number,
+  meta: { label: string; unit: string | null } | undefined,
+): string {
+  const label = meta?.label ?? metricLabel(metric);
+  if (meta?.unit) return `+${amount} ${meta.unit} de ${label.toLowerCase()}`;
+  return `+${amount} ${metricAmountLabel(label, amount)}`;
+}
+
+/** Recurso (família) a que um texto ou uma métrica se refere; `null` se nenhum. */
+function resourceFamily(text: string): string | null {
+  const t = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (/\boab/.test(t)) return "oab";
+  if (/armazen|\bgb\b|\bmb\b|espaco/.test(t)) return "storage";
+  if (/usuari|membro/.test(t)) return "users";
+  if (/process/.test(t)) return "processes";
+  return null;
+}
+
+const METRIC_FAMILY: Record<string, string> = {
+  users: "users",
+  activeProcesses: "processes",
+  openDeals: "deals",
+  storageGb: "storage",
+  storageMb: "storage",
+  djenOabs: "oab",
+};
+
+/**
+ * Extra cujo nome fala de um recurso e cuja métrica soma outro (ex.: nome
+ * "Processos adicionais" somando Usuários). Descrição e unidade se corrigem na
+ * ORIGEM: o catálogo não publica extra contraditório. Puro.
+ */
+export function addonLabelMetricConflict(
+  label: string | undefined,
+  metric: string | undefined,
+): boolean {
+  if (!label || !metric) return false;
+  const fromLabel = resourceFamily(label);
+  const fromMetric = METRIC_FAMILY[metric];
+  return (
+    fromLabel !== null && fromMetric !== undefined && fromLabel !== fromMetric
+  );
+}

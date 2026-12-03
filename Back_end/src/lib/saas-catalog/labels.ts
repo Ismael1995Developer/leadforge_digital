@@ -62,6 +62,9 @@ export const ERP_METRICS: Record<
   storageGb: { label: "Armazenamento", unit: "GB" },
   // Feature-042: só por extra (o plano já inclui 1 OAB, fixo na ponte).
   djenOabs: { label: "OABs monitoradas (DJEN)", unit: null },
+  // Feature-063: monitoramento jurídico (SIJ), contado por OAB e por meses.
+  sijOabs: { label: "OABs no monitoramento jurídico", unit: null },
+  sijRetroMonths: { label: "Retroativo do monitoramento", unit: "meses" },
 };
 
 /** Rótulos de módulo e de métrica visíveis ao cliente de cada produto. */
@@ -84,6 +87,8 @@ export const ADMIN_METRIC_LABELS: Record<string, string> = {
   activeProcesses: "Processos ativos",
   djenOabs: "OABs monitoradas (DJEN)",
   storageGb: "Armazenamento (GB)",
+  sijOabs: "OABs no monitoramento jurídico",
+  sijRetroMonths: "Retroativo do monitoramento (meses)",
   automations: "Automações",
   whatsappConnections: "Conexões de WhatsApp",
   messages: "Mensagens",
@@ -104,6 +109,8 @@ const METRIC_SINGULAR: Record<string, string> = {
   Membros: "Membro",
   "Processos ativos": "Processo ativo",
   "Processos monitorados": "Processo monitorado",
+  "OABs monitoradas (DJEN)": "OAB monitorada (DJEN)",
+  "OABs no monitoramento jurídico": "OAB no monitoramento jurídico",
 };
 
 export function metricAmountLabel(label: string, amount: number): string {
@@ -134,6 +141,11 @@ function resourceFamily(text: string): string | null {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+  // Processo CADASTRADO não é processo MONITORADO. O produto não tem cota de
+  // processo monitorado (o monitoramento se conta por OAB): nome que promete
+  // isso não combina com nenhuma métrica.
+  if (/process/.test(t) && /monitor/.test(t)) return "monitoredProcesses";
+  if (/retroativ/.test(t)) return "retro";
   if (/\boab/.test(t)) return "oab";
   if (/armazen|\bgb\b|\bmb\b|espaco/.test(t)) return "storage";
   if (/usuari|membro/.test(t)) return "users";
@@ -148,6 +160,8 @@ const METRIC_FAMILY: Record<string, string> = {
   storageGb: "storage",
   storageMb: "storage",
   djenOabs: "oab",
+  sijOabs: "oab",
+  sijRetroMonths: "retro",
 };
 
 /**

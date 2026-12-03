@@ -29,7 +29,7 @@ describe("addonAmountText", () => {
       addonAmountText("activeProcesses", 50, ERP_METRICS.activeProcesses),
     ).toBe("+50 Processos ativos");
     expect(addonAmountText("djenOabs", 1, ERP_METRICS.djenOabs)).toBe(
-      "+1 OABs monitoradas (DJEN)",
+      "+1 OAB monitorada (DJEN)",
     );
   });
 

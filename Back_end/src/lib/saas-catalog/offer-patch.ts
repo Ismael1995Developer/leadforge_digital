@@ -42,6 +42,7 @@ import type {
   SaasPricedPackageCode,
 } from "./types";
 import { catalogModuleTemplate } from "./draft-catalog";
+import { auditAddons } from "./addon-check";
 import { addonLabelMetricConflict } from "./labels";
 
 const PACKAGE_SEARCH: SaasPackageCode[] = ["premium", "plus", "free"];
@@ -338,7 +339,19 @@ export function applyOfferPatch(
   }
 
   // Mesma validação de uma publicação: o resultado é um snapshot inteiro e válido.
-  return parseOfferSnapshot(JSON.parse(JSON.stringify(next)));
+  const result = parseOfferSnapshot(JSON.parse(JSON.stringify(next)));
+  // O painel só manda o que mudou: sem olhar o resultado inteiro, um extra
+  // errado passaria de versão em versão.
+  if (options.productKey) {
+    const issues = auditAddons(result, options.productKey);
+    if (issues.length > 0) {
+      throw new SaasCatalogError(
+        "PRICING_INVALID",
+        `corrija os recursos extras antes de publicar: ${issues.map((i) => i.message).join("; ")}`,
+      );
+    }
+  }
+  return result;
 }
 
 /** Resumo legível do que mudou, para a trilha e para a confirmação da tela. */

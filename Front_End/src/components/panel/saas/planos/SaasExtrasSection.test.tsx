@@ -102,6 +102,30 @@ describe("SaasExtrasSection", () => {
     });
   });
 
+  it("avisa quando o nome não combina com o que o extra soma", () => {
+    render(
+      <SaasExtrasSection
+        addons={{
+          processos_extra_monitoramento: {
+            stack: "add",
+            label: "Processos Extra Monitoramento",
+            moduleKey: "jur.essencial",
+            metric: "users",
+            amount: 50,
+            packages: ["plus"],
+            monthlyCents: 100,
+            yearlyCents: null,
+          },
+        }}
+        metrics={[{ moduleKey: "jur.essencial", metric: "users" }]}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "O nome não combina com o que este extra soma",
+    );
+  });
+
   it("extra que libera o SIJ nasce para o Basic quando o Basic tem preço (043)", () => {
     const seen: DraftAddons[] = [];
     render(

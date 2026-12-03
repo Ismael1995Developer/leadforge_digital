@@ -6,7 +6,11 @@ import { Button } from "@frontend/components/ui/Button";
 import { Card, CardContent } from "@frontend/components/ui/Card";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
 import { currencyToNumber, formatCurrencyValue } from "@backend/lib/currency";
-import { metricLabel, moduleLabel } from "@backend/lib/saas-catalog/labels";
+import {
+  addonLabelMetricConflict,
+  metricLabel,
+  moduleLabel,
+} from "@backend/lib/saas-catalog/labels";
 import { usePackageLabels } from "@frontend/components/panel/saas/usePackageLabels";
 import type { AddonDraft, DraftAddons } from "./patch";
 
@@ -343,6 +347,17 @@ export function SaasExtrasSection({
                     />
                   </div>
                 </div>
+                {addon.stack === "add" &&
+                addonLabelMetricConflict(
+                  addon.label ?? key.replaceAll("_", " "),
+                  addon.metric,
+                ) ? (
+                  <p role="alert" className="text-xs text-red-300">
+                    O nome não combina com o que este extra soma (
+                    {metricLabel(addon.metric ?? "")}). Corrija antes de
+                    publicar.
+                  </p>
+                ) : null}
                 {addon.monthlyCents === null ? (
                   <p className="text-xs text-amber-200">
                     Sem valor mensal o recurso não é publicado.

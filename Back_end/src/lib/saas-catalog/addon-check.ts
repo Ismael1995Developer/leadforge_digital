@@ -76,8 +76,8 @@ function checkAddon(
     (m) => m.moduleKey === addon.moduleKey && m.metric === metric,
   );
   for (const code of addon.packages) {
-    const module = moduleIn(code);
-    if (!module) {
+    const target = moduleIn(code);
+    if (!target) {
       out.push(
         issue(
           "MODULE_MISSING",
@@ -86,7 +86,7 @@ function checkAddon(
       );
       continue;
     }
-    if (!onlyByAddon && !Object.hasOwn(module.limits, metric)) {
+    if (!onlyByAddon && !Object.hasOwn(target.limits, metric)) {
       out.push(
         issue(
           "METRIC_MISSING",
@@ -98,7 +98,7 @@ function checkAddon(
     const cap =
       productKey === "erp_juridico" ? LEGISPRO_CAPS[metric] : undefined;
     if (!cap) continue;
-    const start = module.limits[metric] ?? cap.included;
+    const start = target.limits[metric] ?? cap.included;
     const total = start + (addon.amount ?? 0) * (addon.maxUnits ?? 1);
     if (total > cap.max) {
       out.push(

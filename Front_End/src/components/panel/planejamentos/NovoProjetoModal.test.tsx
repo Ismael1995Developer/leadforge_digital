@@ -10,6 +10,15 @@ import {
 } from "@testing-library/react";
 import { NovoProjetoModal } from "./NovoProjetoModal";
 
+// O modal usa hoje como data inicial e bloqueia prazo anterior a ela;
+// data fixa no teste vira bomba-relógio. Sempre à frente de hoje.
+const PRAZO_FUTURO = (() => {
+  const d = new Date();
+  d.setDate(d.getDate() + 365);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+})();
+
 const OPTIONS = {
   planning: {
     defaultMinutes: 120,
@@ -199,7 +208,7 @@ describe("NovoProjetoModal — abertura BACKLOG (sem Tasks)", () => {
       target: { value: "Estoque desalinhado" },
     });
     fireEvent.change(screen.getByLabelText("Prazo previsto"), {
-      target: { value: "2026-12-01" },
+      target: { value: PRAZO_FUTURO },
     });
     fetchMock.mockReturnValueOnce(respond({ plan: { id: "novo" } }));
     fireEvent.click(screen.getByRole("button", { name: "Criar projeto" }));
@@ -227,7 +236,7 @@ describe("NovoProjetoModal — abertura BACKLOG (sem Tasks)", () => {
       target: { value: "Projeto vazio" },
     });
     fireEvent.change(screen.getByLabelText("Prazo previsto"), {
-      target: { value: "2026-12-01" },
+      target: { value: PRAZO_FUTURO },
     });
     fetchMock.mockReturnValueOnce(respond({ plan: { id: "p2" } }));
     fireEvent.click(screen.getByRole("button", { name: "Criar projeto" }));

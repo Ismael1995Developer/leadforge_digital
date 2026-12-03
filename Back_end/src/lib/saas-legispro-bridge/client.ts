@@ -10,6 +10,7 @@ import type { WelcomePlan } from "./welcome-plan";
 import { parseLegisproCapacity, type LegisproCapacity } from "./capacity";
 import { parseLegisproFacts, type LegisproFacts } from "./facts";
 import type { LegisproLimits } from "./modules";
+import type { LegisproHiring } from "./hiring";
 
 export interface BridgeConfig {
   baseUrl: string;
@@ -86,6 +87,14 @@ export interface ProvisionPayload {
    * login (048.6). LegisPro antigo ignora o campo.
    */
   access?: "active" | "awaiting_payment" | "suspended_refund";
+  /**
+   * Contratação confirmada vigente (só com `access: "active"` e pagamento
+   * confirmado). O LegisPro reinicia o aprendizado do escritório só quando
+   * chega uma contratação DIFERENTE e mais recente que a registrada. Sem
+   * valores nem dados do pagador. LegisPro antigo ignora o campo.
+   * Contrato: docs/features/PONTE-LEGISPRO-CONTRATACAO.md.
+   */
+  hiring?: LegisproHiring;
   /**
    * Plano contratado e oferta de upgrade para o e-mail de boas-vindas
    * (Feature-037). Opcional: Legispro antigo ignora; `null` = sem bloco.

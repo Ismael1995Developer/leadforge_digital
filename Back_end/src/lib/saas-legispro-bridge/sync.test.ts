@@ -30,6 +30,7 @@ vi.mock("./modules", () => ({
   legacySijApplies: () => false,
   djenOabsFromRights: () => 1,
   legisproLimitsFromRights: () => ({ djenOabs: 1 }),
+  legisproCommercialMode: () => "normal",
 }));
 vi.mock("@backend/lib/saas-catalog/scope", () => ({
   AuthorizedOrganizationScope: { fromLoadedRow: () => ({}) },
@@ -59,6 +60,19 @@ const { syncOrganizationToLegispro } = await import("./sync");
 
 const NOW = new Date("2026-11-16T12:00:00.000Z");
 const config = { url: "https://legispro.test", secret: "s".repeat(40) };
+// A5.6: a numeração da revisão tem teste próprio (revision.test.ts).
+const fakeTx = { saasOfferVersion: { findUnique: async () => null } };
+const fakeRevisions = {
+  withRevision: async (
+    _org: string,
+    clock: () => Date,
+    compute: (tx: unknown, now: Date) => Promise<{ value: unknown }>,
+  ) => {
+    const now = clock();
+    const { value } = await compute(fakeTx, now);
+    return { revisionAt: now, value };
+  },
+} as never;
 const noFacts = vi.fn(async () => ({ kind: "unreachable" as const }));
 const run = (push: unknown, pullFacts: unknown = noFacts) =>
   syncOrganizationToLegispro("org-1", {
@@ -66,6 +80,7 @@ const run = (push: unknown, pullFacts: unknown = noFacts) =>
     now: NOW,
     push: push as never,
     pullFacts: pullFacts as never,
+    revisions: fakeRevisions,
   });
 
 beforeEach(() => {
@@ -140,6 +155,7 @@ describe("boas-vindas com plano e oferta (Feature-037)", () => {
       ownerEmailSent: true,
     }));
     await syncOrganizationToLegispro("org-1", {
+      revisions: fakeRevisions,
       config: config as never,
       now: NOW,
       push: push as never,
@@ -158,6 +174,7 @@ describe("boas-vindas com plano e oferta (Feature-037)", () => {
       ownerEmailSent: null,
     }));
     const out = await syncOrganizationToLegispro("org-1", {
+      revisions: fakeRevisions,
       config: config as never,
       now: NOW,
       push: push as never,
@@ -198,6 +215,19 @@ describe("ponte do LegisPro × maioridade (Feature-049)", () => {
       adultDeclaredAt: "2026-11-20T10:00:00.000Z",
       adultDeclarationVersion: "2026-11",
     });
+  });
+
+  it("A5.6: o envio leva o instante do cálculo (syncedAt) para o LegisPro ordenar envios", async () => {
+    const push = vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+    await run(push);
+    const payload = (push.mock.calls[0] as unknown[])[2] as {
+      syncedAt?: string;
+    };
+    expect(payload.syncedAt).toBe(NOW.toISOString());
   });
 
   it("titular sem declaração vai só com nome e e-mail", async () => {

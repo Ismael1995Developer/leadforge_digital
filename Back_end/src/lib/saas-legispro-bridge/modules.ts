@@ -98,15 +98,45 @@ export interface LegisproLimits {
   activeProcesses?: number;
 }
 
+/**
+ * A5.6 — promoção só vale como fonte de cota com direito explícito: janela
+ * vigente (`promotionApplies`) e SEM pacote pago em vigor. O cálculo de
+ * direitos já impede isso; aqui é a segunda trava na saída da ponte, para que
+ * um módulo que só existe por promoção (`sources` = promotion) nunca leve
+ * limites de pacote maior a quem tem plano ativo menor ou promoção vencida.
+ */
+function promotionBlocked(
+  module: EffectiveRights["modules"][number],
+  state: PromotionState,
+): boolean {
+  if (state.promotionApplies === undefined) return false;
+  const promoOnly =
+    module.sources.length > 0 &&
+    module.sources.every((source) => source === "promotion");
+  if (!promoOnly) return false;
+  return !state.promotionApplies || state.paidPackageApplies === true;
+}
+
+type PromotionState = Partial<
+  Pick<EffectiveRights, "promotionApplies" | "paidPackageApplies">
+>;
+
 function operateQuota(
   modules: EffectiveRights["modules"],
   moduleKey: string,
   metric: string,
+  state: PromotionState = {},
 ): number | undefined {
   const found = modules.find(
     (module) =>
+      !promotionBlocked(module, state) &&
       module.moduleKey === moduleKey &&
       module.access === "operate" &&
+      // A5.6: módulo em somente leitura (`read_only`: carência vencida) segue
+      // visível, mas NÃO manda cota: sem cota o LegisPro fecha a criação de
+      // usuário, processo e documento, em vez de liberar até o teto do plano
+      // que já não está pago.
+      module.write &&
       !module.killedByFlag,
   );
   const value = found?.limits[metric];
@@ -123,27 +153,33 @@ function operateQuota(
  * em vez de tratar ausência como ilimitado. OABs seguem a inclusa + extras.
  */
 export function legisproLimitsFromRights(
-  rights: Pick<EffectiveRights, "modules">,
+  rights: Pick<EffectiveRights, "modules"> & PromotionState,
   /**
    * Feature-063: só manda `sijOabs`/`sijRetroMonths` com o LegisPro que já os
    * conhece (Bloco A). O LegisPro antigo recusa chave desconhecida em `limits`.
    */
   options: { sijLimits?: boolean } = {},
 ): LegisproLimits {
-  const users = operateQuota(rights.modules, "jur.essencial", "users");
-  const storageGb = operateQuota(rights.modules, "jur.documentos", "storageGb");
+  const users = operateQuota(rights.modules, "jur.essencial", "users", rights);
+  const storageGb = operateQuota(
+    rights.modules,
+    "jur.documentos",
+    "storageGb",
+    rights,
+  );
   const activeProcesses = operateQuota(
     rights.modules,
     "jur.processos",
     "activeProcesses",
+    rights,
   );
   // Feature-063: teto do LegisPro (sijOabs 0–50, sijRetroMonths 1–12); fora
   // da faixa o LegisPro recusaria o JSON inteiro, então o valor é limitado aqui.
   const sijOabs = options.sijLimits
-    ? operateQuota(rights.modules, "jur.sij", "sijOabs")
+    ? operateQuota(rights.modules, "jur.sij", "sijOabs", rights)
     : undefined;
   const sijRetroMonths = options.sijLimits
-    ? operateQuota(rights.modules, "jur.sij", "sijRetroMonths")
+    ? operateQuota(rights.modules, "jur.sij", "sijRetroMonths", rights)
     : undefined;
   return {
     djenOabs: djenOabsFromRights(rights),
@@ -176,4 +212,26 @@ export function djenOabsFromRights(
   const total =
     DJEN_OABS_INCLUDED + (Number.isFinite(extras) ? Math.max(0, extras) : 0);
   return Math.min(DJEN_OABS_MAX, Math.floor(total));
+}
+
+/**
+ * A5.6 — modo somente leitura do escritório no LegisPro.
+ *
+ * `read_only` quando há direito sobre módulos, mas NENHUM deles pode gravar:
+ * carência vencida (pacote em somente leitura), assinatura encerrada ou
+ * promoção vencida numa versão sem piso gratuito. Basta UM módulo operável com
+ * escrita (e sem corte por flag) para o escritório operar normalmente: o corte
+ * fino de cada módulo continua pela cota e pela lista de módulos. Sem nenhum
+ * módulo (direito indisponível) devolve `normal`: quem decide nesse caso é o
+ * `access`/bloqueio, não a leitura. Puro.
+ */
+export function legisproCommercialMode(
+  rights: Pick<EffectiveRights, "modules">,
+): "normal" | "read_only" {
+  if (rights.modules.length === 0) return "normal";
+  const canWrite = rights.modules.some(
+    (module) =>
+      module.access === "operate" && module.write && !module.killedByFlag,
+  );
+  return canWrite ? "normal" : "read_only";
 }

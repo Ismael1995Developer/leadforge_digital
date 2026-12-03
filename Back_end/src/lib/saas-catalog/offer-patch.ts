@@ -42,6 +42,7 @@ import type {
   SaasPricedPackageCode,
 } from "./types";
 import { catalogModuleTemplate } from "./draft-catalog";
+import { addonLabelMetricConflict } from "./labels";
 
 const PACKAGE_SEARCH: SaasPackageCode[] = ["premium", "plus", "free"];
 
@@ -193,6 +194,15 @@ export function applyOfferPatch(
         packages: [...edit.packages],
         monthlyCents: edit.monthlyCents,
       };
+      if (
+        edit.stack === "add" &&
+        addonLabelMetricConflict(edit.label, edit.metric)
+      ) {
+        throw new SaasCatalogError(
+          "PRICING_INVALID",
+          `o nome do recurso extra ${key} fala de um recurso diferente do que ele soma (${edit.metric}); corrija o nome ou a métrica`,
+        );
+      }
       if (edit.label) addon.label = edit.label;
       if (edit.immediate) addon.immediate = true;
       if (edit.yearlyCents != null) addon.yearlyCents = edit.yearlyCents;

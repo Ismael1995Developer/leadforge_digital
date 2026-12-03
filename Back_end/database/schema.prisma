@@ -7048,6 +7048,7 @@ model SaasOrganization {
   aiWallet                SaasAiWallet?
   aiTermsAcceptances      SaasAiTermsAcceptance[]
   usageSnapshots          SaasProductUsageSnapshot[]
+  legisproSyncRevision    SaasLegisproSyncRevision?
   onboardingProgress      SaasOnboardingProgress[]
   clientNotifications     SaasClientNotification[]
   clientNotificationPrefs SaasClientNotificationPreference[]
@@ -8711,6 +8712,21 @@ model SaasProductUsageSnapshot {
   organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@unique([organizationId, productKey])
+}
+
+/// A5.6 — revisão do estado comercial enviado ao LegisPro pela ponte. Uma linha
+/// por organização. `revisionAt` só AVANÇA quando o estado efetivo (módulos,
+/// limites, modo, acesso) muda; reenviar o mesmo estado reaproveita a revisão.
+/// É ela, e não o horário do reenvio, que vai em `syncedAt` e que o LegisPro usa
+/// para descartar envio atrasado. Sem dado de cliente do escritório.
+model SaasLegisproSyncRevision {
+  organizationId String   @id
+  /// SHA-256 do estado efetivo canônico (nunca o estado em si).
+  stateHash      String
+  revisionAt     DateTime
+  updatedAt      DateTime @updatedAt
+
+  organization SaasOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 /// Passo configurável do onboarding (Feature-052.2). Concluído quando o FATO

@@ -29,6 +29,7 @@ import {
 import {
   SIJ_CATALOG_KEY,
   legacySijApplies,
+  legisproCommercialMode,
   legisproLimitsFromRights,
   legisproModulesFromRights,
   offerKnowsModule,
@@ -36,6 +37,7 @@ import {
 } from "./modules";
 import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
 import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
+import { prismaRevisionStore, stateHash, type RevisionStore } from "./revision";
 import { notifyLegisproSync } from "../saas-notifications/events";
 
 export type OrganizationSyncOutcome =
@@ -51,9 +53,16 @@ export type OrganizationSyncOutcome =
 export interface SyncDeps {
   config: BridgeConfig | null;
   now: Date;
+  /** Relógio do cálculo do estado, lido dentro da trava da revisão. */
+  clock: () => Date;
   push: typeof provisionLegisproTenant;
   /** Fatos de uso (Feature-052.1); nunca lança. */
   pullFacts: typeof fetchLegisproFacts;
+  /**
+   * A5.6: calcula o estado e numera a revisão (`syncedAt`) sob a mesma trava
+   * da organização. Ver `revision.ts`.
+   */
+  revisions: RevisionStore;
   /** Plano e oferta do boas-vindas (Feature-037); nunca lança. */
   welcomePlan: (
     organizationId: string,
@@ -61,12 +70,14 @@ export interface SyncDeps {
   ) => Promise<WelcomePlan | null>;
 }
 
-function defaultDeps(): SyncDeps {
+function defaultDeps(fixedNow?: Date): SyncDeps {
   return {
     config: readBridgeConfig(),
     now: new Date(),
+    clock: fixedNow ? () => fixedNow : () => new Date(),
     push: provisionLegisproTenant,
     pullFacts: fetchLegisproFacts,
+    revisions: prismaRevisionStore(prisma),
     welcomePlan: (organizationId, packageCode) =>
       packageCode
         ? legisproWelcomePlan(prisma, { organizationId, packageCode })
@@ -129,7 +140,7 @@ export async function syncOrganizationToLegispro(
   organizationId: string,
   overrides: Partial<SyncDeps> = {},
 ): Promise<OrganizationSyncOutcome> {
-  const deps = { ...defaultDeps(), ...overrides };
+  const deps = { ...defaultDeps(overrides.now), ...overrides };
   if (!deps.config) return { kind: "skipped", reason: "bridge_off" };
 
   const org = await prisma.saasOrganization.findUnique({
@@ -172,40 +183,68 @@ export async function syncOrganizationToLegispro(
     : null;
   if (!owner) return { kind: "skipped", reason: "no_owner" };
 
-  let modules: string[];
-  // Nulo = não deu para calcular agora: o sync segue sem mexer no acesso.
-  let access: "active" | "awaiting_payment" | "suspended_refund" | null = null;
-  let limits: LegisproLimits = { djenOabs: 1 };
-  let packageCode: SaasPackageCode | undefined;
+  type Computed = {
+    modules: string[];
+    limits: LegisproLimits;
+    mode: "normal" | "read_only";
+    // Nulo = não deu para calcular agora: o sync segue sem mexer no acesso.
+    access: "active" | "awaiting_payment" | "suspended_refund" | null;
+    packageCode: SaasPackageCode | undefined;
+  };
+  let computed: Computed;
+  let revisionAt: Date;
   try {
-    const rights = await loadEffectiveRights(
-      prisma,
-      AuthorizedOrganizationScope.fromLoadedRow(org),
-      "erp_juridico",
-      { now: deps.now },
-    );
-    // Feature-043: versão anterior ao SIJ por plano mantém o SIJ do Plus,
-    // Premium e promoção (antes ele valia para todos).
-    const version = await prisma.saasOfferVersion.findUnique({
-      where: { id: rights.offerVersionId },
-      select: { snapshot: true },
-    });
-    const versionKnowsSij = version
-      ? offerKnowsModule(parseOfferSnapshot(version.snapshot), SIJ_CATALOG_KEY)
-      : true;
-    modules = legisproModulesFromRights(rights, {
-      legacySij: legacySijApplies({ versionKnowsSij, rights }),
-    });
-    limits = legisproLimitsFromRights(rights, {
-      sijLimits: process.env.LEGISPRO_SEND_SIJ_LIMITS?.trim() === "1",
-    });
-    packageCode = rights.packageCode;
-    access = await loadProductAccess(
-      prisma,
+    // A5.6: o estado é lido e a revisão numerada sob a mesma trava; a ordem das
+    // revisões é a ordem das leituras, não a do relógio de quem começou antes.
+    const out = await deps.revisions.withRevision(
       org.id,
-      "erp_juridico",
-      deps.now,
-    ).catch(() => null);
+      deps.clock,
+      async (tx, now) => {
+        const rights = await loadEffectiveRights(
+          tx,
+          AuthorizedOrganizationScope.fromLoadedRow(org),
+          "erp_juridico",
+          { now },
+        );
+        // Feature-043: versão anterior ao SIJ por plano mantém o SIJ do Plus,
+        // Premium e promoção (antes ele valia para todos).
+        const version = await tx.saasOfferVersion.findUnique({
+          where: { id: rights.offerVersionId },
+          select: { snapshot: true },
+        });
+        const versionKnowsSij = version
+          ? offerKnowsModule(
+              parseOfferSnapshot(version.snapshot),
+              SIJ_CATALOG_KEY,
+            )
+          : true;
+        const modules = legisproModulesFromRights(rights, {
+          legacySij: legacySijApplies({ versionKnowsSij, rights }),
+        });
+        const limits = legisproLimitsFromRights(rights, {
+          sijLimits: process.env.LEGISPRO_SEND_SIJ_LIMITS?.trim() === "1",
+        });
+        const mode = legisproCommercialMode(rights);
+        const access = await loadProductAccess(
+          tx,
+          org.id,
+          "erp_juridico",
+          now,
+        ).catch(() => null);
+        return {
+          hash: stateHash({ modules, limits, mode, access }),
+          value: {
+            modules,
+            limits,
+            mode,
+            access,
+            packageCode: rights.packageCode,
+          } satisfies Computed,
+        };
+      },
+    );
+    computed = out.value;
+    revisionAt = out.revisionAt;
   } catch (error) {
     // Oferta sem versão publicada etc.: não dá para saber os módulos; não
     // mexe no Legispro (nem concede, nem retira) e tenta de novo depois.
@@ -218,11 +257,14 @@ export async function syncOrganizationToLegispro(
     });
     return { kind: "failed", reason: "rights_unavailable" };
   }
+  const { modules, limits, mode, access, packageCode } = computed;
 
   const result = await deps.push(deps.config, organizationTenantSlug(org.id), {
     name: org.name,
     modules,
     limits,
+    syncedAt: revisionAt.toISOString(),
+    commercialMode: mode,
     ...(access ? { access } : {}),
     owner: {
       name: owner.user.name,
@@ -288,7 +330,7 @@ export async function syncAllLegisproOrganizations(
     failed: 0,
     bridgeOff: false,
   };
-  const deps = { ...defaultDeps(), ...overrides };
+  const deps = { ...defaultDeps(overrides.now), ...overrides };
   if (!deps.config) return { ...out, bridgeOff: true };
 
   let cursor: string | undefined;

@@ -19,6 +19,7 @@ const processos = (
   ({
     moduleKey: "jur.processos",
     access: "operate",
+    write: true,
     killedByFlag: false,
     limits: djenOabs === undefined ? { activeProcesses: 30 } : { djenOabs },
     ...over,
@@ -53,12 +54,14 @@ describe("OABs do DJEN pela ponte", () => {
         {
           moduleKey: "jur.essencial",
           access: "operate",
+          write: true,
           killedByFlag: false,
           limits: { users: 5 },
         },
         {
           moduleKey: "jur.processos",
           access: "operate",
+          write: true,
           killedByFlag: false,
           limits: { activeProcesses: 300, djenOabs: 1 },
         },

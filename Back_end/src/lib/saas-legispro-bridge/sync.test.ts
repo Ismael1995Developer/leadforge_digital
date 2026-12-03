@@ -200,6 +200,19 @@ describe("ponte do LegisPro × maioridade (Feature-049)", () => {
     });
   });
 
+  it("A5.6: o envio leva o instante do cálculo (syncedAt) para o LegisPro ordenar envios", async () => {
+    const push = vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+    await run(push);
+    const payload = (push.mock.calls[0] as unknown[])[2] as {
+      syncedAt?: string;
+    };
+    expect(payload.syncedAt).toBe(NOW.toISOString());
+  });
+
   it("titular sem declaração vai só com nome e e-mail", async () => {
     const push = vi.fn(async () => ({
       kind: "ok" as const,

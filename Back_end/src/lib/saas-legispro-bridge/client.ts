@@ -68,6 +68,12 @@ export interface ProvisionPayload {
   /** Cotas do plano em operação. LegisPro antigo ignora chaves que não conhece. */
   limits?: LegisproLimits;
   /**
+   * A5.6: instante (ISO) em que a LeadForge calculou este direito. O LegisPro
+   * ignora envio mais antigo que o já gravado (sincronização atrasada não
+   * desfaz upgrade nem devolve cota de extra vencido). LegisPro antigo ignora.
+   */
+  syncedAt?: string;
+  /**
    * Feature-048.5: acesso do escritório (`active`, `awaiting_payment` ou
    * `suspended_refund`). Só o servidor da LeadForge decide; o LegisPro aplica no
    * login (048.6). LegisPro antigo ignora o campo.

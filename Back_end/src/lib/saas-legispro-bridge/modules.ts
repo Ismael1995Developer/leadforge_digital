@@ -107,6 +107,11 @@ function operateQuota(
     (module) =>
       module.moduleKey === moduleKey &&
       module.access === "operate" &&
+      // A5.6: módulo em somente leitura (`read_only`: carência vencida) segue
+      // visível, mas NÃO manda cota: sem cota o LegisPro fecha a criação de
+      // usuário, processo e documento, em vez de liberar até o teto do plano
+      // que já não está pago.
+      module.write &&
       !module.killedByFlag,
   );
   const value = found?.limits[metric];

@@ -223,6 +223,7 @@ export async function syncOrganizationToLegispro(
     name: org.name,
     modules,
     limits,
+    syncedAt: deps.now.toISOString(),
     ...(access ? { access } : {}),
     owner: {
       name: owner.user.name,

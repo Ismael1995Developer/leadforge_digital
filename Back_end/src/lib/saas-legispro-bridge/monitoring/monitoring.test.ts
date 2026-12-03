@@ -282,6 +282,7 @@ describe("fatos, limites e onboarding", () => {
         {
           moduleKey: "jur.sij",
           access: "operate",
+          write: true,
           killedByFlag: false,
           limits: { sijOabs: 80, sijRetroMonths: 3 },
         },

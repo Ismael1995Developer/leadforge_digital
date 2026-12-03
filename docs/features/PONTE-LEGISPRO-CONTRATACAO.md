@@ -46,7 +46,8 @@ Só quando **as duas** condições valem: `access = "active"` **e** existe assin
 
 | Situação                                           | `hiring` enviado                       | Efeito no LegisPro                                      |
 | -------------------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
-| Primeira contratação confirmada                    | `id` novo                              | Registra; **não** apaga o que a pessoa aprendeu no teste |
+| Primeira contratação depois do teste ou de uma isenção | `id` novo | **Reinicia** o ciclo, uma vez (LegisPro A5.6; antes dele, só registra) |
+| Assinatura antiga que passa a enviar o campo        | `id` novo, `confirmedAt` antigo        | Só registra; preserva                                   |
 | Renovação                                          | mesmo `id` e `confirmedAt`             | Preserva                                                |
 | Regularização de pagamento (atraso → pago)         | mesmo `id` e `confirmedAt`             | Preserva                                                |
 | Upgrade ou downgrade                               | mesmo `id`; `modules` mudam            | Preserva; módulo **novo** reapresenta as orientações dele |
@@ -66,7 +67,7 @@ A preferência individual de ligar ou desligar as orientações **nunca** é alt
 ## Ordem de publicação
 
 1. **LegisPro primeiro** (migration aditiva `20261205120000_learning_guide` com a coluna de contratação e o código que aceita `hiring`). Sem `hiring` ele se comporta como antes, então não há janela de risco.
-2. **LeadForge depois** (passa a enviar `hiring`). Escritórios que já existem registram o primeiro `id` sem reiniciar.
+2. **LeadForge depois** (passa a enviar `hiring`). Quem já pagava antes registra o primeiro `id` sem reiniciar.
 3. Rollback: reverter a LeadForge para de enviar; reverter o LegisPro volta à imagem anterior, que ignora as tabelas novas.
 
 ## Evidência de integração (sintética)

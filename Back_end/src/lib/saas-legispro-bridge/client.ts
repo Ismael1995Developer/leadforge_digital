@@ -79,7 +79,7 @@ export interface ProvisionPayload {
    * confirmado). O LegisPro reinicia o aprendizado do escritório só quando
    * chega uma contratação DIFERENTE e mais recente que a registrada. Sem
    * valores nem dados do pagador. LegisPro antigo ignora o campo.
-   * Contrato: docs/saas/PONTE-LEGISPRO-CONTRATACAO.md.
+   * Contrato: docs/features/PONTE-LEGISPRO-CONTRATACAO.md.
    */
   hiring?: LegisproHiring;
   /**

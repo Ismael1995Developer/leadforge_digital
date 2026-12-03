@@ -47,3 +47,24 @@ módulo cuja única origem é a promoção não gera cota se a promoção não v
 O texto do extra (`+5 GB de armazenamento`, `+1 Usuário`) usa a **unidade do catálogo** (`addonAmountText`).
 Na edição da oferta, nome que fala de um recurso e métrica que soma outro (nome "Processos adicionais"
 somando Usuários) é recusado (`PRICING_INVALID`). Preços, quantidades e periodicidades não mudam.
+
+## Adicionais: o que cada um soma e onde vale
+
+| Adicional              | Módulo e cota no catálogo            | Unidade | Campo enviado ao LegisPro     | Observação                                                      |
+| ---------------------- | ------------------------------------ | ------- | ----------------------------- | --------------------------------------------------------------- |
+| Usuários               | `jur.essencial` · `users`            | pessoas | `limits.users`                | Somar `users` em outro módulo não chega ao LegisPro             |
+| Processos              | `jur.processos` · `activeProcesses`  | unidade | `limits.activeProcesses`      | Processos **cadastrados** e não arquivados                      |
+| Armazenamento          | `jur.documentos` · `storageGb`       | GB      | `limits.storageGb`            |                                                                 |
+| OAB no DJEN            | `jur.processos` · `djenOabs`         | OAB     | `limits.djenOabs`             | 1 inclusa; teto de 5 por escritório                             |
+| Monitoramento jurídico | `jur.sij` · `sijOabs`                | OAB     | `limits.sijOabs`              | Conta por **OAB**; o plano precisa definir a cota inclusa       |
+| Período do retroativo  | `jur.sij` · `sijRetroMonths`         | meses   | `limits.sijRetroMonths`       | Teto de 12; o plano precisa definir a cota inclusa              |
+| Retroativo avulso      | serviço `sij_retroativo`             | pedido  | nenhum (a equipe libera)      | Pagamento único; não muda cota                                  |
+
+`sijOabs` e `sijRetroMonths` só são enviados com `LEGISPRO_SEND_SIJ_LIMITS=1`.
+
+**Processo cadastrado não é processo monitorado.** Não existe cota de processo monitorado: o
+monitoramento segue as OABs. Extra com nome de "processos monitorados" é recusado com qualquer cota.
+
+`saas-catalog/addon-check.ts` (`auditAddons`) é a conferência reutilizável: nome que não combina com a cota,
+módulo ou cota ausente no plano, soma acima do teto do LegisPro e módulo que o plano já tem. Toda versão nova
+passa por ela **inteira**, inclusive os extras herdados. Versões publicadas e contratos existentes não mudam.

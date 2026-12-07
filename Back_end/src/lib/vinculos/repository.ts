@@ -171,8 +171,7 @@ export async function listTenantPartners(space: string, tenantId: string) {
 
 /** Base de cálculo da distribuição de lucro aos sócios. */
 export type PayoutBase =
-  | { mode: "month"; year: number; month: number }
-  | { mode: "accumulated" };
+  { mode: "month"; year: number; month: number } | { mode: "accumulated" };
 
 /**
  * Distribui lucro entre os vínculos Sócio de `space`, proporcional ao

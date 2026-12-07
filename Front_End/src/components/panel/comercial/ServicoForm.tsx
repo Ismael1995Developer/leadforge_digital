@@ -322,9 +322,9 @@ export function ServicoForm({
     : 0;
   const belowMinimum = Boolean(
     quote &&
-      overridingPrice &&
-      typedIdealPrice > 0 &&
-      typedIdealPrice < quote.prices.minimo,
+    overridingPrice &&
+    typedIdealPrice > 0 &&
+    typedIdealPrice < quote.prices.minimo,
   );
   const marginPreview =
     quote && typedIdealPrice > 0

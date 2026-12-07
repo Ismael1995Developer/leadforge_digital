@@ -72,8 +72,7 @@ export async function linkTaskToWorkItem(
   }
 
   let data:
-    | { ticketId: string }
-    | { projectPlanId: string; projectName: string };
+    { ticketId: string } | { projectPlanId: string; projectName: string };
   let destinationClient: string | null;
   if (target.ticketId) {
     const ticket = await prisma.ticket.findFirst({

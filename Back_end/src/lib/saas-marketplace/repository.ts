@@ -102,16 +102,14 @@ function toState(row: ModuleRow): ModuleCommercialState {
   return {
     availability: row.availability as MarketplaceAvailability,
     visible: row.visible,
-    versions: row.versions.map(
-      (version): CommercialVersion => ({
-        versionNumber: version.versionNumber,
-        status: version.status === "published" ? "published" : "draft",
-        monthlyCents: version.monthlyCents,
-        yearlyCents: version.yearlyCents,
-        priceStage: asStage(version.priceStage),
-        limits: asLimits(version.limits),
-      }),
-    ),
+    versions: row.versions.map((version): CommercialVersion => ({
+      versionNumber: version.versionNumber,
+      status: version.status === "published" ? "published" : "draft",
+      monthlyCents: version.monthlyCents,
+      yearlyCents: version.yearlyCents,
+      priceStage: asStage(version.priceStage),
+      limits: asLimits(version.limits),
+    })),
   };
 }
 

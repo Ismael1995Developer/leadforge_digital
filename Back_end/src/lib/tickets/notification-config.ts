@@ -88,10 +88,7 @@ export async function saveTicketNotificationConfig(
 }
 
 export type OpeningRecipientSource =
-  | "CONFIG"
-  | "SPACE_DEFAULT"
-  | "SMTP_SENDER"
-  | "NONE";
+  "CONFIG" | "SPACE_DEFAULT" | "SMTP_SENDER" | "NONE";
 
 export interface OpeningRecipients {
   to: string[];

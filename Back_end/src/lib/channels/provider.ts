@@ -7,11 +7,7 @@ import type { ChannelProviderType } from "@prisma/client";
  * `ai` é reservado: nenhum consumidor envia mensagem por IA hoje.
  */
 export type ChannelSenderType =
-  | "agent"
-  | "auto_reply"
-  | "away_message"
-  | "flow"
-  | "ai";
+  "agent" | "auto_reply" | "away_message" | "flow" | "ai";
 
 /** Quem/o que está mandando — propagado até a mensagem persistida, para
  *  identificar o autor na UI (atendente humano, resposta automática, fluxo). */

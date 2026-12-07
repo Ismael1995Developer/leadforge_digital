@@ -44,8 +44,10 @@ export const TEMPLATE_VARIABLES = [
 ] as const;
 export type TemplateVariableKey = (typeof TEMPLATE_VARIABLES)[number]["key"];
 
-export interface TemplateDTO
-  extends Omit<MessageTemplate, "createdAt" | "updatedAt" | "deletedAt"> {
+export interface TemplateDTO extends Omit<
+  MessageTemplate,
+  "createdAt" | "updatedAt" | "deletedAt"
+> {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

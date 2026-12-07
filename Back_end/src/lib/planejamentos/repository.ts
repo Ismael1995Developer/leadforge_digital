@@ -850,9 +850,9 @@ export async function completeProjectPlanStageInTx(
     const developmentStage = plan.stages.find((s) => s.code === "DEVELOPMENT");
     const developmentAlreadyStarted = Boolean(
       developmentStage &&
-        (developmentStage.status === "DONE" ||
-          developmentStage.status === "IN_PROGRESS" ||
-          developmentStage.startedAt),
+      (developmentStage.status === "DONE" ||
+        developmentStage.status === "IN_PROGRESS" ||
+        developmentStage.startedAt),
     );
     if (
       planningApprovalGateApplies({
@@ -880,10 +880,7 @@ export async function completeProjectPlanStageInTx(
         approvedRevision: latestApproval?.revision ?? null,
         approvedByClient: Boolean(
           latestApproval &&
-            approvalSnapshotClientMatches(
-              latestApproval.snapshot,
-              plan.clientId,
-            ),
+          approvalSnapshotClientMatches(latestApproval.snapshot, plan.clientId),
         ),
       });
       if (!ok) {
@@ -1210,9 +1207,8 @@ async function closeTimersOfCancelledTasks(
   });
   if (running.length === 0) return;
   // Import dinâmico: tarefas/repository importa este módulo.
-  const { closeActiveSessionOnConclusion } = await import(
-    "@backend/lib/tarefas/repository"
-  );
+  const { closeActiveSessionOnConclusion } =
+    await import("@backend/lib/tarefas/repository");
   for (const { taskId } of running) {
     try {
       await prisma.$transaction((tx) =>

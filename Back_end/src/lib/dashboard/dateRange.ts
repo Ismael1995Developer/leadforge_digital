@@ -9,12 +9,7 @@
 import { startOfDay } from "@backend/lib/shared/dates";
 
 export type DashboardRangePreset =
-  | "today"
-  | "7d"
-  | "30d"
-  | "current_month"
-  | "previous_month"
-  | "custom";
+  "today" | "7d" | "30d" | "current_month" | "previous_month" | "custom";
 
 export interface DashboardKpiRange {
   start: Date;

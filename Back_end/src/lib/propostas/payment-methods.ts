@@ -10,10 +10,7 @@ import {
 } from "./commercial-terms";
 
 export type ProposalPaymentMethod =
-  | "pix"
-  | "credit_card"
-  | "debit_card"
-  | "boleto";
+  "pix" | "credit_card" | "debit_card" | "boleto";
 
 export const PROPOSAL_PAYMENT_METHODS: ProposalPaymentMethod[] = [
   "pix",

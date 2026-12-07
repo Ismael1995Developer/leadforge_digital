@@ -250,8 +250,8 @@ export function EmailsSettings({ space }: { space: SpaceConfig }) {
     !basicEmailOk(cc2) ||
     Boolean(
       cc1.trim() &&
-        cc2.trim() &&
-        cc1.trim().toLowerCase() === cc2.trim().toLowerCase(),
+      cc2.trim() &&
+      cc1.trim().toLowerCase() === cc2.trim().toLowerCase(),
     );
 
   const save = async () => {

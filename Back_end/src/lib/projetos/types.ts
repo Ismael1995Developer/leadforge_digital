@@ -9,16 +9,15 @@ import type { ProjectFlowId } from "./config";
 export type { Priority };
 
 /** Projeto serializado para a UI (datas em ISO, data tipado). */
-export interface ProjectDTO
-  extends Omit<
-    Project,
-    | "data"
-    | "stagesOverride"
-    | "dueDate"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface ProjectDTO extends Omit<
+  Project,
+  | "data"
+  | "stagesOverride"
+  | "dueDate"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   data: Record<string, unknown>;
   stagesOverride: unknown;
   dueDate: string | null;

@@ -39,9 +39,7 @@ function under(pathname: string, prefix: string): boolean {
 }
 
 export type AdultGateDecision =
-  | { kind: "pass" }
-  | { kind: "redirect"; to: string }
-  | { kind: "forbid" };
+  { kind: "pass" } | { kind: "redirect"; to: string } | { kind: "forbid" };
 
 export function adultGate(
   pending: boolean,

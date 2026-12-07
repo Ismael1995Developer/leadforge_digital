@@ -18,7 +18,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 export function liveCredentialsPresent(env: Env): boolean {
   return Boolean(
     env.SAAS_MERCADOPAGO_ACCESS_TOKEN?.trim() &&
-      env.SAAS_MERCADOPAGO_WEBHOOK_SECRET?.trim(),
+    env.SAAS_MERCADOPAGO_WEBHOOK_SECRET?.trim(),
   );
 }
 

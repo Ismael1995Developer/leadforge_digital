@@ -77,10 +77,7 @@ type OverdueTask = {
 };
 
 export type OverdueOutcome =
-  | "NOTIFIED"
-  | "ALREADY_NOTIFIED"
-  | "SKIPPED_NO_ASSIGNEE"
-  | "SKIPPED_DISABLED";
+  "NOTIFIED" | "ALREADY_NOTIFIED" | "SKIPPED_NO_ASSIGNEE" | "SKIPPED_DISABLED";
 
 export interface OverdueReminderResult {
   checked: number;

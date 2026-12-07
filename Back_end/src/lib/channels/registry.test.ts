@@ -24,15 +24,12 @@ vi.mock("@backend/lib/tenant/context", () => ({
   getCurrentTenantId: () => getCurrentTenantId(),
 }));
 
-const { getProviderForAccount, getWhatsAppProvider } = await import(
-  "./registry"
-);
-const { WhatsAppGatewayProvider } = await import(
-  "./providers/whatsapp-gateway"
-);
-const { WhatsAppCloudApiProvider } = await import(
-  "./providers/whatsapp-cloud-api"
-);
+const { getProviderForAccount, getWhatsAppProvider } =
+  await import("./registry");
+const { WhatsAppGatewayProvider } =
+  await import("./providers/whatsapp-gateway");
+const { WhatsAppCloudApiProvider } =
+  await import("./providers/whatsapp-cloud-api");
 
 beforeEach(() => {
   findFirst.mockReset();

@@ -251,8 +251,7 @@ async function ingestMessages(
             ackStatus,
             deleted,
             reactions: (m.reactions ?? undefined) as
-              | Prisma.InputJsonValue
-              | undefined,
+              Prisma.InputJsonValue | undefined,
           },
         }),
       );
@@ -345,8 +344,7 @@ function messageContentData(m: WaMessage) {
     quotedType: m.quotedType ?? null,
     editedAt: m.editedAt ? new Date(m.editedAt * 1000) : null,
     linkPreview: (m.linkPreview ?? undefined) as
-      | Prisma.InputJsonValue
-      | undefined,
+      Prisma.InputJsonValue | undefined,
     latitude: m.latitude ?? null,
     longitude: m.longitude ?? null,
     locationName: m.locationName ?? null,

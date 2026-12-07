@@ -284,9 +284,7 @@ async function main() {
 
     for (const taskData of tasks) {
       if (existingTitles.has(taskData.title)) {
-        console.log(
-          `     ↩  Tarefa já existe: ${taskData.title.slice(0, 60)}`,
-        );
+        console.log(`     ↩  Tarefa já existe: ${taskData.title.slice(0, 60)}`);
         continue;
       }
 

@@ -16,9 +16,7 @@
 import type { ActorTenancy } from "./actor-tenancy";
 
 export type PanelAccess =
-  | { action: "allow" }
-  | { action: "redirect"; to: string }
-  | { action: "deny" };
+  { action: "allow" } | { action: "redirect"; to: string } | { action: "deny" };
 
 /** Casa do rascunho de cadastro (ainda sem organização provisionada). */
 export const SAAS_HOME_PATH = "/cadastro/painel";

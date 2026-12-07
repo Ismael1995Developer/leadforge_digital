@@ -182,10 +182,7 @@ export function buildActivityMissingMessage(due: DueIdleSpace[]): string {
 }
 
 export type ActivityEmitOutcome =
-  | "CREATED"
-  | "SILENCED"
-  | "DISABLED"
-  | "FAILED";
+  "CREATED" | "SILENCED" | "DISABLED" | "FAILED";
 
 /**
  * Cria NO MÁXIMO um aviso de ausência para o usuário, somando todos os

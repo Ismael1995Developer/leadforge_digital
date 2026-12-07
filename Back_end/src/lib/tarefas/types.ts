@@ -259,25 +259,24 @@ export interface ChecklistItem {
 }
 
 /** Registro de tarefa serializado para a UI (datas em ISO, checklist tipado). */
-export interface TaskDTO
-  extends Omit<
-    Task,
-    | "dueDate"
-    | "nextActionAt"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-    | "checklist"
-    | "completedAt"
-    | "startedAt"
-    | "recurrenceBaseDate"
-    // Decisão do Financeiro (adicional autorizado em projeto HYBRID) — não
-    // pertence ao Kanban; lida em lib/faturamento-horas/billing-model.ts.
-    | "additionalBillingAuthorizedAt"
-    | "additionalBillingAuthorizedById"
-    // Só os relatórios leem ("canceladas no período", tarefas-report.ts).
-    | "cancelledAt"
-  > {
+export interface TaskDTO extends Omit<
+  Task,
+  | "dueDate"
+  | "nextActionAt"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+  | "checklist"
+  | "completedAt"
+  | "startedAt"
+  | "recurrenceBaseDate"
+  // Decisão do Financeiro (adicional autorizado em projeto HYBRID) — não
+  // pertence ao Kanban; lida em lib/faturamento-horas/billing-model.ts.
+  | "additionalBillingAuthorizedAt"
+  | "additionalBillingAuthorizedById"
+  // Só os relatórios leem ("canceladas no período", tarefas-report.ts).
+  | "cancelledAt"
+> {
   dueDate: string | null;
   nextActionAt: string | null;
   createdAt: string;

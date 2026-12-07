@@ -104,9 +104,8 @@ export async function renderTicketOpenedStringTemplate(input: {
       );
     }
     // Import dinâmico evita ciclo opening-email ↔ templates no envio real.
-    const { brandedConfig } = await import(
-      "@backend/lib/tickets/opening-email"
-    );
+    const { brandedConfig } =
+      await import("@backend/lib/tickets/opening-email");
     cfg = await brandedConfig(input.space, form, null);
     ticket = previewTicketOpenedFixture(input.space);
     panelUrl =

@@ -32,11 +32,7 @@ export async function verifyTurnstile(
  * - `unavailable`: siteverify fora/lento → tentar de novo.
  */
 export type TurnstileFailure =
-  | "missing"
-  | "expired"
-  | "invalid"
-  | "hostname"
-  | "unavailable";
+  "missing" | "expired" | "invalid" | "hostname" | "unavailable";
 
 export const TURNSTILE_TIMEOUT_MS = 5_000;
 

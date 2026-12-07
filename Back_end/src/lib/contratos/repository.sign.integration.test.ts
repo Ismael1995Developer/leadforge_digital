@@ -626,9 +626,8 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
     // retry hipotética faria hoje.
     vi.resetModules();
     vi.doUnmock("@backend/lib/propostas/initial-charge-invoice");
-    const { syncInvoicesForSignedContract } = await import(
-      "@backend/lib/propostas/repository"
-    );
+    const { syncInvoicesForSignedContract } =
+      await import("@backend/lib/propostas/repository");
 
     const created = await syncInvoicesForSignedContract(
       proposal.id,
@@ -720,9 +719,8 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
 
     vi.resetModules();
     vi.doUnmock("@backend/lib/financeiro/repository");
-    const { syncInvoicesForSignedContract } = await import(
-      "@backend/lib/propostas/repository"
-    );
+    const { syncInvoicesForSignedContract } =
+      await import("@backend/lib/propostas/repository");
 
     const created = await syncInvoicesForSignedContract(
       proposal.id,
@@ -837,9 +835,8 @@ describe("Contract SIGNED → Proposal COMPLETED → Invoices — integração P
         where: { contractId: contractsAfter[0].id },
       }),
     ).toBe(0);
-    const { activateSignedContractAfterInitialCharge } = await import(
-      "./repository"
-    );
+    const { activateSignedContractAfterInitialCharge } =
+      await import("./repository");
     await markPaid(setupInvoices[0].id, ESCOPO);
     await Promise.all([
       activateSignedContractAfterInitialCharge(proposal.id, TENANT_ID, SPACE),
@@ -941,9 +938,8 @@ describe("Proposta com múltiplos itens (recorrente + avulso misturados) — int
 
   it("8. faturamento não duplica linhas: reprocessar syncInvoicesForSignedContract depois de uma assinatura normal (sem falha) não cria nada de novo", async () => {
     const { signContractByShareToken } = await import("./repository");
-    const { syncInvoicesForSignedContract } = await import(
-      "@backend/lib/propostas/repository"
-    );
+    const { syncInvoicesForSignedContract } =
+      await import("@backend/lib/propostas/repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -1009,9 +1005,8 @@ describe("Proposta com múltiplos itens (recorrente + avulso misturados) — int
   });
 
   it("9. 3 itens 100% avulsos (sem nenhum recorrente): aceite gera 1 única Invoice SETUP com a soma dos 3 — nunca contrato", async () => {
-    const { acceptOrDeclineProposal } = await import(
-      "@backend/lib/propostas/repository"
-    );
+    const { acceptOrDeclineProposal } =
+      await import("@backend/lib/propostas/repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({

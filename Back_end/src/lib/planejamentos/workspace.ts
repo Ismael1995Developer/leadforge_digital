@@ -114,11 +114,7 @@ export function planKanbanMove(
 // ---------------------------------------------------------------------------
 
 export type ProjectOverallStatus =
-  | "IN_PROGRESS"
-  | "IN_WARRANTY"
-  | "WARRANTY_ENDED"
-  | "COMPLETED"
-  | "CANCELLED";
+  "IN_PROGRESS" | "IN_WARRANTY" | "WARRANTY_ENDED" | "COMPLETED" | "CANCELLED";
 
 /**
  * Status geral a partir das ETAPAS — não do ciclo de revisão do planejamento

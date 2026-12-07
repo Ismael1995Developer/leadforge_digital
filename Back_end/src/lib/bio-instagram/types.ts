@@ -7,11 +7,7 @@
 import type { BioAiResult, BioGoal, BioStyle } from "@backend/lib/bio-ai/types";
 
 export type BioNiche =
-  | "advocacia"
-  | "beleza"
-  | "fitness"
-  | "consultoria"
-  | "geral";
+  "advocacia" | "beleza" | "fitness" | "consultoria" | "geral";
 
 export interface GenerateBioInput {
   visitorToken: string;

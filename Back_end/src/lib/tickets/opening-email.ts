@@ -104,10 +104,7 @@ export const NO_RECIPIENT_MESSAGE =
   "Nenhum e-mail cadastrado para receber os avisos de novos chamados deste espaço.";
 
 export type ResendLimitReason =
-  | "COOLDOWN"
-  | "TICKET_LIMIT"
-  | "USER_LIMIT"
-  | "TENANT_LIMIT";
+  "COOLDOWN" | "TICKET_LIMIT" | "USER_LIMIT" | "TENANT_LIMIT";
 
 export type OpeningEmailOutcome =
   | { outcome: "SENT" }
@@ -524,9 +521,8 @@ export async function deliverOpeningEmail(
     // Qualquer falha de personalização cai no renderer padrão — uma vez.
     // SMTP/Delivery/retry ficam intactos depois desta resolução.
     // Retry resolve o template de novo (sem snapshot na Delivery).
-    const { renderTicketOpenedForDispatch } = await import(
-      "@backend/lib/email/templates/render-dispatch"
-    );
+    const { renderTicketOpenedForDispatch } =
+      await import("@backend/lib/email/templates/render-dispatch");
     const rendered = await renderTicketOpenedForDispatch({
       tenantId: ticket.tenantId,
       space: ticket.space,

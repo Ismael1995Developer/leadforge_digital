@@ -1,7 +1,9 @@
 import type { ContractTemplate } from "@prisma/client";
 
-export interface ContractTemplateDTO
-  extends Omit<ContractTemplate, "createdAt" | "updatedAt"> {
+export interface ContractTemplateDTO extends Omit<
+  ContractTemplate,
+  "createdAt" | "updatedAt"
+> {
   createdAt: string;
   updatedAt: string;
 }

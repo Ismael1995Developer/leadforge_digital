@@ -29,8 +29,7 @@ export function isSignupProductKey(value: unknown): value is SignupProductKey {
 }
 
 export type ResolvedSignupProduct =
-  | { ok: true; productKey: SignupProductKey }
-  | { ok: false };
+  { ok: true; productKey: SignupProductKey } | { ok: false };
 
 /**
  * `?produto=` → produto do cadastro. Ausente ou vazio = Flow (como sempre).

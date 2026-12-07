@@ -72,8 +72,7 @@ export async function upsertIntegration(
   if (!client) throw new NotFoundError("Cliente não encontrado");
 
   const config = (input.config ?? undefined) as
-    | Prisma.InputJsonValue
-    | undefined;
+    Prisma.InputJsonValue | undefined;
 
   const existing = await prisma.clientIntegration.findFirst({
     where: { tenantId, space, clientId, platform: input.platform },

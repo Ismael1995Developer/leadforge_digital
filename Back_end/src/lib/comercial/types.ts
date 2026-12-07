@@ -101,22 +101,21 @@ export const COMBO_STATUS_LABELS: Record<ComboStatus, string> = {
 };
 
 /** Serviço serializado para a UI (Decimal → number, datas → ISO). */
-export interface ServiceDTO
-  extends Omit<
-    Service,
-    | "minPrice"
-    | "idealPrice"
-    | "premiumPrice"
-    | "defaultHours"
-    | "directCosts"
-    | "marketMinPrice"
-    | "marketAvgPrice"
-    | "marketMaxPrice"
-    | "checklist"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface ServiceDTO extends Omit<
+  Service,
+  | "minPrice"
+  | "idealPrice"
+  | "premiumPrice"
+  | "defaultHours"
+  | "directCosts"
+  | "marketMinPrice"
+  | "marketAvgPrice"
+  | "marketMaxPrice"
+  | "checklist"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   minPrice: number | null;
   idealPrice: number | null;
   premiumPrice: number | null;
@@ -146,18 +145,17 @@ export interface ComboServiceRef {
 }
 
 /** Combo serializado para a UI (com a lista de serviços que o compõem). */
-export interface ComboDTO
-  extends Omit<
-    Combo,
-    | "minPrice"
-    | "idealPrice"
-    | "premiumPrice"
-    | "setupPrice"
-    | "discountValue"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface ComboDTO extends Omit<
+  Combo,
+  | "minPrice"
+  | "idealPrice"
+  | "premiumPrice"
+  | "setupPrice"
+  | "discountValue"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   minPrice: number | null;
   idealPrice: number | null;
   premiumPrice: number | null;

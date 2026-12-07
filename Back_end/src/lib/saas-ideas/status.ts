@@ -4,12 +4,7 @@
  */
 
 export type IdeaStatus =
-  | "PENDING"
-  | "OPEN"
-  | "PLANNED"
-  | "IN_PROGRESS"
-  | "LAUNCHED"
-  | "DECLINED";
+  "PENDING" | "OPEN" | "PLANNED" | "IN_PROGRESS" | "LAUNCHED" | "DECLINED";
 
 export const IDEA_STATUS_LABEL: Record<IdeaStatus, string> = {
   PENDING: "Em análise",

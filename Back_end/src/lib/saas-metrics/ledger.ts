@@ -66,10 +66,7 @@ export async function loadSaasLedger(
             "partially_refunded",
             "charged_back",
           ] as (
-            | "approved"
-            | "refunded"
-            | "partially_refunded"
-            | "charged_back"
+            "approved" | "refunded" | "partially_refunded" | "charged_back"
           )[],
         },
       },

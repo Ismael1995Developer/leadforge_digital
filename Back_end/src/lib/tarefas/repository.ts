@@ -76,9 +76,8 @@ async function notifyProjectPlanReviewIfAdvanced(
     select: { id: true, name: true, space: true, reviewedAt: true },
   });
   if (!plan?.reviewedAt) return;
-  const { notifyProjectReviewRequested } = await import(
-    "@backend/lib/planejamentos/project-email-notify"
-  );
+  const { notifyProjectReviewRequested } =
+    await import("@backend/lib/planejamentos/project-email-notify");
   void notifyProjectReviewRequested({
     tenantId,
     space: plan.space,

@@ -101,7 +101,7 @@ export class WhatsappMetaController {
       if (channelAccount?.provider === "WHATSAPP_CLOUD_API") {
         const configured = Boolean(
           process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim() &&
-            process.env.WHATSAPP_CLOUD_API_VERSION?.trim(),
+          process.env.WHATSAPP_CLOUD_API_VERSION?.trim(),
         );
         return {
           id,

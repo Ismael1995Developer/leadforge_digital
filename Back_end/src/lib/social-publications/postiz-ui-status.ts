@@ -51,10 +51,7 @@ export type PostizStatusKind =
 export type PostizStatusTone = "ok" | "warn" | "error" | "neutral";
 
 export type PostizActionKind =
-  | "link-group"
-  | "configure-channels"
-  | "test-connection"
-  | "contract-required";
+  "link-group" | "configure-channels" | "test-connection" | "contract-required";
 
 export interface PostizAction {
   kind: PostizActionKind;
@@ -248,11 +245,7 @@ export function resolvePostizStatus(input: PostizStatusInput): PostizUiStatus {
 export const OUTCOME_UNKNOWN_CODE = "POSTIZ_OUTCOME_UNKNOWN";
 
 export type JobDisplayKind =
-  | "AGENDADO"
-  | "PUBLICANDO"
-  | "PUBLICADO"
-  | "FALHA"
-  | "RESULTADO_INCERTO";
+  "AGENDADO" | "PUBLICANDO" | "PUBLICADO" | "FALHA" | "RESULTADO_INCERTO";
 
 export interface JobDisplayStatus {
   kind: JobDisplayKind;

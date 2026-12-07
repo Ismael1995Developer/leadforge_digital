@@ -52,11 +52,7 @@ interface ClientOption {
 }
 
 type ReportSection =
-  | "horas"
-  | "projetos"
-  | "chamados"
-  | "clientes"
-  | "estimado";
+  "horas" | "projetos" | "chamados" | "clientes" | "estimado";
 
 const SECTION_LABEL: Record<ReportSection, string> = {
   horas: "Horas",

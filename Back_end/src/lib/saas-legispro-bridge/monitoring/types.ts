@@ -58,12 +58,7 @@ export type MonitoringAction = (typeof MONITORING_ACTIONS)[number];
 
 /** Ação da ponte v1 do LegisPro (`POST /activation-requests/:id/:acao`). */
 export type LegisproAction =
-  | "register"
-  | "confirm"
-  | "failure"
-  | "retro"
-  | "suspend"
-  | "cancel";
+  "register" | "confirm" | "failure" | "retro" | "suspend" | "cancel";
 
 export interface ActionInput {
   /** Exigido por `ativar`, `desativado`, `suspender` e `cancelar`. */

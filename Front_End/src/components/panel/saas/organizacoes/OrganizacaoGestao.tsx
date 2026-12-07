@@ -32,9 +32,7 @@ function when(iso: string): string {
 }
 
 type LoadState<T> =
-  | { status: "loading" }
-  | { status: "error" }
-  | { status: "ok"; data: T };
+  { status: "loading" } | { status: "error" } | { status: "ok"; data: T };
 
 function useJson<T>(url: string, reload: number): LoadState<T> {
   const [state, setState] = useState<LoadState<T>>({ status: "loading" });

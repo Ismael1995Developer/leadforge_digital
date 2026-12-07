@@ -757,16 +757,14 @@ export async function getInboxDetails(
   return {
     conversation,
     notes: notes.map(toNote),
-    events: events.map(
-      (event): WaInboxEvent => ({
-        id: event.id,
-        type: event.type,
-        actorId: event.actorId ?? undefined,
-        actorName: event.actorName ?? undefined,
-        payload: event.payload ?? undefined,
-        createdAt: event.createdAt.toISOString(),
-      }),
-    ),
+    events: events.map((event): WaInboxEvent => ({
+      id: event.id,
+      type: event.type,
+      actorId: event.actorId ?? undefined,
+      actorName: event.actorName ?? undefined,
+      payload: event.payload ?? undefined,
+      createdAt: event.createdAt.toISOString(),
+    })),
     tags,
     agents,
     settings,

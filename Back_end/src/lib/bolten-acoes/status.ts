@@ -40,13 +40,10 @@ import type { CustomerLifecycleState } from "@backend/lib/ciclo-vida/types";
 export type BoltenExternalState = "ON" | "OFF";
 
 export type BoltenProjectActionKind =
-  | "DEACTIVATE_PROJECT"
-  | "REACTIVATE_PROJECT";
+  "DEACTIVATE_PROJECT" | "REACTIVATE_PROJECT";
 
 export type BoltenActionCancelReason =
-  | "SYSTEM_STALE"
-  | "LINK_REMOVED"
-  | "PROJECT_CHANGED";
+  "SYSTEM_STALE" | "LINK_REMOVED" | "PROJECT_CHANGED";
 
 /**
  * Premissa para um projeto SEM nenhuma ação confirmada: está ligado.

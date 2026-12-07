@@ -5,18 +5,10 @@
  */
 
 export type SocialPublicationJobStatusValue =
-  | "AGENDADO"
-  | "PROCESSANDO"
-  | "PUBLICADO"
-  | "FALHA";
+  "AGENDADO" | "PROCESSANDO" | "PUBLICADO" | "FALHA";
 
 export type AggregatePublicationStatus =
-  | "SEM_CANAIS"
-  | "AGENDADO"
-  | "PROCESSANDO"
-  | "PARCIAL"
-  | "PUBLICADO"
-  | "FALHA";
+  "SEM_CANAIS" | "AGENDADO" | "PROCESSANDO" | "PARCIAL" | "PUBLICADO" | "FALHA";
 
 export function computeAggregateStatus(
   jobs: { status: SocialPublicationJobStatusValue }[],

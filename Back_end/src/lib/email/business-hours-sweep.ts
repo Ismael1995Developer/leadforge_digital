@@ -52,9 +52,8 @@ async function runSideEffects(
         })
         .catch(() => undefined);
     } else if (effect.kind === "finalize_ticket_email") {
-      const { finalizeTicketEmailDelivery } = await import(
-        "@backend/lib/tickets/ticket-email-delivery"
-      );
+      const { finalizeTicketEmailDelivery } =
+        await import("@backend/lib/tickets/ticket-email-delivery");
       await finalizeTicketEmailDelivery(
         effect.ticketId,
         effect.emailKind,
@@ -70,9 +69,8 @@ async function runSideEffects(
         { finishedAt: now, outcome: "SENT" },
       ).catch(() => undefined);
     } else if (effect.kind === "mark_ticket_closure_delivered") {
-      const { markClosureConfirmationDelivered } = await import(
-        "@backend/lib/tickets/closure-delivery"
-      );
+      const { markClosureConfirmationDelivered } =
+        await import("@backend/lib/tickets/closure-delivery");
       await markClosureConfirmationDelivered(effect.cycleId, now).catch(
         () => undefined,
       );
@@ -96,9 +94,8 @@ export async function revalidateStillValid(
     payload.revalidate.kind === "ticket_closure_awaiting" ||
     payload.revalidate.kind === "ticket_closure_closed"
   ) {
-    const { revalidateClosureEmail } = await import(
-      "@backend/lib/tickets/closure-delivery"
-    );
+    const { revalidateClosureEmail } =
+      await import("@backend/lib/tickets/closure-delivery");
     return revalidateClosureEmail(payload.revalidate);
   }
   if (payload.revalidate.kind === "billing_run_sendable") {
@@ -196,9 +193,8 @@ export async function processEmailDeliveryById(
   let html = payload.html;
   let text = payload.text;
   if (payload.actionToken) {
-    const { issueTicketActionToken } = await import(
-      "@backend/lib/tickets/closure-delivery"
-    );
+    const { issueTicketActionToken } =
+      await import("@backend/lib/tickets/closure-delivery");
     const token = await issueTicketActionToken(payload.actionToken, now);
     if (!token) {
       await cancelEmailDelivery(id, "action_token_unavailable", now);

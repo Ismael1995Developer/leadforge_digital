@@ -407,7 +407,7 @@ describe("listTicketQueue — previsão e capacidade (seção 3.3, D12)", () => 
     const naFila = await chamadoNaFila({ priority: "HIGH", minutosAtras: 5 });
 
     const antes = new Date();
-    const { items } = await listTicketQueue();
+    const { items } = await listTicketQueue(antes);
     const item = items.find((i) => i.id === naFila.id)!;
     expect(item.predictionIncomplete).toBe(true);
     expect(Number.isNaN(new Date(item.predictedStartAt).getTime())).toBe(false);

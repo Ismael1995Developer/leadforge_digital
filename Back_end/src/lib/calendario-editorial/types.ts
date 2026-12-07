@@ -19,17 +19,9 @@ export interface ContentPostMediaDTO {
 /** Canais da publicação social multi-canal (lib/social-publications) — independente do `network` legado abaixo. */
 export type SocialPublicationChannelValue = "FACEBOOK" | "INSTAGRAM";
 export type SocialPublicationJobStatusValue =
-  | "AGENDADO"
-  | "PROCESSANDO"
-  | "PUBLICADO"
-  | "FALHA";
+  "AGENDADO" | "PROCESSANDO" | "PUBLICADO" | "FALHA";
 export type AggregatePublicationStatusValue =
-  | "SEM_CANAIS"
-  | "AGENDADO"
-  | "PROCESSANDO"
-  | "PARCIAL"
-  | "PUBLICADO"
-  | "FALHA";
+  "SEM_CANAIS" | "AGENDADO" | "PROCESSANDO" | "PARCIAL" | "PUBLICADO" | "FALHA";
 
 export interface ContentPostDTO {
   id: string;

@@ -411,9 +411,8 @@ describe("Aceite avulso (item ONE_TIME) — integração Postgres real", () => {
     // sem Invoice e completa só a fatura que faltou, sem lançar.
     vi.resetModules();
     vi.doUnmock("@backend/lib/propostas/initial-charge-invoice");
-    const { acceptOrDeclineProposal: acceptRetry } = await import(
-      "./repository"
-    );
+    const { acceptOrDeclineProposal: acceptRetry } =
+      await import("./repository");
 
     const retryResult = await acceptRetry(
       proposal.shareToken as string,
@@ -633,9 +632,8 @@ describe("Proposta editada depois que o cliente abriu a página", () => {
   }
 
   it("aceite com a versão antiga é recusado: nada aceito, nada cobrado", async () => {
-    const { acceptOrDeclineProposal, PROPOSAL_UPDATED_MESSAGE } = await import(
-      "./repository"
-    );
+    const { acceptOrDeclineProposal, PROPOSAL_UPDATED_MESSAGE } =
+      await import("./repository");
     const { proposal, seenVersion } = await editedProposal();
 
     await expect(
@@ -658,9 +656,8 @@ describe("Proposta editada depois que o cliente abriu a página", () => {
   });
 
   it("recusa com a versão antiga também é recusada", async () => {
-    const { acceptOrDeclineProposal, PROPOSAL_UPDATED_MESSAGE } = await import(
-      "./repository"
-    );
+    const { acceptOrDeclineProposal, PROPOSAL_UPDATED_MESSAGE } =
+      await import("./repository");
     const { proposal, seenVersion } = await editedProposal();
 
     await expect(
@@ -707,9 +704,8 @@ describe("Proposta editada depois que o cliente abriu a página", () => {
   it("edição entre a leitura do aceite e a gravação: o claim não grava a versão antiga", async () => {
     // `acceptOrDeclineProposal` leu a versão N e passou na checagem; o
     // painel salvou a N+1 antes de `updateProposal` gravar o aceite.
-    const { updateProposal, PROPOSAL_UPDATED_MESSAGE } = await import(
-      "./repository"
-    );
+    const { updateProposal, PROPOSAL_UPDATED_MESSAGE } =
+      await import("./repository");
     const { proposal, seenVersion } = await editedProposal();
 
     await expect(

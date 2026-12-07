@@ -90,12 +90,7 @@ const nov = () => period("2026-11-01", "2026-11-30");
 async function mkTicket(
   over: Partial<{
     status:
-      | "OPEN"
-      | "IN_PROGRESS"
-      | "WAITING"
-      | "RESOLVED"
-      | "CLOSED"
-      | "CANCELLED";
+      "OPEN" | "IN_PROGRESS" | "WAITING" | "RESOLVED" | "CLOSED" | "CANCELLED";
     closedAt: Date | null;
     billingKind: "BILLABLE" | "NON_BILLABLE_OTHER" | "PENDING";
     clientId: string;

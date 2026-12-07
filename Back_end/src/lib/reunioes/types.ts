@@ -77,18 +77,17 @@ export interface MeetingTemplateDTO {
 }
 
 /** Reunião serializada para a UI (datas em ISO, JSON tipado). */
-export interface MeetingDTO
-  extends Omit<
-    Meeting,
-    | "answers"
-    | "items"
-    | "startedAt"
-    | "endedAt"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-    | "status"
-  > {
+export interface MeetingDTO extends Omit<
+  Meeting,
+  | "answers"
+  | "items"
+  | "startedAt"
+  | "endedAt"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+  | "status"
+> {
   status: MeetingStatus;
   answers: MeetingAnswer[];
   items: MeetingItem[];
@@ -168,18 +167,17 @@ export interface EndMeetingPayload {
 }
 
 /** Plano de projeto serializado para a UI (datas em ISO). */
-export interface ProjectPlanDTO
-  extends Omit<
-    ProjectPlan,
-    | "startDate"
-    | "endDate"
-    | "reviewedAt"
-    | "completedAt"
-    | "betaEndsAt"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface ProjectPlanDTO extends Omit<
+  ProjectPlan,
+  | "startDate"
+  | "endDate"
+  | "reviewedAt"
+  | "completedAt"
+  | "betaEndsAt"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   startDate: string;
   endDate: string;
   reviewedAt: string | null;

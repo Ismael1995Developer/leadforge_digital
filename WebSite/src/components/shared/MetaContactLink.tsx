@@ -3,8 +3,10 @@
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { trackMetaContact } from "@backend/lib/tracking";
 
-interface MetaContactLinkProps
-  extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "onClick"> {
+interface MetaContactLinkProps extends Omit<
+  AnchorHTMLAttributes<HTMLAnchorElement>,
+  "onClick"
+> {
   source: string;
   children: ReactNode;
 }

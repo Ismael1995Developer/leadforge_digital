@@ -35,10 +35,7 @@ import { prisma } from "@backend/lib/prisma";
 import { DefaultTenantConfigError, getDefaultTenantId } from "./default";
 
 export type AgencyBasis =
-  | "master"
-  | "agency_membership"
-  | "legacy_pre_membership"
-  | "api_key_agency";
+  "master" | "agency_membership" | "legacy_pre_membership" | "api_key_agency";
 
 export type TenantBasis = "single_membership" | "api_key";
 

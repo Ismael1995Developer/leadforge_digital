@@ -239,9 +239,8 @@ export async function sendInitialChargeEmailSafe(input: {
   tenantId: string;
 }): Promise<void> {
   try {
-    const { sendChargeEmail } = await import(
-      "@backend/lib/cobranca/repository"
-    );
+    const { sendChargeEmail } =
+      await import("@backend/lib/cobranca/repository");
     await sendChargeEmail(input.invoiceId, { initialCharge: true });
   } catch (err) {
     await logCommercialEvent({

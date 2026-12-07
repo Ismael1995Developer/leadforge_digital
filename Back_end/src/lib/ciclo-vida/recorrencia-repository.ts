@@ -149,10 +149,7 @@ export type SeriesOutcome =
   | {
       kind: "skipped";
       reason:
-        | "no_first_charge"
-        | "first_charge_unpaid"
-        | "one_time"
-        | "other_series";
+        "no_first_charge" | "first_charge_unpaid" | "one_time" | "other_series";
     };
 
 /**

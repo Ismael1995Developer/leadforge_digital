@@ -146,11 +146,7 @@ export function monthsPendingClose(
 // ---------------------------------------------------------------------------
 
 export type GoalRevisionField =
-  | "year"
-  | "metric"
-  | "annualTarget"
-  | "distribution"
-  | "archivedAt";
+  "year" | "metric" | "annualTarget" | "distribution" | "archivedAt";
 
 export interface GoalFieldChange {
   field: GoalRevisionField;

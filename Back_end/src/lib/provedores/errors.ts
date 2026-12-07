@@ -86,9 +86,7 @@ export class ProviderError extends Error {
 }
 
 export type ProviderFailure =
-  | { kind: "http"; status: number }
-  | { kind: "timeout" }
-  | { kind: "network" };
+  { kind: "http"; status: number } | { kind: "timeout" } | { kind: "network" };
 
 export type ProviderCallKind = "read" | "write";
 

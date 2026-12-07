@@ -13,9 +13,8 @@ export async function getCurrentTenantId(): Promise<string> {
   // inicializar NextAuth (que depende do runtime completo do Next.js).
   // Sessão OU chave de API de agente — chave sempre traz o tenant DELA, então
   // uma chamada por chave nunca chega ao padrão abaixo.
-  const { getRequestPrincipal } = await import(
-    "@backend/lib/auth/request-principal"
-  );
+  const { getRequestPrincipal } =
+    await import("@backend/lib/auth/request-principal");
   const principal = await getRequestPrincipal();
   // Rota liberada a tenant SaaS (I.3): o tenant do classificador, gravado
   // pelo guard da rota. Nunca o `tenantId` da sessão nem o padrão.

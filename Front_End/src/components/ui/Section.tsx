@@ -5,12 +5,7 @@ interface SectionProps {
   className?: string;
   id?: string;
   background?:
-    | "default"
-    | "muted"
-    | "dark"
-    | "navy"
-    | "gradient"
-    | "gradient-about";
+    "default" | "muted" | "dark" | "navy" | "gradient" | "gradient-about";
 }
 
 export function Section({

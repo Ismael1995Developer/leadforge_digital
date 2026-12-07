@@ -29,10 +29,7 @@ import { countTenantSeats } from "./seats";
 import { FLOW_PRODUCT_KEY } from "./with-quota";
 
 export type FlowModuleState =
-  | "active"
-  | "read_only"
-  | "unavailable"
-  | "planned";
+  "active" | "read_only" | "unavailable" | "planned";
 
 export interface FlowLimitDTO {
   metric: string;

@@ -2,8 +2,7 @@
 
 import * as React from "react";
 
-export interface AutoResizeTextareaProps
-  extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+export interface AutoResizeTextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   /** Altura mínima em linhas — o textarea nunca fica menor que isto, mesmo
    *  vazio. Default 4 (pedido explícito: campo de texto longo precisa dar
    *  espaço pra ler/escrever, não ficar do tamanho de um input). */

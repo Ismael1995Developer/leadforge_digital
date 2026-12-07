@@ -20,8 +20,7 @@ export interface ApiError {
 }
 
 export type ApiResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: ApiError };
+  { ok: true; data: T } | { ok: false; error: ApiError };
 
 const REDE: ApiError = {
   status: 0,
@@ -36,8 +35,7 @@ export async function flowFetch<T>(
   try {
     const res = await fetch(url, init);
     const body = (await res.json().catch(() => null)) as
-      | (T & { error?: string; code?: string })
-      | null;
+      (T & { error?: string; code?: string }) | null;
     if (!res.ok) {
       return {
         ok: false,

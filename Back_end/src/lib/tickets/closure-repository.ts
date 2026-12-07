@@ -413,10 +413,10 @@ type CycleWithTicket = TicketClosureCycle & {
 function scopeOk(row: CycleWithTicket | null): row is CycleWithTicket {
   return Boolean(
     row &&
-      !row.ticket.deletedAt &&
-      row.tenantId === TICKETS_TENANT_ID &&
-      row.ticket.tenantId === row.tenantId &&
-      row.ticket.space === row.space,
+    !row.ticket.deletedAt &&
+    row.tenantId === TICKETS_TENANT_ID &&
+    row.ticket.tenantId === row.tenantId &&
+    row.ticket.space === row.space,
   );
 }
 

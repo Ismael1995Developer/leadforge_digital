@@ -75,9 +75,8 @@ describe("rotas Next do painel × conta do cadastro (Bug-021)", () => {
     };
     const marcador = `cartao-${randomUUID()}`;
     const antes = await prisma.creditCard.count({ where: { name: marcador } });
-    const { POST } = await import(
-      "../../../Front_End/src/app/api/painel/cartoes/route"
-    );
+    const { POST } =
+      await import("../../../Front_End/src/app/api/painel/cartoes/route");
     const res = await runWithRequestContext(contexto, () =>
       POST(
         new NextRequest("http://localhost/api/painel/cartoes", {
@@ -116,15 +115,12 @@ describe("rotas Next do painel × conta do cadastro (Bug-021)", () => {
       cookie: () => null,
       setCookie: () => undefined,
     };
-    const { GET: assinaturas } = await import(
-      "../../../Front_End/src/app/api/saas/assinaturas/route"
-    );
-    const { GET: hub } = await import(
-      "../../../Front_End/src/app/api/hub/projetos/route"
-    );
-    const { POST: setup2fa } = await import(
-      "../../../Front_End/src/app/api/painel/conta/2fa/setup/route"
-    );
+    const { GET: assinaturas } =
+      await import("../../../Front_End/src/app/api/saas/assinaturas/route");
+    const { GET: hub } =
+      await import("../../../Front_End/src/app/api/hub/projetos/route");
+    const { POST: setup2fa } =
+      await import("../../../Front_End/src/app/api/painel/conta/2fa/setup/route");
     for (const [nome, chamar] of [
       ["assinaturas", () => assinaturas()],
       ["hub", () => hub()],
@@ -176,8 +172,7 @@ describe("rotas Next do painel × conta do cadastro (Bug-021)", () => {
       };
       for (const metodo of METODOS) {
         const handler = modulo[metodo] as
-          | ((req: NextRequest, ctx: unknown) => Promise<Response>)
-          | undefined;
+          ((req: NextRequest, ctx: unknown) => Promise<Response>) | undefined;
         if (typeof handler !== "function") continue;
         // GET /api/email/send é público (sem sessão): só diz se o SMTP está
         // configurado. Não é dado da agência alcançado pela conta do cadastro.

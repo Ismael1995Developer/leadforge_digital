@@ -24,8 +24,10 @@ export const TOOL_CATEGORIES = [
   "Outro",
 ];
 
-export interface ToolDTO
-  extends Omit<Tool, "cost" | "createdAt" | "updatedAt" | "deletedAt"> {
+export interface ToolDTO extends Omit<
+  Tool,
+  "cost" | "createdAt" | "updatedAt" | "deletedAt"
+> {
   cost: number;
   /** Custo normalizado para o mês (anual = cost/12). */
   monthlyCost: number;

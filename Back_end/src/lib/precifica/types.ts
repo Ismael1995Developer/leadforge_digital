@@ -9,17 +9,16 @@ import type { PricingSettings } from "@prisma/client";
 // ----------------------------- DTOs -----------------------------
 
 /** Parâmetros globais de precificação. Frações (0-1) viram number. */
-export interface PricingSettingsDTO
-  extends Omit<
-    PricingSettings,
-    | "productiveHoursMonth"
-    | "defaultMargin"
-    | "minimumMargin"
-    | "operationalReserve"
-    | "defaultTaxRate"
-    | "defaultCommission"
-    | "updatedAt"
-  > {
+export interface PricingSettingsDTO extends Omit<
+  PricingSettings,
+  | "productiveHoursMonth"
+  | "defaultMargin"
+  | "minimumMargin"
+  | "operationalReserve"
+  | "defaultTaxRate"
+  | "defaultCommission"
+  | "updatedAt"
+> {
   productiveHoursMonth: number;
   defaultMargin: number;
   minimumMargin: number;

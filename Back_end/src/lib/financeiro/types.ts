@@ -69,19 +69,18 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cheque: "Cheque",
 };
 
-export interface InvoiceDTO
-  extends Omit<
-    Invoice,
-    | "amount"
-    | "dueDate"
-    | "paidAt"
-    | "paidAmount"
-    | "cancelledAt"
-    | "chargeSentAt"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface InvoiceDTO extends Omit<
+  Invoice,
+  | "amount"
+  | "dueDate"
+  | "paidAt"
+  | "paidAmount"
+  | "cancelledAt"
+  | "chargeSentAt"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   amount: number;
   dueDate: string;
   paidAt: string | null;

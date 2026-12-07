@@ -45,11 +45,7 @@ import { PeriodoFiltro } from "./PeriodoFiltro";
 type TypeTab = "" | InvoiceType;
 
 type SortColumn =
-  | "description"
-  | "clientName"
-  | "amount"
-  | "dueDate"
-  | "status";
+  "description" | "clientName" | "amount" | "dueDate" | "status";
 type SortDirection = "asc" | "desc";
 
 // Pendente antes de Pago/Cancelado — não é ordem alfabética, é a ordem que

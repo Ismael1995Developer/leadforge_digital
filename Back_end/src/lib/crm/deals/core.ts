@@ -381,9 +381,9 @@ export async function isReopening(
   ]);
   return Boolean(
     deal &&
-      target &&
-      TERMINAL.includes(deal.stage) &&
-      !TERMINAL.includes(target.category),
+    target &&
+    TERMINAL.includes(deal.stage) &&
+    !TERMINAL.includes(target.category),
   );
 }
 

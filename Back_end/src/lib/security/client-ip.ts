@@ -23,9 +23,7 @@
  */
 
 export type TrustedProxyMode =
-  | { kind: "none" }
-  | { kind: "x-real-ip" }
-  | { kind: "xff"; hops: number };
+  { kind: "none" } | { kind: "x-real-ip" } | { kind: "xff"; hops: number };
 
 type HeaderSource = { get(name: string): string | null };
 type ProxyEnv = { TRUSTED_PROXY?: string; NODE_ENV?: string };

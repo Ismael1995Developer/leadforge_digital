@@ -116,11 +116,10 @@ export function getIntegrationStatusLabel(
 }
 
 /** Integração serializada para a UI (datas em ISO string, config aberto). */
-export interface ClientIntegrationDTO
-  extends Omit<
-    ClientIntegration,
-    "createdAt" | "updatedAt" | "deletedAt" | "lastSyncAt" | "config"
-  > {
+export interface ClientIntegrationDTO extends Omit<
+  ClientIntegration,
+  "createdAt" | "updatedAt" | "deletedAt" | "lastSyncAt" | "config"
+> {
   config: Record<string, unknown> | null;
   lastSyncAt: string | null;
   createdAt: string;

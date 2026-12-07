@@ -959,10 +959,10 @@ export async function generateEditorialPlanPdf(
         if (item.objective) w.field("Objetivo", item.objective);
         const hasScript = Boolean(
           item.reelHook ||
-            item.reelStructure ||
-            item.reelScenes?.length ||
-            item.reelDurationSeconds ||
-            item.reelCta,
+          item.reelStructure ||
+          item.reelScenes?.length ||
+          item.reelDurationSeconds ||
+          item.reelCta,
         );
         if (!hasScript) {
           w.paragraph("Roteiro detalhado não preenchido para este item.", 8.5);

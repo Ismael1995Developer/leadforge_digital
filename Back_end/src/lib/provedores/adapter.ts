@@ -40,11 +40,7 @@ export interface ProvisionResult {
 
 /** Estado observado no provider (`READ_STATUS`). */
 export type ProviderRemoteStatus =
-  | "ON"
-  | "OFF"
-  | "TERMINATED"
-  | "ABSENT"
-  | "UNKNOWN";
+  "ON" | "OFF" | "TERMINATED" | "ABSENT" | "UNKNOWN";
 
 export interface ProviderAdapter {
   /** A credencial/configuração do servidor existe? Nunca expõe o segredo. */

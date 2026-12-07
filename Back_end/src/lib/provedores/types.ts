@@ -12,21 +12,14 @@ import type { ProviderAdapter } from "./adapter";
 
 /** O que a LeadForge pode pedir a um provider. Cada uma é opcional. */
 export type ProviderCapability =
-  | "PROVISION"
-  | "SUSPEND"
-  | "REACTIVATE"
-  | "CANCEL"
-  | "READ_STATUS";
+  "PROVISION" | "SUSPEND" | "REACTIVATE" | "CANCEL" | "READ_STATUS";
 
 /** Quem executa a capability: a LeadForge (API) ou um operador (MANUAL). */
 export type ProviderExecution = "API" | "MANUAL";
 
 /** Operações que viram linha na fila (READ_STATUS é leitura, não operação). */
 export type ProviderOperationKind =
-  | "PROVISION"
-  | "SUSPEND"
-  | "REACTIVATE"
-  | "CANCEL";
+  "PROVISION" | "SUSPEND" | "REACTIVATE" | "CANCEL";
 
 export const PROVIDER_OPERATION_KINDS: readonly ProviderOperationKind[] = [
   "PROVISION",
@@ -50,9 +43,7 @@ export type ProviderExternalState = "ABSENT" | "ON" | "OFF" | "TERMINATED";
 export type ProviderDesiredState = "ON" | "OFF" | "TERMINATED" | "KEEP" | null;
 
 export type ProviderOperationCancelReason =
-  | "SYSTEM_STALE"
-  | "LINK_REMOVED"
-  | "BINDING_CHANGED";
+  "SYSTEM_STALE" | "LINK_REMOVED" | "BINDING_CHANGED";
 
 /**
  * De onde vem o custo REAL do provider numa competência (5B.2):

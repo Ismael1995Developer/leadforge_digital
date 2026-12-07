@@ -34,8 +34,7 @@ import {
 } from "./webhook";
 
 export type ForwardResult =
-  | { kind: "not_saas" }
-  | { kind: "saas"; ok: boolean; duplicate: boolean };
+  { kind: "not_saas" } | { kind: "saas"; ok: boolean; duplicate: boolean };
 
 /** O tópico só existe no SaaS (a agência não usa assinatura recorrente). */
 export function isSaasOnlyTopic(type: string): boolean {

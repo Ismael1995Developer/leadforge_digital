@@ -132,8 +132,7 @@ describe("SaasListaEsperaAdmin", () => {
     expect(
       (
         screen.getByLabelText(/Finalidade/) as
-          | HTMLTextAreaElement
-          | HTMLInputElement
+          HTMLTextAreaElement | HTMLInputElement
       ).value,
     ).toMatch(/avisar você quando as vagas/);
     expect(

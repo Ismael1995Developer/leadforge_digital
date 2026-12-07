@@ -42,12 +42,7 @@ interface ProspectSearchListItemDTO {
   companiesCount: number;
   activeJobCount: number;
   lastJobStatus:
-    | "AGENDADO"
-    | "PROCESSANDO"
-    | "CONCLUIDO"
-    | "FALHA"
-    | "CANCELADO"
-    | null;
+    "AGENDADO" | "PROCESSANDO" | "CONCLUIDO" | "FALHA" | "CANCELADO" | null;
 }
 
 interface DeleteResult {

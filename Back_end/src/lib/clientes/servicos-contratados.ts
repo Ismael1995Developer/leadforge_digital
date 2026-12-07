@@ -18,11 +18,10 @@ import type { SpaceId } from "@backend/lib/spaces/config";
 
 const TENANT_ID = "leadforge";
 
-export interface ContractedServiceDTO
-  extends Omit<
-    ContractedService,
-    "startDate" | "createdAt" | "updatedAt" | "deletedAt" | "price"
-  > {
+export interface ContractedServiceDTO extends Omit<
+  ContractedService,
+  "startDate" | "createdAt" | "updatedAt" | "deletedAt" | "price"
+> {
   startDate: string;
   createdAt: string;
   updatedAt: string;

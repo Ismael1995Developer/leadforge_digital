@@ -482,9 +482,8 @@ describe("runActivityMonitorSweep — orquestração (Fase 10)", () => {
         }),
       };
     });
-    const { runActivityMonitorSweep: sweepWithMock } = await import(
-      "./activity-monitor"
-    );
+    const { runActivityMonitorSweep: sweepWithMock } =
+      await import("./activity-monitor");
 
     const result = await sweepWithMock(SUNDAY(10, 0));
 
@@ -554,9 +553,8 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
         throw new Error("falha simulada ao persistir notificação");
       }),
     }));
-    const { evaluateUserActivity: evaluateWithFailingNotify } = await import(
-      "./activity-monitor"
-    );
+    const { evaluateUserActivity: evaluateWithFailingNotify } =
+      await import("./activity-monitor");
 
     const t1 = spInstant(10, 16); // excede a tolerância
     const statusOnFailure = await evaluateWithFailingNotify(
@@ -577,9 +575,8 @@ describe("Central de Notificações — emitActivityMissingEvent (Fase 11)", () 
     // Retry: sem o mock, a próxima varredura consegue persistir de verdade.
     vi.doUnmock("@backend/lib/notificacoes/repository");
     vi.resetModules();
-    const { evaluateUserActivity: evaluateRetry } = await import(
-      "./activity-monitor"
-    );
+    const { evaluateUserActivity: evaluateRetry } =
+      await import("./activity-monitor");
 
     const t2 = spInstant(10, 20);
     const statusOnRetry = await evaluateRetry(user.id, SPACE, 15, t2);

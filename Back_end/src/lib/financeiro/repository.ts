@@ -665,9 +665,8 @@ export async function markPaid(
       // manual (ex.: `reevaluateClientBillingBlock` lançando, item 8)
       // reparável pelo MESMO comando manual, em vez de travar pra sempre
       // atrás de um "já está paga" genérico.
-      const { afterInvoiceSettled } = await import(
-        "@backend/lib/cobranca/repository"
-      );
+      const { afterInvoiceSettled } =
+        await import("@backend/lib/cobranca/repository");
       await afterInvoiceSettled(current, current.paidAt ?? paidAt);
       return toInvoiceDTO(current);
     }
@@ -725,9 +724,8 @@ export async function markPaid(
     },
   });
 
-  const { afterInvoiceSettled } = await import(
-    "@backend/lib/cobranca/repository"
-  );
+  const { afterInvoiceSettled } =
+    await import("@backend/lib/cobranca/repository");
   await afterInvoiceSettled(settled, paidAt);
 
   return toInvoiceDTO(settled);
@@ -1216,9 +1214,8 @@ async function assertBoltenReconciledInvoiceEditable(
     changesMoneyFacts(existing, fields) ||
     (fields.status !== undefined && fields.status !== existing.status);
   if (!touchesMoney) return;
-  const { isInvoiceLockedByBoltenCompetence } = await import(
-    "@backend/lib/external-addons/bolten-cost-accrual-repository"
-  );
+  const { isInvoiceLockedByBoltenCompetence } =
+    await import("@backend/lib/external-addons/bolten-cost-accrual-repository");
   if (await isInvoiceLockedByBoltenCompetence(prisma, existing.id)) {
     throw new BadRequestError(
       "Esta conta a pagar já foi conciliada com a apuração do custo Bolten: valor, status e vencimento não podem mais ser alterados.",
@@ -1230,9 +1227,8 @@ async function assertBoltenReconciledInvoiceRemovable(
   existing: InvoiceDTO,
 ): Promise<void> {
   if (existing.type !== "PAYABLE" || !existing.toolId) return;
-  const { isInvoiceLockedByBoltenCompetence } = await import(
-    "@backend/lib/external-addons/bolten-cost-accrual-repository"
-  );
+  const { isInvoiceLockedByBoltenCompetence } =
+    await import("@backend/lib/external-addons/bolten-cost-accrual-repository");
   if (await isInvoiceLockedByBoltenCompetence(prisma, existing.id)) {
     throw new BadRequestError(
       "Esta conta a pagar já foi conciliada com a apuração do custo Bolten e não pode ser excluída.",

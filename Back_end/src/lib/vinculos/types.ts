@@ -38,16 +38,15 @@ export const DEPARTAMENTO_LABELS: Record<Departamento, string> = {
   design: "Design",
 };
 
-export interface UserSpaceRoleDTO
-  extends Omit<
-    UserSpaceRole,
-    | "space"
-    | "salary"
-    | "profitSharePercent"
-    | "departamentos"
-    | "createdAt"
-    | "updatedAt"
-  > {
+export interface UserSpaceRoleDTO extends Omit<
+  UserSpaceRole,
+  | "space"
+  | "salary"
+  | "profitSharePercent"
+  | "departamentos"
+  | "createdAt"
+  | "updatedAt"
+> {
   space: SpaceId;
   salary: number | null;
   profitSharePercent: number | null;

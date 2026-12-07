@@ -90,9 +90,8 @@ async function renderSystemPreview(
 ): Promise<{ subject: string; html: string }> {
   if (eventKey === "ticket.opened") {
     // Dinâmico: evita puxar opening-email/@/auth no caminho de billing.
-    const { buildTicketOpenedPreview } = await import(
-      "@backend/lib/email/preview-ticket-opened"
-    );
+    const { buildTicketOpenedPreview } =
+      await import("@backend/lib/email/preview-ticket-opened");
     const rendered = await buildTicketOpenedPreview(space);
     return { subject: rendered.subject, html: rendered.html };
   }
@@ -163,9 +162,8 @@ async function renderSystemPreview(
     } catch {
       brandName = undefined;
     }
-    const { buildTicketExecutionCompletedPreview } = await import(
-      "@backend/lib/tickets/preview-execution-completed"
-    );
+    const { buildTicketExecutionCompletedPreview } =
+      await import("@backend/lib/tickets/preview-execution-completed");
     const rendered = buildTicketExecutionCompletedPreview(brandName);
     return { subject: rendered.subject, html: rendered.html };
   }

@@ -15,10 +15,7 @@ export const MARKETPLACE_CONTRACTING_ENABLED = false;
 export type MarketplaceProductKey = "erp_juridico" | "leadforge_flow";
 
 export type MarketplaceAvailability =
-  | "rascunho"
-  | "teste_interno"
-  | "publicado"
-  | "incluido";
+  "rascunho" | "teste_interno" | "publicado" | "incluido";
 
 export interface MarketplaceDraft {
   key: string;

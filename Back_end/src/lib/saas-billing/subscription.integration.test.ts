@@ -226,10 +226,7 @@ async function apply(
   now: Date,
   dedupKey = nextKey("ev"),
   source:
-    | "provider_webhook"
-    | "job"
-    | "customer"
-    | "admin" = "provider_webhook",
+    "provider_webhook" | "job" | "customer" | "admin" = "provider_webhook",
 ) {
   // O banco só aceita cobrança paga com tentativa aprovada (evidência). Estes
   // testes confirmam sem o provedor falso, então a evidência é montada aqui.

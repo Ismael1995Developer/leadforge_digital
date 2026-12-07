@@ -77,9 +77,7 @@ export class BoltenError extends Error {
 
 /** O que deu errado na chamada, antes de virar código. */
 export type BoltenFailure =
-  | { kind: "http"; status: number }
-  | { kind: "timeout" }
-  | { kind: "network" };
+  { kind: "http"; status: number } | { kind: "timeout" } | { kind: "network" };
 
 /**
  * Hoje só há leitura. `write` existe para a regra ficar escrita num lugar só

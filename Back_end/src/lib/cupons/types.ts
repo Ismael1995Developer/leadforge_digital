@@ -7,16 +7,15 @@
 
 import type { Coupon } from "@prisma/client";
 
-export interface CouponDTO
-  extends Omit<
-    Coupon,
-    | "minSpend"
-    | "validFrom"
-    | "validUntil"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface CouponDTO extends Omit<
+  Coupon,
+  | "minSpend"
+  | "validFrom"
+  | "validUntil"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   minSpend: number | null;
   validFrom: string | null;
   validUntil: string | null;

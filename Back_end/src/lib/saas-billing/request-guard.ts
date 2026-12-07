@@ -10,10 +10,7 @@
  */
 
 export type RequestGuardReason =
-  | "content_type"
-  | "origin_missing"
-  | "origin_not_allowed"
-  | "cross_site";
+  "content_type" | "origin_missing" | "origin_not_allowed" | "cross_site";
 
 export class RequestGuardError extends Error {
   readonly reason: RequestGuardReason;

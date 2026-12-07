@@ -764,10 +764,7 @@ export function rateBps(sample: RateSample): number | null {
 }
 
 export type RatioGoalStatus =
-  | "ACHIEVED"
-  | "ATTENTION"
-  | "OFF_TRACK"
-  | "INSUFFICIENT_SAMPLE";
+  "ACHIEVED" | "ATTENTION" | "OFF_TRACK" | "INSUFFICIENT_SAMPLE";
 
 /**
  * Métrica de TAXA: compara o valor atual com o alvo, sem ritmo diário nem

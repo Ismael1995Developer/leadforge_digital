@@ -66,9 +66,7 @@ export const TELEGRAM_MAX_AGE_MS = 24 * 60 * 60_000;
 export const TELEGRAM_SWEEP_BUDGET_MS = 45_000;
 
 export type TelegramHaltReason =
-  | "rate_limited"
-  | "bot_unauthorized"
-  | "time_budget";
+  "rate_limited" | "bot_unauthorized" | "time_budget";
 
 export interface TelegramDispatchResult {
   checked: number;

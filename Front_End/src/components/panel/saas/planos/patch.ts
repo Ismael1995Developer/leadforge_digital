@@ -247,10 +247,10 @@ export function buildOfferPatch(
 export function hasChanges(patch: OfferPatch): boolean {
   return Boolean(
     patch.pricing ||
-      patch.addons ||
-      patch.services ||
-      patch.modules ||
-      patch.limits,
+    patch.addons ||
+    patch.services ||
+    patch.modules ||
+    patch.limits,
   );
 }
 

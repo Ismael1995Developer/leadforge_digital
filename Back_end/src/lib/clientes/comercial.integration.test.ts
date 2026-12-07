@@ -192,11 +192,7 @@ async function createTestContract(
   clientId: string,
   overrides: Partial<{
     status:
-      | "DRAFT"
-      | "SENT"
-      | "SIGNED"
-      | "CANCELLED"
-      | "CANCELLED_BY_EXPIRATION";
+      "DRAFT" | "SENT" | "SIGNED" | "CANCELLED" | "CANCELLED_BY_EXPIRATION";
     signedAt: Date | null;
     signedIp: string;
     signedUserAgent: string;

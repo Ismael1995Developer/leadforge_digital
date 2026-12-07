@@ -8,12 +8,7 @@
 import type { EstadoCobranca } from "@backend/lib/cobranca/gate";
 
 export type InitialChargeState =
-  | "NOT_APPLICABLE"
-  | "PENDING"
-  | "OVERDUE"
-  | "PAID"
-  | "ERROR"
-  | "CANCELLED";
+  "NOT_APPLICABLE" | "PENDING" | "OVERDUE" | "PAID" | "ERROR" | "CANCELLED";
 
 export const INITIAL_CHARGE_LABELS: Record<InitialChargeState, string> = {
   NOT_APPLICABLE: "Não aplicável",

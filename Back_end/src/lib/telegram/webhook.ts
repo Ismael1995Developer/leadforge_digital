@@ -122,12 +122,7 @@ export function resetTelegramUpdateMemory(): void {
 }
 
 export type TelegramWebhookOutcome =
-  | "linked"
-  | "replay"
-  | "link_failed"
-  | "help"
-  | "duplicate"
-  | "ignored";
+  "linked" | "replay" | "link_failed" | "help" | "duplicate" | "ignored";
 
 export interface TelegramWebhookDeps {
   botUsername: string | null;

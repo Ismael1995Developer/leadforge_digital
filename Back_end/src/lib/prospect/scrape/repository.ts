@@ -676,8 +676,7 @@ export async function appendScrapeResults(
           openingHours: existing.openingHours
             ? undefined
             : ((empresa.openingHours ?? undefined) as
-                | Prisma.InputJsonValue
-                | undefined),
+                Prisma.InputJsonValue | undefined),
           emails: {
             set: mergeEmails(existing.emails, email, empresa.emails ?? []),
           },
@@ -737,8 +736,7 @@ export async function appendScrapeResults(
           rating: empresa.rating ?? null,
           reviewCount: empresa.reviewCount ?? null,
           openingHours: (empresa.openingHours ?? undefined) as
-            | Prisma.InputJsonValue
-            | undefined,
+            Prisma.InputJsonValue | undefined,
           status: "COLETADA",
         },
       });

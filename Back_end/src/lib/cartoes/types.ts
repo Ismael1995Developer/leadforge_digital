@@ -14,8 +14,10 @@ export const CREDIT_CARD_BRANDS = [
   "Outra",
 ];
 
-export interface CreditCardDTO
-  extends Omit<CreditCard, "createdAt" | "updatedAt" | "deletedAt"> {
+export interface CreditCardDTO extends Omit<
+  CreditCard,
+  "createdAt" | "updatedAt" | "deletedAt"
+> {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

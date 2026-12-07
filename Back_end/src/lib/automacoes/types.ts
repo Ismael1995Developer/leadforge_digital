@@ -130,13 +130,17 @@ export function maskAutomationForRole(
   };
 }
 
-export interface AutomationRunDTO
-  extends Omit<AutomationRun, "runAt" | "payload"> {
+export interface AutomationRunDTO extends Omit<
+  AutomationRun,
+  "runAt" | "payload"
+> {
   runAt: string;
 }
 
-export interface AutomationDTO
-  extends Omit<Automation, "createdAt" | "updatedAt" | "deletedAt"> {
+export interface AutomationDTO extends Omit<
+  Automation,
+  "createdAt" | "updatedAt" | "deletedAt"
+> {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

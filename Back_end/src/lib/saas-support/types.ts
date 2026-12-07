@@ -26,8 +26,7 @@ export type ClientSupportCategory = (typeof SUPPORT_CATEGORIES)[number];
  */
 export const SYSTEM_SUPPORT_CATEGORIES = ["LEGAL_MONITORING"] as const;
 export type SupportCategory =
-  | ClientSupportCategory
-  | (typeof SYSTEM_SUPPORT_CATEGORIES)[number];
+  ClientSupportCategory | (typeof SYSTEM_SUPPORT_CATEGORIES)[number];
 
 /** Rótulo mostrado ao cliente e à equipe. */
 export const SUPPORT_CATEGORY_LABEL: Record<SupportCategory, string> = {
@@ -53,12 +52,7 @@ export const SUPPORT_TICKET_TYPE: Record<SupportCategory, string> = {
 };
 
 export type SupportStatusKey =
-  | "RECEIVED"
-  | "OPEN"
-  | "IN_PROGRESS"
-  | "WAITING"
-  | "RESOLVED"
-  | "CANCELLED";
+  "RECEIVED" | "OPEN" | "IN_PROGRESS" | "WAITING" | "RESOLVED" | "CANCELLED";
 
 export const SUPPORT_STATUS_LABEL: Record<SupportStatusKey, string> = {
   RECEIVED: "Recebido",

@@ -1744,9 +1744,8 @@ describe("Nest saas — oferta comercial: rascunho e publicação (022.2)", () =
     });
     expect(linha.effectiveFrom?.toISOString()).toBe(futuro);
 
-    const { currentSignupRelease } = await import(
-      "@backend/lib/saas-catalog/release"
-    );
+    const { currentSignupRelease } =
+      await import("@backend/lib/saas-catalog/release");
     const depois = await currentSignupRelease(
       prisma,
       "erp_juridico",
@@ -1758,9 +1757,8 @@ describe("Nest saas — oferta comercial: rascunho e publicação (022.2)", () =
 
 describe("Nest saas — fonte pública única da oferta (022.3)", () => {
   it("o preço público vem da liberação vigente: agendada só aparece na data e bate com o histórico", async () => {
-    const { getPublicOffer } = await import(
-      "@backend/lib/saas-catalog/public-offer"
-    );
+    const { getPublicOffer } =
+      await import("@backend/lib/saas-catalog/public-offer");
     const agora = await getPublicOffer(prisma, "erp_juridico");
     // a liberação comercial está agendada para o futuro: hoje não há valor público
     expect(

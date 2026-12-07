@@ -46,21 +46,20 @@ export const CONTRACT_DURATION_LABELS: Record<Recurrence, string> = {
   MONTHLY: "Teste (1 mês)",
 };
 
-export interface ContractDTO
-  extends Omit<
-    Contract,
-    | "startDate"
-    | "endDate"
-    | "totalValue"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-    | "signedAt"
-    | "sentAt"
-    | "signatureDeadline"
-    | "renewalAdjustmentPct"
-    | "externalAddonsSnapshot"
-  > {
+export interface ContractDTO extends Omit<
+  Contract,
+  | "startDate"
+  | "endDate"
+  | "totalValue"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+  | "signedAt"
+  | "sentAt"
+  | "signatureDeadline"
+  | "renewalAdjustmentPct"
+  | "externalAddonsSnapshot"
+> {
   startDate: string;
   endDate: string;
   totalValue: number;

@@ -64,21 +64,20 @@ export const DEAL_STAGE_LABELS: Record<DealStage, string> = {
 export const TERMINAL_STAGES: DealStage[] = ["WON", "LOST"];
 
 /** Negócio serializado para a UI (Decimal → number, datas → ISO). */
-export interface DealDTO
-  extends Omit<
-    Deal,
-    | "estimatedValue"
-    | "budgetMonthly"
-    | "needsProfile"
-    | "commercialDiagnosis"
-    | "nextActionAt"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-    | "wonAt"
-    | "lostAt"
-    | "proposalRecoveryDeadline"
-  > {
+export interface DealDTO extends Omit<
+  Deal,
+  | "estimatedValue"
+  | "budgetMonthly"
+  | "needsProfile"
+  | "commercialDiagnosis"
+  | "nextActionAt"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+  | "wonAt"
+  | "lostAt"
+  | "proposalRecoveryDeadline"
+> {
   estimatedValue: number | null;
   /**
    * PR 6 (Proposal ↔ Deal): total da Proposal canônica/atual deste Deal —

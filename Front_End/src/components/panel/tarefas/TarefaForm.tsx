@@ -794,9 +794,9 @@ export function TarefaForm({
    */
   const isKickoffTask = Boolean(
     initial &&
-      initial.type === "MEETING" &&
-      initial.clientId &&
-      (initial.contractId || initial.proposalId),
+    initial.type === "MEETING" &&
+    initial.clientId &&
+    (initial.contractId || initial.proposalId),
   );
   const showKickoffButton = isKickoffTask && !isConcluded && !isLocked;
 
@@ -809,9 +809,9 @@ export function TarefaForm({
    */
   const workContextLocked = Boolean(
     isEdit &&
-      initial &&
-      (initial.contractId || initial.proposalId) &&
-      initial.workContext,
+    initial &&
+    (initial.contractId || initial.proposalId) &&
+    initial.workContext,
   );
 
   const handleOpenKickoffMeeting = async () => {
@@ -917,10 +917,7 @@ export function TarefaForm({
       Date.UTC(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm)),
     );
     const cadence = watchedRecurrence as
-      | "DAILY"
-      | "WEEKLY"
-      | "BIWEEKLY"
-      | "MONTHLY";
+      "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY";
     const next = addTaskRecurrence(base, cadence, base);
     return {
       applicable: describeTaskRecurrence(cadence, base),
@@ -1491,12 +1488,12 @@ export function TarefaForm({
               // (o backend recusa a troca em qualquer Space).
               disabled={Boolean(
                 initial &&
-                  isStageVerdictFrozen({
-                    stageCode: effectiveStageCode,
-                    isDone: isConcluded,
-                    stageOutcome: initial.stageOutcome,
-                    required: initial.requiredForStageCompletion,
-                  }),
+                isStageVerdictFrozen({
+                  stageCode: effectiveStageCode,
+                  isDone: isConcluded,
+                  stageOutcome: initial.stageOutcome,
+                  required: initial.requiredForStageCompletion,
+                }),
               )}
               {...register("stageOutcome")}
             >

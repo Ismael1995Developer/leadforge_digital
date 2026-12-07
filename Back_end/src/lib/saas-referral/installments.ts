@@ -27,11 +27,7 @@ const LIVE_STATES = ["ELIGIBLE", "APPROVED", "CONVERTED"] as const;
 const APPROVED_STATES = ["APPROVED", "CONVERTED"] as const;
 
 export type InstallmentOutcome =
-  | "created"
-  | "no_affiliate"
-  | "first_charge"
-  | "not_paid"
-  | "campaign_done";
+  "created" | "no_affiliate" | "first_charge" | "not_paid" | "campaign_done";
 
 export async function accrueInstallmentCommission(
   tx: Prisma.TransactionClient,

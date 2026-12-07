@@ -27,8 +27,7 @@ export const SIGNUP_RELEASE_CHANNEL = "signup_default" as const;
 /** Destino das transições de versão (Feature-015.6.2). */
 export const MIGRATION_TARGET_CHANNEL = "migration_target" as const;
 export type ReleaseChannel =
-  | typeof SIGNUP_RELEASE_CHANNEL
-  | typeof MIGRATION_TARGET_CHANNEL;
+  typeof SIGNUP_RELEASE_CHANNEL | typeof MIGRATION_TARGET_CHANNEL;
 const MIN_REASON = 10;
 
 export interface SignupRelease {

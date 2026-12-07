@@ -18,8 +18,7 @@ export default async function PlanejamentoDetalhePage({
   ]);
   if (!space.showProjectWorkspace) redirect("/dashboard");
   const user = session?.user as
-    | { id?: string; name?: string | null; role?: string | null }
-    | undefined;
+    { id?: string; name?: string | null; role?: string | null } | undefined;
 
   return (
     <ProjetoDetalheView

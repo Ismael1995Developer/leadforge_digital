@@ -15,11 +15,7 @@ import { ExternalAddonsTab } from "./ExternalAddonsTab";
 import { OperacaoTab } from "./OperacaoTab";
 
 type Tab =
-  | "parametros"
-  | "sla"
-  | "componentes"
-  | "custos-externos"
-  | "operacao";
+  "parametros" | "sla" | "componentes" | "custos-externos" | "operacao";
 
 const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: "parametros", label: "Parâmetros", icon: SlidersHorizontal },

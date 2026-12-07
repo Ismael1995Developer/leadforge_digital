@@ -75,10 +75,7 @@ const COMO_GERAR =
   "Gere um código no painel da LeadForge, em Minha conta → Telegram, e envie /vincular seguido do código (6 dígitos).";
 
 export type LinkReplyKey =
-  | "linked"
-  | "replay"
-  | "help"
-  | TelegramLinkFailureReason;
+  "linked" | "replay" | "help" | TelegramLinkFailureReason;
 
 /** Texto curto que o bot responde. Nunca repete o código nem o chatId. */
 export const LINK_REPLIES: Record<LinkReplyKey, string> = {

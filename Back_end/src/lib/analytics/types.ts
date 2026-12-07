@@ -65,10 +65,7 @@ export type AnalyticsProviderFailureCode =
   | "INVALID_RESPONSE";
 
 export type AnalyticsProviderPhase =
-  | "LOGIN"
-  | "STATS"
-  | "METRICS"
-  | "TOKEN_REFRESH";
+  "LOGIN" | "STATS" | "METRICS" | "TOKEN_REFRESH";
 
 /** Erro de provedor indisponível/timeout — nunca deixa vazar detalhe interno
  *  (URL, credencial) pro chamador; a mensagem é sempre segura pra log/UI. */

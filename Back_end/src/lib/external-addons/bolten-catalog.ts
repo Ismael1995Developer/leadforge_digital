@@ -33,10 +33,7 @@ export const BOLTEN_PROVIDER = "BOLTEN";
 export const BOLTEN_FEATURE_PREFIX = "bolten.";
 
 export type BoltenFeatureKey =
-  | "bolten.crm"
-  | "bolten.ai_agent"
-  | "bolten.conversions"
-  | "bolten.social";
+  "bolten.crm" | "bolten.ai_agent" | "bolten.conversions" | "bolten.social";
 
 /**
  * Margem inicial dos add-ons semeados — a mesma da migration que semeou

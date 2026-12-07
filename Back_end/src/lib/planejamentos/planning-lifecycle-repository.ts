@@ -469,7 +469,7 @@ export async function loadProjectLifecycle(
     planningApprovalStatus: plan.planningApprovalStatus,
     planningApprovedByClient: Boolean(
       clientApproval &&
-        approvalSnapshotClientMatches(clientApproval.snapshot, plan.clientId),
+      approvalSnapshotClientMatches(clientApproval.snapshot, plan.clientId),
     ),
     clientEmailValid: plan.clientId
       ? clientEmailIsValid(plan.client?.email)

@@ -11,11 +11,7 @@
  */
 
 export type OnboardingFieldType =
-  | "text"
-  | "textarea"
-  | "radio"
-  | "checkbox"
-  | "file";
+  "text" | "textarea" | "radio" | "checkbox" | "file";
 
 export interface OnboardingQuestion {
   id: string;

@@ -53,10 +53,10 @@ export function resolveContentQuotas(
 } {
   const hasContract = Boolean(
     contractQuotas &&
-      (contractQuotas.posts !== undefined ||
-        contractQuotas.carousels !== undefined ||
-        contractQuotas.reels !== undefined ||
-        contractQuotas.stories !== undefined),
+    (contractQuotas.posts !== undefined ||
+      contractQuotas.carousels !== undefined ||
+      contractQuotas.reels !== undefined ||
+      contractQuotas.stories !== undefined),
   );
 
   const merged: ManualQuotasOverride = {

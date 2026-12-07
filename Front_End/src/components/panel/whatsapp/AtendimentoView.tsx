@@ -100,9 +100,9 @@ export function AtendimentoView() {
   const jid = searchParams.get("jid");
   const belongsToActiveAccount = Boolean(
     jid &&
-      activeAccountId &&
-      (chatsOf(activeAccountId).some((c) => c.id === jid) ||
-        archivedChatsOf(activeAccountId).some((c) => c.id === jid)),
+    activeAccountId &&
+    (chatsOf(activeAccountId).some((c) => c.id === jid) ||
+      archivedChatsOf(activeAccountId).some((c) => c.id === jid)),
   );
   useEffect(() => {
     if (jid && connected && belongsToActiveAccount) openChat(jid);

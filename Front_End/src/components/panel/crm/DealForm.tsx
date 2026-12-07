@@ -146,13 +146,11 @@ export function DealForm({
       .then((j) => {
         if (j?.contacts) {
           setContacts(
-            j.contacts.map(
-              (c: CrmContactDTO): ContactOption => ({
-                id: c.id,
-                name: c.name,
-                clientId: c.clientId,
-              }),
-            ),
+            j.contacts.map((c: CrmContactDTO): ContactOption => ({
+              id: c.id,
+              name: c.name,
+              clientId: c.clientId,
+            })),
           );
         }
       })

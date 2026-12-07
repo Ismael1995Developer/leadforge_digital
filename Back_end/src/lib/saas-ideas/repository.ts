@@ -143,12 +143,9 @@ export async function setVote(
         data: { ideaId: idea.id, userId: input.userId },
       });
     } catch (e) {
-      if (
-        !(
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === "P2002"
-        )
-      ) {
+      if (!(
+        e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002"
+      )) {
         throw e;
       }
     }

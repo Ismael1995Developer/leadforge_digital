@@ -41,9 +41,7 @@ export const POSTIZ_RECONCILED_ABSENT_CODE =
 const MATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 export type PostizReconcileOutcome =
-  | "PUBLICADO"
-  | "NAO_PUBLICADO"
-  | "INDETERMINADO";
+  "PUBLICADO" | "NAO_PUBLICADO" | "INDETERMINADO";
 
 export interface PostizReconcileResult {
   outcome: PostizReconcileOutcome;

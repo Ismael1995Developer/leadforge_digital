@@ -79,11 +79,7 @@ export interface WaChat {
 }
 
 export type WaInboxStatus =
-  | "novo"
-  | "aguardando"
-  | "em_atendimento"
-  | "pendente"
-  | "encerrado";
+  "novo" | "aguardando" | "em_atendimento" | "pendente" | "encerrado";
 
 export interface WaInboxConversation {
   id: string;
@@ -259,19 +255,11 @@ export interface WaMessage {
 
 /** IA reservado — sem consumidor que envie mensagem de WhatsApp via IA hoje. */
 export type WaMessageSenderType =
-  | "agent"
-  | "auto_reply"
-  | "away_message"
-  | "flow"
-  | "ai";
+  "agent" | "auto_reply" | "away_message" | "flow" | "ai";
 
 /** Presença ao vivo de alguém numa conversa. */
 export type WaPresenceValue =
-  | "composing"
-  | "recording"
-  | "available"
-  | "paused"
-  | "unavailable";
+  "composing" | "recording" | "available" | "paused" | "unavailable";
 
 export interface SessionState {
   id: string;

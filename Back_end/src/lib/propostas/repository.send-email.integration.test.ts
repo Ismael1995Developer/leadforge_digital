@@ -383,9 +383,8 @@ describe("sendProposalByEmail — 1º envio (DRAFT)", () => {
 describe("sendProposalByEmail — DTO público nunca carrega e-mail (blocker 1)", () => {
   it("9. getProposalByShareToken/markSentByShareToken/markViewedByShareToken nunca devolvem clientEmail", async () => {
     mockSendEmailOnce({ success: true });
-    const { getProposalByShareToken, markSentByShareToken } = await import(
-      "./repository"
-    );
+    const { getProposalByShareToken, markSentByShareToken } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -785,9 +784,8 @@ describe("sendProposalByEmail — send não-email concorrente (revisão final PR
   it("B. DRAFT: markSentByShareToken vence a corrida DURANTE o warmup do e-mail — mesma regra do caso A", async () => {
     const WARMUP_DELAY_MS = 300;
     mockSendEmailOnce({ success: true }, { warmupDelayMs: WARMUP_DELAY_MS });
-    const { sendProposalByEmail, markSentByShareToken } = await import(
-      "./repository"
-    );
+    const { sendProposalByEmail, markSentByShareToken } =
+      await import("./repository");
     const { sendEmail } = await import("@backend/lib/email/sender");
 
     const client = await createTestClient();
@@ -900,9 +898,8 @@ describe("sendProposalByEmail — row lock segura a linha durante o SMTP (revis�
           setTimeout(() => resolve({ success: true }), SMTP_DELAY_MS),
         ),
     );
-    const { sendProposalByEmail, updateProposal } = await import(
-      "./repository"
-    );
+    const { sendProposalByEmail, updateProposal } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({ clientId: client.id });
@@ -980,9 +977,8 @@ describe("timeouts do lock compartilhado (revisão final PR #267, P2)", () => {
           setTimeout(() => resolve({ success: true }), SMTP_DELAY_MS),
         ),
     );
-    const { sendProposalByEmail, markSentByShareToken } = await import(
-      "./repository"
-    );
+    const { sendProposalByEmail, markSentByShareToken } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -1028,9 +1024,8 @@ describe("markSentByShareTokenDetailed — link público não pode depender de F
           setTimeout(() => resolve({ success: true }), SMTP_DELAY_MS),
         ),
     );
-    const { sendProposalByEmail, markSentByShareTokenDetailed } = await import(
-      "./repository"
-    );
+    const { sendProposalByEmail, markSentByShareTokenDetailed } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -1079,9 +1074,8 @@ describe("markSentByShareTokenDetailed — link público não pode depender de F
           ),
         ),
     );
-    const { sendProposalByEmail, markSentByShareTokenDetailed } = await import(
-      "./repository"
-    );
+    const { sendProposalByEmail, markSentByShareTokenDetailed } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -1201,9 +1195,8 @@ describe("markSentByShareTokenDetailed — preservar o resultado do claim (hotfi
   });
 
   it("8. corrida real (Promise.all) com o updateProposal de verdade: nunca duplica efeitos nem quebra, qualquer que seja o vencedor", async () => {
-    const { markSentByShareTokenDetailed, updateProposal } = await import(
-      "./repository"
-    );
+    const { markSentByShareTokenDetailed, updateProposal } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -1245,9 +1238,8 @@ describe("markViewedByShareToken durante um reenvio (revisão final PR #267, ite
           setTimeout(() => resolve({ success: true }), SMTP_DELAY_MS),
         ),
     );
-    const { sendProposalByEmail, markViewedByShareToken } = await import(
-      "./repository"
-    );
+    const { sendProposalByEmail, markViewedByShareToken } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({

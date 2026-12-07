@@ -171,9 +171,9 @@ export async function subscribeToWaitlist(
     });
   } catch (e) {
     // Duas inscrições simultâneas do mesmo e-mail: a segunda é só repetição.
-    if (
-      !(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
-    ) {
+    if (!(
+      e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002"
+    )) {
       throw e;
     }
   }

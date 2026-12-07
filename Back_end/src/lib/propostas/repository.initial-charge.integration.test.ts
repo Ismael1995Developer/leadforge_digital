@@ -401,18 +401,16 @@ describe("avulso: aceite cria UMA cobrança inicial e leva ao pagamento", () => 
       items: [oneTime(250)],
     });
     const result = await accept(proposal.shareToken as string, "boleto");
-    const { getInvoiceByShareToken, buildChargeLink } = await import(
-      "@backend/lib/cobranca/repository"
-    );
+    const { getInvoiceByShareToken, buildChargeLink } =
+      await import("@backend/lib/cobranca/repository");
     const token = result.nextStep!.url!.replace("/cobranca/", "");
     const view = await getInvoiceByShareToken(token);
     expect(view?.invoice.amount).toBe(250);
     expect(view?.invoice.status).toBe("PENDING");
     expect(buildChargeLink(token)).toContain(`/cobranca/${token}`);
     // O e-mail não cria outra fatura ao ser reenviado.
-    const { sendChargeEmail } = await import(
-      "@backend/lib/cobranca/repository"
-    );
+    const { sendChargeEmail } =
+      await import("@backend/lib/cobranca/repository");
     await sendChargeEmail(view!.invoice.id);
     expect(
       await prisma.invoice.count({ where: { proposalId: proposal.id } }),
@@ -451,9 +449,8 @@ describe("avulso: aceite cria UMA cobrança inicial e leva ao pagamento", () => 
     vi.resetModules();
     vi.doUnmock("@backend/lib/propostas/initial-charge-invoice");
     // Reconciliador em lote (cron horário) repara sem o cliente aceitar de novo.
-    const { reconcileAcceptedProposals } = await import(
-      "@backend/lib/comercial/reconciliacao"
-    );
+    const { reconcileAcceptedProposals } =
+      await import("@backend/lib/comercial/reconciliacao");
     await reconcileAcceptedProposals({
       tenantId: TENANT_ID,
       space: SPACE,
@@ -561,9 +558,8 @@ describe("entrada (fixa e percentual)", () => {
 
 describe("forma de pagamento e desconto Pix (D6)", () => {
   it("Pix aplica o desconto do snapshot e a fatura só quita no Pix; boleto não recebe desconto e aceita Pix/cartão", async () => {
-    const { resolveInvoiceAllowedMethods } = await import(
-      "@backend/lib/cobranca/gate"
-    );
+    const { resolveInvoiceAllowedMethods } =
+      await import("@backend/lib/cobranca/gate");
     const client = await createClient();
     const viaPix = await createProposal({
       clientId: client.id,
@@ -688,9 +684,8 @@ describe("proposta aceita é congelada", () => {
       },
     });
 
-    const { ensureAcceptedProposalArtifacts, getProposal } = await import(
-      "./repository"
-    );
+    const { ensureAcceptedProposalArtifacts, getProposal } =
+      await import("./repository");
     const dto = (await getProposal(proposal.id, SPACE))!;
     expect(dto.items[0].price).toBe(1); // a linha editável está adulterada
     const outcome = await ensureAcceptedProposalArtifacts(dto, SPACE);
@@ -725,12 +720,10 @@ describe("recorrente e híbrido: contrato primeiro, cobrança inicial depois da 
       await prisma.invoice.count({ where: { proposalId: proposal.id } }),
     ).toBe(0);
 
-    const { signContractByShareToken } = await import(
-      "@backend/lib/contratos/repository"
-    );
-    const { resolveNextStepForContract } = await import(
-      "./initial-charge-invoice"
-    );
+    const { signContractByShareToken } =
+      await import("@backend/lib/contratos/repository");
+    const { resolveNextStepForContract } =
+      await import("./initial-charge-invoice");
     const signed = await signContractByShareToken(
       contract.shareToken as string,
       {
@@ -774,9 +767,8 @@ describe("recorrente e híbrido: contrato primeiro, cobrança inicial depois da 
       }),
     ).toBe(1);
     // Replay da baixa/ativação não duplica.
-    const { activateSignedContractAfterInitialCharge } = await import(
-      "@backend/lib/contratos/repository"
-    );
+    const { activateSignedContractAfterInitialCharge } =
+      await import("@backend/lib/contratos/repository");
     await Promise.all([
       activateSignedContractAfterInitialCharge(proposal.id, TENANT_ID, SPACE),
       activateSignedContractAfterInitialCharge(proposal.id, TENANT_ID, SPACE),
@@ -802,12 +794,10 @@ describe("recorrente e híbrido: contrato primeiro, cobrança inicial depois da 
     const contract = await prisma.contract.findFirstOrThrow({
       where: { proposalId: proposal.id },
     });
-    const { signContractByShareToken } = await import(
-      "@backend/lib/contratos/repository"
-    );
-    const { resolveNextStepForContract } = await import(
-      "./initial-charge-invoice"
-    );
+    const { signContractByShareToken } =
+      await import("@backend/lib/contratos/repository");
+    const { resolveNextStepForContract } =
+      await import("./initial-charge-invoice");
     const signed = await signContractByShareToken(
       contract.shareToken as string,
       {
@@ -854,9 +844,8 @@ describe("pagamento, vencimento e concorrência", () => {
       data: { dueDate: new Date(Date.now() - 10 * 86_400_000) },
     });
 
-    const { runBillingCycle } = await import(
-      "@backend/lib/cobranca/repository"
-    );
+    const { runBillingCycle } =
+      await import("@backend/lib/cobranca/repository");
     await runBillingCycle(SPACE);
     expect(
       (await prisma.proposal.findUniqueOrThrow({ where: { id: proposal.id } }))
@@ -886,9 +875,8 @@ describe("pagamento, vencimento e concorrência", () => {
     const inv = await prisma.invoice.findFirstOrThrow({
       where: { proposalId: proposal.id },
     });
-    const { afterInvoiceSettled } = await import(
-      "@backend/lib/cobranca/repository"
-    );
+    const { afterInvoiceSettled } =
+      await import("@backend/lib/cobranca/repository");
     const ctx = {
       id: inv.id,
       tenantId: inv.tenantId,
@@ -939,9 +927,8 @@ describe("pagamento, vencimento e concorrência", () => {
     });
     await expect(prisma.invoice.create({ data: base })).resolves.toBeDefined();
 
-    const { createContractedService } = await import(
-      "@backend/lib/clientes/servicos-contratados"
-    );
+    const { createContractedService } =
+      await import("@backend/lib/clientes/servicos-contratados");
     const input = {
       clientId: client.id,
       proposalId: proposal.id,
@@ -973,9 +960,8 @@ describe("pagamento, vencimento e concorrência", () => {
   });
 
   it("outro tenant: a cobrança de outro tenant com o mesmo proposalId não conta nem vira próximo passo", async () => {
-    const { resolveProposalNextStep } = await import(
-      "./initial-charge-invoice"
-    );
+    const { resolveProposalNextStep } =
+      await import("./initial-charge-invoice");
     const client = await createClient();
     const proposal = await createProposal({
       clientId: client.id,
@@ -1032,9 +1018,8 @@ describe("setup parcelado (plano v2): a cobrança respeita a versão aceita", ()
 
       const result = await accept(proposal.shareToken as string, "boleto");
       await accept(proposal.shareToken as string, "boleto"); // refresh
-      const { ensureAcceptedProposalArtifacts, getProposal } = await import(
-        "./repository"
-      );
+      const { ensureAcceptedProposalArtifacts, getProposal } =
+        await import("./repository");
       await ensureAcceptedProposalArtifacts(
         (await getProposal(proposal.id, SPACE))!,
         SPACE,
@@ -1107,9 +1092,8 @@ describe("setup parcelado (plano v2): a cobrança respeita a versão aceita", ()
     const contract = await prisma.contract.findFirstOrThrow({
       where: { proposalId: proposal.id },
     });
-    const { signContractByShareToken } = await import(
-      "@backend/lib/contratos/repository"
-    );
+    const { signContractByShareToken } =
+      await import("@backend/lib/contratos/repository");
     await signContractByShareToken(contract.shareToken as string, {
       ip: null,
       userAgent: null,
@@ -1224,9 +1208,8 @@ describe("desconto Pix na recorrência: só na ocorrência em que o Pix foi esco
     const contract = await prisma.contract.findFirstOrThrow({
       where: { proposalId: proposal.id },
     });
-    const { signContractByShareToken } = await import(
-      "@backend/lib/contratos/repository"
-    );
+    const { signContractByShareToken } =
+      await import("@backend/lib/contratos/repository");
     await signContractByShareToken(contract.shareToken as string, {
       ip: null,
       userAgent: null,
@@ -1241,9 +1224,8 @@ describe("desconto Pix na recorrência: só na ocorrência em que o Pix foi esco
   }
 
   it("mensal: 1ª ocorrência (Pix) com desconto e só-Pix; a 2ª e as demais voltam ao valor cheio e aceitam todos os métodos", async () => {
-    const { resolveInvoiceAllowedMethods } = await import(
-      "@backend/lib/cobranca/gate"
-    );
+    const { resolveInvoiceAllowedMethods } =
+      await import("@backend/lib/cobranca/gate");
     const fees = await signedRecurring("MONTHLY");
     expect(fees.length).toBeGreaterThan(1);
     expect(Number(fees[0].amount)).toBe(720);
@@ -1259,9 +1241,8 @@ describe("desconto Pix na recorrência: só na ocorrência em que o Pix foi esco
   });
 
   it("anual: a semente é a própria cauda — fica no valor cheio (sem vazar o desconto para o ano seguinte)", async () => {
-    const { resolveInvoiceAllowedMethods } = await import(
-      "@backend/lib/cobranca/gate"
-    );
+    const { resolveInvoiceAllowedMethods } =
+      await import("@backend/lib/cobranca/gate");
     const fees = await signedRecurring("YEARLY");
     expect(fees).toHaveLength(1);
     expect(Number(fees[0].amount)).toBe(800);
@@ -1275,9 +1256,8 @@ describe("desconto Pix desligado: Invoice e checkout seguem o snapshot aceito", 
   const off = () => terms({}, 500, false);
 
   it("12. flag false + 500 bps + Pix escolhido: Invoice no valor CHEIO e nenhum método restrito; refresh/retry não mudam a regra", async () => {
-    const { resolveInvoiceAllowedMethods } = await import(
-      "@backend/lib/cobranca/gate"
-    );
+    const { resolveInvoiceAllowedMethods } =
+      await import("@backend/lib/cobranca/gate");
     const client = await createClient();
     const proposal = await createProposal({
       clientId: client.id,
@@ -1288,9 +1268,8 @@ describe("desconto Pix desligado: Invoice e checkout seguem o snapshot aceito", 
 
     await accept(proposal.shareToken as string, "pix");
     await accept(proposal.shareToken as string, "pix"); // refresh
-    const { ensureAcceptedProposalArtifacts, getProposal } = await import(
-      "./repository"
-    );
+    const { ensureAcceptedProposalArtifacts, getProposal } =
+      await import("./repository");
     await ensureAcceptedProposalArtifacts(
       (await getProposal(proposal.id, SPACE))!,
       SPACE,
@@ -1310,9 +1289,8 @@ describe("desconto Pix desligado: Invoice e checkout seguem o snapshot aceito", 
   });
 
   it("12b. flag false + cartão/boleto: valor cheio; flag true + Pix: 47,50 e só Pix; flag true + cartão: cheio", async () => {
-    const { resolveInvoiceAllowedMethods } = await import(
-      "@backend/lib/cobranca/gate"
-    );
+    const { resolveInvoiceAllowedMethods } =
+      await import("@backend/lib/cobranca/gate");
     const client = await createClient();
     const make = (t: CommercialTermsV2) =>
       createProposal({

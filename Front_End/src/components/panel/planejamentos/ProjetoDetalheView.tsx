@@ -360,13 +360,13 @@ export function ProjetoDetalheView({
   const lc = detail.lifecycle;
   const awaitingClientApproval = Boolean(
     lc &&
-      planningAwaitsClientApproval({
-        hasClient: Boolean(p.client),
-        lifecycleGated: lc.warrantyDays != null || lc.betaDays != null,
-        currentStageCode: p.currentStage?.code,
-        approvalStatus: lc.planningApprovalStatus,
-        approvedByClient: lc.planningApprovedByClient,
-      }),
+    planningAwaitsClientApproval({
+      hasClient: Boolean(p.client),
+      lifecycleGated: lc.warrantyDays != null || lc.betaDays != null,
+      currentStageCode: p.currentStage?.code,
+      approvalStatus: lc.planningApprovalStatus,
+      approvedByClient: lc.planningApprovedByClient,
+    }),
   );
 
   return (

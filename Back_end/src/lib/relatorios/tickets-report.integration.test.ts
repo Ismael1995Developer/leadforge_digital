@@ -46,12 +46,7 @@ async function chamado(data: {
   tenantId?: string;
   space?: string;
   status?:
-    | "OPEN"
-    | "IN_PROGRESS"
-    | "WAITING"
-    | "RESOLVED"
-    | "CLOSED"
-    | "CANCELLED";
+    "OPEN" | "IN_PROGRESS" | "WAITING" | "RESOLVED" | "CLOSED" | "CANCELLED";
   priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
   category?: string;
   workKind?: "BUG" | "IMPROVEMENT";

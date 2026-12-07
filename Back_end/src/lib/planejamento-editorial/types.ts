@@ -10,10 +10,7 @@ export type EditorialPlanStatus = "ATUAL" | "HISTORICO";
 export type EditorialPlanGenerationMode = "AI" | "MANUAL_RULES";
 
 export type EditorialPlanItemFormat =
-  | "POST_FEED"
-  | "CARROSSEL"
-  | "REELS"
-  | "STORY";
+  "POST_FEED" | "CARROSSEL" | "REELS" | "STORY";
 
 export type EditorialPlanItemStatus =
   | "PENDENTE_CONTEUDO"
@@ -133,11 +130,7 @@ export interface PilaresAnswers {
 
 export type SeasonalDateGroup = "recomendada" | "opcional" | "ignorada";
 export type SeasonalDateAction =
-  | "nao_usar"
-  | "post"
-  | "reel"
-  | "story"
-  | "sequencia_combinada";
+  "nao_usar" | "post" | "reel" | "story" | "sequencia_combinada";
 
 export interface SeasonalDateCandidate {
   /** Chave sintética "yyyy-mm-dd:slug-do-nome" — datas comemorativas não têm id de banco. */

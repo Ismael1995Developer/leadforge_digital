@@ -701,9 +701,8 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     // import ESTÁTICO no topo deste arquivo já colocou `financeiro/
     // repository` em cache).
     vi.resetModules();
-    const { markPaid: markPaidFirstAttempt } = await import(
-      "@backend/lib/financeiro/repository"
-    );
+    const { markPaid: markPaidFirstAttempt } =
+      await import("@backend/lib/financeiro/repository");
 
     await expect(
       markPaidFirstAttempt(invoice.id, ESCOPO, "user-a"),
@@ -732,9 +731,8 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     // 2ª chamada — retry REAL (sem mock): mesma Invoice, já PAID manual.
     vi.resetModules();
     vi.doUnmock("@backend/lib/clientes/blocking");
-    const { markPaid: markPaidRetry } = await import(
-      "@backend/lib/financeiro/repository"
-    );
+    const { markPaid: markPaidRetry } =
+      await import("@backend/lib/financeiro/repository");
     const retryResult = await markPaidRetry(invoice.id, ESCOPO, "user-a");
     expect(retryResult.status).toBe("PAID");
 
@@ -902,9 +900,8 @@ describe("PR9B — settlement unificado: baixa manual usa o MESMO claim condicio
     // baixa em si.
     vi.resetModules();
     vi.doUnmock("@backend/lib/crm/repository");
-    const { settleInvoiceFromApprovedPayment: settleReplay } = await import(
-      "./repository"
-    );
+    const { settleInvoiceFromApprovedPayment: settleReplay } =
+      await import("./repository");
     const replayResult = await settleReplay(payment, verifiedPayment(payment));
     expect(replayResult).toBe(true);
 

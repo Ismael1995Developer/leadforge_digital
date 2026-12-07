@@ -142,8 +142,7 @@ export function inputFromValue(unit: GoalUnit, value: number): string {
 }
 
 export type ParsedInput =
-  | { ok: true; value: number }
-  | { ok: false; error: string };
+  { ok: true; value: number } | { ok: false; error: string };
 
 /** Texto digitado → unidade-base. Só sintaxe; regra de meta é do servidor. */
 export function parseInput(unit: GoalUnit, raw: string): ParsedInput {

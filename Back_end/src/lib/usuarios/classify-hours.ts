@@ -234,10 +234,7 @@ function subtractIntervals(
  *  de atividade (Fase 10) pra distinguir "fora do expediente"/"break"/"dia
  *  não útil" (nenhum dos três conta como ausência) de fato dentro da janela. */
 export type ScheduleWindowReason =
-  | "off-day"
-  | "before-start"
-  | "after-end"
-  | "break";
+  "off-day" | "before-start" | "after-end" | "break";
 
 export interface ScheduleWindowResult {
   withinWindow: boolean;

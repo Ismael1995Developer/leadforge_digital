@@ -977,9 +977,8 @@ describe("modalidade de cobrança do projeto", () => {
   });
 
   it("trocar a modalidade é auditado e recusado fora do tenant/espaço", async () => {
-    const { setProjectBillingModel, listProjectBilling } = await import(
-      "./billing-model"
-    );
+    const { setProjectBillingModel, listProjectBilling } =
+      await import("./billing-model");
     await expect(
       setProjectBillingModel(
         { ...scope, tenantId: "outro-tenant" },
@@ -1038,9 +1037,8 @@ describe("fatura vinculada ao fechamento", () => {
   const financeScope = () => ({ tenantId: TENANT, canSeeSensitive: true });
 
   it("valor, cancelamento e exclusão pela edição comum são recusados; descrição e vencimento seguem editáveis", async () => {
-    const { updateInvoice, softDeleteInvoice } = await import(
-      "@backend/lib/financeiro/repository"
-    );
+    const { updateInvoice, softDeleteInvoice } =
+      await import("@backend/lib/financeiro/repository");
     const { invoiceId, run } = await invoiced();
     await expect(
       updateInvoice(invoiceId, { amount: 1 }, financeScope()),
@@ -1091,9 +1089,8 @@ describe("fatura vinculada ao fechamento", () => {
     // I.2: o repositório financeiro lê o espaço ativo da sessão; sem ator da
     // agência armado, a sessão sobrando do teste anterior não vale.
     await login("admin");
-    const { createInvoice, updateInvoice, softDeleteInvoice } = await import(
-      "@backend/lib/financeiro/repository"
-    );
+    const { createInvoice, updateInvoice, softDeleteInvoice } =
+      await import("@backend/lib/financeiro/repository");
     const inv = await createInvoice(
       {
         type: "RECEIVABLE",

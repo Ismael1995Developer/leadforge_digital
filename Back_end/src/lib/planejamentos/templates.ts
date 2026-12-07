@@ -77,12 +77,12 @@ export function suggestedMinutes(
  * Complexidade aqui não é campo do item — ela escolhe a coluna da tabela.
  */
 export interface TemplateItemInput
-  extends Omit<TemplateTaskInput, "complexity">,
+  extends
+    Omit<TemplateTaskInput, "complexity">,
     Partial<Omit<TemplateTaskEstimates, "estimatedMinutes">> {}
 
 export interface ProjectTemplateTaskDTO
-  extends TemplateTaskInput,
-    TemplateTaskEstimates {
+  extends TemplateTaskInput, TemplateTaskEstimates {
   id: string;
   position: number;
 }

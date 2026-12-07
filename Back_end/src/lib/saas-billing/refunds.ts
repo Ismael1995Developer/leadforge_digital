@@ -38,12 +38,7 @@ const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
 export type RefundStatus =
-  | "requested"
-  | "approved"
-  | "executing"
-  | "confirmed"
-  | "failed"
-  | "denied";
+  "requested" | "approved" | "executing" | "confirmed" | "failed" | "denied";
 
 export type RefundActor =
   | { kind: "holder"; userId: string; organizationId: string }

@@ -200,8 +200,10 @@ export interface BillingWarnings {
   unlinked?: { count: number; seconds: number };
 }
 
-export interface BillingRunLineDTO
-  extends Omit<BillingLineDraft, "sourceOccurredAt"> {
+export interface BillingRunLineDTO extends Omit<
+  BillingLineDraft,
+  "sourceOccurredAt"
+> {
   id: string;
   sourceOccurredAt: string;
   performerName: string | null;

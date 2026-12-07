@@ -14,9 +14,7 @@ import {
 } from "./registry";
 
 export type VariableResolutionErrorCode =
-  | "unknown_variable"
-  | "category_unavailable"
-  | "value_unavailable";
+  "unknown_variable" | "category_unavailable" | "value_unavailable";
 
 export interface VariableResolutionError {
   code: VariableResolutionErrorCode;
@@ -27,8 +25,7 @@ export interface VariableResolutionError {
 }
 
 export type ResolveResult =
-  | { ok: true; text: string }
-  | { ok: false; errors: VariableResolutionError[] };
+  { ok: true; text: string } | { ok: false; errors: VariableResolutionError[] };
 
 // Só aceita chave.chave (letras/números/_), nunca chaves aninhadas demais nem
 // caracteres de path arbitrário — mas a allowlist de verdade é o Map abaixo;

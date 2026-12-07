@@ -5,11 +5,7 @@
  */
 
 export type StandingKey =
-  | "none"
-  | "active"
-  | "past_due"
-  | "read_only"
-  | "suspended";
+  "none" | "active" | "past_due" | "read_only" | "suspended";
 
 export interface RiskFacts {
   /** Dias desde o último acesso de qualquer membro; `null` = nunca entrou. */

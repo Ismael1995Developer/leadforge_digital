@@ -770,9 +770,8 @@ describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, 
     // de módulos ANTES do 1º import dinâmico, `vi.doMock` não teria efeito
     // nenhum (o módulo já avaliado antes não é re-executado com o mock).
     vi.resetModules();
-    const { expireProposalById: expireProposalByIdMocked } = await import(
-      "./repository"
-    );
+    const { expireProposalById: expireProposalByIdMocked } =
+      await import("./repository");
 
     const client = await createTestClient();
     const proposal = await createTestProposal({
@@ -798,9 +797,8 @@ describe("expireProposalById — lease de claim dos efeitos (hotfix final PR 8, 
     // Retry pelo caminho normal (mock removido) — repara sozinho.
     vi.resetModules();
     vi.doUnmock("@backend/lib/comercial/follow-up");
-    const { expireProposalById: expireProposalByIdReal } = await import(
-      "./repository"
-    );
+    const { expireProposalById: expireProposalByIdReal } =
+      await import("./repository");
     const repaired = await expireProposalByIdReal(proposal.id, SPACE);
     expect(repaired?.status).toBe("EXPIRED");
 
@@ -2083,9 +2081,8 @@ describe("proposal.expiration_processing_started — marcador atômico do protoc
       };
     });
     vi.resetModules();
-    const { expireProposalById: expireFirstAttempt } = await import(
-      "./repository"
-    );
+    const { expireProposalById: expireFirstAttempt } =
+      await import("./repository");
 
     const firstResult = await expireFirstAttempt(proposal.id, SPACE);
     expect(firstResult?.status).toBe("EXPIRED");

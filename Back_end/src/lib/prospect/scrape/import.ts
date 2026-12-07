@@ -78,12 +78,7 @@ export interface ImportResult {
 }
 
 type ProspectEvidenceField =
-  | "website"
-  | "instagram"
-  | "facebook"
-  | "linkedin"
-  | "whatsapp"
-  | "email";
+  "website" | "instagram" | "facebook" | "linkedin" | "whatsapp" | "email";
 type ProspectEvidenceSource = "GOOGLE_MAPS" | "WEBSITE" | "JSON_LD";
 type PrefillAuditSource = ProspectEvidenceSource | "PROSPECT_IMPORT";
 

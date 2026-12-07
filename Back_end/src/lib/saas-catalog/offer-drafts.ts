@@ -33,8 +33,10 @@ export interface OfferDraftInput {
   reason: string | null;
 }
 
-export interface StoredOfferDraft
-  extends Omit<OfferDraftInput, "effectiveFrom"> {
+export interface StoredOfferDraft extends Omit<
+  OfferDraftInput,
+  "effectiveFrom"
+> {
   effectiveFrom: string | null;
   updatedAt: string;
 }

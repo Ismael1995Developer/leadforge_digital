@@ -51,11 +51,10 @@ export const ACCESS_PLATFORMS = [
   "Outro",
 ];
 
-export interface AccessDTO
-  extends Omit<
-    ClientAccess,
-    "createdAt" | "updatedAt" | "deletedAt" | "secretEnc"
-  > {
+export interface AccessDTO extends Omit<
+  ClientAccess,
+  "createdAt" | "updatedAt" | "deletedAt" | "secretEnc"
+> {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

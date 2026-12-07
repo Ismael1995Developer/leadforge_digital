@@ -12,8 +12,10 @@ import type { ActivityTemplate } from "@prisma/client";
 
 const TENANT_ID = "leadforge";
 
-export interface ActivityTemplateDTO
-  extends Omit<ActivityTemplate, "createdAt" | "updatedAt" | "deletedAt"> {
+export interface ActivityTemplateDTO extends Omit<
+  ActivityTemplate,
+  "createdAt" | "updatedAt" | "deletedAt"
+> {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;

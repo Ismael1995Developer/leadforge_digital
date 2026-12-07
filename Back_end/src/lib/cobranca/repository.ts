@@ -581,9 +581,8 @@ export async function afterInvoiceSettled(
   // princípio dos passos acima: nunca desfaz nem derruba a baixa.
   if (inv.clientId) {
     try {
-      const { recomputeCustomerLifecycleForClient } = await import(
-        "@backend/lib/ciclo-vida/repository"
-      );
+      const { recomputeCustomerLifecycleForClient } =
+        await import("@backend/lib/ciclo-vida/repository");
       await recomputeCustomerLifecycleForClient({
         tenantId: inv.tenantId,
         space: inv.space,

@@ -55,9 +55,7 @@ export function currentStage(
 }
 
 export type StageTransitionError =
-  | "STAGE_NOT_FOUND"
-  | "ALREADY_DONE"
-  | "OUT_OF_ORDER";
+  "STAGE_NOT_FOUND" | "ALREADY_DONE" | "OUT_OF_ORDER";
 
 export interface StageTransitionPlan {
   /** Etapa que será marcada como concluída. */
@@ -148,8 +146,7 @@ export function planStageRevert(
   stages: readonly StageSnapshot[],
   code: ProjectPlanStageCode,
 ):
-  | { ok: true; plan: StageRevertPlan }
-  | { ok: false; error: StageRevertError } {
+  { ok: true; plan: StageRevertPlan } | { ok: false; error: StageRevertError } {
   if (stages.length === 0) return { ok: false, error: "NO_STAGES" };
   const current = currentStage(stages);
   if (!current || current.code !== code) {
@@ -309,10 +306,7 @@ export const STAGE_GATE_TASK_ORDER = [
  * os demais só existem em etapa com veredito.
  */
 export type StageGateBlockReason =
-  | "OPEN"
-  | "NO_RESULT"
-  | "REJECTED"
-  | "CHANGES_REQUESTED";
+  "OPEN" | "NO_RESULT" | "REJECTED" | "CHANGES_REQUESTED";
 
 export type StageGateBlocker<T extends StageGateTask = StageGateTask> = T & {
   blockReason: StageGateBlockReason;

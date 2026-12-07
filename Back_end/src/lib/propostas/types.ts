@@ -95,37 +95,36 @@ export function proposalItemLineTotal(item: ProposalItem): number {
   return item.price * qty;
 }
 
-export interface ProposalDTO
-  extends Omit<
-    Proposal,
-    | "discount"
-    | "total"
-    | "items"
-    | "validUntil"
-    | "calculationSnapshot"
-    | "commercialTermsSnapshot"
-    | "billingPlanVersion"
-    | "contractTermMonths"
-    | "recurringCadenceMonths"
-    | "setupInstallmentCount"
-    | "setupInstallmentCadenceMonths"
-    | "approvedAt"
-    | "realizedHours"
-    | "realizedCost"
-    | "acceptedAt"
-    // Hotfix final PR 8 (item 3/4): bookkeeping interno da expiração
-    // (nunca exposto a nenhum DTO — nem painel, nem link público; só lido
-    // direto da row do Prisma em expireProposalById). Omitir aqui SOZINHO
-    // não bastava — `toProposalDTO` também precisa desestruturar os dois
-    // campos FORA do `...rest` (bug real pego na revisão: TypeScript não
-    // checa excesso de propriedade em spread, então o campo continuava
-    // vazando em runtime mesmo com o tipo dizendo que não existia).
-    | "expirationEffectsAppliedAt"
-    | "expirationEffectsClaimedAt"
-    | "createdAt"
-    | "updatedAt"
-    | "deletedAt"
-  > {
+export interface ProposalDTO extends Omit<
+  Proposal,
+  | "discount"
+  | "total"
+  | "items"
+  | "validUntil"
+  | "calculationSnapshot"
+  | "commercialTermsSnapshot"
+  | "billingPlanVersion"
+  | "contractTermMonths"
+  | "recurringCadenceMonths"
+  | "setupInstallmentCount"
+  | "setupInstallmentCadenceMonths"
+  | "approvedAt"
+  | "realizedHours"
+  | "realizedCost"
+  | "acceptedAt"
+  // Hotfix final PR 8 (item 3/4): bookkeeping interno da expiração
+  // (nunca exposto a nenhum DTO — nem painel, nem link público; só lido
+  // direto da row do Prisma em expireProposalById). Omitir aqui SOZINHO
+  // não bastava — `toProposalDTO` também precisa desestruturar os dois
+  // campos FORA do `...rest` (bug real pego na revisão: TypeScript não
+  // checa excesso de propriedade em spread, então o campo continuava
+  // vazando em runtime mesmo com o tipo dizendo que não existia).
+  | "expirationEffectsAppliedAt"
+  | "expirationEffectsClaimedAt"
+  | "createdAt"
+  | "updatedAt"
+  | "deletedAt"
+> {
   discount: number | null;
   total: number;
   items: ProposalItem[];

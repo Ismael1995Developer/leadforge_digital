@@ -190,11 +190,7 @@ describe("WhatsApp e canais × tenant SaaS (017.5)", () => {
       const req = (a: (u: string) => request.Test) => a(r.url);
       const http = () => request(app.getHttpServer());
       const verbo = (r.metodo === "delete" ? "delete" : r.metodo) as
-        | "get"
-        | "post"
-        | "put"
-        | "patch"
-        | "delete";
+        "get" | "post" | "put" | "patch" | "delete";
       const sessao = await req((u) =>
         http()[verbo](u).set("Cookie", saasCookie).send({}),
       );

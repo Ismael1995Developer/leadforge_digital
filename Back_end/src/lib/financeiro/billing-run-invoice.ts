@@ -27,12 +27,7 @@ export interface BillingRunInvoiceFacts {
 }
 
 export type LockedField =
-  | "amount"
-  | "type"
-  | "clientId"
-  | "recurring"
-  | "recurrenceCadence"
-  | "status";
+  "amount" | "type" | "clientId" | "recurring" | "recurrenceCadence" | "status";
 
 const FIELD_LABEL: Record<LockedField, string> = {
   amount: "valor",

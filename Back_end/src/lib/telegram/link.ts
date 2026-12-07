@@ -158,11 +158,7 @@ export async function generateTelegramLinkCode(
 }
 
 export type TelegramLinkFailureReason =
-  | "invalid"
-  | "expired"
-  | "used"
-  | "rate_limited"
-  | "chat_already_linked";
+  "invalid" | "expired" | "used" | "rate_limited" | "chat_already_linked";
 
 export type TelegramLinkResult =
   /** `replay`: o MESMO chat reenviou um código que ele próprio já consumiu. */

@@ -10,10 +10,7 @@ import { prisma } from "@backend/lib/prisma";
 import { sanitizeMetaResponse } from "./sanitize-meta-response";
 
 export type SocialPublicationEventType =
-  | "DISPATCH_ATTEMPT"
-  | "CLAIMED"
-  | "PUBLISHED"
-  | "FAILED";
+  "DISPATCH_ATTEMPT" | "CLAIMED" | "PUBLISHED" | "FAILED";
 
 export async function recordJobEvent(input: {
   jobId: string;

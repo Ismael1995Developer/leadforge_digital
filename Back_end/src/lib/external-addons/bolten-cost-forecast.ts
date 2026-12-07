@@ -19,8 +19,7 @@
 import { dateKeyInTimeZone } from "@backend/lib/shared/dates";
 
 export type BoltenForecastBillingMode =
-  | "PER_UNIT_MONTHLY"
-  | "PER_CLIENT_MONTHLY";
+  "PER_UNIT_MONTHLY" | "PER_CLIENT_MONTHLY";
 
 export interface ForecastMonth {
   /** "YYYY-MM" — competência do mês. */

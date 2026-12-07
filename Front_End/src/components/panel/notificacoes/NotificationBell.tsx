@@ -202,9 +202,8 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
         if (n.space) {
           // Import dinâmico: a server action só é carregada quando alguém
           // de fato clica, e o resto do sino não depende dela.
-          const { setActiveSpace } = await import(
-            "@backend/lib/spaces/actions"
-          );
+          const { setActiveSpace } =
+            await import("@backend/lib/spaces/actions");
           await setActiveSpace(n.space);
           // A navegação recarrega a página: a aba precisa já estar no espaço
           // novo, senão volta ao antigo (Bug-009).

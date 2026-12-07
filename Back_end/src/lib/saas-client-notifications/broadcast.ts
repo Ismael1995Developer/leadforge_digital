@@ -30,11 +30,7 @@ export const KIND_LABEL: Record<BroadcastKind, string> = {
 };
 
 export type BroadcastState =
-  | "DRAFT"
-  | "SCHEDULED"
-  | "LIVE"
-  | "ENDED"
-  | "CANCELED";
+  "DRAFT" | "SCHEDULED" | "LIVE" | "ENDED" | "CANCELED";
 
 const text = (max: number) =>
   z.string().transform(cleanText).pipe(z.string().min(1).max(max));

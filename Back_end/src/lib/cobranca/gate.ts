@@ -264,12 +264,7 @@ export async function resolveInvoiceCheckout(
  * cliente" (`chargeSentAt`), nenhum dos dois cabe no enum de status do banco.
  */
 export type EstadoCobranca =
-  | "NAO_GERADA"
-  | "PENDENTE"
-  | "EMITIDA"
-  | "PAGA"
-  | "CANCELADA"
-  | "ERRO";
+  "NAO_GERADA" | "PENDENTE" | "EMITIDA" | "PAGA" | "CANCELADA" | "ERRO";
 
 export interface CobrancaStateInput {
   status: "PENDING" | "PAID" | "CANCELLED";

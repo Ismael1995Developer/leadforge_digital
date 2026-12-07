@@ -18,10 +18,7 @@
  */
 
 export type BrowserNotificationPermission =
-  | "default"
-  | "granted"
-  | "denied"
-  | "unsupported";
+  "default" | "granted" | "denied" | "unsupported";
 
 function hasNotificationApi(): boolean {
   return typeof window !== "undefined" && "Notification" in window;

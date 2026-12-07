@@ -105,18 +105,14 @@ export type EmailEventModule =
 
 /** Capacidade de template transacional na Central (Etapa 15). */
 export type EmailTemplateCapability =
-  | "FULL_OVERRIDE_ALLOWED"
-  | "SYSTEM_ONLY"
-  | "PREVIEW_ONLY";
+  "FULL_OVERRIDE_ALLOWED" | "SYSTEM_ONLY" | "PREVIEW_ONLY";
 
 /**
  * Política de entrega vs horário comercial da empresa (CompanyInfo).
  * IMMEDIATE_ALLOWED só quando declarado explicitamente no registry.
  */
 export type EmailDeliveryPolicy =
-  | "BUSINESS_HOURS_ONLY"
-  | "IMMEDIATE_ALLOWED"
-  | "INTERNAL_UNRESTRICTED";
+  "BUSINESS_HOURS_ONLY" | "IMMEDIATE_ALLOWED" | "INTERNAL_UNRESTRICTED";
 
 /** Papéis externos (Client / solicitante / aprovador) — default BUSINESS_HOURS. */
 const EXTERNAL_TO_ROLES = new Set([

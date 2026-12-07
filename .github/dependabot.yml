@@ -27,3 +27,8 @@ updates:
       # quebra o `FlatCompat` do eslint.config.mjs. Sobe junto com o Next 16.
       - dependency-name: eslint-config-next
         update-types: ["version-update:semver-major"]
+      # O TypeScript 7 não tem a API JavaScript usada pelo typescript-eslint
+      # ("typescript-eslint does not support TS 7.0"): o lint quebra. O 6.x
+      # segue liberado: é a ponte com a API. Volta quando o ecossistema suportar.
+      - dependency-name: typescript
+        versions: [">=7"]

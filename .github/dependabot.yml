@@ -32,3 +32,11 @@ updates:
       # segue liberado: é a ponte com a API. Volta quando o ecossistema suportar.
       - dependency-name: typescript
         versions: [">=7"]
+      # O 13 reescreveu a API (sem `authenticator`) e o uso é o 2FA
+      # (Back_end/src/lib/2fa/service.ts). Migração planejada, não por bump.
+      - dependency-name: otplib
+        update-types: ["version-update:semver-major"]
+      # Os tipos acompanham o Node de produção (node:20-alpine e o CI em 20).
+      # Sobe junto com a troca da versão do Node.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

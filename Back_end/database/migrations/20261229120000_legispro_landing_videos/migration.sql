@@ -7,7 +7,7 @@ CREATE TABLE "SaasLandingVideo" (
   "caption" TEXT NOT NULL DEFAULT '',
   "videoUrl" TEXT NOT NULL DEFAULT '',
   "published" BOOLEAN NOT NULL DEFAULT false,
-  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "SaasLandingVideo_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "SaasLandingVideo_slot_range" CHECK ("slot" >= 1 AND "slot" <= 3),
   CONSTRAINT "SaasLandingVideo_title_len" CHECK (char_length("title") <= 120),

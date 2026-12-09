@@ -20,6 +20,7 @@ const OFFER: PublicOffer = {
   addons: [],
   services: [],
   promotionDays: null,
+  trialDays: 0,
   packages: [
     {
       code: "free",

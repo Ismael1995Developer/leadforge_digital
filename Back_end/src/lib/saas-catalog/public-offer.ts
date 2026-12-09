@@ -22,6 +22,11 @@ import {
 import { loadPackageLabels } from "./package-labels";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
+import {
+  effectiveTrialDays,
+  resolveTrialPolicy,
+  type TrialPolicy,
+} from "./trial-policy";
 import type { SaasPackageCode, SaasProductKey } from "./types";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -80,8 +85,13 @@ export interface PublicOffer {
   packages: PublicOfferPackage[];
   addons: PublicOfferAddon[];
   services: PublicOfferService[];
-  /** Dias de promoção que a organização nova recebe (033.B3); `null` = sem promoção. */
+  /** Dias de promoção gravados na versão (teto). `null` = a versão não tem promoção. */
   promotionDays: number | null;
+  /**
+   * Dias que um cadastro novo recebe agora. Mesma conta de `effectiveTrialDays`:
+   * 0 quando o trial está desligado ou a versão não tem promoção.
+   */
+  trialDays: number;
 }
 
 const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
@@ -151,14 +161,30 @@ export function toPublicOffer(
       packages: [...service.packages],
     }),
   );
+  const promotionDays = snapshot.promotion?.durationDays ?? null;
+  return applyPublicTrial(
+    {
+      productKey,
+      versionNumber,
+      currency: "BRL",
+      packages,
+      addons,
+      services,
+      promotionDays,
+      trialDays: 0,
+    },
+    { enabled: true, durationDays: null, source: "default" },
+  );
+}
+
+/** Aplica a política vigente sem alterar preço, pacote ou `promotionDays`. */
+export function applyPublicTrial(
+  offer: PublicOffer,
+  policy: TrialPolicy,
+): PublicOffer {
   return {
-    productKey,
-    versionNumber,
-    currency: "BRL",
-    packages,
-    addons,
-    services,
-    promotionDays: snapshot.promotion?.durationDays ?? null,
+    ...offer,
+    trialDays: effectiveTrialDays(policy, offer.promotionDays ?? 0),
   };
 }
 
@@ -179,13 +205,38 @@ export async function getPublicOffer(
       select: { versionNumber: true, snapshot: true },
     });
     if (!version) return null;
-    return toPublicOffer(
+    const offer = toPublicOffer(
       productKey,
       version.versionNumber,
       parseOfferSnapshot(version.snapshot),
       await loadPackageLabels(db),
     );
+    if (!offer) return null;
+    return await withLiveTrial(db, productKey, offer, now);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Troca só `trialDays` pela política do produto. Falha aqui não esconde o
+ * preço: a página segue com o teto da versão (trial ligado, dias da promoção).
+ */
+async function withLiveTrial(
+  db: Db,
+  productKey: SaasProductKey,
+  offer: PublicOffer,
+  now: Date,
+): Promise<PublicOffer> {
+  try {
+    const product = await db.saasProduct.findUnique({
+      where: { key: productKey },
+      select: { id: true },
+    });
+    if (!product) return offer;
+    const policy = await resolveTrialPolicy(db, product.id, now);
+    return applyPublicTrial(offer, policy);
+  } catch {
+    return offer;
   }
 }

@@ -54,6 +54,7 @@ import {
   maioridadePayload,
   type MaioridadeValue,
 } from "@frontend/components/forms/MaioridadeCampos";
+import { checkoutStepError, type CheckoutStep } from "./checkout-steps";
 
 const PRODUCT = "erp_juridico" as const;
 
@@ -237,13 +238,24 @@ function ContaFase({
   const [cep, setCep] = useState<CepState>("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<CheckoutStep>(0);
   const [maioridade, setMaioridade] =
     useState<MaioridadeValue>(EMPTY_MAIORIDADE);
   const lastCep = useRef("");
+  const formRef = useRef<HTMLFormElement>(null);
+  const stepped = useRef(false);
 
   const set = <K extends keyof ContaForm>(key: K, value: ContaForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   const onToken = useCallback((t: string) => setToken(t), []);
+
+  useEffect(() => {
+    if (!stepped.current) {
+      stepped.current = true;
+      return;
+    }
+    formRef.current?.querySelector<HTMLElement>("input, select")?.focus();
+  }, [step]);
 
   useEffect(() => {
     fetch("/api/turnstile")
@@ -300,6 +312,17 @@ function ContaFase({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const issue = checkoutStepError(step, form);
+    if (issue) {
+      setStep(issue.step);
+      setError(issue.message);
+      return;
+    }
+    if (step < 2) {
+      setError(null);
+      setStep((current) => (current + 1) as CheckoutStep);
+      return;
+    }
     if (busy || !ready) return;
     setBusy(true);
     setError(null);
@@ -346,244 +369,297 @@ function ContaFase({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
-      <Section title="Sua conta" step={1}>
-        <Field label="Nome do escritório" htmlFor="org">
-          <input
-            id="org"
-            className={inputClass}
-            required
-            minLength={2}
-            maxLength={120}
-            value={form.organizationName}
-            onChange={(e) => set("organizationName", e.target.value)}
-          />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="E-mail" htmlFor="email">
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className={inputClass}
-              required
-              value={form.email}
-              onChange={(e) => set("email", e.target.value)}
-            />
-          </Field>
-          <Field label="Senha" htmlFor="senha" hint="Mínimo de 8 caracteres.">
-            <input
-              id="senha"
-              type="password"
-              autoComplete="new-password"
-              className={inputClass}
-              required
-              minLength={8}
-              value={form.password}
-              onChange={(e) => set("password", e.target.value)}
-            />
-          </Field>
-        </div>
-      </Section>
-
-      <Section title="Titular" step={2}>
-        <Field label="Nome completo" htmlFor="nome">
-          <input
-            id="nome"
-            autoComplete="name"
-            className={inputClass}
-            required
-            value={form.fullName}
-            onChange={(e) => set("fullName", e.target.value)}
-          />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Pessoa" htmlFor="tipo">
-            <select
-              id="tipo"
-              className={inputClass}
-              value={form.personType}
-              onChange={(e) =>
-                setForm((f) => ({
-                  ...f,
-                  personType: e.target.value as "PF" | "PJ",
-                  cpfCnpj: "",
-                }))
-              }
+    <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate>
+      <ol
+        aria-label="Etapas do cadastro"
+        className="flex flex-wrap gap-2 text-xs"
+      >
+        {(["Conta", "Titular", "Endereço"] as const).map((name, index) => (
+          <li key={name}>
+            <button
+              type="button"
+              aria-current={step === index ? "step" : undefined}
+              disabled={index > step}
+              onClick={() => {
+                if (index < step) {
+                  setError(null);
+                  setStep(index as CheckoutStep);
+                }
+              }}
+              className="min-h-11 rounded-lg border border-zinc-200 px-3 text-zinc-700 disabled:opacity-50"
             >
-              <option value="PF">Física (CPF)</option>
-              <option value="PJ">Jurídica (CNPJ)</option>
-            </select>
+              {index + 1}. {name}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <p className="sr-only">Passo {step + 1} de 3</p>
+      {step === 0 ? (
+        <Section title="Sua conta" step={1}>
+          <Field label="Nome do escritório" htmlFor="org">
+            <input
+              id="org"
+              className={inputClass}
+              required
+              minLength={2}
+              maxLength={120}
+              value={form.organizationName}
+              onChange={(e) => set("organizationName", e.target.value)}
+            />
           </Field>
-          <Field
-            label={form.personType === "PF" ? "CPF" : "CNPJ"}
-            htmlFor="doc"
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="E-mail" htmlFor="email">
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                className={inputClass}
+                required
+                value={form.email}
+                onChange={(e) => set("email", e.target.value)}
+              />
+            </Field>
+            <Field label="Senha" htmlFor="senha" hint="Mínimo de 8 caracteres.">
+              <input
+                id="senha"
+                type="password"
+                autoComplete="new-password"
+                className={inputClass}
+                required
+                minLength={8}
+                value={form.password}
+                onChange={(e) => set("password", e.target.value)}
+              />
+            </Field>
+          </div>
+        </Section>
+      ) : null}
+
+      {step === 1 ? (
+        <Section title="Titular" step={2}>
+          <Field label="Nome completo" htmlFor="nome">
+            <input
+              id="nome"
+              autoComplete="name"
+              className={inputClass}
+              required
+              value={form.fullName}
+              onChange={(e) => set("fullName", e.target.value)}
+            />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Pessoa" htmlFor="tipo">
+              <select
+                id="tipo"
+                className={inputClass}
+                value={form.personType}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    personType: e.target.value as "PF" | "PJ",
+                    cpfCnpj: "",
+                  }))
+                }
+              >
+                <option value="PF">Física (CPF)</option>
+                <option value="PJ">Jurídica (CNPJ)</option>
+              </select>
+            </Field>
+            <Field
+              label={form.personType === "PF" ? "CPF" : "CNPJ"}
+              htmlFor="doc"
+            >
+              <input
+                id="doc"
+                inputMode="numeric"
+                className={inputClass}
+                required
+                value={form.cpfCnpj}
+                onChange={(e) =>
+                  set("cpfCnpj", maskCpfCnpj(e.target.value, form.personType))
+                }
+              />
+            </Field>
+            <Field label="Telefone com DDD" htmlFor="fone">
+              <input
+                id="fone"
+                inputMode="tel"
+                autoComplete="tel"
+                className={inputClass}
+                required
+                value={form.phone}
+                onChange={(e) => set("phone", maskPhone(e.target.value))}
+              />
+            </Field>
+          </div>
+        </Section>
+      ) : null}
+
+      {step === 2 ? (
+        <Section title="Endereço" step={3}>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="CEP" htmlFor="cep" hint={cepHint}>
+              <input
+                id="cep"
+                inputMode="numeric"
+                autoComplete="postal-code"
+                className={inputClass}
+                required
+                value={form.zipCode}
+                onChange={(e) => set("zipCode", maskCep(e.target.value))}
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Rua" htmlFor="rua">
+                <input
+                  id="rua"
+                  className={inputClass}
+                  required
+                  value={form.streetName}
+                  onChange={(e) => set("streetName", e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Número" htmlFor="numero">
+              <input
+                id="numero"
+                className={inputClass}
+                required
+                value={form.streetNumber}
+                onChange={(e) => set("streetNumber", e.target.value)}
+              />
+            </Field>
+            <Field label="Complemento" htmlFor="compl">
+              <input
+                id="compl"
+                className={inputClass}
+                value={form.complement}
+                onChange={(e) => set("complement", e.target.value)}
+              />
+            </Field>
+            <Field label="Bairro" htmlFor="bairro">
+              <input
+                id="bairro"
+                className={inputClass}
+                required
+                value={form.neighborhood}
+                onChange={(e) => set("neighborhood", e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <Field label="Cidade" htmlFor="cidade">
+                <input
+                  id="cidade"
+                  className={inputClass}
+                  required
+                  value={form.city}
+                  onChange={(e) => set("city", e.target.value)}
+                />
+              </Field>
+            </div>
+            <Field label="UF" htmlFor="uf">
+              <select
+                id="uf"
+                className={inputClass}
+                required
+                value={form.state}
+                onChange={(e) => set("state", e.target.value)}
+              >
+                <option value="">—</option>
+                {BR_STATES.map((uf) => (
+                  <option key={uf.uf} value={uf.uf}>
+                    {uf.uf}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        </Section>
+      ) : null}
+
+      {step === 2 ? (
+        <div className="space-y-3">
+          <MaioridadeCampos
+            idPrefix="checkout"
+            value={maioridade}
+            onChange={setMaioridade}
+          />
+          <label className="flex items-start gap-2 text-sm text-zinc-700">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={form.accept}
+              onChange={(e) => set("accept", e.target.checked)}
+            />
+            <span>
+              Li e aceito os{" "}
+              <a
+                href="/politicas/termos"
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Termos de Uso
+              </a>{" "}
+              e a{" "}
+              <a
+                href="/politicas/privacidade"
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Política de Privacidade
+              </a>
+              .
+            </span>
+          </label>
+          {siteKey ? (
+            <TurnstileWidget
+              siteKey={siteKey}
+              onToken={onToken}
+              resetKey={resetKey}
+              theme="light"
+            />
+          ) : siteKey === undefined ? (
+            <p className="text-xs text-zinc-500">
+              Carregando a verificação de segurança…
+            </p>
+          ) : null}
+          {!ready && siteKey && !token ? (
+            <p className="text-center text-xs text-zinc-500">
+              Confirme a verificação de segurança para continuar.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {error ? <Alerta>{error}</Alerta> : null}
+      <div className="flex gap-2">
+        {step > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="shrink-0"
+            onClick={() => {
+              setError(null);
+              setStep((current) => (current - 1) as CheckoutStep);
+            }}
           >
-            <input
-              id="doc"
-              inputMode="numeric"
-              className={inputClass}
-              required
-              value={form.cpfCnpj}
-              onChange={(e) =>
-                set("cpfCnpj", maskCpfCnpj(e.target.value, form.personType))
-              }
-            />
-          </Field>
-          <Field label="Telefone com DDD" htmlFor="fone">
-            <input
-              id="fone"
-              inputMode="tel"
-              autoComplete="tel"
-              className={inputClass}
-              required
-              value={form.phone}
-              onChange={(e) => set("phone", maskPhone(e.target.value))}
-            />
-          </Field>
-        </div>
-      </Section>
-
-      <Section title="Endereço" step={3}>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="CEP" htmlFor="cep" hint={cepHint}>
-            <input
-              id="cep"
-              inputMode="numeric"
-              autoComplete="postal-code"
-              className={inputClass}
-              required
-              value={form.zipCode}
-              onChange={(e) => set("zipCode", maskCep(e.target.value))}
-            />
-          </Field>
-          <div className="sm:col-span-2">
-            <Field label="Rua" htmlFor="rua">
-              <input
-                id="rua"
-                className={inputClass}
-                required
-                value={form.streetName}
-                onChange={(e) => set("streetName", e.target.value)}
-              />
-            </Field>
-          </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Número" htmlFor="numero">
-            <input
-              id="numero"
-              className={inputClass}
-              required
-              value={form.streetNumber}
-              onChange={(e) => set("streetNumber", e.target.value)}
-            />
-          </Field>
-          <Field label="Complemento" htmlFor="compl">
-            <input
-              id="compl"
-              className={inputClass}
-              value={form.complement}
-              onChange={(e) => set("complement", e.target.value)}
-            />
-          </Field>
-          <Field label="Bairro" htmlFor="bairro">
-            <input
-              id="bairro"
-              className={inputClass}
-              required
-              value={form.neighborhood}
-              onChange={(e) => set("neighborhood", e.target.value)}
-            />
-          </Field>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="sm:col-span-2">
-            <Field label="Cidade" htmlFor="cidade">
-              <input
-                id="cidade"
-                className={inputClass}
-                required
-                value={form.city}
-                onChange={(e) => set("city", e.target.value)}
-              />
-            </Field>
-          </div>
-          <Field label="UF" htmlFor="uf">
-            <select
-              id="uf"
-              className={inputClass}
-              required
-              value={form.state}
-              onChange={(e) => set("state", e.target.value)}
-            >
-              <option value="">—</option>
-              {BR_STATES.map((uf) => (
-                <option key={uf.uf} value={uf.uf}>
-                  {uf.uf}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      </Section>
-
-      <div className="space-y-3">
-        <MaioridadeCampos
-          idPrefix="checkout"
-          value={maioridade}
-          onChange={setMaioridade}
-        />
-        <label className="flex items-start gap-2 text-sm text-zinc-700">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={form.accept}
-            onChange={(e) => set("accept", e.target.checked)}
-          />
-          <span>
-            Li e aceito os{" "}
-            <a
-              href="/politicas/termos"
-              target="_blank"
-              rel="noreferrer"
-              className="underline"
-            >
-              Termos de Uso
-            </a>{" "}
-            e a{" "}
-            <a
-              href="/politicas/privacidade"
-              target="_blank"
-              rel="noreferrer"
-              className="underline"
-            >
-              Política de Privacidade
-            </a>
-            .
-          </span>
-        </label>
-        {siteKey ? (
-          <TurnstileWidget
-            siteKey={siteKey}
-            onToken={onToken}
-            resetKey={resetKey}
-            theme="light"
-          />
-        ) : siteKey === undefined ? (
-          <p className="text-xs text-zinc-500">
-            Carregando a verificação de segurança…
-          </p>
+            Voltar
+          </Button>
         ) : null}
-        {error ? <Alerta>{error}</Alerta> : null}
-        <Button type="submit" className="w-full" disabled={busy || !ready}>
-          {busy ? "Enviando…" : "Criar conta e continuar"}
-        </Button>
-        {!ready && siteKey && !token ? (
-          <p className="text-center text-xs text-zinc-500">
-            Confirme a verificação de segurança para continuar.
-          </p>
-        ) : null}
+        {step < 2 ? (
+          <Button type="submit" className="w-full">
+            Continuar
+          </Button>
+        ) : (
+          <Button type="submit" className="w-full" disabled={busy || !ready}>
+            {busy ? "Enviando…" : "Criar conta e continuar"}
+          </Button>
+        )}
       </div>
     </form>
   );

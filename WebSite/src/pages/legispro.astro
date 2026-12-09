@@ -1,13 +1,13 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { LegisproView } from "@website/views/LegisproView";
-import { LEGISPRO, LEGISPRO_SEO } from "@website/content/legispro";
+import { LEGISPRO_SEO } from "@website/content/legispro";
 ---
 <BaseLayout
   absoluteTitle={true}
   title={LEGISPRO_SEO.title}
   description={LEGISPRO_SEO.description}
-  canonical={LEGISPRO.path}
+  canonical="https://legispro.leadforgedigital.com.br/"
 >
   <LegisproView client:load />
 </BaseLayout>

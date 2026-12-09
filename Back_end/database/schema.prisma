@@ -7083,6 +7083,24 @@ model SaasProduct {
   drafts             SaasOfferDraft[]
   versionTransitions SaasVersionTransition[]
   marketplaceModules SaasMarketplaceModule[]
+  landingVideos      SaasLandingVideo[]
+}
+
+/// Vídeos da landing do LegisPro. No máximo 3 por produto. Não mistura com
+/// os vídeos do site institucional (ProvaSocialStats).
+model SaasLandingVideo {
+  id         String   @id @default(cuid())
+  productId  String
+  slot       Int
+  title      String   @default("")
+  caption    String   @default("")
+  videoUrl   String   @default("")
+  published  Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+
+  product SaasProduct @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([productId, slot])
 }
 
 model SaasModule {

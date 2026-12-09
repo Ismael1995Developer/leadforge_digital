@@ -29,17 +29,17 @@ export const LEGISPRO_BREADCRUMB = [
   { nome: "Legispro", path: LEGISPRO.path },
 ] as const;
 
+export const LEGISPRO_PRODUTO_URL = "https://legispro.leadforgedigital.com.br/";
+
 export const LEGISPRO_HERO = {
-  selo: "Plataforma SaaS da LeadForge Digital",
-  titulo: "Gestão do escritório de advocacia em um só sistema",
+  selo: "Software da LeadForge Digital",
+  titulo: "LegisPro, gestão jurídica para advogados",
   subtitulo:
-    "O Legispro organiza processos, prazos, agenda, clientes, contratos e financeiro do escritório no mesmo ambiente, com dados separados por escritório e acesso por perfil de usuário.",
-  ctaPrincipal: "Criar conta no Legispro",
+    "O LegisPro é o software de gestão jurídica da LeadForge Digital. Planos, teste e demonstração ficam na página do produto.",
+  ctaPrincipal: "Conhecer o LegisPro",
   ctaSecundario: "Ver planos e preços",
   apoio: [
-    "Cadastro aberto, com período promocional na criação da organização",
-    "Planos e preços sempre os da oferta publicada",
-    "Prefere conversar antes? Fale com a equipe pelo WhatsApp",
+    "A página do produto mostra a oferta publicada, sem preço repetido aqui.",
   ],
 } as const;
 
@@ -113,10 +113,10 @@ export const LEGISPRO_SEGURANCA = [
 ] as const;
 
 export const LEGISPRO_CTA_FINAL = {
-  titulo: "Comece a usar o Legispro no seu escritório",
+  titulo: "Veja o LegisPro na página do produto",
   texto:
-    "Crie a conta e comece pelo período promocional. Se preferir conversar antes, a equipe mostra como o sistema se encaixa na rotina do escritório.",
-  ctaPrincipal: "Criar conta no Legispro",
+    "Planos, limites e o período de teste, quando estiver ligado, ficam na página do LegisPro. Se preferir conversar antes, fale com a equipe pelo WhatsApp.",
+  ctaPrincipal: "Conhecer o LegisPro",
   ctaWhatsapp: "Falar pelo WhatsApp",
 } as const;
 
@@ -129,19 +129,19 @@ export const LEGISPRO_CADASTRO_PATH = "/cadastro?produto=erp_juridico";
 
 export const LEGISPRO_FAQ: readonly PerguntaFrequente[] = [
   {
-    pergunta: "O que é o Legispro?",
+    pergunta: "O que é o LegisPro?",
     resposta:
-      "O Legispro é uma plataforma SaaS de gestão para escritórios de advocacia da LeadForge Digital, com processos, prazos, agenda, clientes, contratos e financeiro no mesmo sistema.",
+      "O LegisPro é o software de gestão jurídica da LeadForge Digital para advogados e escritórios.",
   },
   {
-    pergunta: "O Legispro já está disponível para contratar?",
+    pergunta: "Onde vejo planos e preços?",
     resposta:
-      "Sim. Você cria a conta pelo botão desta página e escolhe o plano na página de planos. Se preferir conversar antes, fale com a equipe pelo WhatsApp.",
+      "Na página do produto. Esta página não repete valores. Os preços são os da oferta publicada.",
   },
   {
-    pergunta: "Os dados do meu escritório ficam separados dos de outros?",
+    pergunta: "Quem desenvolve o LegisPro?",
     resposta:
-      "Sim. Cada escritório trabalha em um ambiente de dados próprio e o acesso depende de login e do perfil de cada usuário.",
+      "A LeadForge Digital. O produto é o LegisPro. A agência aparece como a empresa que o desenvolve.",
   },
 ] as const;
 

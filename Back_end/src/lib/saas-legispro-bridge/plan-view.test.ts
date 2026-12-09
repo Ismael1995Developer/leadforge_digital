@@ -56,6 +56,7 @@ const offer = {
     { key: "so_free", label: "Outro", amountCents: 1, packages: ["free"] },
   ],
   promotionDays: null,
+  trialDays: 0,
 };
 
 vi.mock("@backend/lib/saas-catalog/public-offer", () => ({

@@ -14,8 +14,6 @@ import { Section } from "@website/components/ui/Section";
 import {
   LegisproCtaFinal,
   LegisproHero,
-  LegisproModulos,
-  LegisproSeguranca,
 } from "@website/components/sections/legispro/LegisproSections";
 import {
   LEGISPRO_FAQ,
@@ -35,8 +33,6 @@ export function LegisproView() {
       <HeaderHome />
       <main>
         <LegisproHero />
-        <LegisproModulos />
-        <LegisproSeguranca />
         <Section background="muted" id="perguntas">
           <Container size="md">
             <FaqSection

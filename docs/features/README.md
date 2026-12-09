@@ -115,6 +115,9 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [062](Feature-062-proposta-lead-cadastro-pos-pagamento.md) | Proposta para lead sem cliente e cadastro complementar depois do pagamento | Back_end + Front_End + database | Implementada no código | `feat/feature-062-proposta-lead` |
 | [063](Feature-063-monitoramento-legispro.md) | Gestão operacional do monitoramento SIJ do LegisPro: chamado estruturado com prazo de 24 h, ações da equipe refletidas no LegisPro, configuração comercial, custo do fornecedor e painel | Back_end + Front_End + database + legispro | Implementada no código | `feat/feature-063-monitoramento-legispro` |
 | [064](Feature-064-manutencao-programada.md) | Manutenção programada: aviso informativo da Gestão SaaS ao LegisPro, pop-up uma vez por usuário, ciência no servidor, histórico e números de alcance | Back_end + Front_End + database + legispro | Implementada no código | `feat/feature-064-manutencao-programada` |
+| [065](Feature-065-landing-legispro-primeiro-ecra.md) | Primeiro ecrã da landing do LegisPro: aviso de cookies compacto no telemóvel, lista de espera só quando aberta e convite final para os planos | legispro | Implementada no código | `feat/feature-066-landing-legispro-conversao` (legispro) |
+| [066](Feature-066-landing-legispro-conversao.md) | Landing do LegisPro orientada à rotina do escritório, com dias da oferta publicada e cadastro em etapas | legispro + Front_End | Implementada no código | `feat/feature-066-landing-legispro-conversao` |
+| [067](Feature-067-funil-legispro-crm.md) | Funil comercial do LegisPro sobre o CRM SaaS Gestão e a recuperação já existentes | Back_end | 067.1 no código | `feat/feature-066-landing-legispro-conversao` |
 
 ## Antes deste padrão
 

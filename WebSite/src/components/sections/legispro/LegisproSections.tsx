@@ -6,7 +6,7 @@ import { Breadcrumbs } from "@website/components/shared/Breadcrumbs";
 import { BrandLogo } from "@website/components/shared/BrandLogo";
 import {
   LEGISPRO_BREADCRUMB,
-  LEGISPRO_CADASTRO_PATH,
+  LEGISPRO_PRODUTO_URL,
   LEGISPRO_PLANOS_URL,
   LEGISPRO_CTA_FINAL,
   LEGISPRO_HERO,
@@ -60,7 +60,7 @@ export function LegisproHero() {
             {LEGISPRO_HERO.subtitulo}
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <a href={LEGISPRO_CADASTRO_PATH} className={BTN_PRIMARIO}>
+            <a href={LEGISPRO_PRODUTO_URL} className={BTN_PRIMARIO}>
               {LEGISPRO_HERO.ctaPrincipal}
               <ArrowRight aria-hidden="true" className="h-5 w-5" />
             </a>
@@ -142,7 +142,7 @@ export function LegisproCtaFinal() {
             {LEGISPRO_CTA_FINAL.texto}
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <a href={LEGISPRO_CADASTRO_PATH} className={BTN_PRIMARIO}>
+            <a href={LEGISPRO_PRODUTO_URL} className={BTN_PRIMARIO}>
               {LEGISPRO_CTA_FINAL.ctaPrincipal}
               <ArrowRight aria-hidden="true" className="h-5 w-5" />
             </a>

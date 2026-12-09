@@ -39,6 +39,11 @@ import {
   getTrialPolicyView,
   setTrialPolicy,
 } from "@backend/lib/saas-catalog/trial-policy-admin";
+import {
+  getLandingVideoEditor,
+  landingVideosBodySchema,
+  saveLandingVideos,
+} from "@backend/lib/saas-catalog/landing-videos";
 import { prisma } from "@backend/lib/prisma";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import {
@@ -556,6 +561,40 @@ export class SaasCatalogController {
         : null,
     }).catch(mapCatalogError);
     return { ok: true, ...result };
+  }
+
+  /** Vídeos da landing do LegisPro. Outro produto não tem este bloco. */
+  @Get("ofertas/:productKey/videos")
+  async videos(@Param("productKey") productKey: string) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success || key.data !== "erp_juridico") {
+      throw new NotFoundError("produto inexistente");
+    }
+    const videos = await getLandingVideoEditor(prisma, key.data);
+    if (!videos) throw new NotFoundError("produto inexistente");
+    return { videos };
+  }
+
+  @Put("ofertas/:productKey/videos")
+  async salvarVideos(
+    @Param("productKey") productKey: string,
+    @Body() body: unknown,
+  ) {
+    await requireMasterAdmin();
+    const key = offerProductKeySchema.safeParse(productKey);
+    if (!key.success || key.data !== "erp_juridico") {
+      throw new NotFoundError("produto inexistente");
+    }
+    const parsed = landingVideosBodySchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestError(
+        parsed.error.issues[0]?.message ?? "dados inválidos",
+      );
+    }
+    const videos = await saveLandingVideos(prisma, key.data, parsed.data);
+    if (!videos) throw new NotFoundError("produto inexistente");
+    return { videos };
   }
 
   /**

@@ -10,6 +10,7 @@ import { SaasExtrasSection } from "./SaasExtrasSection";
 import { SaasServicosSection } from "./SaasServicosSection";
 import { SaasCadastroCard } from "./SaasCadastroCard";
 import { SaasTrialCard } from "./SaasTrialCard";
+import { SaasLandingVideosCard } from "./SaasLandingVideosCard";
 import { SaasOfertaRascunho } from "./SaasOfertaRascunho";
 import { Modal } from "@frontend/components/panel/Modal";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
@@ -413,6 +414,8 @@ export function SaasPlanosView() {
         productKey={productKey}
         productLabel={PRODUCTS.find((p) => p.key === productKey)?.label ?? ""}
       />
+
+      {productKey === "erp_juridico" ? <SaasLandingVideosCard /> : null}
 
       <p className="max-w-3xl text-sm text-navy-100/70">
         Valor de teste não gera cobrança e o cliente não o vê. Preço comercial

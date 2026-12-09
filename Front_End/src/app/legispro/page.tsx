@@ -12,7 +12,9 @@ import { LEGISPRO, LEGISPRO_SEO } from "@website/content/legispro";
 export const metadata: Metadata = {
   title: { absolute: LEGISPRO_SEO.title },
   description: LEGISPRO_SEO.description,
-  alternates: { canonical: `${SITE_URL}${LEGISPRO.path}` },
+  alternates: {
+    canonical: "https://legispro.leadforgedigital.com.br/",
+  },
   openGraph: {
     type: "website",
     locale: "pt_BR",

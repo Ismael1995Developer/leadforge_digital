@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseOfferSnapshot } from "./publication";
 import { ERP_OFFER_DRAFT_V1 } from "./draft-catalog";
-import { toPublicOffer } from "./public-offer";
+import { applyPublicTrial, toPublicOffer } from "./public-offer";
 
 const crm = (limits: Record<string, number>) => ({
   key: "flow.crm",
@@ -85,6 +85,35 @@ describe("toPublicOffer (022.3)", () => {
     expect(labels).toEqual(["Negócios abertos", "Membros"]);
     expect(JSON.stringify(offer)).not.toContain("aiCents");
     expect(JSON.stringify(offer)).not.toContain("flow.crm");
+    expect(offer.promotionDays).toBeNull();
+    expect(offer.trialDays).toBe(0);
+  });
+
+  it("sem política, trialDays segue os dias da versão e a política desligada zera só o trial", () => {
+    const base = snapshot(comercial);
+    const withPromo = parseOfferSnapshot({
+      packages: base.packages,
+      promotion: { durationDays: 14, modules: [] },
+      pricing: comercial,
+    });
+    const offer = toPublicOffer("leadforge_flow", 2, withPromo)!;
+    expect(offer.promotionDays).toBe(14);
+    expect(offer.trialDays).toBe(14);
+    const off = applyPublicTrial(offer, {
+      enabled: false,
+      durationDays: null,
+      source: "policy",
+    });
+    expect(off.promotionDays).toBe(14);
+    expect(off.trialDays).toBe(0);
+    expect(off.packages).toEqual(offer.packages);
+    const shorter = applyPublicTrial(offer, {
+      enabled: true,
+      durationDays: 7,
+      source: "policy",
+    });
+    expect(shorter.trialDays).toBe(7);
+    expect(shorter.promotionDays).toBe(14);
   });
 });
 

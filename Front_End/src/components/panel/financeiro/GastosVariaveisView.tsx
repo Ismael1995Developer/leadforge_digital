@@ -34,6 +34,7 @@ import { InvoiceForm } from "./InvoiceForm";
 import { InvoiceEditModal } from "./InvoiceEditModal";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { OrcamentosModal } from "./OrcamentosModal";
+import { PARTICULAR_YEARS_AHEAD } from "./PeriodoFiltro";
 import {
   PAYMENT_METHOD_LABELS,
   type InvoiceDTO,
@@ -123,7 +124,11 @@ export function GastosVariaveisView({ initialAba }: { initialAba?: string }) {
   const current = data?.tabs.find((t) => t.slug === aba);
   const summary = current?.summary;
   const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 4 }, (_, i) => currentYear - 2 + i);
+  // 2 para trás, o atual e os da frente.
+  const years = Array.from(
+    { length: 3 + PARTICULAR_YEARS_AHEAD },
+    (_, i) => currentYear - 2 + i,
+  );
   const periodo = `${MONTH_OPTIONS[month - 1]} de ${year}`;
 
   return (

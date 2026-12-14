@@ -179,7 +179,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "^3",
-    "@nestjs/testing": "12.1.2",
+    "@nestjs/testing": "12.6.3",
     "@next/bundle-analyzer": "^15.5.4",
     "@playwright/test": "^1.62.1",
     "@testing-library/jest-dom": "^6.8.0",

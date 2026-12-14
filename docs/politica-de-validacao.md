@@ -138,7 +138,7 @@ inclusive Markdown.
 - `test/guard-database.ts` e `vitest.setup.ts` bloqueiam o resto. Nunca
   contorne o guard nem use fallback para `.env`/`DATABASE_URL`.
 - Mais de um arquivo de integração numa mesma execução: use
-  `--maxWorkers=1 --minWorkers=1`, como o `test:gate`. Em paralelo, as suítes
+  `--maxWorkers=1`, como o `test:gate`. Em paralelo, as suítes
   dividem o mesmo Postgres e limpam as mesmas tabelas: as falhas que aparecem
   são espúrias e o mesmo arquivo passa sozinho.
 - **Nunca** `leadforge_dev`, banco de produção, VPS ou serviço externo real em

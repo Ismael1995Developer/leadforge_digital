@@ -7,8 +7,9 @@
  */
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
-import tailwind from "@astrojs/tailwind";
 import node from "@astrojs/node";
+import tailwindcss from "tailwindcss";
+import autoprefixer from "autoprefixer";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,14 +23,18 @@ export default defineConfig({
   outDir: "./dist",
   output: "server",
   adapter: node({ mode: "standalone" }),
-  integrations: [
-    react(),
-    tailwind({
-      applyBaseStyles: false,
-      configFile: path.join(raiz, "Front_End", "tailwind.config.js"),
-    }),
-  ],
+  integrations: [react()],
   vite: {
+    css: {
+      postcss: {
+        plugins: [
+          tailwindcss({
+            config: path.join(raiz, "Front_End", "tailwind.config.js"),
+          }),
+          autoprefixer(),
+        ],
+      },
+    },
     resolve: {
       alias: [
         { find: "@website", replacement: websiteSrc },
@@ -68,6 +73,12 @@ export default defineConfig({
     },
     optimizeDeps: {
       exclude: ["next", "sharp"],
+    },
+    // O `cookie` da raiz é o do Express (API antiga); o Astro usa o dele, que só
+    // é encontrado se entrar no bundle do servidor e no do pré-render.
+    environments: {
+      ssr: { resolve: { noExternal: ["cookie"] } },
+      prerender: { resolve: { noExternal: ["cookie"] } },
     },
   },
   server: { port: 4321 },

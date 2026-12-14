@@ -80,6 +80,9 @@ O site institucional e as landing pages sobem em **Astro** + React
 
 - Config em `WebSite/astro.config.mjs`; scripts `npm run dev:site`
   (porta 4321), `build:site`, `preview:site`.
+- O Astro 7 exige **Node 22.23 ou mais novo** para esses scripts. O painel, a
+  API, o CI e as imagens seguem no Node 20 e não executam o Astro. Publicar o
+  site em Astro pede antes a troca do Node da imagem.
 - Páginas em `WebSite/src/pages/**/*.astro`, layout em `src/layouts/`, telas
   React em `src/views/`.
 - Imports `next/link|image|navigation|script|font` dos componentes resolvem

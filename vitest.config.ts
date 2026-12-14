@@ -36,13 +36,13 @@ export default defineConfig({
     },
   },
   // tsconfig.json usa "jsx": "preserve" (o SWC do Next faz a transformação
-  // de verdade no build) — o esbuild do vitest não segue essa opção sozinho,
+  // de verdade no build) — o oxc do vitest não segue essa opção sozinho,
   // e sem isto qualquer .tsx testado falha em runtime com "React is not
   // defined". Só afeta a transformação de JSX nos testes; não muda o
   // `environment` (continua "node" por padrão — arquivos que precisam de DOM
   // usam a pragma `// @vitest-environment jsdom` por arquivo).
-  esbuild: {
-    jsx: "automatic",
+  oxc: {
+    jsx: { runtime: "automatic" },
   },
   test: {
     // `*.smtp-real.test.ts` fala com o provedor de verdade: fica fora da suíte

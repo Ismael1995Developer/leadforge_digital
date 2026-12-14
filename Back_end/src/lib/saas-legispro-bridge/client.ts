@@ -10,6 +10,12 @@ import type { WelcomePlan } from "./welcome-plan";
 import { parseLegisproCapacity, type LegisproCapacity } from "./capacity";
 import { parseLegisproFacts, type LegisproFacts } from "./facts";
 import type { LegisproLimits } from "./modules";
+import {
+  parseLegisproPlatformUsage,
+  parseLegisproTenantUsage,
+  type LegisproPlatformUsage,
+  type LegisproTenantUsage,
+} from "./provider-usage";
 import type { LegisproHiring } from "./hiring";
 
 export interface BridgeConfig {
@@ -278,6 +284,90 @@ export async function fetchLegisproFacts(
   } catch {
     return { kind: "unreachable" };
   }
+}
+
+/* ---------- Feature-068.1: consumo dos provedores ---------- */
+
+export type ProviderUsageResult<T> =
+  | { kind: "ok"; usage: T }
+  | { kind: "bridge_off" }
+  /** 404 = LegisPro sem a rota ou escritório inexistente; 422 = fora do contrato. */
+  | { kind: "rejected"; status: number }
+  | { kind: "unreachable" };
+
+export interface UsagePeriod {
+  /** Dias de São Paulo (AAAA-MM-DD), inclusivos, até 92. */
+  from: string;
+  to: string;
+}
+
+async function fetchUsage<T extends { period: UsagePeriod }>(
+  config: BridgeConfig | null,
+  period: UsagePeriod,
+  tenantSlug: string | null,
+  parse: (raw: unknown) => T | null,
+  fetchImpl: typeof fetch,
+): Promise<ProviderUsageResult<T>> {
+  if (!config) return { kind: "bridge_off" };
+  try {
+    const query = new URLSearchParams({ from: period.from, to: period.to });
+    if (tenantSlug !== null) query.set("tenantSlug", tenantSlug);
+    const response = await fetchImpl(
+      `${config.baseUrl}/api/platform/providers/v1/usage?${query.toString()}`,
+      {
+        method: "GET",
+        headers: { "x-platform-secret": config.secret },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) return { kind: "rejected", status: response.status };
+    const usage = parse(await response.json().catch(() => null));
+    // Resposta de outro período é recusada: viraria custo no mês errado.
+    if (
+      !usage ||
+      usage.period.from !== period.from ||
+      usage.period.to !== period.to
+    ) {
+      return { kind: "rejected", status: 422 };
+    }
+    return { kind: "ok", usage };
+  } catch {
+    return { kind: "unreachable" };
+  }
+}
+
+/**
+ * Lê `GET /api/platform/providers/v1/usage`: total da conta do fornecedor, por
+ * dia. Só leitura no LegisPro (não consulta o fornecedor). Nunca lança.
+ */
+export function fetchLegisproProviderUsage(
+  config: BridgeConfig | null,
+  period: UsagePeriod,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ProviderUsageResult<LegisproPlatformUsage>> {
+  return fetchUsage(
+    config,
+    period,
+    null,
+    parseLegisproPlatformUsage,
+    fetchImpl,
+  );
+}
+
+/** O mesmo para UM escritório: OABs, entregas e retroativo. Nunca lança. */
+export function fetchLegisproTenantUsage(
+  config: BridgeConfig | null,
+  tenantSlug: string,
+  period: UsagePeriod,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ProviderUsageResult<LegisproTenantUsage>> {
+  return fetchUsage(
+    config,
+    period,
+    tenantSlug,
+    parseLegisproTenantUsage,
+    fetchImpl,
+  );
 }
 
 /* ---------- Feature-064: alcance e ciência dos avisos de manutenção ---------- */

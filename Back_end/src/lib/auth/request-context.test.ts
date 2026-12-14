@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 // Com contexto ativo, NextAuth e next/headers não podem ser tocados: os mocks
 // abaixo lançam se forem chamados nesse caminho.
@@ -33,7 +33,9 @@ function contexto(
     headers?: Record<string, string>;
     cookies?: Record<string, string>;
   } = {},
-): RequestContextSource & { setCookie: ReturnType<typeof vi.fn> } {
+): RequestContextSource & {
+  setCookie: Mock<RequestContextSource["setCookie"]>;
+} {
   return {
     session: async () => (user ? { user } : null),
     header: (n) => extra.headers?.[n.toLowerCase()] ?? null,

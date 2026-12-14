@@ -133,7 +133,7 @@ case "$UNIT_WORKERS" in
     exit 2
     ;;
 esac
-UNIT_WORKERS_FLAGS="--maxWorkers=$UNIT_WORKERS --minWorkers=$UNIT_WORKERS"
+UNIT_WORKERS_FLAGS="--maxWorkers=$UNIT_WORKERS"
 VITEST_INTEGRACAO_FILTROS='".integration.test." "authz.showFinance.test"'
 VITEST_UNIT_EXCLUDES='--exclude "**/*.integration.test.*" --exclude "**/authz.showFinance.test.ts"'
 ESLINT_CACHE="--cache --cache-strategy content --cache-location node_modules/.cache/eslint/"
@@ -186,14 +186,14 @@ testes_alterados() {
       eval "npx vitest run --passWithNoTests $VITEST_UNIT_EXCLUDES $UNIT_WORKERS_FLAGS"
     else
       echo "Sem a main como base: toda a integração."
-      eval "npx vitest run --passWithNoTests $VITEST_INTEGRACAO_FILTROS --maxWorkers=1 --minWorkers=1"
+      eval "npx vitest run --passWithNoTests $VITEST_INTEGRACAO_FILTROS --maxWorkers=1"
     fi
     return $?
   fi
   if [ "$1" = "unit" ]; then
     eval "npx vitest run --changed $base --passWithNoTests $VITEST_UNIT_EXCLUDES $UNIT_WORKERS_FLAGS"
   else
-    eval "npx vitest run --changed $base --passWithNoTests $VITEST_INTEGRACAO_FILTROS --maxWorkers=1 --minWorkers=1"
+    eval "npx vitest run --changed $base --passWithNoTests $VITEST_INTEGRACAO_FILTROS --maxWorkers=1"
   fi
 }
 ESTATICO_STEPS=(

@@ -22,6 +22,8 @@ const create = prisma.technicalLogEvent.create as unknown as ReturnType<
 const writeFile = writeToJsonlFile as unknown as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // Espião novo a cada teste: o histórico do console não passa adiante.
+  vi.restoreAllMocks();
   create.mockReset();
   create.mockResolvedValue(undefined);
   writeFile.mockReset();

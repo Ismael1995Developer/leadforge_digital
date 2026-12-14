@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import type { CheckoutResult } from "./CheckoutBrick";
 
 // O Payment Brick real roda num iframe do Mercado Pago; aqui ele vira um stub
 // que expõe o `onError` recebido, para simular o erro que o MP dispara.
@@ -19,7 +28,9 @@ vi.mock("@mercadopago/sdk-react", () => ({
   },
 }));
 
-async function renderCheckout(onResult: ReturnType<typeof vi.fn>) {
+async function renderCheckout(
+  onResult: Mock<(result: CheckoutResult) => void>,
+) {
   vi.stubEnv("NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY", "TEST-chave-publica");
   vi.resetModules();
   const { CheckoutBrick } = await import("./CheckoutBrick");

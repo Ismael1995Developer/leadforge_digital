@@ -40,7 +40,11 @@ import { PanelPage } from "@frontend/components/panel/PanelPage";
 import type { SpaceConfig } from "@backend/lib/spaces/config";
 import { PanelSkeleton } from "@frontend/components/panel/shared/PanelSkeleton";
 import { Pager } from "@frontend/components/panel/clientes/comercial/Pager";
-import { PeriodoFiltro } from "./PeriodoFiltro";
+import {
+  defaultYears,
+  PARTICULAR_YEARS_AHEAD,
+  PeriodoFiltro,
+} from "./PeriodoFiltro";
 
 type TypeTab = "" | InvoiceType;
 
@@ -398,11 +402,15 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
   ];
 
   const allGroups = groupByMonth(invoices);
-  // O ano atual entra sempre: o filtro abre nele mesmo sem lançamento.
+  // O ano atual entra sempre: o filtro abre nele mesmo sem lançamento. No
+  // Particular a lista não pode sair só dos lançamentos: eles já chegam
+  // filtrados pelo ano, e os outros anos nunca apareceriam.
   const availableYears = [
     ...new Set([
       ...allGroups.map((g) => g.key.slice(0, 4)),
-      currentMonthYear().year,
+      ...(space.id === "particular"
+        ? defaultYears(new Date(), PARTICULAR_YEARS_AHEAD)
+        : [currentMonthYear().year]),
     ]),
   ].sort();
   const groups = allGroups.filter((g) => {

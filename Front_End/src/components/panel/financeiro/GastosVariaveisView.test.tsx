@@ -105,6 +105,17 @@ describe("GastosVariaveisView", () => {
     expect(screen.getByText("Pix")).toBeInTheDocument();
   });
 
+  it("oferece 2 anos à frente do atual", async () => {
+    render(<GastosVariaveisView initialAba="gasolina" />);
+    await screen.findByText("Posto da esquina");
+    expect(
+      Array.from(
+        screen.getByLabelText<HTMLSelectElement>("Ano").options,
+        (o) => o.value,
+      ),
+    ).toEqual(["2024", "2025", "2026", "2027", "2028"]);
+  });
+
   it("orçamento estourado: alerta, barra vermelha e marca na aba", async () => {
     render(<GastosVariaveisView initialAba="gasolina" />);
 

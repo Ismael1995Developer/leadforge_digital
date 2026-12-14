@@ -100,6 +100,43 @@ describe("FinanceiroPanel — Financeiro Pessoal", () => {
     expect(screen.getByDisplayValue("2026")).toBeInTheDocument();
   });
 
+  const anos = () =>
+    Array.from(
+      screen.getByLabelText<HTMLSelectElement>("Ano").options,
+      (o) => o.value,
+    ).filter(Boolean);
+
+  it("oferece 4 anos para trás e 2 à frente, mesmo só com lançamentos do ano atual", async () => {
+    mockApi(false);
+    render(<FinanceiroPanel space={SPACES.particular} />);
+    await screen.findByText(DIVIDA.description);
+    expect(anos()).toEqual([
+      "2022",
+      "2023",
+      "2024",
+      "2025",
+      "2026",
+      "2027",
+      "2028",
+    ]);
+
+    fireEvent.change(screen.getByLabelText("Ano"), {
+      target: { value: "2028" },
+    });
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain("year=2028"),
+    );
+  });
+
+  it("na virada do ano a lista avança sozinha", async () => {
+    vi.setSystemTime(new Date(2027, 0, 1, 12, 0, 0));
+    mockApi(false);
+    render(<FinanceiroPanel space={SPACES.particular} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(anos().at(-1)).toBe("2029");
+    expect(screen.getByLabelText("Ano")).toHaveValue("2027");
+  });
+
   it("Dívidas, Investimentos e Total pago do mês ficam em cartões próprios, por último", async () => {
     mockApi(false);
     render(<FinanceiroPanel space={SPACES.particular} />);

@@ -5,10 +5,17 @@ import { MONTH_OPTIONS } from "@backend/lib/financeiro/format";
 const SELECT =
   "rounded-lg border border-white/10 bg-navy-950/60 px-3 py-1.5 text-sm text-white focus:border-orange-400/60 focus:outline-none";
 
-/** Anos oferecidos quando a tela não tem uma lista própria: 4 para trás e 1 à frente. */
-export function defaultYears(now = new Date()): string[] {
+/** Anos à frente oferecidos no espaço Particular (pedido do dono, 2026-12-14). */
+export const PARTICULAR_YEARS_AHEAD = 2;
+
+/**
+ * Anos oferecidos quando a tela não tem uma lista própria: 4 para trás e
+ * `ahead` à frente. Parte da data de hoje, então a lista anda sozinha na
+ * virada do ano.
+ */
+export function defaultYears(now = new Date(), ahead = 1): string[] {
   const y = now.getFullYear();
-  return Array.from({ length: 6 }, (_, i) => String(y + 1 - i));
+  return Array.from({ length: 5 + ahead }, (_, i) => String(y + ahead - i));
 }
 
 /**

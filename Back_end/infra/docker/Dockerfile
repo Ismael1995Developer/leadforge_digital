@@ -1,5 +1,5 @@
 # Dockerfile (run Next as Node app — compatível com builds padrão)
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 # tools for some native deps if needed
@@ -45,7 +45,7 @@ ENV NODE_OPTIONS="--max-old-space-size=6144"
 RUN npm run build
 
 # -------- runtime image --------
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

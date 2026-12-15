@@ -138,6 +138,7 @@ além da validação de cupom, que já existia.
 | 069.2 | Preço autoritativo e conferência do pagamento    | `lib/intake/ultratech-precos.ts`, `solar-project.ts`, `solar-plano.ts`, `*-payment.ts`, rotas | Médio | Valor do navegador ignorado; pagamento abaixo do devido em revisão     |
 | 069.3 | Checkout do site com valor assinado              | `ultratech-sistemas`: rotas de intake, `pagamentos/criar`, popups, `CheckoutBrick` | Médio | Corpo com `amount` adulterado não altera a cobrança                    |
 | 069.4 | Containers sem root (SEC-006)                    | `Dockerfile`, `Dockerfile.api`, `gateway/Dockerfile`, `padroes-infraestrutura.md`   | Médio | `id -u` ≠ 0 nas três imagens; uploads, logs e sessões graváveis        |
+| 069.5 | Proposta de deploy do Umami endurecida (pedido do dono, 2026-12-15) | `docs/architecture/umami-analytics.md` | Baixo | Versão mínima 3.5.1 com tag fixa; role do banco sem superusuário; exposição pública só do tracking |
 
 ## 10. Validação
 
@@ -148,6 +149,7 @@ além da validação de cupom, que já existia.
 - 069.3: tsc, eslint, build do site e teste manual do token (válido,
   adulterado, expirado).
 - 069.4: build das imagens e container rodando como uid 1000 com volumes.
+- 069.5: só documentação; o `make check` não muda.
 - Plano terminado: `make check` antes do push.
 
 ## 11. Riscos e pontos em aberto
@@ -170,3 +172,4 @@ além da validação de cupom, que já existia.
 | 2026-12-15 | 069.1 | 12 comparações de segredo em tempo constante; helper `lib/security/timing-safe.ts` | — | Além dos 2 pontos da SEC-007, achados 10 outros (`requireMachineAuth`, cron, webhooks, intake) |
 | 2026-12-15 | 069.2 | Preço no servidor (`ultratech-precos.ts`), `valorDevido` na intake, conferência no registro do pagamento | — | Desvio: cliente existente passa a ter plano/valor da nova assinatura (antes ficava o da primeira, o que invalidaria a conferência). Cupom recusado deixa de contar uso |
 | 2026-12-15 | 069.4 | `USER node` no site, na API e no gateway; roteiro de dono dos volumes em `padroes-infraestrutura.md`; SEC-006 e SEC-007 marcadas resolvidas | — | Validado com o entrypoint real (migrations) e volumes simulados: uid 1000, uploads/logs/cache graváveis, código só leitura |
+| 2026-12-15 | 069.5 | `umami-analytics.md`: versão mínima 3.5.1, tag fixa, role sem superusuário (script de init), exposição só de `/script.js` e `/api/send` | #713 | Avisos públicos do Umami GHSA-vhf9-rcmp-v5fc e GHSA-4c59-5rxv-66rp; a proposta anterior usava `postgresql-latest` e o usuário do compose padrão (superusuário) |

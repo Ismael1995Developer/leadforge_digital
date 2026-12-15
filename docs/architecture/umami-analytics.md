@@ -43,8 +43,13 @@ prévio — a única peça reaproveitável para o vínculo cliente↔site era me
   Umami foi copiado para este repositório — o provider é um cliente HTTP
   original contra o contrato de API público).
 - **Versão de referência:** `v3.3.1` (último release estável no momento da
-  auditoria).
-- **Deploy:** `ghcr.io/umami-software/umami:latest` + Postgres próprio
+  auditoria). **Versão mínima aceita em produção: `v3.5.1`** — as anteriores
+  têm SQL injection crítica na API de relatórios (GHSA-vhf9-rcmp-v5fc, até
+  3.4.0; GHSA-4c59-5rxv-66rp, até 3.5.0). O contrato de API usado pelo
+  provider não mudou entre 3.3.1 e 3.5.1.
+- **Deploy:** `ghcr.io/umami-software/umami:<versão fixa>` (nunca `latest`
+  nem `postgresql-latest`: a versão em produção tem de ser conhecida e
+  atualizada de propósito quando sair aviso de segurança) + Postgres próprio
   (`postgres:15-alpine`), porta 3000, healthcheck `/api/heartbeat`.
   ClickHouse é **opcional** (`enabled = Boolean(process.env.CLICKHOUSE_URL)`)
   — não é usado nesta fundação.
@@ -223,6 +228,9 @@ próprio painel).
 | Rate limit / abuso | Cache de 5min já reduz o volume; sem endpoint que aceite fan-out arbitrário |
 | Secrets em `.env` | `UMAMI_BASE_URL`/`UMAMI_USERNAME`/`UMAMI_PASSWORD` documentados só como nomes em `env.example`, sem valor |
 | Umami acessando dados da LeadForge | Não aplicável nesta fundação — nenhum container do Umami foi provisionado; quando for, ver isolamento de rede abaixo |
+| Falha conhecida do próprio Umami | Imagem com versão fixa, mínimo `3.5.1`; acompanhar os avisos de segurança do repositório `umami-software/umami` (Watch → Security alerts) e subir a versão quando sair correção |
+| SQL injection no Umami virar execução de comando | O Umami conecta com um role **sem superusuário**, dono só do banco `umami`; o superusuário do Postgres serve apenas à inicialização. No compose padrão do Umami, `POSTGRES_USER` vira superusuário e uma injeção chega a ler/gravar arquivo e executar comando |
+| Painel e API do Umami expostos à internet | O público só precisa de `/script.js` e `/api/send` (e `/share/...` se algum cliente usar link de compartilhamento). O resto do domínio fica atrás de Access List no proxy ou só na rede interna; links de compartilhamento sem uso são apagados |
 
 ---
 
@@ -242,17 +250,20 @@ services:
     image: postgres:15-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: umami
-      POSTGRES_USER: umami
-      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD}
+      # Superusuário só para inicializar; a aplicação usa o role "umami"
+      # criado pelo script abaixo, sem superusuário.
+      POSTGRES_USER: umami_admin
+      POSTGRES_PASSWORD: ${UMAMI_DB_ADMIN_PASSWORD}
+      UMAMI_APP_DB_PASSWORD: ${UMAMI_DB_PASSWORD}
     volumes:
       - umami_db_data:/var/lib/postgresql/data
+      - ./umami/initdb:/docker-entrypoint-initdb.d:ro
     networks:
       - db_internal
     # sem "ports": nunca exposto fora da rede interna
 
   umami:
-    image: ghcr.io/umami-software/umami:postgresql-latest
+    image: ghcr.io/umami-software/umami:3.5.1 # versão fixa; mínimo 3.5.1
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD}@umami-db:5432/umami
@@ -268,6 +279,9 @@ services:
       - db_internal
     # sem "ports": o Next.js (website) fala com http://umami:3000 pela rede
     # interna; UMAMI_BASE_URL aponta pra esse hostname, nunca pra internet.
+    # Para receber o tracking dos sites dos clientes, só o serviço "umami"
+    # (nunca o "umami-db") entra também na rede do proxy, publicando apenas
+    # /script.js e /api/send (ver Segurança).
 
 volumes:
   umami_db_data:
@@ -276,6 +290,23 @@ networks:
   db_internal:
     external: true
 ```
+
+`umami/initdb/01-app-role.sh` (roda só na primeira inicialização do volume):
+
+```sh
+#!/bin/sh
+set -e
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+  -v pw="$UMAMI_APP_DB_PASSWORD" <<'SQL'
+CREATE ROLE umami LOGIN PASSWORD :'pw' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE DATABASE umami OWNER umami;
+SQL
+```
+
+O role `umami` é dono do banco `umami`, o que basta para as migrations que o
+Umami roda no boot. Numa instalação que já existe com o usuário do compose
+padrão (superusuário), a troca exige passar a posse das tabelas para o role
+novo: fazer em manutenção planejada, com `pg_dump` antes.
 
 Antes de aplicar: dimensionar RAM/CPU/storage adicional na VPS (Umami
 sozinho: ~200–400MB RAM, 1–2 vCPU folgado; Postgres extra do Umami: ~100MB

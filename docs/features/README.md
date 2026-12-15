@@ -121,6 +121,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [068](Feature-068-consumo-rentabilidade-legispro.md) | Consumo e rentabilidade do LegisPro (A6): contrato de consumo dos provedores, histórico, custos e painel | Back_end + legispro | 068.1 no código | `feat/feature-068-consumo-provedores` |
 | [069](Feature-069-seguranca-pos-incidente.md) | Segurança pós-incidente: preço do checkout Ultratech no servidor, segredos em tempo constante e containers sem root | Back_end + Front_End + infra + site Ultratech | Aprovada | `feat/feature-069-seguranca-pos-incidente` |
 | [071](Feature-071-n8n-cloudflare-access.md) | Service token do Cloudflare Access nas chamadas à API do n8n | Back_end | Concluída (PR aberto) | `feat/feature-071-n8n-cf-access` |
+| [073](Feature-073-ultratech-contato.md) | Formulário de contato da Ultratech no espaço solar | Back_end / Front_End | Em revisão (PR aberto) | `feat/feature-073-ultratech-contato` |
 
 ## Antes deste padrão
 

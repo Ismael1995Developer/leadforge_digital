@@ -23,7 +23,11 @@ import {
 } from "@backend/lib/tarefas/validation";
 import { useTaskTimerActions } from "@backend/lib/tarefas/timer-context";
 import { TimerClock } from "./TimerClock";
-import { fmtClock, combineDateAndTime } from "@backend/lib/tarefas/time";
+import {
+  fmtClock,
+  fmtMinutes,
+  combineDateAndTime,
+} from "@backend/lib/tarefas/time";
 import {
   addTaskRecurrence,
   describeTaskRecurrence,
@@ -74,6 +78,7 @@ import {
 import { EXECUTOR_META } from "./executors";
 import { LancarHorasModal } from "./LancarHorasModal";
 import { TicketOriginBlock } from "./TicketOriginBlock";
+import type { TicketDetailDTO } from "@backend/lib/tickets/types";
 import { getSpace } from "@backend/lib/spaces/config";
 import type {
   KanbanColumn,
@@ -350,6 +355,11 @@ export function TarefaForm({
     : null;
 
   const [concluding, setConcluding] = useState(false);
+  // Chamado de origem, lido pelo TicketOriginBlock: o controle de tempo
+  // mostra a estimativa da triagem ao lado da estimativa da tarefa.
+  const [originTicket, setOriginTicket] = useState<TicketDetailDTO | null>(
+    null,
+  );
   const [showCompletionReportModal, setShowCompletionReportModal] =
     useState(false);
   const [completionReportDraft, setCompletionReportDraft] = useState("");
@@ -938,6 +948,7 @@ export function TarefaForm({
         <TicketOriginBlock
           ticketId={initial.ticketId}
           ticketCode={initial.ticketCode}
+          onTicketLoaded={setOriginTicket}
         />
       )}
       {isLocked && (
@@ -1573,6 +1584,22 @@ export function TarefaForm({
                   </span>
                 </div>
               </div>
+              {/* Referência da triagem: vale para o chamado todo, não é
+                  copiada para a tarefa (um chamado pode ter várias). */}
+              {initial?.ticketId && originTicket && (
+                <p className="mt-1.5 text-[11px] text-navy-100/50">
+                  {originTicket.estimatedMinutes != null ? (
+                    <>
+                      Estimativa da triagem do chamado:{" "}
+                      <span className="font-medium text-amber-200">
+                        {fmtMinutes(originTicket.estimatedMinutes)}
+                      </span>
+                    </>
+                  ) : (
+                    "O chamado ainda não tem estimativa da triagem."
+                  )}
+                </p>
+              )}
             </div>
 
             {/* Cronômetro */}

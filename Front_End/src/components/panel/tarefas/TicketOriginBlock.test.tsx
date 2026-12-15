@@ -96,4 +96,28 @@ describe("TicketOriginBlock", () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("entrega o chamado lido a quem monta o bloco; sem acesso, não chama", async () => {
+    const ticket = {
+      id: "t1",
+      code: "MF-0003",
+      subject: "Pedido",
+      description: "x",
+      attachments: [],
+      estimatedMinutes: 90,
+    };
+    responde(true, { ticket });
+    const onTicketLoaded = vi.fn();
+    render(<TicketOriginBlock ticketId="t1" onTicketLoaded={onTicketLoaded} />);
+    await waitFor(() => expect(onTicketLoaded).toHaveBeenCalledWith(ticket));
+    cleanup();
+
+    responde(false);
+    const semAcesso = vi.fn();
+    const { container } = render(
+      <TicketOriginBlock ticketId="t1" onTicketLoaded={semAcesso} />,
+    );
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(semAcesso).not.toHaveBeenCalled();
+  });
 });

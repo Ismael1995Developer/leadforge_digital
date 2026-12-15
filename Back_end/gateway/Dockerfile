@@ -28,6 +28,12 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/package*.json ./
 
+# SEC-006 (Feature-069.4): sessão do WhatsApp é credencial; o processo roda
+# como `node` (uid 1000) e só ele grava no diretório de sessões. Volume antigo
+# criado por root precisa do ajuste único de dono na VPS.
+RUN mkdir -p "$WPP_SESSIONS_DIR" && chown node:node "$WPP_SESSIONS_DIR"
+USER node
+
 EXPOSE 8080
 
 HEALTHCHECK --interval=60s --timeout=3s --start-period=20s --retries=2 \

@@ -47,6 +47,11 @@ Na VPS, desde a reorganização de 23/11/2026, o compose de produção (site, AP
    receber o SIGTERM. Node como PID 1 precisa tratar o sinal (no Nest,
    `app.enableShutdownHooks()` em `Back_end/src/main.ts`); sem isso o
    `docker stop` termina em SIGKILL depois de 10 s.
+   O processo **nunca roda como root** (SEC-006, Feature-069.4): `USER node`
+   (uid 1000) no estágio final das imagens do site, da API e do gateway.
+   Código e `node_modules` ficam com o root (só leitura para o processo);
+   graváveis são só `uploads/`, `logs/`, o cache do Next e as sessões do
+   WhatsApp.
 
 ### Compose, rede e volumes
 
@@ -62,6 +67,18 @@ Na VPS, desde a reorganização de 23/11/2026, o compose de produção (site, AP
    Quem grava upload ou log monta o mesmo volume (`website` e `api` montam
    `leadforge_uploads` e `leadforge_logs`). `wpp_sessions` guarda as
    credenciais do WhatsApp: perder o volume obriga a ler o QR de novo.
+   **Dono dos volumes:** `leadforge_uploads`, `leadforge_logs` e
+   `wpp_sessions` pertencem ao uid 1000. Volume criado quando os containers
+   rodavam como root (antes da Feature-069) precisa, **uma vez e antes** da
+   primeira imagem sem root, do ajuste de dono na VPS (o nome real do volume
+   tem o prefixo do projeto Compose; confira com `docker volume ls`):
+
+       docker volume ls | grep -E 'leadforge_uploads|leadforge_logs|wpp_sessions'
+       docker run --rm -v <volume>:/d alpine chown -R 1000:1000 /d
+
+   Feito com os containers antigos ainda no ar, não causa parada: o root
+   continua gravando em arquivo de qualquer dono. Sem o ajuste, a imagem nova
+   sobe, mas upload, log e a sessão do WhatsApp falham com `Permission denied`.
 8. Não renomeie o container `frontcode`: o proxy aponta para ele pelo nome.
 
 ### Variáveis, secrets e permissões

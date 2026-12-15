@@ -67,7 +67,7 @@ RUN apk add --no-cache wget openssl
 
 # copy production-needed artifacts from builder
 COPY --from=builder /app/package*.json ./
-COPY --from=builder /app/Front_End/.next ./Front_End/.next
+COPY --from=builder --chown=node:node /app/Front_End/.next ./Front_End/.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/Front_End/public ./Front_End/public
 COPY --from=builder /app/Back_end/database ./Back_end/database
@@ -76,6 +76,13 @@ COPY --from=builder /app/Back_end/database ./Back_end/database
 # Next. sed remove CR caso o arquivo venha com CRLF (editado no Windows).
 COPY Back_end/infra/docker/entrypoint.sh ./entrypoint.sh
 RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh
+
+# SEC-006 (Feature-069.4): o processo roda como `node` (uid 1000), nunca root.
+# Código e node_modules ficam com o root (só leitura para o processo); só
+# uploads, logs e o cache do Next são graváveis. Volumes antigos criados por
+# root precisam do ajuste único de dono na VPS (docs/padroes-infraestrutura.md).
+RUN mkdir -p /app/uploads /app/logs && chown node:node /app/uploads /app/logs
+USER node
 
 EXPOSE 3000
 

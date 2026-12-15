@@ -46,6 +46,13 @@ COPY Front_End/public/doc-templates ./Front_End/public/doc-templates
 COPY Back_end/infra/docker/entrypoint.api.sh ./entrypoint.api.sh
 RUN sed -i 's/\r$//' ./entrypoint.api.sh && chmod +x ./entrypoint.api.sh
 
+# SEC-006 (Feature-069.4): o processo roda como `node` (uid 1000), nunca root.
+# Código e node_modules ficam com o root (só leitura para o processo); só
+# uploads, logs e o cache do Next são graváveis. Volumes antigos criados por
+# root precisam do ajuste único de dono na VPS (docs/padroes-infraestrutura.md).
+RUN mkdir -p /app/uploads /app/logs && chown node:node /app/uploads /app/logs
+USER node
+
 EXPOSE 4000
 
 HEALTHCHECK --interval=60s --timeout=3s --start-period=30s --retries=2 \

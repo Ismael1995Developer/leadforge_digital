@@ -18,6 +18,7 @@ import {
   planoPaymentConfirmationEmail,
   planoUltratechNotificationEmail,
 } from "./solar-plano-emails";
+import { conferirPagamento, numeroDoData } from "./ultratech-precos";
 
 const TENANT_ID = "leadforge";
 const SPACE = "solar";
@@ -58,10 +59,23 @@ export async function upsertSolarPlanPayment(
   });
   const wasApproved = existingPayment?.status === "approved";
 
+  // Feature-069.2: aprovado com valor abaixo do calculado no servidor não
+  // vale como pago (vai para revisão e não dispara a confirmação).
+  const devido = numeroDoData(
+    ((client.data ?? {}) as Record<string, unknown>).valorPlano,
+  );
+  const conferido = conferirPagamento(input, devido);
+  if (conferido.divergente) {
+    console.error("[intake-plano-pagamento] valor pago abaixo do devido", {
+      clientId: client.id,
+      externalId: input.externalId,
+    });
+  }
+
   const result: PaymentResult = {
     externalId: input.externalId,
-    status: input.status,
-    statusDetail: input.statusDetail,
+    status: conferido.status,
+    statusDetail: conferido.statusDetail,
     method: input.method,
     raw: input.raw,
   };
@@ -81,7 +95,7 @@ export async function upsertSolarPlanPayment(
     await recordPayment(createInput, result);
   }
 
-  const becameApproved = input.status === "approved" && !wasApproved;
+  const becameApproved = conferido.status === "approved" && !wasApproved;
   if (becameApproved && client.email) {
     const data = (client.data ?? {}) as Record<string, unknown>;
     const emailData = {

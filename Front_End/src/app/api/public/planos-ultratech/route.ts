@@ -83,7 +83,11 @@ export async function POST(req: NextRequest) {
 
     const result = await createSolarPlanSignup(input as SolarPlanoInput);
 
-    return NextResponse.json({ ok: true, clientId: result.clientId });
+    return NextResponse.json({
+      ok: true,
+      clientId: result.clientId,
+      valorDevido: result.valorDevido,
+    });
   } catch (error) {
     return handleApiError(error);
   }

@@ -167,3 +167,5 @@ além da validação de cupom, que já existia.
 | Data       | Etapa | Entregue                    | PR | Observação |
 | ---------- | ----- | --------------------------- | -- | ---------- |
 | 2026-12-15 | —     | Plano aprovado pelo dono    | —  |            |
+| 2026-12-15 | 069.1 | 12 comparações de segredo em tempo constante; helper `lib/security/timing-safe.ts` | — | Além dos 2 pontos da SEC-007, achados 10 outros (`requireMachineAuth`, cron, webhooks, intake) |
+| 2026-12-15 | 069.2 | Preço no servidor (`ultratech-precos.ts`), `valorDevido` na intake, conferência no registro do pagamento | — | Desvio: cliente existente passa a ter plano/valor da nova assinatura (antes ficava o da primeira, o que invalidaria a conferência). Cupom recusado deixa de contar uso |

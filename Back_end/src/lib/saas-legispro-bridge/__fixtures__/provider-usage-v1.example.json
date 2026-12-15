@@ -1,0 +1,226 @@
+{
+  "platform": {
+    "ok": true,
+    "version": 1,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-04"
+    },
+    "timeZone": "America/Sao_Paulo",
+    "generatedAt": "2026-12-05T12:00:00.000Z",
+    "scope": "PLATFORM",
+    "providers": [
+      {
+        "id": "sij",
+        "paid": true,
+        "enabled": true,
+        "measurement": "PARTIAL",
+        "reasons": ["LEGACY_SYNC_NOT_METERED", "RUN_ABANDONED"],
+        "totals": {
+          "calls": 7,
+          "measurement": "PARTIAL",
+          "reasons": ["LEGACY_SYNC_NOT_METERED", "RUN_ABANDONED"],
+          "callsByTrigger": {
+            "cron": 2,
+            "manual": 0,
+            "retro": 5
+          },
+          "pages": 6,
+          "items": {
+            "received": 60,
+            "new": 20,
+            "changed": 2,
+            "delivered": 16,
+            "unassigned": 4,
+            "conflict": 0,
+            "invalid": 2
+          },
+          "runs": {
+            "total": 4,
+            "failed": 1,
+            "unmeasured": 2
+          }
+        },
+        "days": [
+          {
+            "day": "2026-12-01",
+            "calls": 2,
+            "measurement": "MEASURED",
+            "reasons": [],
+            "callsByTrigger": {
+              "cron": 2,
+              "manual": 0,
+              "retro": 0
+            },
+            "pages": 2,
+            "items": {
+              "received": 30,
+              "new": 10,
+              "changed": 1,
+              "delivered": 8,
+              "unassigned": 2,
+              "conflict": 0,
+              "invalid": 1
+            },
+            "runs": {
+              "total": 1,
+              "failed": 0,
+              "unmeasured": 0
+            }
+          },
+          {
+            "day": "2026-12-02",
+            "calls": 5,
+            "measurement": "PARTIAL",
+            "reasons": ["RUN_ABANDONED"],
+            "callsByTrigger": {
+              "cron": 0,
+              "manual": 0,
+              "retro": 5
+            },
+            "pages": 4,
+            "items": {
+              "received": 30,
+              "new": 10,
+              "changed": 1,
+              "delivered": 8,
+              "unassigned": 2,
+              "conflict": 0,
+              "invalid": 1
+            },
+            "runs": {
+              "total": 2,
+              "failed": 1,
+              "unmeasured": 1
+            }
+          },
+          {
+            "day": "2026-12-03",
+            "calls": null,
+            "measurement": "UNAVAILABLE",
+            "reasons": ["LEGACY_SYNC_NOT_METERED"],
+            "callsByTrigger": null,
+            "pages": 0,
+            "items": {
+              "received": 0,
+              "new": 0,
+              "changed": 0,
+              "delivered": 0,
+              "unassigned": 0,
+              "conflict": 0,
+              "invalid": 0
+            },
+            "runs": {
+              "total": 1,
+              "failed": 0,
+              "unmeasured": 1
+            }
+          },
+          {
+            "day": "2026-12-04",
+            "calls": 0,
+            "measurement": "MEASURED",
+            "reasons": [],
+            "callsByTrigger": {
+              "cron": 0,
+              "manual": 0,
+              "retro": 0
+            },
+            "pages": 0,
+            "items": {
+              "received": 0,
+              "new": 0,
+              "changed": 0,
+              "delivered": 0,
+              "unassigned": 0,
+              "conflict": 0,
+              "invalid": 0
+            },
+            "runs": {
+              "total": 0,
+              "failed": 0,
+              "unmeasured": 0
+            }
+          }
+        ],
+        "oabs": {
+          "activeLinks": 3,
+          "activeDistinct": 2
+        },
+        "lastSuccessAt": "2026-12-02T15:01:00.000Z"
+      },
+      {
+        "id": "djen",
+        "paid": false,
+        "enabled": true,
+        "measurement": "UNAVAILABLE",
+        "reasons": ["NOT_METERED"],
+        "totals": null,
+        "days": [],
+        "oabs": null,
+        "lastSuccessAt": null
+      }
+    ]
+  },
+  "tenant": {
+    "ok": true,
+    "version": 1,
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-04"
+    },
+    "timeZone": "America/Sao_Paulo",
+    "generatedAt": "2026-12-05T12:00:00.000Z",
+    "scope": "TENANT",
+    "providers": [
+      {
+        "id": "sij",
+        "paid": true,
+        "calls": null,
+        "measurement": "UNAVAILABLE",
+        "reasons": ["SHARED_CALLS"],
+        "oabsActive": 2,
+        "deliveries": {
+          "runs": 2,
+          "failed": 1,
+          "created": 3,
+          "updated": 1,
+          "days": [
+            {
+              "day": "2026-12-01",
+              "runs": 1,
+              "failed": 0,
+              "created": 3,
+              "updated": 1
+            },
+            {
+              "day": "2026-12-02",
+              "runs": 0,
+              "failed": 0,
+              "created": 0,
+              "updated": 0
+            },
+            {
+              "day": "2026-12-03",
+              "runs": 1,
+              "failed": 1,
+              "created": 0,
+              "updated": 0
+            },
+            {
+              "day": "2026-12-04",
+              "runs": 0,
+              "failed": 0,
+              "created": 0,
+              "updated": 0
+            }
+          ]
+        },
+        "retro": {
+          "callsAllTime": 5,
+          "includedInPlatformTotal": true
+        }
+      }
+    ]
+  }
+}

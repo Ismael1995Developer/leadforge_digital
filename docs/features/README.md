@@ -118,6 +118,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [065](Feature-065-landing-legispro-primeiro-ecra.md) | Primeiro ecrã da landing do LegisPro: aviso de cookies compacto no telemóvel, lista de espera só quando aberta e convite final para os planos | legispro | Implementada no código | `feat/feature-066-landing-legispro-conversao` (legispro) |
 | [066](Feature-066-landing-legispro-conversao.md) | Landing do LegisPro orientada à rotina do escritório, com dias da oferta publicada e cadastro em etapas | legispro + Front_End | Implementada no código | `feat/feature-066-landing-legispro-conversao` |
 | [067](Feature-067-funil-legispro-crm.md) | Funil comercial do LegisPro sobre o CRM SaaS Gestão e a recuperação já existentes | Back_end | 067.1 no código | `feat/feature-066-landing-legispro-conversao` |
+| [068](Feature-068-consumo-rentabilidade-legispro.md) | Consumo e rentabilidade do LegisPro (A6): contrato de consumo dos provedores, histórico, custos e painel | Back_end + legispro | 068.1 no código | `feat/feature-068-consumo-provedores` |
 
 ## Antes deste padrão
 

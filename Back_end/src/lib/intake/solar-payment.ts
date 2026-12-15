@@ -14,6 +14,7 @@ import {
   type CreatePaymentInput,
   type PaymentResult,
 } from "@backend/lib/pagamentos";
+import { conferirPagamento, numeroDoData } from "./ultratech-precos";
 
 const TENANT_ID = "leadforge";
 const SPACE = "solar";
@@ -34,16 +35,29 @@ export async function upsertSolarProjectPayment(
 ): Promise<void> {
   const project = await prisma.project.findFirst({
     where: { id: input.projectId, tenantId: TENANT_ID, space: SPACE },
-    select: { id: true },
+    select: { id: true, data: true },
   });
   if (!project) {
     throw new NotFoundError("Projeto não encontrado no espaço solar.");
   }
 
+  // Feature-069.2: aprovado com valor abaixo do calculado no servidor não
+  // vale como pago (vai para revisão).
+  const devido = numeroDoData(
+    ((project.data ?? {}) as Record<string, unknown>).precoEstimado,
+  );
+  const conferido = conferirPagamento(input, devido);
+  if (conferido.divergente) {
+    console.error("[intake-solar-pagamento] valor pago abaixo do devido", {
+      projectId: project.id,
+      externalId: input.externalId,
+    });
+  }
+
   const result: PaymentResult = {
     externalId: input.externalId,
-    status: input.status,
-    statusDetail: input.statusDetail,
+    status: conferido.status,
+    statusDetail: conferido.statusDetail,
     method: input.method,
     raw: input.raw,
   };

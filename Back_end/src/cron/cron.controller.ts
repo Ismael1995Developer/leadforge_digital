@@ -101,6 +101,7 @@ import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/regis
 import { runSubscriptionJob } from "@backend/lib/saas-billing/repository";
 import { expireExemptions } from "@backend/lib/saas-catalog/exemption";
 import { processReceivedEvents } from "@backend/lib/saas-billing/webhook";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 const RECONCILIATION_BATCH_LIMIT = 50;
 
@@ -119,7 +120,7 @@ export class CronController {
         "Rotina desativada: CRON_SECRET não configurado.",
       );
     }
-    if (!provided || provided !== secret) {
+    if (!secretMatches(provided, secret)) {
       throw new UnauthorizedError("Não autorizado.");
     }
   }

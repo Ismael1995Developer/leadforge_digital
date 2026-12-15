@@ -9,6 +9,12 @@
 
 import { prisma } from "@backend/lib/prisma";
 import type { Prisma } from "@prisma/client";
+import { BadRequestError } from "@backend/lib/api";
+import {
+  PLANOS_ULTRATECH,
+  precoPlano,
+  type PlanoUltratech,
+} from "./ultratech-precos";
 
 const TENANT_ID = "leadforge";
 const SPACE = "solar";
@@ -32,6 +38,8 @@ export interface SolarPlanoInput {
 
 export interface SolarPlanoResult {
   clientId: string;
+  /** Valor a cobrar, calculado AQUI pelo plano/ciclo (Feature-069.2). */
+  valorDevido: number;
 }
 
 function num(v: unknown): number | undefined {
@@ -43,6 +51,13 @@ function num(v: unknown): number | undefined {
 export async function createSolarPlanSignup(
   input: SolarPlanoInput,
 ): Promise<SolarPlanoResult> {
+  // Preço no servidor (Feature-069.2): o `valor` do navegador não é autoridade.
+  if (!(PLANOS_ULTRATECH as readonly string[]).includes(input.plano)) {
+    throw new BadRequestError("Plano inválido.");
+  }
+  const valorDevido = precoPlano(input.plano as PlanoUltratech, input.ciclo);
+  const valorSite = num(input.valor);
+
   const existing = await prisma.client.findFirst({
     where: {
       tenantId: TENANT_ID,
@@ -64,7 +79,12 @@ export async function createSolarPlanSignup(
     origem: "Site Ultratech (planos)",
     plano: input.plano,
     cicloPlano: input.ciclo,
-    valorPlano: num(input.valor),
+    valorPlano: valorDevido,
+    // Auditoria: o valor que o navegador mandou, só quando divergiu.
+    valorInformadoSite:
+      valorSite !== undefined && Math.abs(valorSite - valorDevido) > 0.01
+        ? valorSite
+        : undefined,
   };
   for (const k of Object.keys(data)) {
     if (data[k] === undefined) delete data[k];
@@ -90,5 +110,32 @@ export async function createSolarPlanSignup(
       })
     ).id;
 
-  return { clientId };
+  // Cliente que já existia: o plano/valor desta assinatura passa a ser o
+  // vigente (é contra ele que o pagamento é conferido). Só essas chaves mudam;
+  // o resto do `data` do cliente é preservado.
+  if (existing) {
+    const atual = await prisma.client.findUnique({
+      where: { id: existing.id },
+      select: { data: true },
+    });
+    const dataAtual = (atual?.data ?? {}) as Record<string, unknown>;
+    const { valorInformadoSite: _ignorado, ...dataAnterior } = dataAtual;
+    void _ignorado;
+    await prisma.client.update({
+      where: { id: existing.id },
+      data: {
+        data: {
+          ...dataAnterior,
+          plano: input.plano,
+          cicloPlano: input.ciclo,
+          valorPlano: valorDevido,
+          ...(data.valorInformadoSite !== undefined
+            ? { valorInformadoSite: data.valorInformadoSite }
+            : {}),
+        } as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  return { clientId, valorDevido };
 }

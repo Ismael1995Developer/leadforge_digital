@@ -76,7 +76,7 @@ source "$ROOT_DIR/scripts/arquivos-alterados.sh"
 
 # Versão de Node de referência (a do CI e do Dockerfile). Diferença só avisa:
 # nada nos testes exige a mesma major, e o aviso não reprova o gate.
-NODE_REFERENCIA=20
+NODE_REFERENCIA=24
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo "?")"
 NODE_AVISO=""
 if [ "$NODE_MAJOR" != "$NODE_REFERENCIA" ]; then

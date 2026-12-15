@@ -18,6 +18,7 @@ import {
   createSolarPlanSignup,
   type SolarPlanoInput,
 } from "@backend/lib/intake/solar-plano";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
         { status: 503 },
       );
     }
-    if (req.headers.get("x-intake-secret") !== secret) {
+    if (!secretMatches(req.headers.get("x-intake-secret"), secret)) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 
@@ -82,7 +83,11 @@ export async function POST(req: NextRequest) {
 
     const result = await createSolarPlanSignup(input as SolarPlanoInput);
 
-    return NextResponse.json({ ok: true, clientId: result.clientId });
+    return NextResponse.json({
+      ok: true,
+      clientId: result.clientId,
+      valorDevido: result.valorDevido,
+    });
   } catch (error) {
     return handleApiError(error);
   }

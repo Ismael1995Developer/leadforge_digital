@@ -24,7 +24,11 @@ import {
   getServiceType,
   getFlowBoardStages,
 } from "@backend/lib/projetos/config";
-import { incrementCouponUsage } from "@backend/lib/cupons/repository";
+import {
+  incrementCouponUsage,
+  validateCouponForCheckout,
+} from "@backend/lib/cupons/repository";
+import { aplicarDesconto, precoMicrogeracao } from "./ultratech-precos";
 
 const TENANT_ID = "leadforge";
 const SPACE = "solar"; // espaço Ultratech no LeadForge OS
@@ -74,6 +78,13 @@ export interface SolarIntakeResult {
   projectTitle: string;
   concessionariaNome: string | null;
   documentsSaved: number;
+  /**
+   * Valor a cobrar no checkout, calculado AQUI (tabela + cupom validado no
+   * banco). O `precoEstimado` do formulário não é autoridade (Feature-069.2).
+   */
+  valorDevido: number;
+  /** Cupom aceito no cálculo (ausente se não veio ou foi recusado). */
+  cupomAplicado?: string;
 }
 
 const PROJECT_UF = new Set(["RS", "SC", "SP"]);
@@ -101,6 +112,24 @@ export async function createSolarProjectIntake(
   const firstStage = getFlowBoardStages(svc.flow)[0].id;
 
   const potencia = num(input.potenciaKwp);
+
+  // Preço no servidor (Feature-069.2): tabela pela potência + cupom validado
+  // no banco contra o total sem desconto (mesma regra de /projetos-solar/cupom).
+  const precoTabela = precoMicrogeracao(potencia ?? 0);
+  let valorDevido = precoTabela;
+  let cupomAplicado: string | undefined;
+  if (input.cupom && precoTabela > 0) {
+    const cupom = await validateCouponForCheckout(
+      SPACE,
+      input.cupom,
+      precoTabela,
+    );
+    if (cupom.ok) {
+      valorDevido = aplicarDesconto(precoTabela, cupom.discountPercentage);
+      cupomAplicado = input.cupom.trim().toUpperCase();
+    }
+  }
+  const precoSite = num(input.precoEstimado);
   const ufProject =
     input.uf && PROJECT_UF.has(input.uf.toUpperCase())
       ? input.uf.toUpperCase()
@@ -159,8 +188,13 @@ export async function createSolarProjectIntake(
     // origem/comercial
     origem: "Site Ultratech (orçamento)",
     documento: input.documento || undefined,
-    precoEstimado: num(input.precoEstimado),
-    cupom: input.cupom || undefined,
+    precoEstimado: valorDevido > 0 ? valorDevido : undefined,
+    cupom: cupomAplicado,
+    // Auditoria: o valor que o navegador mandou, só quando divergiu do servidor.
+    precoInformadoSite:
+      precoSite !== undefined && Math.abs(precoSite - valorDevido) > 0.01
+        ? precoSite
+        : undefined,
     observacoes: input.observacoes || undefined,
   };
   // Remove chaves undefined pra não poluir o JSON gravado.
@@ -199,9 +233,9 @@ export async function createSolarProjectIntake(
   // 2.1) Cupom aplicado → conta o uso agora que o projeto foi de fato
   //      enviado (não na validação, que só consulta). Best-effort: um cupom
   //      que sumiu entre a validação e o envio não pode derrubar a solicitação.
-  if (input.cupom) {
+  if (cupomAplicado) {
     try {
-      await incrementCouponUsage(SPACE, input.cupom);
+      await incrementCouponUsage(SPACE, cupomAplicado);
     } catch (err) {
       console.error("[intake-solar] Falha ao contar uso do cupom:", err);
     }
@@ -248,5 +282,7 @@ export async function createSolarProjectIntake(
     projectTitle: project.title,
     concessionariaNome: concessionariaNome(input.concessionaria),
     documentsSaved,
+    valorDevido,
+    cupomAplicado,
   };
 }

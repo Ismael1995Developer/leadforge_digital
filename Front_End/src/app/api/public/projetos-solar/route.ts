@@ -26,6 +26,7 @@ import {
   clientConfirmationEmail,
   ultratechNotificationEmail,
 } from "@backend/lib/intake/solar-emails";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest) {
         { status: 503 },
       );
     }
-    if (req.headers.get("x-intake-secret") !== secret) {
+    if (!secretMatches(req.headers.get("x-intake-secret"), secret)) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 
@@ -145,7 +146,13 @@ export async function POST(req: NextRequest) {
     );
 
     // E-mails (não falham a solicitação se o SMTP estiver fora).
-    const inp = input as SolarIntakeInput;
+    // E-mails mostram o valor calculado no servidor, não o do formulário.
+    const inp: SolarIntakeInput = {
+      ...(input as SolarIntakeInput),
+      precoEstimado:
+        result.valorDevido > 0 ? result.valorDevido.toFixed(2) : undefined,
+      cupom: result.cupomAplicado,
+    };
     Promise.allSettled([
       sendEmail({
         to: inp.email,
@@ -166,6 +173,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       projectId: result.projectId,
       documentsSaved: result.documentsSaved,
+      valorDevido: result.valorDevido,
     });
   } catch (error) {
     return handleApiError(error);

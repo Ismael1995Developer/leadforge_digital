@@ -33,6 +33,7 @@ import {
   TELEGRAM_SECRET_HEADER,
 } from "@backend/lib/telegram/webhook";
 import { Public } from "../platform/auth.guard";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 @Public()
 @Controller("api/webhooks")
@@ -48,7 +49,7 @@ export class WebhooksController {
         "Ingestão desativada: N8N_INGEST_SECRET não configurado.",
       );
     }
-    if (!provided || provided !== secret) {
+    if (!secretMatches(provided, secret)) {
       throw new UnauthorizedError("Não autorizado.");
     }
 

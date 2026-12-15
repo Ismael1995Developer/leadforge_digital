@@ -3,6 +3,7 @@ import {
   isCallbackAutomation,
   recordRun,
 } from "@backend/lib/automacoes/repository";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
       { status: 503 },
     );
   }
-  if (req.headers.get("x-automation-secret") !== secret) {
+  if (!secretMatches(req.headers.get("x-automation-secret"), secret)) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
 

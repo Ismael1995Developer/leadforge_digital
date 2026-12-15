@@ -9,6 +9,7 @@
  */
 
 import { UnauthorizedError, ServiceUnavailableError } from "@backend/lib/api";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 export function requireMachineAuth(req: Request): void {
   const secret = process.env.N8N_MACHINE_SECRET;
@@ -18,7 +19,7 @@ export function requireMachineAuth(req: Request): void {
     );
   }
   const provided = req.headers.get("x-n8n-machine-secret");
-  if (!provided || provided !== secret) {
+  if (!secretMatches(provided, secret)) {
     throw new UnauthorizedError();
   }
 }

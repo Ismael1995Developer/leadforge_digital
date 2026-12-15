@@ -119,6 +119,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [066](Feature-066-landing-legispro-conversao.md) | Landing do LegisPro orientada à rotina do escritório, com dias da oferta publicada e cadastro em etapas | legispro + Front_End | Implementada no código | `feat/feature-066-landing-legispro-conversao` |
 | [067](Feature-067-funil-legispro-crm.md) | Funil comercial do LegisPro sobre o CRM SaaS Gestão e a recuperação já existentes | Back_end | 067.1 no código | `feat/feature-066-landing-legispro-conversao` |
 | [068](Feature-068-consumo-rentabilidade-legispro.md) | Consumo e rentabilidade do LegisPro (A6): contrato de consumo dos provedores, histórico, custos e painel | Back_end + legispro | 068.1 no código | `feat/feature-068-consumo-provedores` |
+| [069](Feature-069-seguranca-pos-incidente.md) | Segurança pós-incidente: preço do checkout Ultratech no servidor, segredos em tempo constante e containers sem root | Back_end + Front_End + infra + site Ultratech | Aprovada | `feat/feature-069-seguranca-pos-incidente` |
 
 ## Antes deste padrão
 

@@ -1,5 +1,5 @@
 # Imagem do backend NestJS (Fase 10). Sem build do Next — só API.
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 RUN apk add --no-cache python3 make g++ bash openssl
@@ -16,7 +16,7 @@ ENV DOCKER=true
 RUN npx prisma generate
 
 # -------- runtime --------
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -45,6 +45,13 @@ COPY Front_End/public/doc-templates ./Front_End/public/doc-templates
 
 COPY Back_end/infra/docker/entrypoint.api.sh ./entrypoint.api.sh
 RUN sed -i 's/\r$//' ./entrypoint.api.sh && chmod +x ./entrypoint.api.sh
+
+# SEC-006 (Feature-069.4): o processo roda como `node` (uid 1000), nunca root.
+# Código e node_modules ficam com o root (só leitura para o processo); só
+# uploads, logs e o cache do Next são graváveis. Volumes antigos criados por
+# root precisam do ajuste único de dono na VPS (docs/padroes-infraestrutura.md).
+RUN mkdir -p /app/uploads /app/logs && chown node:node /app/uploads /app/logs
+USER node
 
 EXPOSE 4000
 

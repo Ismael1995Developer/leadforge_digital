@@ -399,6 +399,11 @@ botão de teste pra confirmar a conexão antes de salvar. A chave fica **criptog
 sistema cai pra `N8N_BASE_URL`/`N8N_API_KEY` do `.env`. Uma configuração salva no painel sempre
 prevalece sobre essas variáveis.
 
+**Instância atrás do Cloudflare Access:** defina `N8N_CF_ACCESS_CLIENT_ID` e
+`N8N_CF_ACCESS_CLIENT_SECRET` com o service token do Access. Com as duas preenchidas, as chamadas à
+API REST (`/api/v1`) levam os headers `CF-Access-Client-Id` e `CF-Access-Client-Secret`; com uma
+só, nenhuma das duas vai. Os webhooks (`/webhook/*`) nunca recebem esses headers.
+
 Sem nenhuma das duas fontes configuradas, a aba Automações simplesmente mostra "N8N não conectado"
 e o resto do painel funciona normalmente (degrada com elegância, não quebra nada).
 

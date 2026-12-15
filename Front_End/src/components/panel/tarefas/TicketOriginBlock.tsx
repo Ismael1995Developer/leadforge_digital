@@ -13,6 +13,11 @@
  * Fica FORA do fieldset do formulário: a descrição e os anexos seguem visíveis
  * e abríveis com a tarefa concluída. Quem não tem acesso aos Tickets (403) ou
  * um chamado removido simplesmente não vê o bloco — a tarefa abre normal.
+ *
+ * `onTicketLoaded` entrega o chamado lido a quem monta o bloco (o formulário
+ * mostra a estimativa da triagem no controle de tempo) sem um segundo fetch.
+ * Passe uma função estável (ex.: o setter de um `useState`): ela entra nas
+ * dependências do efeito.
  */
 
 import { useEffect, useState } from "react";
@@ -27,9 +32,11 @@ type Estado =
 export function TicketOriginBlock({
   ticketId,
   ticketCode,
+  onTicketLoaded,
 }: {
   ticketId: string;
   ticketCode?: string | null;
+  onTicketLoaded?: (ticket: TicketDetailDTO) => void;
 }) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
 
@@ -45,6 +52,7 @@ export function TicketOriginBlock({
         if (cancelado) return;
         // Resposta sem chamado (formato inesperado) = bloco indisponível.
         setEstado(ticket ? { fase: "ok", ticket } : { fase: "indisponivel" });
+        if (ticket) onTicketLoaded?.(ticket);
       })
       .catch(() => {
         if (!cancelado) setEstado({ fase: "indisponivel" });
@@ -52,7 +60,7 @@ export function TicketOriginBlock({
     return () => {
       cancelado = true;
     };
-  }, [ticketId]);
+  }, [ticketId, onTicketLoaded]);
 
   if (estado.fase === "indisponivel") return null;
   if (estado.fase === "carregando") {

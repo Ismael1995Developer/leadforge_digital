@@ -6,6 +6,7 @@
  */
 
 import type { SolarIntakeInput, SolarIntakeResult } from "./solar-project";
+import { escapeHtml } from "@backend/lib/shared/html";
 
 const NAVY = "#0B1F66";
 const ORANGE = "#F2531B";
@@ -32,7 +33,7 @@ function row(label: string, value?: string | number | null): string {
   if (value === undefined || value === null || value === "") return "";
   return `<tr>
     <td style="padding:8px 10px;font-weight:bold;color:#555;width:180px;vertical-align:top;">${label}</td>
-    <td style="padding:8px 10px;color:#111;">${value}</td>
+    <td style="padding:8px 10px;color:#111;">${escapeHtml(String(value))}</td>
   </tr>`;
 }
 
@@ -42,11 +43,11 @@ export function clientConfirmationEmail(
   result: SolarIntakeResult,
 ): string {
   const inner = `
-    <p style="font-size:15px;">Olá, <strong>${input.nome}</strong>!</p>
+    <p style="font-size:15px;">Olá, <strong>${escapeHtml(String(input.nome))}</strong>!</p>
     <p style="font-size:14px;line-height:1.6;">
       Recebemos a sua solicitação de <strong>projeto de microgeração de energia solar</strong>.
       Nossa equipe de engenharia vai analisar os dados e entrar em contato pelo WhatsApp
-      <strong>${input.whatsapp}</strong> para dar sequência à homologação junto à concessionária.
+      <strong>${escapeHtml(String(input.whatsapp))}</strong> para dar sequência à homologação junto à concessionária.
     </p>
     <h2 style="font-size:15px;color:${ORANGE};margin:20px 0 8px;">Resumo da solicitação</h2>
     <table style="width:100%;border-collapse:collapse;font-size:13px;background:#fafafa;border-radius:8px;">

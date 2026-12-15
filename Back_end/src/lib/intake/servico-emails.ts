@@ -8,6 +8,7 @@ import type {
   ServicoIntakeInput,
   ServicoIntakeResult,
 } from "./servico-eletrico";
+import { escapeHtml } from "@backend/lib/shared/html";
 
 const NAVY = "#0B1F66";
 const ORANGE = "#F2531B";
@@ -34,7 +35,7 @@ function row(label: string, value?: string | number | null): string {
   if (value === undefined || value === null || value === "") return "";
   return `<tr>
     <td style="padding:8px 10px;font-weight:bold;color:#555;width:180px;vertical-align:top;">${label}</td>
-    <td style="padding:8px 10px;color:#111;">${value}</td>
+    <td style="padding:8px 10px;color:#111;">${escapeHtml(String(value))}</td>
   </tr>`;
 }
 
@@ -44,11 +45,11 @@ export function servicoClientConfirmationEmail(
   result: ServicoIntakeResult,
 ): string {
   const inner = `
-    <p style="font-size:15px;">Olá, <strong>${input.nome}</strong>!</p>
+    <p style="font-size:15px;">Olá, <strong>${escapeHtml(String(input.nome))}</strong>!</p>
     <p style="font-size:14px;line-height:1.6;">
-      Recebemos a sua solicitação de <strong>${result.servicoLabel}</strong>.
+      Recebemos a sua solicitação de <strong>${escapeHtml(String(result.servicoLabel))}</strong>.
       Nossa equipe de engenharia vai analisar os dados e entrar em contato pelo WhatsApp
-      <strong>${input.whatsapp}</strong> para dar sequência ao orçamento.
+      <strong>${escapeHtml(String(input.whatsapp))}</strong> para dar sequência ao orçamento.
     </p>
     <p style="font-size:13px;color:#666;margin-top:20px;line-height:1.6;">
       Se algum dado estiver incorreto, é só responder este e-mail ou falar com a gente no WhatsApp.
@@ -63,7 +64,7 @@ export function servicoUltratechNotificationEmail(
   result: ServicoIntakeResult,
 ): string {
   const inner = `
-    <p style="font-size:14px;">Um novo lead de <strong>${result.servicoLabel}</strong> entrou pelo site e já foi
+    <p style="font-size:14px;">Um novo lead de <strong>${escapeHtml(String(result.servicoLabel))}</strong> entrou pelo site e já foi
       criado como projeto no painel (espaço Ultratech).</p>
     <h2 style="font-size:15px;color:${ORANGE};margin:20px 0 8px;">Contato</h2>
     <table style="width:100%;border-collapse:collapse;font-size:13px;background:#fafafa;border-radius:8px;">

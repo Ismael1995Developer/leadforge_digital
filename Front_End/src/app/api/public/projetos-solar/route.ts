@@ -8,6 +8,8 @@
  *
  * Cria Client + Project no espaço `solar` + anexa documentos + dispara e-mails
  * (confirmação ao cliente e aviso à Ultratech). Ver lib/intake/solar-project.
+ * Devolve também `checkoutUrl`/`checkoutExpiraEm`: o pagamento acontece no
+ * checkout da LeadForge (lib/intake/ultratech-checkout.ts).
  *
  * Sem LEADFORGE_INTAKE_SECRET no ambiente, o endpoint fica DESLIGADO (503).
  */
@@ -27,6 +29,7 @@ import {
   ultratechNotificationEmail,
 } from "@backend/lib/intake/solar-emails";
 import { secretMatches } from "@backend/lib/security/timing-safe";
+import { buildUltratechCheckoutLink } from "@backend/lib/intake/ultratech-checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,11 +172,18 @@ export async function POST(req: NextRequest) {
       }),
     ]).catch(() => {});
 
+    // Checkout hospedado na LeadForge: link absoluto, assinado e com validade
+    // (null quando não há o que cobrar, ex.: "sob consulta").
     return NextResponse.json({
       ok: true,
       projectId: result.projectId,
       documentsSaved: result.documentsSaved,
       valorDevido: result.valorDevido,
+      ...buildUltratechCheckoutLink({
+        kind: "projeto",
+        reference: result.projectId,
+        valorDevido: result.valorDevido,
+      }),
     });
   } catch (error) {
     return handleApiError(error);

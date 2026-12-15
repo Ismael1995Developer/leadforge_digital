@@ -3,6 +3,12 @@
  * seção Planos) vinculado ao Client (via `reference` = clientId). Dispara o
  * e-mail de confirmação SÓ na transição pra "approved" — não a cada webhook
  * (evita reenviar o e-mail toda vez que o MP reconfirma o mesmo status).
+ *
+ * @deprecated Repasse do checkout ANTIGO do site da Ultratech (Mercado Pago da
+ * própria Ultratech). O pagamento passou para o checkout hospedado da
+ * LeadForge (lib/intake/ultratech-checkout.ts). Fica só para a versão da
+ * Ultratech que está no ar continuar funcionando até o deploy da nova;
+ * remover num PR futuro, depois que a Ultratech nova estiver publicada.
  */
 
 import { prisma } from "@backend/lib/prisma";

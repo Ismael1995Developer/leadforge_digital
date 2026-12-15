@@ -8,6 +8,7 @@ import {
 } from "@website/components/pagamentos/CheckoutBrick";
 import { ThreeDsChallenge } from "@website/components/pagamentos/ThreeDsChallenge";
 import { PendingPayment } from "@website/components/pagamentos/PendingPayment";
+import { ReturnToSiteLink, returnStatusFromPayment } from "./ReturnToSiteLink";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -27,8 +28,11 @@ export function CobrancaCheckout({
   payerPhone,
   payerAddress,
   allowedMethods,
+  returnUrl,
 }: {
   allowedMethods?: string[];
+  /** Cobrança do checkout da Ultratech: destino fixo do botão de volta. */
+  returnUrl?: string | null;
   invoiceId: string;
   chargeToken: string;
   amount: number;
@@ -69,6 +73,9 @@ export function CobrancaCheckout({
         <p className="mt-2 text-sm text-slate-600">
           Recebemos o pagamento de {brl.format(amount)}. Obrigado!
         </p>
+        {returnUrl && (
+          <ReturnToSiteLink returnUrl={returnUrl} status="aprovado" />
+        )}
       </div>
     );
   }
@@ -180,6 +187,18 @@ export function CobrancaCheckout({
           payerAddress={payerAddress ?? undefined}
           allowedMethods={allowedMethods}
           onResult={setResult}
+        />
+      )}
+
+      {returnUrl && (
+        <ReturnToSiteLink
+          returnUrl={returnUrl}
+          status={returnStatusFromPayment(result?.ok ? result.status : null)}
+          label={
+            result
+              ? "Voltar para a Ultratech"
+              : "Pagar depois e voltar para a Ultratech"
+          }
         />
       )}
     </div>

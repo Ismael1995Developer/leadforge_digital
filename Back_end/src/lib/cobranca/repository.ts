@@ -42,6 +42,11 @@ import {
 import type { CobrancaView, BillingCycleResult } from "./types";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
 import { notifyPaymentConfirmedAfterSettlement } from "@backend/lib/cobranca/payment-confirmed-email";
+import {
+  afterUltratechInvoiceSettled,
+  findUltratechCheckoutByInvoice,
+  ULTRATECH_RETURN_URL,
+} from "@backend/lib/intake/ultratech-checkout";
 
 const TENANT_ID = "leadforge";
 
@@ -166,8 +171,13 @@ export async function getInvoiceByShareToken(
   }
   const cpfCnpjDigits = inv.client?.cpfCnpj?.replace(/\D/g, "") || null;
   const allowedMethods = await resolveInvoiceAllowedMethods(inv.id);
+  // Cobrança aberta pelo checkout do site da Ultratech: a página mostra o
+  // botão de volta para o site. A URL é fixa no servidor (nunca do navegador).
+  const ultratechOrigin =
+    inv.space === "solar" ? await findUltratechCheckoutByInvoice(inv.id) : null;
   return {
     ...(allowedMethods ? { allowedMethods } : {}),
+    ...(ultratechOrigin ? { returnUrl: ULTRATECH_RETURN_URL } : {}),
     invoice: {
       id: inv.id,
       description: inv.description,
@@ -651,6 +661,26 @@ export async function afterInvoiceSettled(
         // logCritical não deveria lançar — se lançar, também não pode
         // propagar (mesma regra do catch acima).
       }
+    }
+  }
+
+  // Checkout do site da Ultratech: grava o pagamento no projeto/cliente de
+  // origem e, no plano, dispara os e-mails de confirmação (uma vez só). Mesmo
+  // princípio dos passos acima: nunca desfaz nem derruba a baixa.
+  try {
+    await afterUltratechInvoiceSettled(inv);
+  } catch (err) {
+    try {
+      await logCritical({
+        scope: "pagamentos",
+        action: "ultratech-checkout-settlement",
+        error: err,
+        message: `Fatura ${inv.id} liquidada, mas o registro no pedido da Ultratech falhou.`,
+        space: isSpaceId(inv.space) ? inv.space : undefined,
+        metadata: { invoiceId: inv.id },
+      });
+    } catch {
+      // logCritical não pode propagar — a baixa já aconteceu.
     }
   }
 

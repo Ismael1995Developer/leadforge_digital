@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { CheckCircle2, Mail, MessageCircle } from "lucide-react";
 import { getInvoiceByShareToken } from "@backend/lib/cobranca";
 import { CobrancaCheckout } from "@website/components/public/cobranca/CobrancaCheckout";
+import { ReturnToSiteLink } from "@website/components/public/cobranca/ReturnToSiteLink";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,7 @@ export default async function CobrancaPage({ params }: Params) {
     company,
     brandName,
     allowedMethods,
+    returnUrl,
   } = view;
   const paid = invoice.status === "PAID";
   const cancelled = invoice.status === "CANCELLED";
@@ -99,6 +101,9 @@ export default async function CobrancaPage({ params }: Params) {
                     ? "Pagamento confirmado. O link para completar o cadastro foi enviado no e-mail do contato."
                     : "Esta cobrança já foi paga. Obrigado!"}
                 </p>
+                {returnUrl && (
+                  <ReturnToSiteLink returnUrl={returnUrl} status="aprovado" />
+                )}
               </div>
             ) : cancelled ? (
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-600">
@@ -119,6 +124,7 @@ export default async function CobrancaPage({ params }: Params) {
                 payerPhone={clientPhone}
                 payerAddress={clientAddress}
                 allowedMethods={allowedMethods}
+                returnUrl={returnUrl}
               />
             )}
           </div>

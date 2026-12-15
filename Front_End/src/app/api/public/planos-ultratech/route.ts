@@ -5,7 +5,8 @@
  * aqui servidor-a-servidor com o header `x-intake-secret`. Cria/reaproveita
  * o Client no espaço `solar` (sem Project — diferente da intake de projeto de
  * microgeração). Sem e-mail aqui: o e-mail de confirmação só sai quando o
- * pagamento é aprovado (ver /planos-ultratech/pagamento).
+ * pagamento é aprovado (checkout da LeadForge, ver
+ * lib/intake/ultratech-checkout.ts; ou o repasse antigo, obsoleto).
  *
  * Sem LEADFORGE_INTAKE_SECRET no ambiente, o endpoint fica DESLIGADO (503).
  */
@@ -19,6 +20,7 @@ import {
   type SolarPlanoInput,
 } from "@backend/lib/intake/solar-plano";
 import { secretMatches } from "@backend/lib/security/timing-safe";
+import { buildUltratechCheckoutLink } from "@backend/lib/intake/ultratech-checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -83,10 +85,16 @@ export async function POST(req: NextRequest) {
 
     const result = await createSolarPlanSignup(input as SolarPlanoInput);
 
+    // Checkout hospedado na LeadForge: link absoluto, assinado e com validade.
     return NextResponse.json({
       ok: true,
       clientId: result.clientId,
       valorDevido: result.valorDevido,
+      ...buildUltratechCheckoutLink({
+        kind: "plano",
+        reference: result.clientId,
+        valorDevido: result.valorDevido,
+      }),
     });
   } catch (error) {
     return handleApiError(error);

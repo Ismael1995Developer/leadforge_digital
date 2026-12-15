@@ -162,6 +162,22 @@ function messageForFetchError(error: unknown): string {
   return "Não foi possível alcançar o n8n. Verifique a URL, DNS, proxy e firewall.";
 }
 
+/**
+ * Service token do Cloudflare Access que protege a instância do n8n. Vai só
+ * nas chamadas à API REST (/api/v1) e só quando as duas variáveis existem;
+ * os webhooks (/webhook/*, triggerWebhook e social-publications/dispatch.ts)
+ * nunca recebem estes headers.
+ */
+function cloudflareAccessHeaders(): Record<string, string> {
+  const clientId = (process.env.N8N_CF_ACCESS_CLIENT_ID ?? "").trim();
+  const clientSecret = (process.env.N8N_CF_ACCESS_CLIENT_SECRET ?? "").trim();
+  if (!clientId || !clientSecret) return {};
+  return {
+    "CF-Access-Client-Id": clientId,
+    "CF-Access-Client-Secret": clientSecret,
+  };
+}
+
 async function api<T>(
   credentials: N8nCredentials,
   path: string,
@@ -171,6 +187,7 @@ async function api<T>(
       headers: {
         "X-N8N-API-KEY": credentials.apiKey,
         accept: "application/json",
+        ...cloudflareAccessHeaders(),
       },
       cache: "no-store",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

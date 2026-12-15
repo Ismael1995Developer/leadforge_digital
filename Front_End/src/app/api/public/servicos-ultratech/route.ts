@@ -23,6 +23,7 @@ import {
   servicoClientConfirmationEmail,
   servicoUltratechNotificationEmail,
 } from "@backend/lib/intake/servico-emails";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
         { status: 503 },
       );
     }
-    if (req.headers.get("x-intake-secret") !== secret) {
+    if (!secretMatches(req.headers.get("x-intake-secret"), secret)) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 

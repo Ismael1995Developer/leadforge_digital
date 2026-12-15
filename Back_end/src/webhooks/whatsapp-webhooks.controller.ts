@@ -40,6 +40,7 @@ import { isSpaceId } from "@backend/lib/spaces/config";
 import { getWhatsAppProvider } from "@backend/lib/channels/registry";
 import { resolveTenantIdForChannelAccount } from "@backend/lib/tenant/context";
 import { Public } from "../platform/auth.guard";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 /** Mensagens recentes o bastante para serem tratadas como tráfego ao vivo. */
 function liveMessages(messages: WaMessage[]): WaMessage[] {
@@ -93,7 +94,7 @@ export class WhatsappWebhooksController {
         "Fluxos desativados: WPP_FLOW_WEBHOOK_SECRET não configurado.",
       );
     }
-    if (!provided || provided !== secret) {
+    if (!secretMatches(provided, secret)) {
       throw new UnauthorizedError("Não autorizado.");
     }
 
@@ -150,7 +151,7 @@ export class WhatsappWebhooksController {
         "Sync desativado: WPP_SYNC_WEBHOOK_SECRET não configurado.",
       );
     }
-    if (!provided || provided !== secret) {
+    if (!secretMatches(provided, secret)) {
       throw new UnauthorizedError("Não autorizado.");
     }
 

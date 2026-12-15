@@ -15,6 +15,7 @@ import { z } from "zod";
 import { getClientIp, handleApiError } from "@backend/lib/api";
 import { rateLimit } from "@backend/lib/rate-limit";
 import { upsertSolarPlanPayment } from "@backend/lib/intake/solar-plano-payment";
+import { secretMatches } from "@backend/lib/security/timing-safe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
         { status: 503 },
       );
     }
-    if (req.headers.get("x-intake-secret") !== secret) {
+    if (!secretMatches(req.headers.get("x-intake-secret"), secret)) {
       return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
     }
 

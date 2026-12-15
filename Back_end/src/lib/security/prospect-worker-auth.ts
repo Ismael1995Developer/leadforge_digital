@@ -13,7 +13,7 @@
  * Este módulo nunca registra nem devolve a chave — recebida ou esperada.
  */
 
-import crypto from "node:crypto";
+import { timingSafeEqualUtf8 } from "@backend/lib/security/timing-safe";
 import { UnauthorizedError, ServiceUnavailableError } from "@backend/lib/api";
 
 /** Nome do header, em minúsculas. `Headers.get` já é case-insensitive. */
@@ -25,20 +25,6 @@ export type ProspectWorkerAuthResult =
       authorized: false;
       reason: "MISSING_HEADER" | "INVALID_KEY" | "SERVER_NOT_CONFIGURED";
     };
-
-/**
- * Comparação em tempo constante para segredos de comprimento arbitrário.
- *
- * `crypto.timingSafeEqual` LANÇA quando os buffers têm tamanhos diferentes, e
- * sair cedo com `a.length !== b.length` vazaria o tamanho da chave real. Por
- * isso comparamos os digests SHA-256 — sempre 32 bytes, então nunca lança, e
- * o caminho percorrido não depende do tamanho da entrada.
- */
-function timingSafeEqualUtf8(a: string, b: string): boolean {
-  const digestA = crypto.createHash("sha256").update(a, "utf8").digest();
-  const digestB = crypto.createHash("sha256").update(b, "utf8").digest();
-  return crypto.timingSafeEqual(digestA, digestB);
-}
 
 /** Verifica a credencial sem lançar. O motivo é interno — não exponha na resposta. */
 export function verifyProspectWorkerKey(

@@ -4,6 +4,8 @@
  * (ver Back_end/src/lib/intake/solar-plano-payment.ts), não no cadastro do cliente.
  */
 
+import { escapeHtml } from "@backend/lib/shared/html";
+
 const NAVY = "#0B1F66";
 
 function shell(title: string, inner: string): string {
@@ -28,7 +30,7 @@ function row(label: string, value?: string | number | null): string {
   if (value === undefined || value === null || value === "") return "";
   return `<tr>
     <td style="padding:8px 10px;font-weight:bold;color:#555;width:180px;vertical-align:top;">${label}</td>
-    <td style="padding:8px 10px;color:#111;">${value}</td>
+    <td style="padding:8px 10px;color:#111;">${escapeHtml(String(value))}</td>
   </tr>`;
 }
 
@@ -45,10 +47,10 @@ export function planoPaymentConfirmationEmail(
   d: PlanoPaymentEmailData,
 ): string {
   const inner = `
-    <p style="font-size:15px;">Olá, <strong>${d.nome}</strong>!</p>
+    <p style="font-size:15px;">Olá, <strong>${escapeHtml(String(d.nome))}</strong>!</p>
     <p style="font-size:14px;line-height:1.6;">
-      Recebemos o pagamento da sua assinatura do <strong>Plano ${d.plano}</strong> (${d.ciclo}).
-      Nossa equipe já foi avisada e vai entrar em contato${d.whatsapp ? ` pelo WhatsApp <strong>${d.whatsapp}</strong>` : ""}
+      Recebemos o pagamento da sua assinatura do <strong>Plano ${escapeHtml(String(d.plano))}</strong> (${d.ciclo}).
+      Nossa equipe já foi avisada e vai entrar em contato${d.whatsapp ? ` pelo WhatsApp <strong>${escapeHtml(String(d.whatsapp))}</strong>` : ""}
       em breve para dar sequência.
     </p>
     <table style="width:100%;border-collapse:collapse;font-size:13px;background:#fafafa;border-radius:8px;">

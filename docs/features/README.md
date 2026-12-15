@@ -122,6 +122,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [069](Feature-069-seguranca-pos-incidente.md) | Segurança pós-incidente: preço do checkout Ultratech no servidor, segredos em tempo constante e containers sem root | Back_end + Front_End + infra + site Ultratech | Aprovada | `feat/feature-069-seguranca-pos-incidente` |
 | [071](Feature-071-n8n-cloudflare-access.md) | Service token do Cloudflare Access nas chamadas à API do n8n | Back_end | Concluída (PR aberto) | `feat/feature-071-n8n-cf-access` |
 | [072](Feature-072-ultratech-checkout-hospedado.md) | Checkout hospedado da Ultratech na LeadForge (Invoice no espaço solar + /cobranca) | Back_end / Front_End / WebSite | Em revisão (PR aberto) | `feat/feature-072-ultratech-checkout-hospedado` |
+| [073](Feature-073-ultratech-contato.md) | Formulário de contato da Ultratech no espaço solar | Back_end / Front_End | Implementada no código (PR #718 mergeado) | `feat/feature-073-ultratech-contato` |
 
 ## Antes deste padrão
 

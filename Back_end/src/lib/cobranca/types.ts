@@ -43,6 +43,11 @@ export interface CobrancaView {
    * (Pix com desconto só quita no Pix). Ausente = sem restrição de proposta.
    */
   allowedMethods?: ("pix" | "credit_card" | "debit_card" | "boleto")[];
+  /**
+   * Cobrança aberta pelo checkout do site da Ultratech: destino FIXO do botão
+   * "Voltar para a Ultratech" (o status vai junto, de uma lista fechada).
+   */
+  returnUrl?: string;
 }
 
 export interface BillingCycleResult {

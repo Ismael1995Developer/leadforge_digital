@@ -7,6 +7,12 @@
  * webhook do Mercado Pago (Ultratech re-consulta e repassa o status novo).
  *
  * Sem LEADFORGE_INTAKE_SECRET no ambiente, o endpoint fica DESLIGADO (503).
+ *
+ * @deprecated Repasse do checkout ANTIGO do site da Ultratech (Mercado Pago da
+ * própria Ultratech). O pagamento passou para o checkout hospedado da
+ * LeadForge (lib/intake/ultratech-checkout.ts). Fica só para a versão da
+ * Ultratech que está no ar continuar funcionando até o deploy da nova;
+ * remover num PR futuro, depois que a Ultratech nova estiver publicada.
  */
 
 import { NextRequest, NextResponse } from "next/server";

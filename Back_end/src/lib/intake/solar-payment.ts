@@ -4,6 +4,12 @@
  * própria credencial e chama isto (servidor-a-servidor, mesmo segredo da
  * intake de projeto) tanto na criação quanto no webhook, pra manter o Payment
  * vinculado ao Project (via `reference` = projectId) atualizado por aqui.
+ *
+ * @deprecated Repasse do checkout ANTIGO do site da Ultratech (Mercado Pago da
+ * própria Ultratech). O pagamento passou para o checkout hospedado da
+ * LeadForge (lib/intake/ultratech-checkout.ts). Fica só para a versão da
+ * Ultratech que está no ar continuar funcionando até o deploy da nova;
+ * remover num PR futuro, depois que a Ultratech nova estiver publicada.
  */
 
 import { prisma } from "@backend/lib/prisma";

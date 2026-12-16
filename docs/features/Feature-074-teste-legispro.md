@@ -120,31 +120,32 @@ lembrete nunca vão para log, trilha, pixel ou analytics.
 testes e build no LegisPro, com banco descartável `legispro_test`. E2E com
 relógio controlado e navegador em desktop e 360 px.
 
-## 11. Riscos e pontos em aberto
+## 11. Riscos e decisões
 
-- Revisão jurídica: data opcional + declaração (ECA Digital, ANPD).
-- Religar a política em produção é decisão do dono (§13).
-- **Adiamento do fim do teste por atraso da ponte (decisão do dono em
-  2026-12-16) não foi implementado:** `SaasPromotionGrant` é imutável no banco
-  (trigger `saas_promotion_immutable`) e única por organização+produto.
-  Entregue: marco `legispro_office_ready` com o atraso medido, aviso na
-  trilha quando passa de 15 min e preparo síncrono na tela do teste. Opção
-  para decidir: tabela só de inserção `SaasPromotionAdjustment` (organização,
-  produto, minutos, motivo, autor) somada ao `endsAt` em direitos, acesso,
-  ponte e telas — mexe em regra comercial e pede plano próprio.
-- **Bloqueio na entrada do titular (achado no aceite pelo navegador, anterior
-  a esta feature):** o titular criado pela ponte nasce com senha aleatória e
-  `mustChangePassword` (Feature-024/BUG-009). Ao clicar em "Abrir LegisPro"
-  logo depois do teste, ele cai em "Troque sua senha", que pede a **senha
-  atual**, que ninguém conhece. Sem achar o e-mail de boas-vindas do LegisPro
-  (link de definir senha), ele não passa dessa tela. Vale também para quem
-  compra. Mexe em autenticação: não foi alterado. Opções para o dono:
-  (a) na entrada por ticket do titular, se a senha nunca foi definida,
-  oferecer "Defina sua senha" sem pedir a atual (o ticket já prova a conta:
-  uso único, 5 min, preso a usuário e escritório); (b) não exigir troca para
-  titular da ponte, que entra só pela LeadForge até definir a senha pelo
-  e-mail; (c) avisar na tela "pronto" que o e-mail de boas-vindas define a
-  senha do LegisPro. Recomendação: (a).
+Decisões do dono em 2026-12-16, depois do aceite local:
+
+- **Data de nascimento opcional + declaração obrigatória:** aprovada como
+  está (ECA Digital, ANPD). Textos de Termos e Privacidade continuam sem
+  versão nova de aceite.
+- **Fim do teste:** vale o número de dias configurado na política, contado da
+  concessão. Não haverá adiamento por atraso da ponte. Fica o marco
+  `legispro_office_ready` com o atraso medido e o aviso na trilha quando
+  passa de 15 min.
+- **Extra do SIJ:** continua fora de venda (`onSale=false`,
+  `ADDON_NOT_ON_SALE`) até haver custo por OAB e autorização de revenda.
+- **Entrada do titular com a senha provisória da ponte:** escolhida a opção
+  (a). O titular criado pela ponte nasce com senha aleatória e
+  `mustChangePassword` (Feature-024/BUG-009) e caía em "Troque sua senha",
+  que pedia a senha atual, desconhecida. Agora a entrada por ticket ("Abrir
+  LegisPro": uso único, 5 min, preso a usuário e escritório) grava no
+  LegisPro uma marca assinada, httpOnly, de 15 min, e a tela vira "Defina sua
+  senha", sem a senha atual. A marca só vale para o mesmo usuário e enquanto
+  a senha provisória estiver pendente. Ao definir, as outras sessões são
+  encerradas, os links de definir senha abertos deixam de valer e a ação é
+  auditada (`PASSWORD_SET_OWNER_ENTRY`). Login comum e senha temporária dada
+  por um administrador continuam exigindo a senha atual. Entregue no LegisPro
+  (074.11).
+- Religar a política em produção continua sendo um passo do dono (§13).
 - Vencido o teste, o escritório fica `active` com os módulos em leitura e
   exportação (versão 4 precifica o Essencial: sem piso gratuito). Nada é
   apagado nem cobrado. É a regra existente; o caso de referência confere.
@@ -168,6 +169,7 @@ relógio controlado e navegador em desktop e 360 px.
 | 2026-12-16 | 074.8 (LegisPro) | DJEN: estados da consulta, uma página por OAB (máx. 50), último resultado válido mantido e marcado, espera pedida pelo provedor (429) respeitada; sigilo → "Conteúdo restrito. Consulte o tribunal com seu acesso autorizado." (DJEN, caixa de publicações e IA); DataJud fora | LegisPro (commit local) | Uso da API não ampliado; matriz em `docs/monitoramento-juridico/PROVIDERS.md` do LegisPro |
 | 2026-12-16 | 074.9 | Aqui: `onSale`/`ADDON_NOT_ON_SALE` (contratação nova de extra do SIJ recusada; renovação igual), `oabMonitoring` explícito, vitrine e painel do LegisPro sem o extra fora de venda, Flow só mostra para quem já contratou. LegisPro: `LandingPlans` lê a indicação explícita e esconde extra fora de venda | — | Proposta de catálogo do "+50 Usuários" em §14 (não publicada) |
 | 2026-12-16 | Aceite local (blocos 1 e 2) | Navegador (Playwright) nos dois apps, bancos `leadforge_test`/`legispro_test`, SMTP local, sem Mercado Pago, SIJ ou DJEN reais: CTA → `/testar` → cadastro sem data/CPF/telefone/CEP; código lido do e-mail local; "Seu teste grátis vai até 23/12/2026 … (horário de Brasília)"; 0 cobranças e 0 assinaturas; `/conta/plano` nunca visto; aviso no painel; lembrete só depois de fechar as outras janelas, Esc adia (1 exibição); exemplo fictício não cria ação; texto do usuário não sai do navegador; 360 px sem rolagem lateral | — | Simulação local: **não** comprova produção. Achados: "Troque sua senha" (§11); na primeira sessão abrem a configuração inicial e o pedido de permissões do navegador; o host `cloud.umami.is` é chamado na landing |
+| 2026-12-16 | 074.11 (LegisPro) | "Defina sua senha" na entrada pela LeadForge (decisão do dono, opção a do §11); decisões de data, fim do teste e SIJ registradas no §11 | LegisPro (commit) | Aceite no navegador: sem campo de senha atual, marca httpOnly fora da URL, sessão mantida, pendência limpa, 1 registro de auditoria, marca apagada |
 
 ## 13. Roteiro administrativo (depois da homologação; não autoriza mudar produção)
 

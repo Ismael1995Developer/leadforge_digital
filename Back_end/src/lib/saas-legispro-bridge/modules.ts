@@ -78,10 +78,60 @@ export function legacySijApplies(input: {
     EffectiveRights,
     "packageCode" | "paidPackageApplies" | "promotionApplies"
   >;
+  /**
+   * Feature-074.2: promoção concedida com fornecedor pago bloqueado (todas as
+   * concessões novas) não liga o SIJ legado. Ausente = concessão antiga, que
+   * mantém o direito que já tinha.
+   */
+  promotionPaidProvidersBlocked?: boolean;
 }): boolean {
   if (input.versionKnowsSij) return false;
   const { packageCode, paidPackageApplies, promotionApplies } = input.rights;
-  return (paidPackageApplies && packageCode !== "free") || promotionApplies;
+  return (
+    (paidPackageApplies && packageCode !== "free") ||
+    (promotionApplies && !input.promotionPaidProvidersBlocked)
+  );
+}
+
+/**
+ * Módulos de fornecedor PAGO por consulta/OAB (custo variável para a LeadForge).
+ * O teste gratuito nunca os liga sozinho (Feature-074.2): no teste, o
+ * monitoramento avançado é só demonstração fictícia.
+ */
+export const PAID_PROVIDER_CATALOG_KEYS: readonly string[] = [SIJ_CATALOG_KEY];
+
+/**
+ * Feature-074.2: tira dos direitos os módulos de fornecedor pago que só
+ * existem pela promoção. Pacote pago, extra contratado ou isenção continuam
+ * valendo (a fonte deles não é `promotion`). Puro.
+ */
+export function withoutPromotionPaidProviders<
+  R extends Pick<EffectiveRights, "modules">,
+>(rights: R): R {
+  return {
+    ...rights,
+    modules: rights.modules.filter(
+      (module) =>
+        !(
+          PAID_PROVIDER_CATALOG_KEYS.includes(module.moduleKey) &&
+          module.sources.length > 0 &&
+          module.sources.every((source) => source === "promotion")
+        ),
+    ),
+  };
+}
+
+/** Marca gravada no evento `promotion_granted` das concessões novas. */
+export const PROMOTION_PAID_PROVIDERS_BLOCKED = "paidProvidersBlocked";
+
+/** A concessão foi gravada com o fornecedor pago bloqueado? Puro. */
+export function promotionBlocksPaidProviders(payload: unknown): boolean {
+  return (
+    typeof payload === "object" &&
+    payload !== null &&
+    (payload as Record<string, unknown>)[PROMOTION_PAID_PROVIDERS_BLOCKED] ===
+      true
+  );
 }
 
 /** Feature-042: OABs do DJEN. Todo plano inclui 1; o teto é 5 por escritório. */

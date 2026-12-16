@@ -103,7 +103,7 @@ lembrete nunca vão para log, trilha, pixel ou analytics.
 | Etapa | Objetivo | Critério de aceite |
 | --- | --- | --- |
 | 074.1 | Oferta pública com `trialStatus`; falha nunca anuncia o teto | Testes: desligado, 7, herdado, agendado, teto < 7, erro, 168 h |
-| 074.2 | SIJ legado fora das promoções novas | Promoção nova sem `jur.sij`; antigas e pacote pago inalterados |
+| 074.2 | Fornecedor pago (SIJ) fora das promoções novas | Promoção nova sem `sij` nem cota; antigas, pacote pago e extra inalterados |
 | 074.3 | Cadastro de teste com e-mail e senha, `provision_trial`, tela pronta, reconciliação, dados de cobrança só na compra | Uma concessão, zero cobranças, sem tela de pagamento |
 | 074.4 | LegisPro: CTA do teste, `trialStatus`, data de fim no painel | CTA só com dias confirmados |
 | 074.5 | LegisPro: data opcional e lembretes (48 h, 3 exibições) | Casos de 47h59 a 144 h, duas abas, recusa |
@@ -119,7 +119,6 @@ relógio controlado e navegador em desktop e 360 px.
 ## 11. Riscos e pontos em aberto
 
 - Revisão jurídica: data opcional + declaração (ECA Digital, ANPD).
-- Data de corte do SIJ legado definida na liberação.
 - Religar a política em produção é decisão do dono (§13).
 
 ## 12. Andamento
@@ -127,6 +126,8 @@ relógio controlado e navegador em desktop e 360 px.
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
 | 2026-12-16 | Plano | Auditoria e plano | — | Aprovado pelo dono |
+| 2026-12-16 | 074.1 | `trialStatus`/`trialSource` na oferta pública; falha → `unknown` e 0; cache de 30 s; caso de referência de 168 h | — | `check-rapido`: `canais.contract.integration` falhou por porta ocupada (EADDRINUSE) e passou sozinho (14/14): intermitente, sem relação |
+| 2026-12-16 | 074.2 | Evento `promotion_granted` novo grava `paidProvidersBlocked`; a ponte tira o SIJ que só vem da promoção (módulo, cota e regra legada) | — | **Desvio do plano:** em vez de uma data de corte, a marca no evento. Achado: a promoção do rascunho do LegisPro inclui `jur.sij`, então todo teste ligaria o SIJ mesmo em versão que conhece o módulo |
 
 ## 13. Roteiro administrativo (depois da homologação; não autoriza mudar produção)
 

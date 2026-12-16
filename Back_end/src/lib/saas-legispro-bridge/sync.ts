@@ -29,6 +29,8 @@ import {
 import {
   SIJ_CATALOG_KEY,
   legacySijApplies,
+  promotionBlocksPaidProviders,
+  withoutPromotionPaidProviders,
   legisproCommercialMode,
   legisproLimitsFromRights,
   legisproModulesFromRights,
@@ -226,10 +228,32 @@ export async function syncOrganizationToLegispro(
               SIJ_CATALOG_KEY,
             )
           : true;
-        const modules = legisproModulesFromRights(rights, {
-          legacySij: legacySijApplies({ versionKnowsSij, rights }),
+        // Feature-074.2: a promoção gravada com o fornecedor pago bloqueado
+        // (todas as novas) não leva o SIJ, nem pelo módulo da promoção nem
+        // pela regra legada. Pacote pago e extra contratado seguem valendo.
+        const promotionEvent = await tx.saasGrantEvent.findFirst({
+          where: {
+            organizationId: org.id,
+            product: { key: "erp_juridico" },
+            kind: "promotion_granted",
+          },
+          orderBy: { createdAt: "desc" },
+          select: { payload: true },
         });
-        const limits = legisproLimitsFromRights(rights, {
+        const paidProvidersBlocked = promotionBlocksPaidProviders(
+          promotionEvent?.payload,
+        );
+        const bridgeRights = paidProvidersBlocked
+          ? withoutPromotionPaidProviders(rights)
+          : rights;
+        const modules = legisproModulesFromRights(bridgeRights, {
+          legacySij: legacySijApplies({
+            versionKnowsSij,
+            rights,
+            promotionPaidProvidersBlocked: paidProvidersBlocked,
+          }),
+        });
+        const limits = legisproLimitsFromRights(bridgeRights, {
           sijLimits: process.env.LEGISPRO_SEND_SIJ_LIMITS?.trim() === "1",
         });
         const mode = legisproCommercialMode(rights);

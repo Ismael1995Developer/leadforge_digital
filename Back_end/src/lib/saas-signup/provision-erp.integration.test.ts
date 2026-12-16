@@ -52,6 +52,7 @@ import { addLegisproToOrganization } from "./add-product";
 import { loadProductAccess } from "../saas-billing/access";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
+import { syncOrganizationToLegispro } from "@backend/lib/saas-legispro-bridge/sync";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
@@ -740,6 +741,67 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
           where: { organizationId: provision.organizationId },
         }),
       ).toBe(0);
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.2 teste novo não leva o SIJ ao LegisPro; concessão antiga (sem a marca) mantém", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoa("erp_juridico");
+      const now = new Date();
+      await completeFreeSignup({ userId: user.id, action: "provision", now });
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      const event = await prisma.saasGrantEvent.findFirstOrThrow({
+        where: {
+          organizationId: provision.organizationId,
+          kind: "promotion_granted",
+        },
+      });
+      expect(event.payload).toMatchObject({ paidProvidersBlocked: true });
+
+      const sent: { modules: string[]; limits: Record<string, unknown> }[] = [];
+      const push = vi.fn(async (_c: unknown, _slug: string, body: never) => {
+        sent.push(body);
+        return { kind: "ok", ownerCreated: false, ownerEmailSent: true };
+      });
+      const deps = {
+        config: { url: "https://legispro.invalid", secret: "s".repeat(40) },
+        push,
+        pullFacts: vi.fn(async () => ({ kind: "unreachable" })),
+        loadHiring: vi.fn(async () => null),
+        now,
+        clock: () => new Date(now.getTime() + 1000),
+      } as never;
+      expect(
+        await syncOrganizationToLegispro(provision.organizationId, deps),
+      ).toMatchObject({ kind: "synced" });
+      // A promoção do rascunho do LegisPro traz o jur.sij: sem a trava, o
+      // teste ligaria o fornecedor pago.
+      expect(sent[0]!.modules).toContain("processos");
+      expect(sent[0]!.modules).not.toContain("sij");
+      expect(sent[0]!.limits.sijOabs).toBeUndefined();
+
+      // Concessão antiga: evento sem a marca (gravado antes da 074.2).
+      await prisma.saasGrantEvent.create({
+        data: {
+          organizationId: provision.organizationId,
+          productId,
+          kind: "promotion_granted",
+          payload: { offerVersionId: versionId },
+          createdAt: new Date(now.getTime() + 5000),
+        },
+      });
+      await syncOrganizationToLegispro(provision.organizationId, {
+        ...(deps as object),
+        clock: () => new Date(now.getTime() + 10_000),
+      } as never);
+      expect(sent[1]!.modules).toContain("sij");
     } finally {
       await clearPolicies();
     }

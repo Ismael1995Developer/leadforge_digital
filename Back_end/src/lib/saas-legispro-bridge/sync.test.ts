@@ -28,6 +28,8 @@ vi.mock("./modules", () => ({
   SIJ_CATALOG_KEY: "jur.sij",
   offerKnowsModule: () => true,
   legacySijApplies: () => false,
+  promotionBlocksPaidProviders: () => false,
+  withoutPromotionPaidProviders: (r: unknown) => r,
   djenOabsFromRights: () => 1,
   legisproLimitsFromRights: () => ({ djenOabs: 1 }),
   legisproCommercialMode: () => "normal",
@@ -61,7 +63,10 @@ const { syncOrganizationToLegispro } = await import("./sync");
 const NOW = new Date("2026-11-16T12:00:00.000Z");
 const config = { url: "https://legispro.test", secret: "s".repeat(40) };
 // A5.6: a numeração da revisão tem teste próprio (revision.test.ts).
-const fakeTx = { saasOfferVersion: { findUnique: async () => null } };
+const fakeTx = {
+  saasOfferVersion: { findUnique: async () => null },
+  saasGrantEvent: { findFirst: async () => null },
+};
 const fakeRevisions = {
   withRevision: async (
     _org: string,

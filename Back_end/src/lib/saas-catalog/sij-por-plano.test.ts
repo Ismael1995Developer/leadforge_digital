@@ -14,8 +14,11 @@ import { applyOfferPatch } from "./offer-patch";
 import { SaasCatalogError, parseOfferSnapshot } from "./publication";
 import {
   legacySijApplies,
+  legisproLimitsFromRights,
   legisproModulesFromRights,
   offerKnowsModule,
+  promotionBlocksPaidProviders,
+  withoutPromotionPaidProviders,
 } from "@backend/lib/saas-legispro-bridge/modules";
 
 const mod = (key: string) => ({
@@ -162,5 +165,82 @@ describe("ponte: SIJ para o LegisPro", () => {
         { legacySij: true },
       ),
     ).toEqual(["essencial", "processos", "sij"]);
+  });
+});
+
+describe("teste gratuito não liga fornecedor pago (Feature-074.2)", () => {
+  const mod = (moduleKey: string, sources: string[], limits = {}) =>
+    ({
+      moduleKey,
+      access: "operate",
+      write: true,
+      killedByFlag: false,
+      sources,
+      limits,
+    }) as never;
+
+  it("promoção nova: SIJ que só vem da promoção sai dos módulos e das cotas", () => {
+    const rights = {
+      promotionApplies: true,
+      paidPackageApplies: false,
+      modules: [
+        mod("jur.processos", ["promotion"], { activeProcesses: 2000 }),
+        mod("jur.sij", ["promotion"], { sijOabs: 3, sijRetroMonths: 6 }),
+      ],
+    };
+    const bridge = withoutPromotionPaidProviders(rights);
+    expect(legisproModulesFromRights(bridge)).toEqual([
+      "essencial",
+      "processos",
+    ]);
+    const limits = legisproLimitsFromRights(bridge, { sijLimits: true });
+    expect(limits.sijOabs).toBeUndefined();
+    expect(limits.sijRetroMonths).toBeUndefined();
+    expect(limits.activeProcesses).toBe(2000);
+  });
+
+  it("SIJ de pacote pago ou de extra contratado continua valendo", () => {
+    const rights = {
+      modules: [
+        mod("jur.sij", ["package"]),
+        mod("jur.sij", ["promotion", "addon"]),
+      ],
+    };
+    expect(withoutPromotionPaidProviders(rights).modules).toHaveLength(2);
+  });
+
+  it("versão antiga: promoção nova não liga o SIJ legado; a antiga mantém", () => {
+    const rights = {
+      packageCode: "free" as const,
+      paidPackageApplies: false,
+      promotionApplies: true,
+    };
+    expect(
+      legacySijApplies({
+        versionKnowsSij: false,
+        rights,
+        promotionPaidProvidersBlocked: true,
+      }),
+    ).toBe(false);
+    expect(legacySijApplies({ versionKnowsSij: false, rights })).toBe(true);
+    // Plus pago na versão antiga segue com o SIJ mesmo com a marca.
+    expect(
+      legacySijApplies({
+        versionKnowsSij: false,
+        rights: { ...rights, packageCode: "plus", paidPackageApplies: true },
+        promotionPaidProvidersBlocked: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("a marca só vale quando gravada como true no evento", () => {
+    expect(promotionBlocksPaidProviders({ paidProvidersBlocked: true })).toBe(
+      true,
+    );
+    expect(promotionBlocksPaidProviders({ startsAt: "x" })).toBe(false);
+    expect(promotionBlocksPaidProviders(null)).toBe(false);
+    expect(promotionBlocksPaidProviders({ paidProvidersBlocked: "true" })).toBe(
+      false,
+    );
   });
 });

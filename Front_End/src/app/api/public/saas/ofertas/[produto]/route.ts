@@ -34,6 +34,7 @@ const RATE_WINDOW_MS = 60_000;
 
 const CACHE_OK = "public, s-maxage=300, stale-while-revalidate=600";
 const NO_STORE = "no-store";
+const CACHE_UNKNOWN_TRIAL = "public, s-maxage=30";
 
 export async function GET(
   req: NextRequest,
@@ -74,5 +75,12 @@ export async function GET(
       { status: 404, headers: { "Cache-Control": "public, s-maxage=30" } },
     );
   }
-  return NextResponse.json(offer, { headers: { "Cache-Control": CACHE_OK } });
+  // Feature-074.1: sem a política lida, o estado do teste é `unknown`; cache
+  // curto para a página voltar a afirmar o teste assim que a leitura voltar.
+  return NextResponse.json(offer, {
+    headers: {
+      "Cache-Control":
+        offer.trialStatus === "unknown" ? CACHE_UNKNOWN_TRIAL : CACHE_OK,
+    },
+  });
 }

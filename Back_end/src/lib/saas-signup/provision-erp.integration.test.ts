@@ -50,6 +50,8 @@ import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
 import { addLegisproToOrganization } from "./add-product";
 import { loadProductAccess } from "../saas-billing/access";
+import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
+import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
@@ -675,6 +677,69 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
         kind: "provisioned",
         endsAt: "2033-03-08T12:00:00.000Z",
       });
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.1 caso de referência: liberado às 10h de 16/12/2026 (São Paulo), vence às 10h de 23/12/2026 e mudança posterior da política não encurta", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoa("erp_juridico");
+      // 10:00 em São Paulo (UTC-3, sem horário de verão) = 13:00 UTC.
+      const result = await completeFreeSignup({
+        userId: user.id,
+        action: "provision",
+        now: new Date("2026-12-16T13:00:00.000Z"),
+      });
+      expect(result).toMatchObject({
+        kind: "provisioned",
+        endsAt: "2026-12-23T13:00:00.000Z", // 168 h corridas
+      });
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      // O gestor desliga e depois encurta: a concessão gravada não muda.
+      await setPolicy(false, null);
+      await setPolicy(true, 3);
+      const grant = await prisma.saasPromotionGrant.findFirstOrThrow({
+        where: { organizationId: provision.organizationId },
+      });
+      expect(grant.endsAt.toISOString()).toBe("2026-12-23T13:00:00.000Z");
+      expect(grant.endsAt.getTime() - grant.startsAt.getTime()).toBe(
+        168 * 60 * 60 * 1000,
+      );
+      const scope = AuthorizedOrganizationScope.fromLoadedRow({
+        id: provision.organizationId,
+      });
+      const before = await loadEffectiveRights(prisma, scope, "erp_juridico", {
+        now: new Date("2026-12-23T12:59:59.999Z"),
+      });
+      const after = await loadEffectiveRights(prisma, scope, "erp_juridico", {
+        now: new Date("2026-12-23T13:00:00.000Z"),
+      });
+      expect(before.promotionApplies).toBe(true);
+      expect(before.modules.some((m) => m.canCreate)).toBe(true);
+      // Vencido: Basic é pago nesta versão, não há piso gratuito; os dados
+      // ficam em leitura/exportação (nada apagado, nada cobrado).
+      expect(after.promotionApplies).toBe(false);
+      expect(after.modules.some((m) => m.canCreate)).toBe(false);
+      expect(after.modules.every((m) => m.canRead)).toBe(true);
+      expect(
+        await loadProductAccess(
+          prisma,
+          provision.organizationId,
+          "erp_juridico",
+          new Date("2026-12-23T13:00:00.000Z"),
+        ),
+      ).toBe("active");
+      expect(
+        await prisma.saasCharge.count({
+          where: { organizationId: provision.organizationId },
+        }),
+      ).toBe(0);
     } finally {
       await clearPolicies();
     }

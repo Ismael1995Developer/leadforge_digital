@@ -92,7 +92,18 @@ export interface PublicOffer {
    * 0 quando o trial está desligado ou a versão não tem promoção.
    */
   trialDays: number;
+  /**
+   * Feature-074.1: o que a oferta CONFIRMA sobre o teste. `on` = há dias
+   * para conceder agora; `off` = desligado (ou versão sem promoção);
+   * `unknown` = a política não pôde ser lida, e a página não pode afirmar
+   * nem negar o teste (nunca vira o teto da versão).
+   */
+  trialStatus: TrialStatus;
+  /** `default` = sem linha de política (comportamento de sempre); `policy` = linha vigente. */
+  trialSource: TrialPolicy["source"] | null;
 }
+
+export type TrialStatus = "on" | "off" | "unknown";
 
 const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
 
@@ -172,6 +183,8 @@ export function toPublicOffer(
       services,
       promotionDays,
       trialDays: 0,
+      trialStatus: "unknown",
+      trialSource: null,
     },
     { enabled: true, durationDays: null, source: "default" },
   );
@@ -182,10 +195,23 @@ export function applyPublicTrial(
   offer: PublicOffer,
   policy: TrialPolicy,
 ): PublicOffer {
+  const trialDays = effectiveTrialDays(policy, offer.promotionDays ?? 0);
   return {
     ...offer,
-    trialDays: effectiveTrialDays(policy, offer.promotionDays ?? 0),
+    trialDays,
+    trialStatus: trialDays > 0 ? "on" : "off",
+    trialSource: policy.source,
   };
+}
+
+/**
+ * Feature-074.1: a política não pôde ser lida. Nunca anuncia o teto da versão
+ * como teste confirmado: `trialDays` 0 (cliente antigo lê "sem teste", que não
+ * promete nada) e `trialStatus` `unknown` (cliente novo oferece o exemplo e
+ * tenta de novo).
+ */
+export function unknownPublicTrial(offer: PublicOffer): PublicOffer {
+  return { ...offer, trialDays: 0, trialStatus: "unknown", trialSource: null };
 }
 
 /**
@@ -219,8 +245,9 @@ export async function getPublicOffer(
 }
 
 /**
- * Troca só `trialDays` pela política do produto. Falha aqui não esconde o
- * preço: a página segue com o teto da versão (trial ligado, dias da promoção).
+ * Troca só o estado do teste pela política do produto. Falha aqui não esconde
+ * o preço, mas também não confirma teste nenhum (Feature-074.1: antes, a falha
+ * devolvia o teto da versão, ex. 90 dias, como se fosse a oferta vigente).
  */
 async function withLiveTrial(
   db: Db,
@@ -233,10 +260,10 @@ async function withLiveTrial(
       where: { key: productKey },
       select: { id: true },
     });
-    if (!product) return offer;
+    if (!product) return unknownPublicTrial(offer);
     const policy = await resolveTrialPolicy(db, product.id, now);
     return applyPublicTrial(offer, policy);
   } catch {
-    return offer;
+    return unknownPublicTrial(offer);
   }
 }

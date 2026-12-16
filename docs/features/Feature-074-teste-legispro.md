@@ -1,0 +1,148 @@
+# Feature-074 — LegisPro: do primeiro cadastro à primeira publicação
+
+| Campo        | Valor                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------ |
+| Status       | Aprovada (bloco 1 em execução)                                                             |
+| Área         | Back_end + Front_End + database + legispro                                                 |
+| Branch       | `feat/feature-074-teste-legispro` (aqui e no repo legispro)                                |
+| Criado em    | 2026-12-16                                                                                 |
+| Responsável  | dono (pedido) / Claude (execução)                                                          |
+| Relacionados | Feature-036 (checkout), 043/063 (SIJ), 048 (trial configurável), 049 (maioridade), 067     |
+
+## 1. Objetivo
+
+Um advogado autônomo toca em "Testar grátis por 7 dias", informa e-mail e
+senha, confirma o e-mail, entra no próprio escritório e analisa uma
+publicação, sem escolher plano, informar data de nascimento, cadastrar OAB ou
+abrir a tela de pagamento. Cada etapa é medida para descobrir onde as pessoas
+desistem. A fricção é uma hipótese de abandono, não a causa provada das
+vendas perdidas.
+
+## 2. Escopo
+
+- **Bloco 1 (este PR):** oferta e política do teste (seção 1), entrada de
+  teste separada da compra (seção 2), data de nascimento opcional com
+  lembretes no LegisPro (seção 3) e a medição dessas etapas.
+- **Bloco 2 (depois do bloco 1 verde):** primeira publicação no painel,
+  fontes permitidas e diferenciação dos planos (074.7 a 074.10).
+- **Fica de fora:** religar a política em produção (roteiro na §13, executado
+  pelo dono), deploy, push, cobrança real, OAB paga, DataJud.
+
+## 3. Fluxo atual (auditado em 2026-12-16)
+
+- Oferta ao vivo (`GET /api/public/saas/ofertas/erp_juridico`, 14:35 UTC):
+  versão 4, `promotionDays=90`, `trialDays=0`. A landing diz "Não há período
+  gratuito nesta oferta".
+- `effectiveTrialDays` (`saas-catalog/trial-policy.ts`) só dá 0 com teto 90
+  quando a política vigente tem `enabled=false`. **Causa confirmada: a
+  política do LegisPro está desligada.** O histórico de produção não foi
+  consultado; a mudança não é atribuída a pessoa nem data.
+- `withLiveTrial` (`saas-catalog/public-offer.ts`) devolve, em falha de
+  leitura, o padrão "ligado, dias da versão": anuncia 90 dias como oferta
+  confirmada, e o CDN guarda por 300 s.
+- Landing → `/assinar?plano=` → `/checkout` (`CheckoutLegispro`): pede
+  organização, PF/PJ, CPF/CNPJ, telefone, endereço, data de nascimento e
+  declaração; depois do código, `provision_checkout` leva a
+  `setFase("pagamento")`, e `/concluir` devolve `next=/conta/plano`.
+- Com o teste desligado, o escritório nasce `access=awaiting_payment`
+  (bloqueado no LegisPro).
+- A ponte não envia ao LegisPro a data de fim do teste.
+- `legacySijApplies` (`saas-legispro-bridge/modules.ts`) libera o SIJ (pago)
+  para qualquer promoção em versão que não conhece o SIJ.
+
+## 4. O que já existe e será reutilizado
+
+| Necessidade | Existente | Decisão |
+| --- | --- | --- |
+| Política do teste | `trial-policy.ts`, `trial-policy-admin.ts`, `SaasTrialCard` | Usar; só a oferta pública ganha o estado |
+| Concessão única | `completeFreeSignup`, `provisionFreeOrganization`, `SaasPromotionGrant`, chave de idempotência | Estender com a ação `provision_trial` |
+| Tela | `CheckoutLegispro` (fases conta/código), `MaioridadeCampos`, `AbrirLegispro` | Estender com `intent` |
+| Entrada pública | `/assinar/route.ts` | Mesmo padrão para `/testar` |
+| Ponte | `notifyLegisproAfterProvision`, `syncLegisproForOrganization` | Usar; payload ganha campos opcionais |
+| Funil | `metaCapi.ts` (`StartTrial`), `saas-crm` (Feature-067) | Usar |
+
+## 5. Arquitetura escolhida
+
+Detalhada por etapa na §9. Migrations só aditivas: `SaasSignupDraft.intent`
+(aqui) e `BirthDatePrompt` (LegisPro).
+
+## 6. Regras de negócio
+
+1. A LeadForge decide se há teste e por quantos dias; o LegisPro aplica.
+2. Falha ao ler a política nunca vira "teste confirmado".
+3. Intenção de teste é gravada pelo servidor no rascunho; URL, cookie ou plano
+   não concedem nada. A política é conferida de novo na concessão.
+4. Uma concessão por usuário e produto (chave de idempotência existente),
+   sem cartão, fatura, assinatura ou renovação automática.
+5. 7 dias = 168 h corridas a partir da concessão. Se o escritório só ficar
+   disponível mais de 15 min depois, o fim é adiado uma única vez pelo atraso
+   (teto 48 h, decisão do dono em 2026-12-16).
+6. Promoção nova não libera SIJ legado (custo de fornecedor).
+7. A declaração de maioridade continua obrigatória e explícita; a data de
+   nascimento é opcional no LegisPro (decisão do dono em 2026-12-16; revisão
+   jurídica pendente antes do deploy).
+
+## 7. Dados e migrations
+
+- LeadForge: `SaasSignupDraft.intent String?` (nulo = legado = compra).
+- LegisPro: `BirthDatePrompt` (estado do lembrete por usuário) e
+  `Tenant.trialEndsAt DateTime?`.
+- Nada destrutivo. Reversão: desligar a política; as colunas novas são
+  ignoradas pelo código anterior.
+
+## 8. Segurança
+
+Rotas novas: `/testar` (pública, só redireciona, listas fechadas),
+`/api/auth/cadastro/teste/estado` (sessão própria, limite de tentativas).
+Turnstile, limites por IP/e-mail, aceites com versão e 2FA (adiado uma vez,
+convite depois) continuam valendo. Data de nascimento, idade e resposta do
+lembrete nunca vão para log, trilha, pixel ou analytics.
+
+## 9. Etapas de entrega
+
+| Etapa | Objetivo | Critério de aceite |
+| --- | --- | --- |
+| 074.1 | Oferta pública com `trialStatus`; falha nunca anuncia o teto | Testes: desligado, 7, herdado, agendado, teto < 7, erro, 168 h |
+| 074.2 | SIJ legado fora das promoções novas | Promoção nova sem `jur.sij`; antigas e pacote pago inalterados |
+| 074.3 | Cadastro de teste com e-mail e senha, `provision_trial`, tela pronta, reconciliação, dados de cobrança só na compra | Uma concessão, zero cobranças, sem tela de pagamento |
+| 074.4 | LegisPro: CTA do teste, `trialStatus`, data de fim no painel | CTA só com dias confirmados |
+| 074.5 | LegisPro: data opcional e lembretes (48 h, 3 exibições) | Casos de 47h59 a 144 h, duas abas, recusa |
+| 074.6 | Medição das etapas, sem dado pessoal | `StartTrial` só após concessão |
+| 074.7–074.10 | Bloco 2 | Plano detalhado depois do bloco 1 |
+
+## 10. Validação
+
+`make check-rapido` por etapa e `make check` no fim (aqui); lint, typecheck,
+testes e build no LegisPro, com banco descartável `legispro_test`. E2E com
+relógio controlado e navegador em desktop e 360 px.
+
+## 11. Riscos e pontos em aberto
+
+- Revisão jurídica: data opcional + declaração (ECA Digital, ANPD).
+- Data de corte do SIJ legado definida na liberação.
+- Religar a política em produção é decisão do dono (§13).
+
+## 12. Andamento
+
+| Data | Etapa | Entregue | PR | Observação |
+| ---- | ----- | -------- | -- | ---------- |
+| 2026-12-16 | Plano | Auditoria e plano | — | Aprovado pelo dono |
+
+## 13. Roteiro administrativo (depois da homologação; não autoriza mudar produção)
+
+1. Anote o estado atual: Gestão SaaS → Planos → LegisPro → Período de teste.
+   Abra "Histórico e agendamentos" e registre a linha vigente (ligado ou
+   desligado, dias, vigência) para poder reverter.
+2. Confira se há agendamento futuro que desfaça a mudança.
+3. Selecione **Alterar → Ligado**. Em "Dias de teste" preencha **7** (vazio
+   herda a duração da versão, hoje 90). Deixe a vigência vazia para valer na
+   hora.
+4. Motivo: "Teste de sete dias para novos escritórios LegisPro".
+5. Confira o resumo antes de confirmar.
+6. Aguarde os caches: CDN da rota pública (até 300 s + 600 s de
+   revalidação) e a oferta em memória do LegisPro (5 min).
+7. Confirme `trialDays: 7` e `trialStatus: "on"` em
+   `/api/public/saas/ofertas/erp_juridico` e o botão "Testar grátis por 7
+   dias" na landing.
+8. Reversão: Alterar → Desligado (ou o estado anotado no passo 1), com motivo.
+   Concessões já feitas mantêm a data final gravada.

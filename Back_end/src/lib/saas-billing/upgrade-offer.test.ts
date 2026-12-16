@@ -21,6 +21,8 @@ const OFFER: PublicOffer = {
   services: [],
   promotionDays: null,
   trialDays: 0,
+  trialStatus: "off",
+  trialSource: "default",
   packages: [
     {
       code: "free",

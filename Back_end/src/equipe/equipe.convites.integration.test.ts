@@ -322,6 +322,25 @@ describe("convites da equipe (021.1)", () => {
     expect(aberto.acceptedAt).toBeNull();
   });
 
+  it("Feature-074: sem data, organização que não é só LegisPro recusa e nada é gravado", async () => {
+    const t = await tenant("sd");
+    const dono = await pessoa("dono", t, "owner");
+    const r = await convidar(dono.cookie, emailNovo()).expect(201);
+    const token = ultimoToken();
+    expect((await previewMemberInvite(token)).birthDate).toBe("required");
+    await expect(
+      acceptMemberInvite({
+        token,
+        name: "Sem Data",
+        password: SENHA,
+        adult: { birthDate: null },
+      }),
+    ).rejects.toThrow(/data de nascimento/);
+    expect(
+      await prisma.user.findUnique({ where: { email: r.body.invite.email } }),
+    ).toBeNull();
+  });
+
   it("assento só é consumido ao aceitar: convite pendente não ocupa vaga; lotado barra o aceite", async () => {
     process.env.SAAS_ENTITLEMENTS_MODE = "enforce";
     assentos = 2;

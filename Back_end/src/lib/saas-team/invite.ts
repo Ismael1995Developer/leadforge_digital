@@ -173,17 +173,43 @@ async function findUsable(token: string, now: Date) {
   return invite;
 }
 
+/**
+ * Feature-074: a data de nascimento é opcional só quando a organização do
+ * convite tem SOMENTE o LegisPro (`erp_juridico`). Flow, painel da agência e
+ * organização mista continuam exigindo. Sem organização: exige.
+ */
+export async function inviteBirthDateOptional(
+  tenantId: string,
+  db: Pick<typeof prisma, "saasOrganization"> = prisma,
+): Promise<boolean> {
+  const org = await db.saasOrganization.findUnique({
+    where: { tenantId },
+    select: { products: { select: { product: { select: { key: true } } } } },
+  });
+  const keys = org?.products.map((p) => p.product.key) ?? [];
+  return keys.length > 0 && keys.every((key) => key === "erp_juridico");
+}
+
 /** O que a página pública mostra. Nada além do necessário. */
 export async function previewMemberInvite(
   token: string,
   now: Date = new Date(),
-): Promise<{ organizationName: string; email: string; role: InvitableRole }> {
+): Promise<{
+  organizationName: string;
+  email: string;
+  role: InvitableRole;
+  /** Feature-074: `optional` só em organização só do LegisPro. */
+  birthDate: "required" | "optional";
+}> {
   const invite = await findUsable(token, now);
   if (!invite) throw new BadRequestError(INVITE_INVALID_MESSAGE);
   return {
     organizationName: invite.tenant.name,
     email: invite.email,
     role: toRole(invite.role),
+    birthDate: (await inviteBirthDateOptional(invite.tenantId))
+      ? "optional"
+      : "required",
   };
 }
 
@@ -191,17 +217,31 @@ export async function acceptMemberInvite(input: {
   token: string;
   name: string;
   password: string;
-  /** Feature-049: maioridade conferida na borda; obrigatória em todo aceite. */
-  adult: { birthDate: BirthDate };
+  /**
+   * Feature-049: declaração de maioridade conferida na borda; obrigatória em
+   * todo aceite. Feature-074: a data pode faltar (`null`) só em organização
+   * só do LegisPro — conferido aqui, não na tela.
+   */
+  adult: { birthDate: BirthDate | null };
   now?: Date;
 }): Promise<{ email: string }> {
   const now = input.now ?? new Date();
   // Defesa em profundidade: nenhum chamador cria conta de menor de 18.
-  if (ageOn(input.adult.birthDate, civilToday(now)) < ADULT_AGE) {
+  if (
+    input.adult.birthDate &&
+    ageOn(input.adult.birthDate, civilToday(now)) < ADULT_AGE
+  ) {
     throw new BadRequestError(UNDERAGE_MESSAGE);
   }
   const invite = await findUsable(input.token, now);
   if (!invite) throw new BadRequestError(INVITE_INVALID_MESSAGE);
+  if (
+    !input.adult.birthDate &&
+    !(await inviteBirthDateOptional(invite.tenantId))
+  ) {
+    throw new BadRequestError("Informe a data de nascimento.");
+  }
+  const birthDate = input.adult.birthDate;
   const passwordHash = await bcrypt.hash(input.password, 10);
 
   // Aqui não há sessão: o escopo é o do tenant do convite (já provado pelo
@@ -250,7 +290,8 @@ export async function acceptMemberInvite(input: {
           active: true,
           // O convite chegou ao e-mail: posse comprovada.
           emailVerifiedAt: now,
-          birthDate: birthDateToDbValue(input.adult.birthDate),
+          // Feature-074: sem data, só a declaração; nada presume a idade.
+          birthDate: birthDate ? birthDateToDbValue(birthDate) : null,
           adultDeclaredAt: now,
           adultDeclarationVersion: ADULT_DECLARATION_VERSION,
         },

@@ -11,7 +11,13 @@ import {
   type MaioridadeValue,
 } from "@frontend/components/forms/MaioridadeCampos";
 
-type Preview = { organizationName: string; email: string; role: string };
+type Preview = {
+  organizationName: string;
+  email: string;
+  role: string;
+  /** Feature-074: o servidor diz se a data é opcional (só LegisPro). */
+  birthDate?: "required" | "optional";
+};
 
 const PAPEL: Record<string, string> = {
   manager: "administrador",
@@ -48,9 +54,11 @@ export default function ConvitePage() {
       .catch(() => setState("invalid"));
   }, []);
 
+  const mode = preview?.birthDate === "optional" ? "optional" : "required";
+
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!maioridadeCompleta(maioridade)) return;
+    if (!maioridadeCompleta(maioridade, mode)) return;
     setBusy(true);
     setError(null);
     try {
@@ -61,7 +69,7 @@ export default function ConvitePage() {
           token,
           name,
           password,
-          ...maioridadePayload(maioridade),
+          ...maioridadePayload(maioridade, mode),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -148,6 +156,7 @@ export default function ConvitePage() {
               idPrefix="convite"
               value={maioridade}
               onChange={setMaioridade}
+              birthDate={mode}
             />
             {error ? (
               <p role="alert" className="text-sm text-orange-200">
@@ -156,7 +165,7 @@ export default function ConvitePage() {
             ) : null}
             <button
               type="submit"
-              disabled={busy || !maioridadeCompleta(maioridade)}
+              disabled={busy || !maioridadeCompleta(maioridade, mode)}
               className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

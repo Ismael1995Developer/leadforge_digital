@@ -4,6 +4,7 @@ import { prisma } from "@backend/lib/prisma";
 import { provisionFreeOrganization } from "@backend/lib/saas-catalog/repository";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
+import { grantableTrialDays } from "@backend/lib/saas-catalog/trial-policy";
 
 import { SignupFlowError } from "./errors";
 import { ensureOrganizationTenant } from "./organization-tenant";
@@ -43,7 +44,7 @@ export type { SignupHome } from "./view";
  */
 export async function completeFreeSignup(input: {
   userId: string;
-  action: "defer" | "provision" | "provision_checkout";
+  action: "defer" | "provision" | "provision_checkout" | "provision_trial";
   now: Date;
 }): Promise<ConcludeResult> {
   const result = await saasTransaction(prisma, (tx) =>
@@ -94,7 +95,7 @@ async function concludeInTransaction(
   tx: Tx,
   input: {
     userId: string;
-    action: "defer" | "provision" | "provision_checkout";
+    action: "defer" | "provision" | "provision_checkout" | "provision_trial";
     now: Date;
   },
 ): Promise<ConcludeResult> {
@@ -135,11 +136,36 @@ async function concludeInTransaction(
     return { kind: "deferred" };
   }
 
+  // Feature-074.3: o teste só nasce de um rascunho que o servidor marcou
+  // como teste (a política confirmou no cadastro). Compra não vira teste por
+  // pedido do navegador, e o teste não passa pelo caminho de compra.
+  if (input.action === "provision_trial") {
+    if (!isLegisproProduct(productKey) || draft.intent !== "trial") {
+      throw new SignupFlowError(403, "Este cadastro não pode continuar.");
+    }
+  } else if (draft.intent === "trial" && isLegisproProduct(productKey)) {
+    // "Assinar" é escolha explícita da pessoa (checkout com plano): o
+    // rascunho passa a ser de compra, sem teste concedido por este caminho
+    // se a política estiver desligada. O caminho genérico não decide por ela.
+    if (input.action !== "provision_checkout") {
+      throw new SignupFlowError(
+        409,
+        "Este cadastro é de teste grátis. Continue pelo teste ou escolha um plano para assinar.",
+      );
+    }
+    await tx.saasSignupDraft.update({
+      where: { userId: user.id },
+      data: { intent: "purchase" },
+    });
+  }
+
   // Feature-036: no checkout do LegisPro o 2FA não para a primeira compra
   // (decisão do dono). O adiamento fica registrado; o convite aparece depois
-  // do pagamento. Só o rascunho do LegisPro usa este caminho.
+  // do pagamento. Só o rascunho do LegisPro usa este caminho. O teste
+  // (074.3) segue a mesma regra: o convite do 2FA aparece no painel.
   if (
-    input.action === "provision_checkout" &&
+    (input.action === "provision_checkout" ||
+      input.action === "provision_trial") &&
     !user.twoFactorEnabled &&
     !draft.twoFactorDeferredAt
   ) {
@@ -172,6 +198,28 @@ async function concludeInTransaction(
       "LIMITS_NOT_APPROVED",
       "nenhuma versão liberada para o cadastro",
     );
+  }
+  // Feature-074.3: confere a política de novo, na hora da concessão. Mudou
+  // desde o cadastro (desligada)? Nada é criado e a tela explica. Quem já foi
+  // provisionado só recebe de volta o que tem (idempotência abaixo).
+  if (input.action === "provision_trial" && !existing) {
+    const product = await tx.saasProduct.findUnique({
+      where: { key: productKey },
+      select: { id: true },
+    });
+    const days = product
+      ? await grantableTrialDays(tx, {
+          productId: product.id,
+          offerVersionId,
+          now: input.now,
+        })
+      : 0;
+    if (days <= 0) {
+      throw new SignupFlowError(
+        409,
+        "O teste grátis deixou de estar disponível desde o seu cadastro. Nada foi criado nem cobrado. Você pode ver o exemplo de publicação ou assinar.",
+      );
+    }
   }
 
   const granted = await provisionFreeOrganization(tx, {
@@ -209,6 +257,11 @@ async function concludeInTransaction(
     endsAt: promotion?.endsAt.toISOString() ?? null,
     organizationName: draft.organizationName,
   };
+}
+
+/** Intenção do rascunho; valor desconhecido vale como compra (o de sempre). */
+function signupIntentOf(value: string | null): "trial" | "purchase" | null {
+  return value === "trial" || value === "purchase" ? value : null;
 }
 
 /** Leitura do próprio usuário. Não devolve cota, preço nem id de organização. */
@@ -265,6 +318,7 @@ export async function loadSignupHome(
     provisioned: provision != null,
     endsAt,
     promotionApplies,
+    intent: signupIntentOf(draft.intent),
     services: [],
   };
 }

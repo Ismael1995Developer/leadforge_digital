@@ -8,6 +8,7 @@ import { cookies } from "next/headers";
 import {
   SIGNUP_PLAN_COOKIE,
   signupDestination,
+  TRIAL_HOME_PATH,
 } from "@backend/lib/saas-signup/destination";
 import { loadSignupHome } from "@backend/lib/saas-signup/provision";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
@@ -37,6 +38,7 @@ export default async function CadastroPainelPage() {
         signupDestination(
           draftHome?.productKey ?? "leadforge_flow",
           (await cookies()).get(SIGNUP_PLAN_COOKIE)?.value,
+          draftHome?.intent,
         ),
       );
     }
@@ -45,5 +47,10 @@ export default async function CadastroPainelPage() {
   if (!session?.user?.id) redirect("/login");
   const home = await loadSignupHome(session.user.id);
   if (!home) notFound();
+  // Feature-074.3: teste do LegisPro retomado (ex.: e-mail confirmado pelo
+  // link em outro aparelho) continua no teste, sem 2FA nem contratação.
+  if (home.intent === "trial" && home.productKey === "erp_juridico") {
+    redirect(TRIAL_HOME_PATH);
+  }
   return <CadastroPainel initial={home} email={session.user.email ?? ""} />;
 }

@@ -12,5 +12,7 @@ export interface SignupHome {
   /** Fim do teste; nulo quando não há teste (política desligada) ou ainda não criou. */
   endsAt: string | null;
   promotionApplies: boolean;
+  /** Feature-074.3: intenção gravada pelo servidor (nulo = legado = compra). */
+  intent: "trial" | "purchase" | null;
   services: [];
 }

@@ -45,12 +45,14 @@ export async function POST(req: NextRequest) {
       endsAt: result.endsAt,
       organizationName: result.organizationName,
       charged: false,
-      // Legispro: segue para a contratação (plano e ciclo do cookie, validados).
+      // Legispro: segue para a contratação (plano e ciclo do cookie,
+      // validados) ou, no teste (074.3), para a casa do teste.
       ...(isLegisproProduct(result.productKey)
         ? {
             next: signupDestination(
               result.productKey,
               (await cookies()).get(SIGNUP_PLAN_COOKIE)?.value,
+              parsed.data.action === "provision_trial" ? "trial" : null,
             ),
           }
         : {}),

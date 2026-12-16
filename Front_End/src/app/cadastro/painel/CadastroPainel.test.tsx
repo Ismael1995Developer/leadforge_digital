@@ -19,6 +19,7 @@ const pendente = {
   provisioned: false,
   endsAt: null,
   promotionApplies: false,
+  intent: null,
   services: [] as [],
 };
 

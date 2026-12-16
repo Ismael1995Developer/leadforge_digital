@@ -133,6 +133,34 @@ async function purge() {
   });
 }
 
+/** Feature-074.3: conta confirmada com rascunho de teste, sem contato e sem 2FA. */
+async function pessoaTeste() {
+  const user = await prisma.user.create({
+    data: {
+      email: `${randomUUID()}@signup-erp.test`,
+      password: "x",
+      name: "pessoa",
+      role: "colaborador",
+      kind: "HUMAN",
+      spaces: [],
+      isMasterAdmin: false,
+      emailVerifiedAt: new Date(),
+      twoFactorEnabled: false,
+      adultDeclaredAt: new Date(),
+    },
+  });
+  userIds.push(user.id);
+  await prisma.saasSignupDraft.create({
+    data: {
+      userId: user.id,
+      organizationName: "Meu escritório",
+      productKey: "erp_juridico",
+      intent: "trial",
+    },
+  });
+  return user;
+}
+
 async function pessoa(productKey: string) {
   const user = await prisma.user.create({
     data: {
@@ -278,6 +306,50 @@ describe("cadastro do Legispro (032.3)", () => {
       where: { userId: user.id },
     });
     expect(draft.productKey).toBe("erp_juridico");
+  });
+
+  it("074.3 rascunho de teste: sem contato, sem data de nascimento, nome da pessoa a partir do e-mail e intenção retomável", async () => {
+    const email = `${randomUUID()}@signup-erp.test`;
+    const created = await registerPublicSignup({
+      organizationName: "Meu escritório",
+      email,
+      password: "teste".padEnd(14, "1"),
+      productKey: "erp_juridico",
+      intent: "trial",
+      adult: { birthDate: null, declaredAt: new Date() },
+    });
+    expect(created.outcome).toBe("created");
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    userIds.push(user.id);
+    expect(user.name).toBe(email.split("@")[0]);
+    expect(user.birthDate).toBeNull();
+    expect(user.adultDeclaredAt).not.toBeNull();
+    const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(draft).toMatchObject({
+      intent: "trial",
+      organizationName: "Meu escritório",
+      contactName: null,
+      cpfCnpj: null,
+      packageCode: null,
+    });
+    // Cadastro retomado (ainda sem confirmar) com outra intenção: vale a última.
+    const again = await registerPublicSignup({
+      organizationName: "Escritório",
+      email,
+      password: "outra".padEnd(14, "2"),
+      productKey: "erp_juridico",
+      intent: "purchase",
+    });
+    expect(again).toEqual({ outcome: "existing", resendUserId: user.id });
+    expect(
+      (
+        await prisma.saasSignupDraft.findUniqueOrThrow({
+          where: { userId: user.id },
+        })
+      ).intent,
+    ).toBe("purchase");
   });
 
   it("provisiona no produto escolhido com trial, tenant org-{id} e dono único, sem elevar papel", async () => {
@@ -802,6 +874,160 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
         clock: () => new Date(now.getTime() + 10_000),
       } as never);
       expect(sent[1]!.modules).toContain("sij");
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.3 provision_trial: uma concessão de 7 dias, 2FA adiado, sem pacote, cobrança nem assinatura", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoaTeste();
+      const now = new Date("2026-12-16T13:00:00.000Z");
+      const result = await completeFreeSignup({
+        userId: user.id,
+        action: "provision_trial",
+        now,
+      });
+      expect(result).toMatchObject({
+        kind: "provisioned",
+        created: true,
+        endsAt: "2026-12-23T13:00:00.000Z",
+        organizationName: "Meu escritório",
+      });
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      const org = provision.organizationId;
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: org },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.saasPackageAssignment.count({
+          where: { organizationId: org },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.saasSubscription.count({ where: { organizationId: org } }),
+      ).toBe(0);
+      expect(
+        await prisma.saasCharge.count({ where: { organizationId: org } }),
+      ).toBe(0);
+      const draft = await prisma.saasSignupDraft.findUniqueOrThrow({
+        where: { userId: user.id },
+      });
+      expect(draft.twoFactorDeferredAt).not.toBeNull();
+      expect(draft.consumedAt).not.toBeNull();
+      expect(bridge.notify).toHaveBeenCalledWith(org);
+      // Repetir (novo clique, reenvio) devolve o mesmo, sem outro benefício.
+      const again = await completeFreeSignup({
+        userId: user.id,
+        action: "provision_trial",
+        now: new Date("2026-12-17T13:00:00.000Z"),
+      });
+      expect(again).toMatchObject({
+        created: false,
+        endsAt: "2026-12-23T13:00:00.000Z",
+      });
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.3 dois provision_trial simultâneos: uma organização e um teste", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoaTeste();
+      const now = new Date();
+      const [a, b] = await Promise.all([
+        completeFreeSignup({ userId: user.id, action: "provision_trial", now }),
+        completeFreeSignup({ userId: user.id, action: "provision_trial", now }),
+      ]);
+      const created = [a, b].filter(
+        (r) => r.kind === "provisioned" && r.created,
+      );
+      expect(created).toHaveLength(1);
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      expect(
+        await prisma.saasPromotionGrant.count({
+          where: { organizationId: provision.organizationId },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.tenantMembership.count({ where: { userId: user.id } }),
+      ).toBe(1);
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.3 política desligada depois do cadastro: 409 explicado e nada criado", async () => {
+    await setPolicy(false, null);
+    try {
+      const user = await pessoaTeste();
+      await expect(
+        completeFreeSignup({
+          userId: user.id,
+          action: "provision_trial",
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("Nada foi criado nem cobrado"),
+      });
+      expect(
+        await prisma.saasProvision.count({
+          where: {
+            idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+          },
+        }),
+      ).toBe(0);
+      // "Assinar" é escolha explícita: o rascunho vira compra e segue.
+      const bought = await completeFreeSignup({
+        userId: user.id,
+        action: "provision_checkout",
+        now: new Date(),
+      });
+      expect(bought).toMatchObject({ kind: "provisioned", endsAt: null });
+      expect(
+        (
+          await prisma.saasSignupDraft.findUniqueOrThrow({
+            where: { userId: user.id },
+          })
+        ).intent,
+      ).toBe("purchase");
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.3 rascunho de compra não vira teste; rascunho de teste não passa pelo provision genérico", async () => {
+    await setPolicy(true, 7);
+    try {
+      const compra = await pessoa("erp_juridico");
+      await expect(
+        completeFreeSignup({
+          userId: compra.id,
+          action: "provision_trial",
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({ status: 403 });
+      const teste = await pessoaTeste();
+      await expect(
+        completeFreeSignup({
+          userId: teste.id,
+          action: "provision",
+          now: new Date(),
+        }),
+      ).rejects.toMatchObject({ status: 409 });
     } finally {
       await clearPolicies();
     }

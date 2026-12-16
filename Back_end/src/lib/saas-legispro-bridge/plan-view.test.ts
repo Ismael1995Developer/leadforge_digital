@@ -166,6 +166,13 @@ describe("loadLegisproExtrasView", () => {
     expect(view.upgrade?.priceCents).toBe(19900);
   });
 
+  it("manda o preço de cada plano da versão do escritório (o que será cobrado)", async () => {
+    const view = await loadLegisproExtrasView(fakeDb(plus), "org1");
+    expect(
+      Object.fromEntries(view.plans.map((p) => [p.code, p.monthlyCents])),
+    ).toEqual({ free: 0, plus: 9900, premium: 19900 });
+  });
+
   it("sem assinatura trata como plano gratuito", async () => {
     const view = await loadLegisproExtrasView(fakeDb(null), "org1");
     expect(view.services.map((s) => s.key)).toEqual(["so_free"]);

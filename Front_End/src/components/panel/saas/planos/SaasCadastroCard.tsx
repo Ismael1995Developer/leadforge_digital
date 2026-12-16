@@ -16,13 +16,21 @@ const fieldCls =
  * Liga e desliga o cadastro do plano gratuito (Basic) de um produto
  * (Feature-019.4). Só afeta cadastros NOVOS: quem já é Basic não muda. A chave
  * do servidor (`SAAS_PUBLIC_SIGNUP`) continua mandando; a tela só a mostra.
+ *
+ * Publicar uma versão nova NÃO a coloca no ar: a landing, o checkout de quem
+ * chega e o cadastro seguem na versão liberada. Quando a última publicada é
+ * mais nova que a liberada, o card avisa e oferece liberar a nova (antes só
+ * havia "Desligar", e o preço novo nunca chegava ao site).
  */
 export function SaasCadastroCard({
   productKey,
   productLabel,
+  refreshKey = 0,
 }: {
   productKey: string;
   productLabel: string;
+  /** Muda quando a tela publica uma versão, para reler o estado. */
+  refreshKey?: number;
 }) {
   const packageLabels = usePackageLabels();
   const [view, setView] = useState<SignupAccessView | null>(null);
@@ -56,7 +64,7 @@ export function SaasCadastroCard({
       }
     })();
     return () => controller.abort();
-  }, [productKey, reload]);
+  }, [productKey, reload, refreshKey]);
 
   const close = useCallback(() => {
     setAsking(null);
@@ -67,6 +75,12 @@ export function SaasCadastroCard({
   }, []);
 
   const commercial = view?.latestStage === "approved";
+  /** Ligado, mas numa versão anterior à última publicada. */
+  const outdated =
+    view !== null &&
+    view.released &&
+    view.latestVersionNumber !== null &&
+    view.releasedVersionNumber !== view.latestVersionNumber;
 
   async function confirm() {
     if (!asking) return;
@@ -97,7 +111,9 @@ export function SaasCadastroCard({
         setDone(
           body.changed
             ? asking === "enable"
-              ? "Cadastro ligado."
+              ? view?.released
+                ? `Versão ${view.latestVersionNumber} liberada. Landing e cadastro passam a mostrar os valores novos em até 5 minutos.`
+                : "Cadastro ligado."
               : "Cadastro desligado."
             : "Nada mudou: o cadastro já estava assim.",
         );
@@ -140,6 +156,18 @@ export function SaasCadastroCard({
               <Badge variant={view.released ? "success" : "default"}>
                 {view.released ? "Ligado" : "Desligado"}
               </Badge>
+              {outdated ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => {
+                    setDone(null);
+                    setAsking("enable");
+                  }}
+                >
+                  Liberar versão {view.latestVersionNumber}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant={view.released ? "outline" : "primary"}
@@ -188,6 +216,15 @@ export function SaasCadastroCard({
             Entrega a versão {view.releasedVersionNumber} da oferta.
           </p>
         ) : null}
+        {outdated ? (
+          <p role="status" className="text-sm text-amber-200">
+            A versão {view?.latestVersionNumber} foi publicada, mas a landing, o
+            checkout e o cadastro ainda mostram a versão{" "}
+            {view?.releasedVersionNumber}. Os valores novos só aparecem depois
+            de liberar a versão {view?.latestVersionNumber}. Quem já assina
+            continua na versão que contratou.
+          </p>
+        ) : null}
         {done ? (
           <p role="status" className="text-sm text-emerald-300">
             {done}
@@ -199,7 +236,9 @@ export function SaasCadastroCard({
         <Modal
           title={
             asking === "enable"
-              ? `Ligar cadastro do ${basic}?`
+              ? view.released
+                ? `Liberar a versão ${view.latestVersionNumber}?`
+                : `Ligar cadastro do ${basic}?`
               : `Desligar cadastro do ${basic}?`
           }
           onClose={() => (saving ? undefined : close())}
@@ -227,7 +266,9 @@ export function SaasCadastroCard({
                 {saving
                   ? "Salvando…"
                   : asking === "enable"
-                    ? "Ligar cadastro"
+                    ? view.released
+                      ? `Liberar versão ${view.latestVersionNumber}`
+                      : "Ligar cadastro"
                     : "Desligar cadastro"}
               </Button>
             </div>
@@ -240,6 +281,14 @@ export function SaasCadastroCard({
                 : `Novos clientes deixam de conseguir se cadastrar no plano ${basic} de ${productLabel}.`}{" "}
               Quem já tem conta não é afetado.
             </p>
+            {asking === "enable" && view.latestStage !== "approved" ? (
+              <p role="status" className="text-amber-200">
+                A versão {view.latestVersionNumber} está com valor de teste:
+                enquanto ela estiver liberada, a landing mostra &quot;planos
+                indisponíveis&quot;. Para o preço aparecer no site, publique com
+                preço comercial.
+              </p>
+            ) : null}
             {asking === "enable" && commercial ? (
               <>
                 <label className="flex items-start gap-2">

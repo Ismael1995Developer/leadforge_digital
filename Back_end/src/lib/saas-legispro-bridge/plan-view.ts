@@ -153,6 +153,17 @@ export interface LegisproExtrasView {
   }[];
   /** Serviços de pagamento único compatíveis com o plano atual. */
   services: { key: string; label: string; amountCents: number }[];
+  /**
+   * Preço de cada plano NA VERSÃO DO ESCRITÓRIO, a mesma da cotação e da
+   * cobrança. A oferta pública é a do cadastro novo e muda quando o dono
+   * libera outra versão; sem isto, o LegisPro mostrava um preço e a
+   * LeadForge cobrava outro.
+   */
+  plans: {
+    code: SaasPackageCode;
+    monthlyCents: number | null;
+    yearlyCents: number | null;
+  }[];
 }
 
 export async function loadLegisproExtrasView(
@@ -169,7 +180,7 @@ export async function loadLegisproExtrasView(
   ]);
   const packageCode: SaasPackageCode = subscription?.packageCode ?? "free";
   const cycle: SaasBillingCycle = subscription?.billingCycle ?? "monthly";
-  if (!offer) return { upgrade: null, addons: [], services: [] };
+  if (!offer) return { upgrade: null, addons: [], services: [], plans: [] };
   const upgrade = pickUpgrade({ offer, packageCode, cycle });
   return {
     upgrade: upgrade
@@ -196,5 +207,10 @@ export async function loadLegisproExtrasView(
     services: offer.services
       .filter((s) => s.packages.includes(packageCode))
       .map(({ key, label, amountCents }) => ({ key, label, amountCents })),
+    plans: offer.packages.map(({ code, monthlyCents, yearlyCents }) => ({
+      code,
+      monthlyCents,
+      yearlyCents,
+    })),
   };
 }

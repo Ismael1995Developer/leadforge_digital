@@ -177,7 +177,7 @@ function applyBrowserIds(attribution: Record<string, string>): void {
 
 function send(
   pixelId: string,
-  eventName: "InitiateCheckout" | "Subscribe",
+  eventName: "InitiateCheckout" | "Subscribe" | "StartTrial",
   params: Record<string, unknown>,
   eventId: string,
 ): void {
@@ -233,6 +233,46 @@ export function trackLegisproInitiateCheckout(plan: SignupPlanChoice): void {
     );
   } catch {
     // Medição não pode derrubar o checkout.
+  }
+}
+
+const START_TRIAL_PREFIX = "lf_lp_start_trial_";
+
+/**
+ * Feature-074.6: StartTrial sem dado pessoal (sem e-mail, idade, OAB, nome).
+ * `ref` é a referência opaca da concessão que o SERVIDOR confirmou.
+ */
+export function buildStartTrialParams(ref: string): {
+  eventId: string;
+  params: Record<string, unknown>;
+} | null {
+  if (!/^[\w-]{8,64}$/.test(ref)) return null;
+  return {
+    eventId: `start_trial:${ref}`,
+    params: {
+      content_ids: ["erp_juridico:trial"],
+      content_type: "product",
+      content_category: "erp_juridico",
+    },
+  };
+}
+
+/**
+ * StartTrial no dataset da landing: só depois da concessão confirmada pelo
+ * servidor, só com aceite de marketing, uma vez por concessão.
+ */
+export function trackLegisproStartTrial(ref: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (!isMetaBrowserTrackingAllowed()) return;
+    const built = buildStartTrialParams(ref);
+    if (!built || !hasFunnelConsent()) return;
+    if (!claimOnce(localStorage, `${START_TRIAL_PREFIX}${ref}`)) return;
+    ensureFbq();
+    ensureLandingPixel();
+    send(LEGISPRO_FUNNEL_PIXEL_ID, "StartTrial", built.params, built.eventId);
+  } catch {
+    // Medição não pode derrubar a tela.
   }
 }
 

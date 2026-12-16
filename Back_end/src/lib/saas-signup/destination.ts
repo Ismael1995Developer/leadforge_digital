@@ -49,11 +49,20 @@ export function publicPlanCode(plano: SignupPlanChoice["plano"]): string {
   return plano === "free" ? "basic" : plano;
 }
 
+/**
+ * Feature-074.3: casa do teste do LegisPro (preparando → pronto → abrir o
+ * escritório). Nunca leva à contratação.
+ */
+export const TRIAL_HOME_PATH = "/checkout?intencao=teste";
+
 export function signupDestination(
   productKey: string,
   planCookie?: string | null,
+  intent?: string | null,
 ): string {
   if (!isLegisproProduct(productKey)) return "/flow";
+  // O cookie de plano não força pagamento em quem pediu o teste.
+  if (intent === "trial") return TRIAL_HOME_PATH;
   const choice = parseSignupPlanChoice(planCookie);
   const query = new URLSearchParams({ produto: productKey });
   if (choice) {

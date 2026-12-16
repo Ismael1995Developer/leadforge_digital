@@ -95,7 +95,7 @@ async function getJson<T>(url: string): Promise<{
   }
 }
 
-function failureOf(res: {
+export function failureOf(res: {
   status: number;
   data: unknown;
   retryAfterSeconds?: number | null;
@@ -109,11 +109,11 @@ function failureOf(res: {
   };
 }
 
-const inputClass =
+export const inputClass =
   "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-navy-500 focus:outline-none focus:ring-2 focus:ring-navy-500/30";
 const labelClass = "mb-1 block text-xs font-medium text-zinc-600";
 
-function Field({
+export function Field({
   label,
   htmlFor,
   children,
@@ -135,7 +135,7 @@ function Field({
   );
 }
 
-function Section({
+export function Section({
   title,
   step,
   children,
@@ -159,7 +159,7 @@ function Section({
   );
 }
 
-function Alerta({
+export function Alerta({
   tone = "erro",
   children,
 }: {
@@ -307,7 +307,8 @@ function ContaFase({
 
   const ready =
     form.accept &&
-    maioridadeCompleta(maioridade) &&
+    // Feature-074.3: no LegisPro a data é opcional; a declaração, não.
+    maioridadeCompleta(maioridade, "optional") &&
     (siteKey === null || (Boolean(siteKey) && Boolean(token)));
 
   async function submit(e: React.FormEvent) {
@@ -352,7 +353,8 @@ function ContaFase({
         acceptTerms: true,
         termsVersion: SIGNUP_TERMS_VERSION,
         privacyVersion: SIGNUP_PRIVACY_VERSION,
-        ...maioridadePayload(maioridade),
+        intencao: "compra",
+        ...maioridadePayload(maioridade, "optional"),
       },
     );
     setBusy(false);
@@ -587,6 +589,7 @@ function ContaFase({
             idPrefix="checkout"
             value={maioridade}
             onChange={setMaioridade}
+            birthDate="optional"
           />
           <label className="flex items-start gap-2 text-sm text-zinc-700">
             <input
@@ -669,21 +672,39 @@ function ContaFase({
 // Código do e-mail → sessão (ticket de uso único)
 // ---------------------------------------------------------------------------
 
-function CodigoFase({
+export function CodigoFase({
   email,
   loginUrl,
   onSession,
   onChangeEmail,
+  loginMessage = "E-mail confirmado. Entre com o seu e-mail e senha para continuar o pagamento — o plano escolhido fica guardado.",
 }: {
   email: string;
   loginUrl: string;
   onSession: () => void;
   onChangeEmail: () => void;
+  /** Feature-074.3: o teste não fala em pagamento nem em plano. */
+  loginMessage?: string;
 }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [resent, setResent] = useState<"idle" | "sending" | "sent" | "error">(
+    "idle",
+  );
+
+  // Feature-074.3: reenvio pelo vínculo do servidor (cookie de cadastro
+  // pendente); o limite por conta e por IP é da rota. A resposta é genérica.
+  async function resend() {
+    if (resent === "sending") return;
+    setResent("sending");
+    const res = await post<{ ok?: boolean }>(
+      "/api/auth/verificar-email/reenviar",
+      { email },
+    );
+    setResent(res.ok ? "sent" : "error");
+  }
 
   async function confirm(e: React.FormEvent) {
     e.preventDefault();
@@ -716,8 +737,7 @@ function CodigoFase({
   if (needsLogin) {
     return (
       <Alerta tone="info">
-        E-mail confirmado. Entre com o seu e-mail e senha para continuar o
-        pagamento — o plano escolhido fica guardado.{" "}
+        {loginMessage}{" "}
         <a href={loginUrl} className="font-medium underline">
           Entrar
         </a>
@@ -751,6 +771,28 @@ function CodigoFase({
         </Button>
       </form>
       {error ? <Alerta>{error}</Alerta> : null}
+      <p className="text-sm text-zinc-600">
+        Não chegou? Confira o spam ou{" "}
+        <button
+          type="button"
+          onClick={resend}
+          disabled={resent === "sending"}
+          className="min-h-11 text-navy-700 underline disabled:opacity-60"
+        >
+          reenviar o código
+        </button>
+        .
+      </p>
+      {resent === "sent" ? (
+        <Alerta tone="ok">
+          Se o cadastro estiver pendente, um novo código foi enviado. O código
+          anterior deixa de valer.
+        </Alerta>
+      ) : resent === "error" ? (
+        <Alerta>
+          Muitas tentativas. Aguarde alguns minutos para pedir outro código.
+        </Alerta>
+      ) : null}
     </Section>
   );
 }
@@ -1153,7 +1195,9 @@ export function CheckoutLegispro(props: CheckoutLegisproProps) {
         ) : null}
         {fase === "pagamento" ? (
           <>
-            {props.contact ? (
+            {/* Conta de teste (só e-mail e senha) não tem titular: o pagamento
+                só precisa do e-mail, então não há quadro vazio nem formulário. */}
+            {props.contact?.fullName ? (
               <DadosTitular contact={props.contact} email={email} />
             ) : null}
             <PagamentoFase plan={props.plan} onPaid={onPaid} />

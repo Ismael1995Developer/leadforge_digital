@@ -28,6 +28,8 @@ vi.mock("./modules", () => ({
   SIJ_CATALOG_KEY: "jur.sij",
   offerKnowsModule: () => true,
   legacySijApplies: () => false,
+  promotionBlocksPaidProviders: () => false,
+  withoutPromotionPaidProviders: (r: unknown) => r,
   legisproLimitsFromRights: () => ({ djenOabs: 1 }),
   legisproCommercialMode: () => "normal",
 }));
@@ -70,7 +72,10 @@ const revisions = {
     compute: (tx: unknown, now: Date) => Promise<{ value: unknown }>,
   ) => {
     const now = clock();
-    const tx = { saasOfferVersion: { findUnique: async () => null } };
+    const tx = {
+      saasOfferVersion: { findUnique: async () => null },
+      saasGrantEvent: { findFirst: async () => null },
+    };
     return { revisionAt: now, value: (await compute(tx, now)).value };
   },
 } as never;

@@ -1,4 +1,5 @@
 import type { OfferSnapshot } from "../saas-catalog/publication";
+import { addonActivatesPaidProvider } from "../saas-catalog/addon-check";
 import {
   SaasBillingError,
   type ChargeLine,
@@ -169,6 +170,24 @@ export function priceAddonLine(
     description: `Complemento ${addonKey} ${CYCLE_LABEL[cycle]}`,
     amountCents,
   };
+}
+
+/**
+ * Feature-074.9: contratação NOVA de um extra. Recusa o que liga o fornecedor
+ * pago (SIJ) enquanto a venda não for confirmada. Renovação do que já foi
+ * contratado usa só `priceAddonLine` e segue igual.
+ */
+export function assertAddonOnSale(
+  snapshot: Pick<OfferSnapshot, "pricing">,
+  addonKey: string,
+): void {
+  const addon = snapshot.pricing?.addons?.[addonKey];
+  if (addon && addonActivatesPaidProvider(addon)) {
+    throw new SaasBillingError(
+      "ADDON_NOT_ON_SALE",
+      "este complemento ainda não está à venda",
+    );
+  }
 }
 
 /** Cobrança de um período: pacote + complementos contratados, tudo do servidor. */

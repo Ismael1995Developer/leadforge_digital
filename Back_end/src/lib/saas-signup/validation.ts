@@ -104,13 +104,35 @@ export const adultCompletionSchema = z
   })
   .strict();
 
-export const signupBodySchema = z
+/** Feature-074.3: nome padrão, editável, do escritório criado pelo teste. */
+export const TRIAL_DEFAULT_ORGANIZATION_NAME = "Meu escritório";
+
+/** Intenção do cadastro na URL/corpo: `teste` (Testar grátis) ou `compra`. */
+export const SIGNUP_INTENTS = ["teste", "compra"] as const;
+export type SignupIntentParam = (typeof SIGNUP_INTENTS)[number];
+
+/**
+ * Feature-074.3: produto do LegisPro (`erp_juridico` ou o apelido). Só ele
+ * dispensa a data de nascimento e só ele tem o cadastro de teste enxuto.
+ */
+function isLegisproSignup(produto: string | undefined): boolean {
+  const resolved = resolveSignupProduct(produto);
+  return resolved.ok && resolved.productKey === "erp_juridico";
+}
+
+/**
+ * Forma do corpo, sem as regras que dependem de produto e intenção. Exportada
+ * só para testes de campo isolado; a borda usa `signupBodySchema`.
+ */
+export const signupBodyObject = z
   .object({
+    /** Ausente só no teste do LegisPro (vira `TRIAL_DEFAULT_ORGANIZATION_NAME`). */
     organizationName: z
       .string()
       .trim()
       .min(2, "Informe o nome da organização.")
-      .max(120),
+      .max(120)
+      .optional(),
     email: z
       .string()
       .trim()
@@ -141,8 +163,17 @@ export const signupBodySchema = z
      */
     plano: z.string().max(20).optional(),
     ciclo: z.string().max(20).optional(),
-    /** Dados cadastrais do titular (Feature-026.2). */
-    contact: signupContactSchema,
+    /**
+     * Dados cadastrais do titular (Feature-026.2). Ausentes só no teste do
+     * LegisPro (Feature-074.3): são pedidos na contratação.
+     */
+    contact: signupContactSchema.optional(),
+    /**
+     * Feature-074.3: `teste` = Testar grátis (só LegisPro); `compra` ou
+     * ausente = Assinar. Só registra o pedido: quem concede é o servidor, que
+     * confere a política do teste no cadastro e de novo na concessão.
+     */
+    intencao: z.enum(SIGNUP_INTENTS).optional(),
     /**
      * Aceite dos Termos de Uso e da Política de Privacidade (Feature-033.C3).
      * Obrigatório; as versões precisam ser as vigentes (o servidor registra
@@ -158,8 +189,48 @@ export const signupBodySchema = z
       message: "A Política mudou. Atualize a página e aceite de novo.",
     }),
     ...adultDeclarationFields,
+    /**
+     * Feature-074.3: a data é opcional no LegisPro (a declaração continua
+     * obrigatória); quando informada, a mesma regra de idade vale. Nos outros
+     * produtos a obrigatoriedade volta no `superRefine` abaixo.
+     */
+    birthDate: adultDeclarationFields.birthDate.optional(),
   })
   .strict();
+
+export const signupBodySchema = signupBodyObject.superRefine((value, ctx) => {
+  const legispro = isLegisproSignup(value.produto);
+  const trial = value.intencao === "teste";
+  if (trial && !legispro) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["intencao"],
+      message: "O teste grátis não está disponível para este produto.",
+    });
+    return;
+  }
+  if (!legispro && value.birthDate === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["birthDate"],
+      message: "Informe a data de nascimento.",
+    });
+  }
+  if (!trial && value.contact === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["contact"],
+      message: "Informe os dados cadastrais.",
+    });
+  }
+  if (!trial && value.organizationName === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["organizationName"],
+      message: "Informe o nome da organização.",
+    });
+  }
+});
 
 export type SignupBody = z.infer<typeof signupBodySchema>;
 
@@ -168,7 +239,14 @@ export const concludeBodySchema = z
     /**
      * `provision_checkout` (Feature-036): checkout do LegisPro — cria a
      * organização sem parar no 2FA (convite depois do pagamento).
+     * `provision_trial` (Feature-074.3): teste do LegisPro — confere a
+     * política de novo e concede o teste, sem cobrança nem plano.
      */
-    action: z.enum(["defer", "provision", "provision_checkout"]),
+    action: z.enum([
+      "defer",
+      "provision",
+      "provision_checkout",
+      "provision_trial",
+    ]),
   })
   .strict();

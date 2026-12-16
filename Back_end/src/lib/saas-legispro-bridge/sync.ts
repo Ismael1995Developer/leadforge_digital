@@ -29,6 +29,8 @@ import {
 import {
   SIJ_CATALOG_KEY,
   legacySijApplies,
+  promotionBlocksPaidProviders,
+  withoutPromotionPaidProviders,
   legisproCommercialMode,
   legisproLimitsFromRights,
   legisproModulesFromRights,
@@ -36,6 +38,10 @@ import {
   type LegisproLimits,
 } from "./modules";
 import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
+import {
+  loadBridgeTrialEnd,
+  recordOfficeReady,
+} from "@backend/lib/saas-signup/trial-office";
 import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
 import { prismaRevisionStore, stateHash, type RevisionStore } from "./revision";
 import { loadConfirmedHiring, type LegisproHiring } from "./hiring";
@@ -182,6 +188,7 @@ export async function syncOrganizationToLegispro(
             select: {
               name: true,
               email: true,
+              birthDate: true,
               adultDeclaredAt: true,
               adultDeclarationVersion: true,
             },
@@ -198,6 +205,8 @@ export async function syncOrganizationToLegispro(
     // Nulo = não deu para calcular agora: o sync segue sem mexer no acesso.
     access: "active" | "awaiting_payment" | "suspended_refund" | null;
     packageCode: SaasPackageCode | undefined;
+    /** Feature-074.3d: fim do teste (ISO) para quem nunca pagou; senão nulo. */
+    trialEndsAt: string | null;
   };
   let computed: Computed;
   let revisionAt: Date;
@@ -226,10 +235,32 @@ export async function syncOrganizationToLegispro(
               SIJ_CATALOG_KEY,
             )
           : true;
-        const modules = legisproModulesFromRights(rights, {
-          legacySij: legacySijApplies({ versionKnowsSij, rights }),
+        // Feature-074.2: a promoção gravada com o fornecedor pago bloqueado
+        // (todas as novas) não leva o SIJ, nem pelo módulo da promoção nem
+        // pela regra legada. Pacote pago e extra contratado seguem valendo.
+        const promotionEvent = await tx.saasGrantEvent.findFirst({
+          where: {
+            organizationId: org.id,
+            product: { key: "erp_juridico" },
+            kind: "promotion_granted",
+          },
+          orderBy: { createdAt: "desc" },
+          select: { payload: true },
         });
-        const limits = legisproLimitsFromRights(rights, {
+        const paidProvidersBlocked = promotionBlocksPaidProviders(
+          promotionEvent?.payload,
+        );
+        const bridgeRights = paidProvidersBlocked
+          ? withoutPromotionPaidProviders(rights)
+          : rights;
+        const modules = legisproModulesFromRights(bridgeRights, {
+          legacySij: legacySijApplies({
+            versionKnowsSij,
+            rights,
+            promotionPaidProvidersBlocked: paidProvidersBlocked,
+          }),
+        });
+        const limits = legisproLimitsFromRights(bridgeRights, {
           sijLimits: process.env.LEGISPRO_SEND_SIJ_LIMITS?.trim() === "1",
         });
         const mode = legisproCommercialMode(rights);
@@ -239,6 +270,11 @@ export async function syncOrganizationToLegispro(
           "erp_juridico",
           now,
         ).catch(() => null);
+        // Não entra no hash: muda junto com acesso/módulos (pagamento) e a
+        // ponte envia o estado completo a cada rodada.
+        const trialEndsAt = await loadBridgeTrialEnd(tx, org.id).catch(
+          () => null,
+        );
         return {
           hash: stateHash({ modules, limits, mode, access }),
           value: {
@@ -246,6 +282,7 @@ export async function syncOrganizationToLegispro(
             limits,
             mode,
             access,
+            trialEndsAt,
             packageCode: rights.packageCode,
           } satisfies Computed,
         };
@@ -265,7 +302,7 @@ export async function syncOrganizationToLegispro(
     });
     return { kind: "failed", reason: "rights_unavailable" };
   }
-  const { modules, limits, mode, access, packageCode } = computed;
+  const { modules, limits, mode, access, packageCode, trialEndsAt } = computed;
 
   // Só com acesso ativo e pagamento confirmado: regularização de pagamento,
   // renovação e upgrade mantêm a mesma assinatura, logo o mesmo `hiring.id`.
@@ -286,9 +323,13 @@ export async function syncOrganizationToLegispro(
     commercialMode: mode,
     ...(access ? { access } : {}),
     ...(hiring ? { hiring } : {}),
+    trialEndsAt,
     owner: {
       name: owner.user.name,
       email: owner.user.email,
+      // Feature-074.5: só se a data é conhecida, nunca a data. O LegisPro
+      // encerra os lembretes de data de nascimento do titular.
+      birthDateKnown: Boolean(owner.user.birthDate),
       // Feature-049: o titular que já declarou aqui não declara de novo lá.
       ...(owner.user.adultDeclaredAt
         ? {
@@ -322,6 +363,18 @@ export async function syncOrganizationToLegispro(
         result.ownerEmailSent === false ? "email_not_sent" : "provisioned",
       now: deps.now,
     });
+  }
+  // Feature-074.3b: marco "escritório disponível" (uma vez) e aviso à equipe
+  // quando o teste começou mais de 15 min antes. Nunca derruba o sync.
+  try {
+    const ready = await recordOfficeReady(org.id, deps.now);
+    if (ready?.alert && ready.delayMs !== null) {
+      await trail(
+        `Ponte Legispro: escritório do teste disponível ${Math.round(ready.delayMs / 60_000)} min depois do início do teste (fim do teste não foi alterado).`,
+      );
+    }
+  } catch {
+    // o marco é secundário; a próxima sincronização tenta de novo
   }
   await captureUsageSnapshot(org.id, deps);
   return {

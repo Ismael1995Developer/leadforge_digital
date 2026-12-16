@@ -8,7 +8,11 @@ import {
   SIGNUP_PRIVACY_VERSION,
   SIGNUP_TERMS_VERSION,
 } from "./terms";
-import { concludeBodySchema, signupBodySchema } from "./validation";
+import {
+  concludeBodySchema,
+  signupBodyObject,
+  signupBodySchema,
+} from "./validation";
 
 const contact = {
   fullName: "Maria da Silva",
@@ -116,7 +120,7 @@ describe("cadastro público — entrada", () => {
     const semDados: Partial<typeof base> = { ...base };
     delete semDados.contact;
     expect(signupBodySchema.safeParse(semDados).success).toBe(false);
-    expect(signupBodySchema.parse(base).contact.state).toBe("RS");
+    expect(signupBodySchema.parse(base).contact?.state).toBe("RS");
   });
 
   it("valida CPF/CNPJ pelo tipo de pessoa", () => {
@@ -208,7 +212,7 @@ describe("produto no cadastro (Feature-032.3)", () => {
   });
 
   it("o campo produto do corpo aceita só o que o resolvedor aceita", () => {
-    const produto = signupBodySchema.shape.produto;
+    const produto = signupBodyObject.shape.produto;
     expect(produto.safeParse(undefined).success).toBe(true);
     expect(produto.safeParse("legispro").success).toBe(true);
     expect(produto.safeParse("erp_juridico").success).toBe(true);

@@ -34,8 +34,12 @@ import { parseSignupPlanChoice } from "@backend/lib/saas-signup/destination";
 import { sendExistingAccountEmail } from "@backend/lib/saas-signup/existing-account-email";
 import { sendVerificationEmail } from "@backend/lib/saas-signup/verification-email";
 import { truncateIpForConsent } from "@backend/lib/saas-signup/terms";
-import { checkBirthDate } from "@backend/lib/saas-signup/age";
-import { signupBodySchema } from "@backend/lib/saas-signup/validation";
+import { checkBirthDate, type BirthDate } from "@backend/lib/saas-signup/age";
+import {
+  signupBodySchema,
+  TRIAL_DEFAULT_ORGANIZATION_NAME,
+} from "@backend/lib/saas-signup/validation";
+import { getPublicOffer } from "@backend/lib/saas-catalog/public-offer";
 import { hasMarketingConsentFromRequest } from "@backend/lib/tracking/cookieConsent";
 import {
   readLegisproAttribution,
@@ -62,11 +66,18 @@ export async function POST(req: NextRequest) {
   // Feature-049: a idade já foi conferida no schema; aqui sai a data
   // canônica com o mesmo relógio. Menor de 18 nunca chega até aqui, e nada
   // da tentativa recusada é gravado (nem o contador de tentativas).
+  // Feature-074.3: no LegisPro a data é opcional; sem ela fica só a
+  // declaração explícita (nunca presumida).
   const now = new Date();
-  const age = checkBirthDate(parsed.data.birthDate, now);
-  if (!age.ok) {
-    return NextResponse.json({ error: age.message }, { status: 400 });
+  let birthDate: BirthDate | null = null;
+  if (parsed.data.birthDate !== undefined) {
+    const age = checkBirthDate(parsed.data.birthDate, now);
+    if (!age.ok) {
+      return NextResponse.json({ error: age.message }, { status: 400 });
+    }
+    birthDate = age.birthDate;
   }
+  const trial = parsed.data.intencao === "teste";
 
   const email = parsed.data.email;
   const ip = trustedClientIp(req);
@@ -117,10 +128,31 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       );
     }
+    // Feature-074.3: teste só com a política confirmando dias agora. Falha
+    // de leitura (`unknown`) ou teste desligado não criam conta: a tela
+    // explica e oferece o exemplo ou a assinatura.
+    if (trial) {
+      const offer = await getPublicOffer(prisma, productKey, now);
+      if (offer?.trialStatus !== "on" || offer.trialDays <= 0) {
+        return NextResponse.json(
+          {
+            error:
+              offer?.trialStatus === "off"
+                ? "O teste grátis não está disponível agora. Você pode ver o exemplo de publicação ou assinar."
+                : "Não conseguimos confirmar o teste grátis agora. Tente de novo em instantes.",
+            trialUnavailable: true,
+            trialStatus: offer?.trialStatus ?? "unknown",
+          },
+          { status: 409 },
+        );
+      }
+    }
     // 033.C3: o aceite dos termos (já validado no schema) é gravado com a
     // conta: versões vigentes, data/hora do servidor e IP truncado.
     const result = await registerPublicSignup({
-      organizationName: parsed.data.organizationName,
+      organizationName:
+        parsed.data.organizationName ?? TRIAL_DEFAULT_ORGANIZATION_NAME,
+      intent: trial ? "trial" : "purchase",
       email: parsed.data.email,
       password: parsed.data.password,
       // Feature-038.1: o link do corpo vale mais; sem ele, o cookie de 30 dias.
@@ -132,12 +164,15 @@ export async function POST(req: NextRequest) {
       contact: parsed.data.contact,
       productKey,
       // Feature-036: escolha da landing no rascunho (lista fechada).
-      planChoice: parseSignupPlanChoice(
-        parsed.data.plano && parsed.data.ciclo
-          ? `${parsed.data.plano}.${parsed.data.ciclo}`
-          : null,
-      ),
-      adult: { birthDate: age.birthDate, declaredAt: now },
+      // 074.3: o teste não leva plano pré-selecionado (nada força pagamento).
+      planChoice: trial
+        ? null
+        : parseSignupPlanChoice(
+            parsed.data.plano && parsed.data.ciclo
+              ? `${parsed.data.plano}.${parsed.data.ciclo}`
+              : null,
+          ),
+      adult: { birthDate, declaredAt: now },
       consent: {
         ipTruncated: truncateIpForConsent(ip),
         userAgent: req.headers.get("user-agent"),

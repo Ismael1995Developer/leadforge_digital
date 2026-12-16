@@ -123,6 +123,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [071](Feature-071-n8n-cloudflare-access.md) | Service token do Cloudflare Access nas chamadas à API do n8n | Back_end | Concluída (PR aberto) | `feat/feature-071-n8n-cf-access` |
 | [072](Feature-072-ultratech-checkout-hospedado.md) | Checkout hospedado da Ultratech na LeadForge (Invoice no espaço solar + /cobranca) | Back_end / Front_End / WebSite | Em revisão (PR aberto) | `feat/feature-072-ultratech-checkout-hospedado` |
 | [073](Feature-073-ultratech-contato.md) | Formulário de contato da Ultratech no espaço solar | Back_end / Front_End | Implementada no código (PR #718 mergeado) | `feat/feature-073-ultratech-contato` |
+| [074](Feature-074-teste-legispro.md) | LegisPro: teste de 7 dias só com e-mail e senha, data de nascimento opcional e primeira publicação | Back_end / Front_End / database / legispro | Aprovada (bloco 1 em execução) | `feat/feature-074-teste-legispro` |
 
 ## Antes deste padrão
 

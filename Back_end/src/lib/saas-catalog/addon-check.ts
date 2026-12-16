@@ -13,6 +13,23 @@ import { addonLabelMetricConflict, metricLabel, moduleLabel } from "./labels";
 import type { OfferSnapshot } from "./publication";
 import type { AddonOffer } from "./types";
 
+/**
+ * Feature-074.9: extra que liga o fornecedor pago de monitoramento (SIJ) ou
+ * soma cota dele. Fica fora de venda até custo por OAB, retroativo,
+ * autorização de revenda e cotas serem confirmados. Quem já contratou
+ * mantém (renovação não passa por aqui).
+ */
+const PAID_PROVIDER_METRICS = new Set(["sijOabs", "sijRetroMonths"]);
+
+export function addonActivatesPaidProvider(
+  addon: Pick<AddonOffer, "moduleKey" | "metric">,
+): boolean {
+  return (
+    addon.moduleKey === "jur.sij" ||
+    PAID_PROVIDER_METRICS.has(addon.metric ?? "")
+  );
+}
+
 export type AddonIssueCode =
   | "LABEL_METRIC"
   | "MODULE_MISSING"

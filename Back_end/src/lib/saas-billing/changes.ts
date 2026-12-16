@@ -25,7 +25,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { parseOfferSnapshot } from "../saas-catalog/publication";
-import { priceAddonLine, priceCharge } from "./pricing";
+import { assertAddonOnSale, priceAddonLine, priceCharge } from "./pricing";
 import { applySubscriptionEvent, lockSubscription } from "./repository";
 import { applyTransitionIfDue } from "./version-apply";
 import { assertCompatibleWithLiveTransition } from "./version-transition";
@@ -457,6 +457,7 @@ export async function scheduleAddon(
   const snapshot = parseOfferSnapshot(sub.offerVersion.snapshot);
   // Vale para o pacote que estará em vigor no próximo período.
   const effectivePackage = sub.pendingPackageCode ?? sub.packageCode;
+  assertAddonOnSale(snapshot, input.addonKey);
   const line = priceAddonLine(
     snapshot,
     input.addonKey,

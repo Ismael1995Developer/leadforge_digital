@@ -18,6 +18,9 @@ import { markWaitlistSignup } from "../saas-waitlist/admin";
 
 const PASSWORD_COST = 12;
 
+/** Feature-074.3: intenção do cadastro no rascunho. */
+export type SignupIntent = "trial" | "purchase";
+
 export type RegisterResult =
   | { outcome: "created"; userId: string }
   | { outcome: "existing"; resendUserId: string | null };
@@ -62,21 +65,47 @@ export async function registerPublicSignup(input: {
    * Feature-049: maioridade já conferida por `checkBirthDate` na borda. Sem
    * ela a conta nasce pendente de declaração (completa no primeiro login).
    */
-  adult?: { birthDate: BirthDate; declaredAt: Date };
+  adult?: { birthDate: BirthDate | null; declaredAt: Date };
+  /**
+   * Feature-074.3: intenção gravada pelo servidor (`trial` só depois de a
+   * política confirmar o teste). Ausente = compra, como sempre.
+   */
+  intent?: SignupIntent;
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
     where: { email },
     select: { id: true, emailVerifiedAt: true },
   });
-  if (existing) return existingResult(existing);
+  if (existing) {
+    // Cadastro retomado (conta ainda não confirmada): vale a intenção do
+    // último pedido, no mesmo produto e só antes de a organização existir.
+    // Conta confirmada não muda nada (a resposta é a mesma de sempre).
+    if (!existing.emailVerifiedAt && input.intent) {
+      await prisma.saasSignupDraft.updateMany({
+        where: {
+          userId: existing.id,
+          consumedAt: null,
+          productKey: input.productKey ?? SIGNUP_PRODUCT_KEY,
+        },
+        data: { intent: input.intent },
+      });
+    }
+    return existingResult(existing);
+  }
 
   const password = await bcrypt.hash(input.password, PASSWORD_COST);
   try {
     const created = await saasTransaction(prisma, async (tx) => {
       const user = await tx.user.create({
         data: {
-          name: input.organizationName,
+          // Teste do LegisPro (074.3): sem nome informado, a parte do e-mail
+          // antes do @ (dado da própria pessoa, editável no perfil), nunca o
+          // nome genérico do escritório.
+          name:
+            input.intent === "trial"
+              ? email.split("@")[0]!.slice(0, 120)
+              : input.organizationName,
           email,
           password,
           role: "colaborador",
@@ -89,7 +118,9 @@ export async function registerPublicSignup(input: {
           emailVerifiedAt: null,
           ...(input.adult
             ? {
-                birthDate: birthDateToDbValue(input.adult.birthDate),
+                birthDate: input.adult.birthDate
+                  ? birthDateToDbValue(input.adult.birthDate)
+                  : null,
                 adultDeclaredAt: input.adult.declaredAt,
                 adultDeclarationVersion: ADULT_DECLARATION_VERSION,
               }
@@ -115,6 +146,7 @@ export async function registerPublicSignup(input: {
           state: input.contact?.state,
           packageCode: input.planChoice?.plano ?? null,
           billingCycle: input.planChoice?.ciclo ?? null,
+          intent: input.intent ?? null,
         },
       });
       if (input.consent) {

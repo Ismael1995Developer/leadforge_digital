@@ -88,3 +88,25 @@ export async function resolveTrialPolicy(
   });
   return pickTrialPolicy(rows, now);
 }
+
+/**
+ * Feature-074.3: dias que uma concessão de TESTE daria agora, com a política
+ * vigente e o teto da versão. 0 = sem teste (desligado ou versão sem
+ * promoção). Lança se a leitura falhar: quem pede teste nunca recebe uma
+ * organização sem teste por erro de leitura.
+ */
+export async function grantableTrialDays(
+  db: Pick<PrismaClient, "saasTrialPolicy" | "saasOfferVersion">,
+  input: { productId: string; offerVersionId: string; now: Date },
+): Promise<number> {
+  const version = await db.saasOfferVersion.findUnique({
+    where: { id: input.offerVersionId },
+    select: { snapshot: true },
+  });
+  const promotion = (version?.snapshot as { promotion?: unknown } | null)
+    ?.promotion as { durationDays?: unknown } | null | undefined;
+  const versionDays =
+    typeof promotion?.durationDays === "number" ? promotion.durationDays : 0;
+  const policy = await resolveTrialPolicy(db, input.productId, input.now);
+  return effectiveTrialDays(policy, versionDays);
+}

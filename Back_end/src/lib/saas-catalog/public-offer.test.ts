@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseOfferSnapshot } from "./publication";
 import { ERP_OFFER_DRAFT_V1 } from "./draft-catalog";
-import { applyPublicTrial, toPublicOffer } from "./public-offer";
+import {
+  applyPublicTrial,
+  getPublicOffer,
+  toPublicOffer,
+  unknownPublicTrial,
+} from "./public-offer";
 
 const crm = (limits: Record<string, number>) => ({
   key: "flow.crm",
@@ -142,11 +147,33 @@ describe("toPublicOffer — recursos extras (029)", () => {
         packages: ["plus", "premium"],
         maxUnits: 1,
         immediate: false,
+        onSale: true,
         monthlyCents: 1900,
         yearlyCents: null,
       },
     ]);
     expect(JSON.stringify(offer)).not.toContain('flow.crm"');
+  });
+
+  it("Feature-074.9: extra que liga o fornecedor pago vem fora de venda", () => {
+    const sij = {
+      stack: "add",
+      moduleKey: "jur.sij",
+      label: "OAB adicional no monitoramento",
+      metric: "sijOabs",
+      amount: 1,
+      packages: ["plus", "premium"],
+      monthlyCents: 4900,
+    };
+    const offer = toPublicOffer(
+      "erp_juridico",
+      1,
+      snapshot({ ...comercial, addons: { oab_monitoramento: sij } }),
+    );
+    expect(offer?.addons[0]).toMatchObject({
+      key: "oab_monitoramento",
+      onSale: false,
+    });
   });
 
   it("sem extras a lista vem vazia e sem nome vale a chave", () => {
@@ -293,5 +320,165 @@ describe("toPublicOffer — Legispro (Feature-032.1)", () => {
     });
     const offer = toPublicOffer("leadforge_flow", 1, flowLike)!;
     expect(offer.packages[0].modules[0].limits).toEqual([]);
+  });
+});
+
+describe("estado do teste na oferta pública (Feature-074.1)", () => {
+  const withPromo = (days: number) =>
+    parseOfferSnapshot({
+      packages: snapshot(comercial).packages,
+      promotion: { durationDays: days, modules: [] },
+      pricing: comercial,
+    });
+
+  it("teto 90 com a política desligada: trialDays 0 e status off", () => {
+    const offer = toPublicOffer("erp_juridico", 4, withPromo(90))!;
+    const off = applyPublicTrial(offer, {
+      enabled: false,
+      durationDays: null,
+      source: "policy",
+    });
+    expect(off).toMatchObject({
+      promotionDays: 90,
+      trialDays: 0,
+      trialStatus: "off",
+      trialSource: "policy",
+    });
+  });
+
+  it("ligada com 7 dias: 7 e on; ligada sem dias herda o teto da versão", () => {
+    const offer = toPublicOffer("erp_juridico", 4, withPromo(90))!;
+    expect(
+      applyPublicTrial(offer, {
+        enabled: true,
+        durationDays: 7,
+        source: "policy",
+      }),
+    ).toMatchObject({ trialDays: 7, trialStatus: "on" });
+    expect(
+      applyPublicTrial(offer, {
+        enabled: true,
+        durationDays: null,
+        source: "default",
+      }),
+    ).toMatchObject({
+      trialDays: 90,
+      trialStatus: "on",
+      trialSource: "default",
+    });
+  });
+
+  it("teto da versão menor que o pedido: vale o teto", () => {
+    const offer = toPublicOffer("erp_juridico", 5, withPromo(5))!;
+    expect(
+      applyPublicTrial(offer, {
+        enabled: true,
+        durationDays: 7,
+        source: "policy",
+      }),
+    ).toMatchObject({ trialDays: 5, trialStatus: "on" });
+  });
+
+  it("versão sem promoção: status off mesmo com a política ligada", () => {
+    const offer = toPublicOffer("erp_juridico", 3, snapshot(comercial))!;
+    expect(offer).toMatchObject({ trialDays: 0, trialStatus: "off" });
+  });
+
+  it("estado desconhecido nunca carrega o teto da versão", () => {
+    const offer = toPublicOffer("erp_juridico", 4, withPromo(90))!;
+    expect(unknownPublicTrial(offer)).toMatchObject({
+      promotionDays: 90,
+      trialDays: 0,
+      trialStatus: "unknown",
+      trialSource: null,
+    });
+  });
+
+  function fakeDb(policy: () => Promise<unknown>) {
+    return {
+      saasProduct: { findUnique: vi.fn().mockResolvedValue({ id: "p1" }) },
+      saasOfferRelease: {
+        findFirst: vi.fn().mockResolvedValue({
+          status: "released",
+          offerVersionId: "v4",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          seq: 1,
+          offerVersion: {
+            limitsApproved: true,
+            publishedAt: new Date("2026-12-01T00:00:00Z"),
+          },
+        }),
+      },
+      saasOfferVersion: {
+        findUnique: vi.fn().mockResolvedValue({
+          versionNumber: 4,
+          snapshot: {
+            packages: snapshot(comercial).packages,
+            promotion: { durationDays: 90, modules: [] },
+            pricing: comercial,
+          },
+        }),
+      },
+      saasPackageLabel: { findMany: vi.fn().mockResolvedValue([]) },
+      saasTrialPolicy: { findMany: vi.fn().mockImplementation(policy) },
+    };
+  }
+
+  it("falha ao ler a política: oferta com preço, mas teste unknown (nunca 90 confirmado)", async () => {
+    const db = fakeDb(() => Promise.reject(new Error("conexão caiu")));
+    const offer = await getPublicOffer(
+      db as never,
+      "erp_juridico",
+      new Date("2026-12-16T13:00:00Z"),
+    );
+    expect(offer).not.toBeNull();
+    expect(offer!.packages.length).toBe(3);
+    expect(offer).toMatchObject({
+      promotionDays: 90,
+      trialDays: 0,
+      trialStatus: "unknown",
+    });
+  });
+
+  it("política vigente desligada (o estado visto em produção em 2026-12-16): 0 e off", async () => {
+    const db = fakeDb(() =>
+      Promise.resolve([
+        { seq: 3, enabled: false, durationDays: null, effectiveFrom: null },
+      ]),
+    );
+    const offer = await getPublicOffer(db as never, "erp_juridico");
+    expect(offer).toMatchObject({
+      versionNumber: 4,
+      promotionDays: 90,
+      trialDays: 0,
+      trialStatus: "off",
+      trialSource: "policy",
+    });
+  });
+});
+
+describe("Feature-074.9: monitoramento pela OAB explícito por pacote", () => {
+  it("vem da presença do módulo jur.sij, nunca do nome do plano", () => {
+    const offer = toPublicOffer(
+      "erp_juridico",
+      1,
+      parseOfferSnapshot({
+        ...ERP_OFFER_DRAFT_V1,
+        pricing: comercial,
+      }),
+    );
+    expect(offer).not.toBeNull();
+    const flags = Object.fromEntries(
+      offer!.packages.map((p) => [p.code, p.oabMonitoring]),
+    );
+    const hasSij = (code: "free" | "plus" | "premium") =>
+      ERP_OFFER_DRAFT_V1.packages[code].some((m) => m.key === "jur.sij");
+    expect(flags).toEqual({
+      free: hasSij("free"),
+      plus: hasSij("plus"),
+      premium: hasSij("premium"),
+    });
+    // O código interno do módulo não vai para a página.
+    expect(JSON.stringify(offer)).not.toContain("jur.sij");
   });
 });

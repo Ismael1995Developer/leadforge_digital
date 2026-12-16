@@ -9,6 +9,10 @@ import {
 } from "@backend/lib/saas-signup/destination";
 import { loadCheckoutState } from "@backend/lib/saas-checkout/state";
 import { CheckoutLegispro } from "@frontend/components/checkout/CheckoutLegispro";
+import {
+  TesteLegispro,
+  type TesteFase,
+} from "@frontend/components/checkout/TesteLegispro";
 import { LegisproFunnelPixel } from "@frontend/components/checkout/LegisproFunnelPixel";
 import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
 
@@ -34,9 +38,11 @@ export default async function CheckoutPage({
   searchParams: Promise<{
     plano?: string | string[];
     ciclo?: string | string[];
+    intencao?: string | string[];
   }>;
 }) {
-  const { plano, ciclo } = await searchParams;
+  const { plano, ciclo, intencao } = await searchParams;
+  if (intencao === "teste") return <TestePage />;
   const fromUrl = parseSignupPlanChoice(
     typeof plano === "string" && typeof ciclo === "string"
       ? `${plano}.${ciclo}`
@@ -109,6 +115,78 @@ export default async function CheckoutPage({
               plansUrl={PLANS_URL}
             />
           </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/**
+ * Feature-074.3: tela do teste grátis (`/checkout?intencao=teste`). A fase
+ * sai do estado do SERVIDOR (rascunho e concessão), nunca da URL: a URL só
+ * escolhe a tela.
+ */
+async function TestePage() {
+  const session = await auth();
+  const state = await loadCheckoutState(session?.user?.id ?? null);
+  if (state.kind === "subscriber") {
+    redirect("/conta/plano?produto=erp_juridico");
+  }
+  if (state.kind === "anon" && !publicSignupEnabled()) {
+    redirect(`/login?next=${encodeURIComponent("/checkout?intencao=teste")}`);
+  }
+
+  let initial: TesteFase | null = null;
+  let notice: string | null = null;
+  if (state.kind === "anon") initial = "conta";
+  else if (state.kind === "needs_org" || state.kind === "ready") {
+    if (state.intent === "trial") {
+      initial = state.kind === "needs_org" ? "preparando" : "pronto";
+    } else {
+      // Conta que já começou uma contratação (ou nasceu antes do teste
+      // enxuto): o teste é uma vez por pessoa e produto, no cadastro novo.
+      notice =
+        "Esta conta já está numa contratação do LegisPro. Para continuar, escolha um plano.";
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-zinc-50">
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:py-12">
+        <header className="mx-auto mb-6 max-w-xl">
+          <p className="text-xs font-semibold uppercase tracking-wide text-navy-600">
+            LegisPro
+          </p>
+          <h1 className="text-2xl font-semibold text-zinc-900">
+            Testar grátis
+          </h1>
+          <p className="mt-1 text-sm text-zinc-600">
+            Só e-mail e senha. Sem cartão, sem plano e sem cobrança.
+          </p>
+        </header>
+        {state.kind === "master" ? (
+          <div
+            role="alert"
+            className="mx-auto max-w-xl rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            {MASTER_MESSAGE}
+          </div>
+        ) : notice || !initial ? (
+          <div
+            role="status"
+            className="mx-auto max-w-xl space-y-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900"
+          >
+            <p>{notice ?? "Não foi possível abrir o teste agora."}</p>
+            <a href={PLANS_URL} className="font-medium underline">
+              Ver planos
+            </a>
+          </div>
+        ) : (
+          <TesteLegispro
+            initial={initial}
+            email={state.kind === "anon" ? undefined : state.email}
+            endsAt={state.kind === "ready" ? (state.trialEndsAt ?? null) : null}
+          />
         )}
       </div>
     </main>

@@ -46,6 +46,10 @@ export type CheckoutState =
       organizationName: string | null;
       contact: CheckoutContact | null;
       draftPlan: SignupPlanChoice | null;
+      /** Feature-074.3: intenção do rascunho (nulo = legado = compra). */
+      intent: "trial" | "purchase" | null;
+      /** Fim do teste concedido (ISO); nulo sem teste ou antes da concessão. */
+      trialEndsAt: string | null;
     };
 
 const PRODUCT_KEY = "erp_juridico";
@@ -98,6 +102,10 @@ export async function loadCheckoutState(
       ? parseSignupPlanChoice(`${draft.packageCode}.${draft.billingCycle}`)
       : null;
 
+  const intent =
+    draft?.intent === "trial" || draft?.intent === "purchase"
+      ? draft.intent
+      : null;
   const organization = await organizationIdForUser(userId);
   if (organization) {
     const paid = await db.saasSubscription.count({
@@ -118,12 +126,21 @@ export async function loadCheckoutState(
     ) {
       return { kind: "subscriber" };
     }
+    const grant = await db.saasPromotionGrant.findFirst({
+      where: {
+        organizationId: organization.id,
+        product: { key: PRODUCT_KEY },
+      },
+      select: { endsAt: true },
+    });
     return {
       kind: "ready",
       email: user.email,
       organizationName: organization.name,
       contact,
       draftPlan,
+      intent,
+      trialEndsAt: grant?.endsAt.toISOString() ?? null,
     };
   }
   return {
@@ -132,5 +149,7 @@ export async function loadCheckoutState(
     organizationName: draft?.organizationName ?? null,
     contact,
     draftPlan,
+    intent,
+    trialEndsAt: null,
   };
 }

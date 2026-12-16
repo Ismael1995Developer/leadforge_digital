@@ -71,6 +71,12 @@ export interface ProvisionPayload {
      */
     adultDeclaredAt?: string;
     adultDeclarationVersion?: string;
+    /**
+     * Feature-074.5: a LeadForge conhece a data de nascimento do titular. Só o
+     * booleano: a data não sai daqui. O LegisPro encerra os lembretes do
+     * titular. LegisPro antigo ignora.
+     */
+    birthDateKnown?: boolean;
   };
   /** Cotas do plano em operação. LegisPro antigo ignora chaves que não conhece. */
   limits?: LegisproLimits;
@@ -101,6 +107,13 @@ export interface ProvisionPayload {
    * Contrato: docs/features/PONTE-LEGISPRO-CONTRATACAO.md.
    */
   hiring?: LegisproHiring;
+  /**
+   * Feature-074.3d: fim do teste grátis (ISO) para o painel mostrar "Teste
+   * até …" no horário de Brasília. `null` = sem teste a mostrar (nunca houve
+   * ou já pagou): o LegisPro apaga o aviso. Ausente = LeadForge antiga, nada
+   * muda. Informativo: quem decide o acesso continua sendo `access`.
+   */
+  trialEndsAt?: string | null;
   /**
    * Plano contratado e oferta de upgrade para o e-mail de boas-vindas
    * (Feature-037). Opcional: Legispro antigo ignora; `null` = sem bloco.

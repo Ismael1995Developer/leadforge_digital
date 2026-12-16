@@ -64,10 +64,14 @@ export async function POST(req: NextRequest) {
     );
   }
   // Feature-049: menor de 18 nunca cria conta (o schema já recusou; aqui sai
-  // a data canônica com o mesmo relógio).
+  // a data canônica com o mesmo relógio). Feature-074: sem data, o aceite
+  // confere se a organização dispensa (só LegisPro).
   const now = new Date();
-  const age = checkBirthDate(parsed.data.birthDate, now);
-  if (!age.ok) {
+  const age =
+    parsed.data.birthDate === undefined
+      ? null
+      : checkBirthDate(parsed.data.birthDate, now);
+  if (age && !age.ok) {
     return NextResponse.json({ error: age.message }, { status: 400 });
   }
   try {
@@ -75,7 +79,7 @@ export async function POST(req: NextRequest) {
       token: parsed.data.token,
       name: parsed.data.name,
       password: parsed.data.password,
-      adult: { birthDate: age.birthDate },
+      adult: { birthDate: age?.birthDate ?? null },
       now,
     });
     return NextResponse.json({ ok: true, email }, { status: 201 });

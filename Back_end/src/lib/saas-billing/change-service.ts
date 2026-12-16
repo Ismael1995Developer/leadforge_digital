@@ -27,6 +27,7 @@ import { settleDueTransition } from "./version-apply";
 import { assertCompatibleWithLiveTransition } from "./version-transition";
 import { effectiveSaasBillingMode, type SaasBillingMode } from "./mode";
 import {
+  assertAddonOnSale,
   priceAddonLine,
   priceCharge,
   priceChargeWithAddons,
@@ -242,6 +243,7 @@ async function buildChangeQuote(
       maxUnits: snapshot.pricing?.addons?.[query.target]?.maxUnits ?? 1,
     });
     const effective = sub.pendingPackageCode ?? sub.packageCode;
+    assertAddonOnSale(snapshot, query.target);
     line = priceAddonLine(
       snapshot,
       query.target,

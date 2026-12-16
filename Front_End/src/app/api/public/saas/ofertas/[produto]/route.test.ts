@@ -14,6 +14,8 @@ const OFERTA = {
   packages: [],
   addons: [],
   services: [],
+  trialDays: 0,
+  trialStatus: "off",
 };
 
 let ipSeq = 0;
@@ -67,5 +69,14 @@ describe("GET /api/public/saas/ofertas/[produto] (Feature-032.1)", () => {
     expect(getPublicOffer).toHaveBeenCalledTimes(60);
     // outro IP segue liberado
     expect((await call("erp_juridico", "8.8.8.8")).status).toBe(200);
+  });
+
+  it("teste com estado desconhecido: cache de 30 s, para não prender o anúncio (074.1)", async () => {
+    getPublicOffer.mockResolvedValue({ ...OFERTA, trialStatus: "unknown" });
+
+    const res = await call("erp_juridico");
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, s-maxage=30");
   });
 });

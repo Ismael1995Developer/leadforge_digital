@@ -240,6 +240,9 @@ export async function grantInitialPromotion(
         offerVersionId: bound.offerVersionId,
         startsAt: input.startsAt.toISOString(),
         endsAt: input.endsAt.toISOString(),
+        // Feature-074.2: promoção nova não liga fornecedor pago (SIJ). A
+        // ponte lê esta marca; concessões antigas não a têm e mantêm o SIJ.
+        paidProvidersBlocked: true,
       },
     },
   });

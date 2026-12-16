@@ -20,6 +20,7 @@ import {
   addonAmountText,
 } from "./labels";
 import { loadPackageLabels } from "./package-labels";
+import { addonActivatesPaidProvider } from "./addon-check";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
 import {
@@ -52,6 +53,12 @@ export interface PublicOfferPackage {
   monthlyCents: number | null;
   yearlyCents: number | null;
   modules: PublicOfferModule[];
+  /**
+   * Feature-074.9: indicação EXPLÍCITA de que o pacote inclui o
+   * monitoramento avançado pela OAB (módulo `jur.sij` na versão). A página
+   * não deduz isso pelo nome do plano nem pelo módulo de Processos.
+   */
+  oabMonitoring: boolean;
 }
 
 /** Recurso extra contratável (Feature-029). Sem módulo interno nem snapshot. */
@@ -68,6 +75,12 @@ export interface PublicOfferAddon {
   maxUnits: number;
   /** 042.3b: vale já, com a parte proporcional paga na hora. */
   immediate: boolean;
+  /**
+   * Feature-074.9: `false` = fora de venda (liga o fornecedor pago sem
+   * confirmação comercial). A vitrine pública nem mostra; quem já contratou
+   * mantém; contratar de novo é recusado no servidor.
+   */
+  onSale: boolean;
 }
 
 /** Serviço de cobrança única (029.4), pago à vista. */
@@ -92,7 +105,18 @@ export interface PublicOffer {
    * 0 quando o trial está desligado ou a versão não tem promoção.
    */
   trialDays: number;
+  /**
+   * Feature-074.1: o que a oferta CONFIRMA sobre o teste. `on` = há dias
+   * para conceder agora; `off` = desligado (ou versão sem promoção);
+   * `unknown` = a política não pôde ser lida, e a página não pode afirmar
+   * nem negar o teste (nunca vira o teto da versão).
+   */
+  trialStatus: TrialStatus;
+  /** `default` = sem linha de política (comportamento de sempre); `policy` = linha vigente. */
+  trialSource: TrialPolicy["source"] | null;
 }
+
+export type TrialStatus = "on" | "off" | "unknown";
 
 const ORDER: SaasPackageCode[] = ["free", "plus", "premium"];
 
@@ -118,6 +142,7 @@ export function toPublicOffer(
       label: labels[code],
       monthlyCents: price?.monthlyCents ?? null,
       yearlyCents: price?.yearlyCents ?? null,
+      oabMonitoring: snapshot.packages[code].some((m) => m.key === "jur.sij"),
       modules: snapshot.packages[code].map((module) => {
         const meta = catalog.modules.find((m) => m.key === module.key);
         return {
@@ -151,6 +176,7 @@ export function toPublicOffer(
       yearlyCents: addon.yearlyCents ?? null,
       maxUnits: addon.maxUnits ?? 1,
       immediate: addon.immediate === true,
+      onSale: !addonActivatesPaidProvider(addon),
     }),
   );
   const services = Object.entries(pricing.services ?? {}).map(
@@ -172,6 +198,8 @@ export function toPublicOffer(
       services,
       promotionDays,
       trialDays: 0,
+      trialStatus: "unknown",
+      trialSource: null,
     },
     { enabled: true, durationDays: null, source: "default" },
   );
@@ -182,10 +210,23 @@ export function applyPublicTrial(
   offer: PublicOffer,
   policy: TrialPolicy,
 ): PublicOffer {
+  const trialDays = effectiveTrialDays(policy, offer.promotionDays ?? 0);
   return {
     ...offer,
-    trialDays: effectiveTrialDays(policy, offer.promotionDays ?? 0),
+    trialDays,
+    trialStatus: trialDays > 0 ? "on" : "off",
+    trialSource: policy.source,
   };
+}
+
+/**
+ * Feature-074.1: a política não pôde ser lida. Nunca anuncia o teto da versão
+ * como teste confirmado: `trialDays` 0 (cliente antigo lê "sem teste", que não
+ * promete nada) e `trialStatus` `unknown` (cliente novo oferece o exemplo e
+ * tenta de novo).
+ */
+export function unknownPublicTrial(offer: PublicOffer): PublicOffer {
+  return { ...offer, trialDays: 0, trialStatus: "unknown", trialSource: null };
 }
 
 /**
@@ -212,15 +253,18 @@ export async function getPublicOffer(
       await loadPackageLabels(db),
     );
     if (!offer) return null;
-    return await withLiveTrial(db, productKey, offer, now);
+    // Feature-074.9: a vitrine pública só mostra o que está à venda.
+    const onSale = { ...offer, addons: offer.addons.filter((a) => a.onSale) };
+    return await withLiveTrial(db, productKey, onSale, now);
   } catch {
     return null;
   }
 }
 
 /**
- * Troca só `trialDays` pela política do produto. Falha aqui não esconde o
- * preço: a página segue com o teto da versão (trial ligado, dias da promoção).
+ * Troca só o estado do teste pela política do produto. Falha aqui não esconde
+ * o preço, mas também não confirma teste nenhum (Feature-074.1: antes, a falha
+ * devolvia o teto da versão, ex. 90 dias, como se fosse a oferta vigente).
  */
 async function withLiveTrial(
   db: Db,
@@ -233,10 +277,10 @@ async function withLiveTrial(
       where: { key: productKey },
       select: { id: true },
     });
-    if (!product) return offer;
+    if (!product) return unknownPublicTrial(offer);
     const policy = await resolveTrialPolicy(db, product.id, now);
     return applyPublicTrial(offer, policy);
   } catch {
-    return offer;
+    return unknownPublicTrial(offer);
   }
 }

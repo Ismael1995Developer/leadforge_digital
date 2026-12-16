@@ -20,20 +20,38 @@ export const EMPTY_MAIORIDADE: MaioridadeValue = {
   adultDeclaration: false,
 };
 
-/** Campos do corpo (Feature-049); o servidor confere de novo. */
-export function maioridadePayload(value: MaioridadeValue) {
+/**
+ * Feature-074.3: a data é obrigatória (padrão: Flow e LeadForge), opcional
+ * (compra do LegisPro) ou nem aparece (teste do LegisPro: só e-mail e senha
+ * são digitados). A declaração é sempre obrigatória e nunca vem marcada.
+ */
+export type BirthDateMode = "required" | "optional" | "hidden";
+
+/**
+ * Campos do corpo (Feature-049); o servidor confere de novo. Data vazia fora
+ * do modo obrigatório não vai no corpo (o servidor não presume nada).
+ */
+export function maioridadePayload(
+  value: MaioridadeValue,
+  mode: BirthDateMode = "required",
+) {
+  const sendDate = mode === "required" || value.birthDate !== "";
   return {
-    birthDate: value.birthDate,
+    ...(sendDate && mode !== "hidden" ? { birthDate: value.birthDate } : {}),
     adultDeclaration: value.adultDeclaration,
     adultDeclarationVersion: ADULT_DECLARATION_VERSION,
   };
 }
 
-/** Pronto para enviar: data de 18+ válida e declaração marcada. */
-export function maioridadeCompleta(value: MaioridadeValue): boolean {
-  return (
-    value.adultDeclaration && checkBirthDate(value.birthDate, new Date()).ok
-  );
+/** Pronto para enviar: declaração marcada e data válida quando há data. */
+export function maioridadeCompleta(
+  value: MaioridadeValue,
+  mode: BirthDateMode = "required",
+): boolean {
+  if (!value.adultDeclaration) return false;
+  if (mode === "hidden") return true;
+  if (mode === "optional" && value.birthDate === "") return true;
+  return checkBirthDate(value.birthDate, new Date()).ok;
 }
 
 /**
@@ -45,10 +63,13 @@ export function MaioridadeCampos({
   idPrefix,
   value,
   onChange,
+  birthDate = "required",
 }: {
   idPrefix: string;
   value: MaioridadeValue;
   onChange: (next: MaioridadeValue) => void;
+  /** Feature-074.3: obrigatória (padrão), opcional ou oculta. */
+  birthDate?: BirthDateMode;
 }) {
   // O campo de data só entrega valor completo: a mensagem aparece assim que a
   // data é preenchida, e não ao sair do campo — com o "ao sair", ela surgia
@@ -63,27 +84,33 @@ export function MaioridadeCampos({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor={dateId}>Data de nascimento</Label>
-        <Input
-          id={dateId}
-          type="date"
-          autoComplete="bday"
-          value={value.birthDate}
-          min="1900-01-01"
-          aria-invalid={dateError ? true : undefined}
-          aria-describedby={dateError ? errorId : undefined}
-          onChange={(event) =>
-            onChange({ ...value, birthDate: event.target.value })
-          }
-          required
-        />
-        {dateError ? (
-          <p id={errorId} role="alert" className="text-sm text-red-600">
-            {dateError}
-          </p>
-        ) : null}
-      </div>
+      {birthDate === "hidden" ? null : (
+        <div className="space-y-2">
+          <Label htmlFor={dateId}>
+            {birthDate === "optional"
+              ? "Data de nascimento (opcional)"
+              : "Data de nascimento"}
+          </Label>
+          <Input
+            id={dateId}
+            type="date"
+            autoComplete="bday"
+            value={value.birthDate}
+            min="1900-01-01"
+            aria-invalid={dateError ? true : undefined}
+            aria-describedby={dateError ? errorId : undefined}
+            onChange={(event) =>
+              onChange({ ...value, birthDate: event.target.value })
+            }
+            required={birthDate === "required"}
+          />
+          {dateError ? (
+            <p id={errorId} role="alert" className="text-sm text-red-600">
+              {dateError}
+            </p>
+          ) : null}
+        </div>
+      )}
       <div className="flex items-start gap-2">
         <input
           id={declId}

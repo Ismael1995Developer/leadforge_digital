@@ -34,6 +34,8 @@ import {
   LEGISPRO_PLANS_URL,
 } from "@backend/lib/saas-signup/trial-copy";
 import { checkoutErrorMessage } from "./checkout-messages";
+import { trackLegisproStartTrial } from "./legispro-funnel";
+import { COOKIE_CONSENT_CHANGE_EVENT } from "@backend/lib/tracking/cookieConsent";
 import {
   Alerta,
   CodigoFase,
@@ -365,7 +367,32 @@ function Preparando({ onReady }: { onReady: (endsAt: string | null) => void }) {
   );
 }
 
+/**
+ * Feature-074.6: StartTrial só com a concessão confirmada AGORA pelo servidor
+ * (não pela fase da tela), com aceite de marketing, uma vez por concessão.
+ */
+function useStartTrialMeasure() {
+  useEffect(() => {
+    let ref: string | null = null;
+    const send = () => {
+      if (ref) trackLegisproStartTrial(ref);
+    };
+    fetch("/api/auth/cadastro/teste")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((view: { stage?: string; trialRef?: string | null } | null) => {
+        if (view?.stage === "ready" && view.trialRef) {
+          ref = view.trialRef;
+          send();
+        }
+      })
+      .catch(() => undefined);
+    window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, send);
+  }, []);
+}
+
 function Pronto({ endsAt }: { endsAt: string | null }) {
+  useStartTrialMeasure();
   const end = formatTrialEnd(endsAt);
   return (
     <Section title="Seu escritório está pronto" step={3}>

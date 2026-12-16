@@ -56,6 +56,7 @@ import { syncOrganizationToLegispro } from "@backend/lib/saas-legispro-bridge/sy
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
+import { loadTrialFunnel } from "./trial-funnel";
 import { registerPublicSignup } from "./repository";
 import {
   loadTrialOffice,
@@ -1155,6 +1156,46 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
       // Conta de teste não informou a data: só o booleano, nunca a data.
       expect(sent[0]!.owner.birthDateKnown).toBe(false);
       expect(sent[0]!.owner).not.toHaveProperty("birthDate");
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.6 funil do teste: só contagens, uma vez por pessoa, etapas em sequência", async () => {
+    await setPolicy(true, 7);
+    try {
+      // Janela só deste teste: os rascunhos dos testes anteriores ficam antes.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const from = new Date();
+      const so = await pessoaTeste();
+      const confirmada = await pessoaTeste();
+      const pronta = await pessoaTeste();
+      await prisma.user.update({
+        where: { id: so.id },
+        data: { emailVerifiedAt: null },
+      });
+      for (const u of [confirmada, pronta]) {
+        await completeFreeSignup({
+          userId: u.id,
+          action: "provision_trial",
+          now: new Date(),
+        });
+      }
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(pronta.id, "erp_juridico"),
+        },
+      });
+      await recordOfficeReady(provision.organizationId, new Date());
+      const to = new Date(Date.now() + 1000);
+      const counts = await loadTrialFunnel(prisma, { from, to });
+      expect(counts).toEqual({
+        signup_submitted: 3,
+        email_confirmed: 2,
+        trial_granted: 2,
+        office_ready: 1,
+      });
+      expect(JSON.stringify(counts)).not.toMatch(/@/);
     } finally {
       await clearPolicies();
     }

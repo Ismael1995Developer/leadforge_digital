@@ -105,6 +105,11 @@ export interface TrialOfficeView {
   /** Fim do teste (ISO); nulo sem teste concedido. */
   endsAt: string | null;
   organizationName: string | null;
+  /**
+   * Feature-074.6: referência opaca da concessão (id), só para deduplicar o
+   * StartTrial da medição. Não é dado pessoal; nula sem concessão.
+   */
+  trialRef: string | null;
 }
 
 /** Leitura da própria conta. Sem id de organização, preço ou dado pessoal. */
@@ -124,13 +129,19 @@ export async function loadTrialOffice(
     draft.intent !== "trial" ||
     draft.productKey !== "erp_juridico"
   ) {
-    return { stage: "not_trial", endsAt: null, organizationName: null };
+    return {
+      stage: "not_trial",
+      endsAt: null,
+      organizationName: null,
+      trialRef: null,
+    };
   }
   const organization = await organizationIdForUser(userId);
   if (!organization) {
     return {
       stage: "needs_provision",
       endsAt: null,
+      trialRef: null,
       organizationName: draft.organizationName,
     };
   }
@@ -147,7 +158,7 @@ export async function loadTrialOffice(
               productId: product.id,
             },
           },
-          select: { endsAt: true },
+          select: { id: true, endsAt: true },
         }),
         db.saasGrantEvent.findFirst({
           where: {
@@ -163,6 +174,7 @@ export async function loadTrialOffice(
     stage: ready ? "ready" : "preparing",
     endsAt: grant?.endsAt.toISOString() ?? null,
     organizationName: organization.name,
+    trialRef: grant?.id ?? null,
   };
 }
 

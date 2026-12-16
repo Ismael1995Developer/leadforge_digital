@@ -20,6 +20,7 @@ import {
   addonAmountText,
 } from "./labels";
 import { loadPackageLabels } from "./package-labels";
+import { addonActivatesPaidProvider } from "./addon-check";
 import { parseOfferSnapshot, type OfferSnapshot } from "./publication";
 import { currentSignupRelease } from "./release";
 import {
@@ -52,6 +53,12 @@ export interface PublicOfferPackage {
   monthlyCents: number | null;
   yearlyCents: number | null;
   modules: PublicOfferModule[];
+  /**
+   * Feature-074.9: indicação EXPLÍCITA de que o pacote inclui o
+   * monitoramento avançado pela OAB (módulo `jur.sij` na versão). A página
+   * não deduz isso pelo nome do plano nem pelo módulo de Processos.
+   */
+  oabMonitoring: boolean;
 }
 
 /** Recurso extra contratável (Feature-029). Sem módulo interno nem snapshot. */
@@ -68,6 +75,12 @@ export interface PublicOfferAddon {
   maxUnits: number;
   /** 042.3b: vale já, com a parte proporcional paga na hora. */
   immediate: boolean;
+  /**
+   * Feature-074.9: `false` = fora de venda (liga o fornecedor pago sem
+   * confirmação comercial). A vitrine pública nem mostra; quem já contratou
+   * mantém; contratar de novo é recusado no servidor.
+   */
+  onSale: boolean;
 }
 
 /** Serviço de cobrança única (029.4), pago à vista. */
@@ -129,6 +142,7 @@ export function toPublicOffer(
       label: labels[code],
       monthlyCents: price?.monthlyCents ?? null,
       yearlyCents: price?.yearlyCents ?? null,
+      oabMonitoring: snapshot.packages[code].some((m) => m.key === "jur.sij"),
       modules: snapshot.packages[code].map((module) => {
         const meta = catalog.modules.find((m) => m.key === module.key);
         return {
@@ -162,6 +176,7 @@ export function toPublicOffer(
       yearlyCents: addon.yearlyCents ?? null,
       maxUnits: addon.maxUnits ?? 1,
       immediate: addon.immediate === true,
+      onSale: !addonActivatesPaidProvider(addon),
     }),
   );
   const services = Object.entries(pricing.services ?? {}).map(
@@ -238,7 +253,9 @@ export async function getPublicOffer(
       await loadPackageLabels(db),
     );
     if (!offer) return null;
-    return await withLiveTrial(db, productKey, offer, now);
+    // Feature-074.9: a vitrine pública só mostra o que está à venda.
+    const onSale = { ...offer, addons: offer.addons.filter((a) => a.onSale) };
+    return await withLiveTrial(db, productKey, onSale, now);
   } catch {
     return null;
   }

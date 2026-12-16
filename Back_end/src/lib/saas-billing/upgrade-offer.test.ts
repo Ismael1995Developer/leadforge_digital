@@ -26,6 +26,7 @@ const OFFER: PublicOffer = {
   packages: [
     {
       code: "free",
+      oabMonitoring: false,
       label: "Basic",
       monthlyCents: 5990,
       yearlyCents: 59900,
@@ -33,6 +34,7 @@ const OFFER: PublicOffer = {
     },
     {
       code: "plus",
+      oabMonitoring: false,
       label: "Plus",
       monthlyCents: 11990,
       yearlyCents: 119900,
@@ -44,6 +46,7 @@ const OFFER: PublicOffer = {
     },
     {
       code: "premium",
+      oabMonitoring: false,
       label: "Premium",
       monthlyCents: 19990,
       yearlyCents: 199900,

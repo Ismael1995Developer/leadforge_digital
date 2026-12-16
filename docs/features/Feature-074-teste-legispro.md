@@ -109,7 +109,10 @@ lembrete nunca vão para log, trilha, pixel ou analytics.
 | 074.4 | LegisPro: CTA do teste, `trialStatus`, data de fim no painel | CTA só com dias confirmados |
 | 074.5 | LegisPro: data opcional e lembretes (48 h, 3 exibições) | Casos de 47h59 a 144 h, duas abas, recusa |
 | 074.6 | Medição das etapas, sem dado pessoal | `StartTrial` só após concessão |
-| 074.7–074.10 | Bloco 2 | Plano detalhado depois do bloco 1 |
+| 074.7 | LegisPro: "Analisar uma publicação" (exemplo fictício, texto informado analisado no navegador, "Prazo a conferir" em branco, "Conferir e criar tarefa" com confirmação) | Exemplo não grava nada; texto não sai do navegador; URL só com a chave da sugestão |
+| 074.8 | LegisPro: estados da consulta ao DJEN, sigilo, DataJud fora | Zero legítimo, > 15 itens, HTTP, inválida, OAB indisponível, 429, repetidas, outro escritório |
+| 074.9 | Planos: monitoramento só quando a oferta declara (`oabMonitoring`); extra do fornecedor pago fora de venda (`onSale`, `ADDON_NOT_ON_SALE`); proposta de catálogo para o "+50 Usuários" (§14) | Renovação do que já foi contratado não muda; vitrine pública sem o extra |
+| 074.10 | Medição do restante: primeira análise e tarefa por escritório (exemplo × real); `Purchase` segue só com pagamento confirmado (regra existente) | Sem texto, CNJ, OAB ou pessoa; acesso interno fora |
 
 ## 10. Validação
 
@@ -129,6 +132,19 @@ relógio controlado e navegador em desktop e 360 px.
   para decidir: tabela só de inserção `SaasPromotionAdjustment` (organização,
   produto, minutos, motivo, autor) somada ao `endsAt` em direitos, acesso,
   ponte e telas — mexe em regra comercial e pede plano próprio.
+- **Bloqueio na entrada do titular (achado no aceite pelo navegador, anterior
+  a esta feature):** o titular criado pela ponte nasce com senha aleatória e
+  `mustChangePassword` (Feature-024/BUG-009). Ao clicar em "Abrir LegisPro"
+  logo depois do teste, ele cai em "Troque sua senha", que pede a **senha
+  atual**, que ninguém conhece. Sem achar o e-mail de boas-vindas do LegisPro
+  (link de definir senha), ele não passa dessa tela. Vale também para quem
+  compra. Mexe em autenticação: não foi alterado. Opções para o dono:
+  (a) na entrada por ticket do titular, se a senha nunca foi definida,
+  oferecer "Defina sua senha" sem pedir a atual (o ticket já prova a conta:
+  uso único, 5 min, preso a usuário e escritório); (b) não exigir troca para
+  titular da ponte, que entra só pela LeadForge até definir a senha pelo
+  e-mail; (c) avisar na tela "pronto" que o e-mail de boas-vindas define a
+  senha do LegisPro. Recomendação: (a).
 - Vencido o teste, o escritório fica `active` com os módulos em leitura e
   exportação (versão 4 precifica o Essencial: sem piso gratuito). Nada é
   apagado nem cobrado. É a regra existente; o caso de referência confere.
@@ -147,6 +163,11 @@ relógio controlado e navegador em desktop e 360 px.
 | 2026-12-16 | 074.4 (LegisPro) | Landing lê `trialStatus`; "Testar grátis por N dias" → `/testar` só com dias confirmados, senão "Ver exemplo de publicação" (`#exemplo`); `Tenant.trialEndsAt` e aviso do titular no painel | LegisPro `a57f0ba` | Migration aditiva. 4 testes de integração do LegisPro já falhavam na `main` em banco novo (registrado no espelho `docs/legispro/FEATURE-074-TESTE-GRATIS.md`) |
 | 2026-12-16 | 074.5 | LegisPro: declaração obrigatória, data opcional (completar cadastro, perfil, lembrete com no máx. 3 exibições, 48 h, reserva atômica, `BirthDatePrompt`); ponte `birthDateKnown` encerra. LeadForge: convite de equipe dispensa a data só em organização só do LegisPro, conferido no aceite | LegisPro `62b04a2` | Liberação do lembrete = término da migration (relógio do servidor). Privacidade documentada no espelho do LegisPro; sem nova versão de Termos |
 | 2026-12-16 | 074.6 | StartTrial no navegador só com a concessão confirmada pelo servidor (`trialRef`), aceite de marketing, uma vez por concessão e sem dado pessoal; `loadTrialFunnel` conta cadastro → e-mail → concessão → escritório pronto, exclui contas internas | — | Sem tela nova: a projeção comercial do CRM (Feature-067) já mostra os estágios do teste. Clique em "Testar grátis" sai pelo evento da landing com aceite (`start_trial_click`). Pendência: painel com as contagens |
+| 2026-12-16 | 074.5 (correção) | LegisPro: resposta ao lembrete dava 500 (dois ramos `responder` no schema); lembrete não abre por cima de outra janela modal (configuração inicial, permissões) e só reserva depois que ela fecha | LegisPro (commit local) | Achado no aceite pelo navegador; teste de rota novo |
+| 2026-12-16 | 074.7 + 074.10 (LegisPro) | Cartão "Analisar uma publicação": exemplo fictício, texto informado analisado no navegador, "Prazo a conferir" em branco, "Conferir e criar tarefa" (exemplo: confirmação sem gravar; texto real: formulário de ação com só a chave da sugestão); `FirstValueEvent` (primeira análise e primeira tarefa, exemplo × real, sem conteúdo; acesso interno fora) | LegisPro (commit local) | Migration aditiva `20261216140000_first_value_event_074` |
+| 2026-12-16 | 074.8 (LegisPro) | DJEN: estados da consulta, uma página por OAB (máx. 50), último resultado válido mantido e marcado, espera pedida pelo provedor (429) respeitada; sigilo → "Conteúdo restrito. Consulte o tribunal com seu acesso autorizado." (DJEN, caixa de publicações e IA); DataJud fora | LegisPro (commit local) | Uso da API não ampliado; matriz em `docs/monitoramento-juridico/PROVIDERS.md` do LegisPro |
+| 2026-12-16 | 074.9 | Aqui: `onSale`/`ADDON_NOT_ON_SALE` (contratação nova de extra do SIJ recusada; renovação igual), `oabMonitoring` explícito, vitrine e painel do LegisPro sem o extra fora de venda, Flow só mostra para quem já contratou. LegisPro: `LandingPlans` lê a indicação explícita e esconde extra fora de venda | — | Proposta de catálogo do "+50 Usuários" em §14 (não publicada) |
+| 2026-12-16 | Aceite local (blocos 1 e 2) | Navegador (Playwright) nos dois apps, bancos `leadforge_test`/`legispro_test`, SMTP local, sem Mercado Pago, SIJ ou DJEN reais: CTA → `/testar` → cadastro sem data/CPF/telefone/CEP; código lido do e-mail local; "Seu teste grátis vai até 23/12/2026 … (horário de Brasília)"; 0 cobranças e 0 assinaturas; `/conta/plano` nunca visto; aviso no painel; lembrete só depois de fechar as outras janelas, Esc adia (1 exibição); exemplo fictício não cria ação; texto do usuário não sai do navegador; 360 px sem rolagem lateral | — | Simulação local: **não** comprova produção. Achados: "Troque sua senha" (§11); na primeira sessão abrem a configuração inicial e o pedido de permissões do navegador; o host `cloud.umami.is` é chamado na landing |
 
 ## 13. Roteiro administrativo (depois da homologação; não autoriza mudar produção)
 
@@ -166,3 +187,43 @@ relógio controlado e navegador em desktop e 360 px.
    dias" na landing.
 8. Reversão: Alterar → Desligado (ou o estado anotado no passo 1), com motivo.
    Concessões já feitas mantêm a data final gravada.
+
+## 14. Proposta de catálogo: "Processos Extra Monitoramento" (não publicada)
+
+**Achado:** a oferta pública do LegisPro descreve o extra
+`processos_extra_monitoramento` como "+50 Usuários". O texto sai de
+`addonAmountText` com a métrica gravada no extra, então a origem é o próprio
+extra na versão publicada: métrica `users` (o caso está reproduzido em
+`addon-check.test.ts` com `moduleKey: "jur.essencial"`, `amount: 50`, só
+Plus/Premium). A página mostra o que o extra realmente soma: 50 usuários, não
+processos. A leitura da versão em produção fica para a homologação. `auditAddons` (`saas-catalog/addon-check.ts`) já
+recusa publicar uma versão nova herdando esse extra (`LABEL_METRIC`).
+
+**Proposta para a próxima versão** (Gestão SaaS → Planos → LegisPro →
+nova versão; a versão vigente e quem já contratou não mudam):
+
+```json
+{
+  "addons": {
+    "processos_extra_monitoramento": {
+      "stack": "add",
+      "moduleKey": "jur.processos",
+      "metric": "activeProcesses",
+      "label": "Processos adicionais",
+      "amount": 50,
+      "packages": ["plus", "premium"],
+      "monthlyCents": "<o mesmo da versão vigente>"
+    }
+  }
+}
+```
+
+- É capacidade de processos ativos: **não** liga o fornecedor de
+  monitoramento e não vende SIJ. O preço não serve de base para o SIJ.
+- O teste `addon-check.test.ts` ("aceita depois de corrigir nome e cota")
+  cobre exatamente este patch.
+- Extra de monitoramento pela OAB (SIJ): fora de venda até custo vigente por
+  OAB, retroativo, margem, autorização de revenda e cotas confirmados. Depois
+  da confirmação: direito ativo no servidor, autorização do administrador do
+  escritório e confirmação de cadastro no fornecedor antes de "Ativo".
+

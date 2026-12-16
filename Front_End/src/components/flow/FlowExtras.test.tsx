@@ -25,6 +25,7 @@ const usuario: PublicOfferAddon = {
   yearlyCents: null,
   maxUnits: 1,
   immediate: false,
+  onSale: true,
 };
 
 const quoteBody = {
@@ -62,6 +63,51 @@ function setup(
 }
 
 describe("FlowExtras", () => {
+  it("Feature-074.9: extra fora de venda some para quem não tem e só permite cancelar para quem tem", () => {
+    const pago: PublicOfferAddon = {
+      ...usuario,
+      key: "oab_monitoramento",
+      label: "OAB no monitoramento",
+      maxUnits: 3,
+      onSale: false,
+    };
+    const { container, unmount } = render(
+      <FlowExtras
+        subscriptionId="sub12345678"
+        packageCode="plus"
+        billingCycle="monthly"
+        offerAddons={[pago]}
+        contracted={[]}
+        onChanged={() => {}}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    render(
+      <FlowExtras
+        subscriptionId="sub12345678"
+        packageCode="plus"
+        billingCycle="monthly"
+        offerAddons={[pago]}
+        contracted={[
+          {
+            addonKey: "oab_monitoramento",
+            status: "active",
+            effectiveFromPeriodStart: "2032-01-10T03:00:00.000Z",
+            endsAt: null,
+          },
+        ]}
+        onChanged={() => {}}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: /Contratar/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cancelar OAB no monitoramento" }),
+    ).toBeInTheDocument();
+  });
+
   it("não aparece quando nenhum extra serve ao plano do cliente", () => {
     const { container } = render(
       <FlowExtras

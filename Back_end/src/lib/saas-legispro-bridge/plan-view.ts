@@ -183,8 +183,9 @@ export async function loadLegisproExtrasView(
           path: upgrade.path,
         }
       : null,
+    // Feature-074.9: extra fora de venda não é oferecido para contratar.
     addons: offer.addons
-      .filter((a) => a.packages.includes(packageCode))
+      .filter((a) => a.onSale !== false && a.packages.includes(packageCode))
       .map(({ key, label, summary, monthlyCents, yearlyCents }) => ({
         key,
         label,

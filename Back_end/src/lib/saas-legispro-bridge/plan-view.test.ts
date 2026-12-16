@@ -38,6 +38,15 @@ const offer = {
       yearlyCents: null,
     },
     {
+      key: "oab_monitoramento",
+      label: "OAB no monitoramento",
+      summary: null,
+      packages: ["plus"],
+      monthlyCents: 9900,
+      yearlyCents: null,
+      onSale: false,
+    },
+    {
       key: "so_premium",
       label: "Só Premium",
       summary: null,
@@ -150,6 +159,7 @@ describe("loadLegisproPlanView", () => {
 describe("loadLegisproExtrasView", () => {
   it("lista só extras e serviços compatíveis com o plano e propõe o upgrade", async () => {
     const view = await loadLegisproExtrasView(fakeDb(plus), "org1");
+    // Feature-074.9: o extra fora de venda (fornecedor pago) não aparece.
     expect(view.addons.map((a) => a.key)).toEqual(["oab_extra"]);
     expect(view.services.map((s) => s.key)).toEqual(["treino"]);
     expect(view.upgrade?.targetLabel).toBe("Premium");

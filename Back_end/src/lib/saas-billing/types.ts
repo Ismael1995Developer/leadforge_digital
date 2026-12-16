@@ -43,6 +43,8 @@ export type SaasBillingErrorCode =
   | "ADDON_INCOMPATIBLE"
   | "ADDON_ALREADY_CONTRACTED"
   | "ADDON_NOT_CONTRACTED"
+  /** Feature-074.9: extra fora de venda (fornecedor pago sem confirmação). */
+  | "ADDON_NOT_ON_SALE"
   | "CHANGE_NOT_ALLOWED"
   | "CHANGE_LOCKED"
   | "CHANGE_ALREADY_SCHEDULED"

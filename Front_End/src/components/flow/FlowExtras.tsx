@@ -119,10 +119,15 @@ export function FlowExtras({
   const [removing, setRemoving] = useState<PublicOfferAddon | null>(null);
   const idem = useRef(newKey());
 
-  const available = offerAddons.filter((addon) =>
-    addon.packages.includes(
-      packageCode as PublicOfferAddon["packages"][number],
-    ),
+  // Feature-074.9: fora de venda só aparece para quem já contratou (para
+  // poder cancelar); contratar de novo não é oferecido.
+  const available = offerAddons.filter(
+    (addon) =>
+      addon.packages.includes(
+        packageCode as PublicOfferAddon["packages"][number],
+      ) &&
+      (addon.onSale !== false ||
+        contracted.some((c) => c.addonKey === addon.key && LIVE.has(c.status))),
   );
   if (available.length === 0) return null;
 
@@ -223,7 +228,10 @@ export function FlowExtras({
         {available.map((addon) => {
           const live = liveOf(addon.key);
           const units = liveCount(addon.key);
-          const canAddMore = units > 0 && units < (addon.maxUnits ?? 1);
+          const canAddMore =
+            addon.onSale !== false &&
+            units > 0 &&
+            units < (addon.maxUnits ?? 1);
           const cents =
             billingCycle === "yearly" ? addon.yearlyCents : addon.monthlyCents;
           return (

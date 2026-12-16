@@ -147,11 +147,33 @@ describe("toPublicOffer — recursos extras (029)", () => {
         packages: ["plus", "premium"],
         maxUnits: 1,
         immediate: false,
+        onSale: true,
         monthlyCents: 1900,
         yearlyCents: null,
       },
     ]);
     expect(JSON.stringify(offer)).not.toContain('flow.crm"');
+  });
+
+  it("Feature-074.9: extra que liga o fornecedor pago vem fora de venda", () => {
+    const sij = {
+      stack: "add",
+      moduleKey: "jur.sij",
+      label: "OAB adicional no monitoramento",
+      metric: "sijOabs",
+      amount: 1,
+      packages: ["plus", "premium"],
+      monthlyCents: 4900,
+    };
+    const offer = toPublicOffer(
+      "erp_juridico",
+      1,
+      snapshot({ ...comercial, addons: { oab_monitoramento: sij } }),
+    );
+    expect(offer?.addons[0]).toMatchObject({
+      key: "oab_monitoramento",
+      onSale: false,
+    });
   });
 
   it("sem extras a lista vem vazia e sem nome vale a chave", () => {
@@ -432,5 +454,31 @@ describe("estado do teste na oferta pública (Feature-074.1)", () => {
       trialStatus: "off",
       trialSource: "policy",
     });
+  });
+});
+
+describe("Feature-074.9: monitoramento pela OAB explícito por pacote", () => {
+  it("vem da presença do módulo jur.sij, nunca do nome do plano", () => {
+    const offer = toPublicOffer(
+      "erp_juridico",
+      1,
+      parseOfferSnapshot({
+        ...ERP_OFFER_DRAFT_V1,
+        pricing: comercial,
+      }),
+    );
+    expect(offer).not.toBeNull();
+    const flags = Object.fromEntries(
+      offer!.packages.map((p) => [p.code, p.oabMonitoring]),
+    );
+    const hasSij = (code: "free" | "plus" | "premium") =>
+      ERP_OFFER_DRAFT_V1.packages[code].some((m) => m.key === "jur.sij");
+    expect(flags).toEqual({
+      free: hasSij("free"),
+      plus: hasSij("plus"),
+      premium: hasSij("premium"),
+    });
+    // O código interno do módulo não vai para a página.
+    expect(JSON.stringify(offer)).not.toContain("jur.sij");
   });
 });

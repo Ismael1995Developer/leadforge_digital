@@ -4,7 +4,13 @@ import {
   parseOfferSnapshot,
   SaasCatalogError,
 } from "../saas-catalog/publication";
-import { assertChargeConsistent, priceCharge } from "./pricing";
+import {
+  assertAddonOnSale,
+  assertChargeConsistent,
+  priceAddonLine,
+  priceCharge,
+} from "./pricing";
+import { addonActivatesPaidProvider } from "../saas-catalog/addon-check";
 import { subscribeInputSchema } from "./validation";
 import { SaasBillingError } from "./types";
 
@@ -212,5 +218,66 @@ describe("Basic pago (028.2)", () => {
         billingCycle: "monthly",
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("Feature-074.9: extra do fornecedor pago fora de venda", () => {
+  const pricing = {
+    pricing: {
+      stage: "approved",
+      currency: "BRL",
+      packages: { plus: { monthlyCents: 100 }, premium: { monthlyCents: 200 } },
+      addons: {
+        oab_monitoramento: {
+          stack: "add",
+          moduleKey: "jur.sij",
+          metric: "sijOabs",
+          amount: 1,
+          packages: ["plus", "premium"],
+          monthlyCents: 4900,
+        },
+        processos_extra_monitoramento: {
+          stack: "add",
+          moduleKey: "jur.processos",
+          metric: "activeProcesses",
+          label: "Processos adicionais",
+          amount: 50,
+          packages: ["plus", "premium"],
+          monthlyCents: 1900,
+        },
+      },
+    },
+  } as never;
+
+  it("reconhece SIJ por módulo ou por cota; capacidade de processos não", () => {
+    expect(
+      addonActivatesPaidProvider({ moduleKey: "jur.sij", metric: undefined }),
+    ).toBe(true);
+    expect(
+      addonActivatesPaidProvider({
+        moduleKey: "jur.processos",
+        metric: "sijRetroMonths",
+      }),
+    ).toBe(true);
+    expect(
+      addonActivatesPaidProvider({
+        moduleKey: "jur.processos",
+        metric: "activeProcesses",
+      }),
+    ).toBe(false);
+  });
+
+  it("contratação nova é recusada; renovação do que já existe continua cotada", () => {
+    expect(() => assertAddonOnSale(pricing, "oab_monitoramento")).toThrowError(
+      expect.objectContaining({ code: "ADDON_NOT_ON_SALE" }),
+    );
+    expect(() =>
+      assertAddonOnSale(pricing, "processos_extra_monitoramento"),
+    ).not.toThrow();
+    // Renovação usa só priceAddonLine: quem já contratou não perde.
+    expect(
+      priceAddonLine(pricing, "oab_monitoramento", "plus", "monthly")
+        .amountCents,
+    ).toBe(4900);
   });
 });

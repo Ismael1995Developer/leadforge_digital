@@ -22,6 +22,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 import { organizationIdForUser } from "@backend/lib/client-hub/access";
+import { PAID_STATUSES } from "@backend/lib/saas-billing/state-machine";
 
 export const OFFICE_READY_EVENT = "legispro_office_ready";
 /** Atraso a partir do qual a equipe é avisada (decisão do dono, 2026-12-16). */
@@ -190,4 +191,44 @@ export async function retryTrialOffice(
   const organization = await organizationIdForUser(userId);
   if (organization) await sync(organization.id);
   return { kind: "done", view: await loadTrialOffice(userId) };
+}
+
+/**
+ * Feature-074.3d — fim do teste enviado à ponte para o painel do LegisPro
+ * mostrar "Teste até …". Só para quem nunca pagou: depois do primeiro
+ * pagamento (ou com assinatura paga viva) vai `null` e o LegisPro apaga o
+ * aviso. Puro.
+ */
+export function bridgeTrialEnd(
+  grantEndsAt: Date | null,
+  paid: boolean,
+): string | null {
+  if (!grantEndsAt || paid) return null;
+  return grantEndsAt.toISOString();
+}
+
+/** Leitura para a ponte, dentro da transação da revisão. */
+export async function loadBridgeTrialEnd(
+  db: Pick<Tx, "saasPromotionGrant" | "saasCharge" | "saasSubscription">,
+  organizationId: string,
+): Promise<string | null> {
+  const product = { key: "erp_juridico" };
+  const grant = await db.saasPromotionGrant.findFirst({
+    where: { organizationId, product },
+    select: { endsAt: true },
+  });
+  if (!grant) return null;
+  const [charges, live] = await Promise.all([
+    db.saasCharge.count({
+      where: {
+        organizationId,
+        subscription: { product },
+        paidAt: { not: null },
+      },
+    }),
+    db.saasSubscription.count({
+      where: { organizationId, product, status: { in: [...PAID_STATUSES] } },
+    }),
+  ]);
+  return bridgeTrialEnd(grant.endsAt, charges + live > 0);
 }

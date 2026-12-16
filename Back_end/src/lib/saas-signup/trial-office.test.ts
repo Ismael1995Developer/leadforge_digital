@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { officeDelay, TRIAL_DELAY_ALERT_MS } from "./trial-office";
+import {
+  bridgeTrialEnd,
+  officeDelay,
+  TRIAL_DELAY_ALERT_MS,
+} from "./trial-office";
 
 describe("atraso do escritório do teste (Feature-074.3b)", () => {
   const start = new Date("2026-12-16T13:00:00.000Z");
@@ -23,5 +27,16 @@ describe("atraso do escritório do teste (Feature-074.3b)", () => {
       delayMs: 0,
       alert: false,
     });
+  });
+});
+
+describe("bridgeTrialEnd (Feature-074.3d)", () => {
+  const end = new Date("2026-12-23T13:00:00.000Z");
+  it("teste sem pagamento: fim em ISO", () => {
+    expect(bridgeTrialEnd(end, false)).toBe("2026-12-23T13:00:00.000Z");
+  });
+  it("já pagou ou sem concessão: null", () => {
+    expect(bridgeTrialEnd(end, true)).toBeNull();
+    expect(bridgeTrialEnd(null, false)).toBeNull();
   });
 });

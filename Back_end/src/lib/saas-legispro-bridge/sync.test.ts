@@ -63,9 +63,20 @@ const { syncOrganizationToLegispro } = await import("./sync");
 const NOW = new Date("2026-11-16T12:00:00.000Z");
 const config = { url: "https://legispro.test", secret: "s".repeat(40) };
 // A5.6: a numeração da revisão tem teste próprio (revision.test.ts).
+// Feature-074.3d: concessão e pagamentos da organização (fim do teste).
+const trialState: { endsAt: Date | null; paidCharges: number } = {
+  endsAt: null,
+  paidCharges: 0,
+};
 const fakeTx = {
   saasOfferVersion: { findUnique: async () => null },
   saasGrantEvent: { findFirst: async () => null },
+  saasPromotionGrant: {
+    findFirst: async () =>
+      trialState.endsAt ? { endsAt: trialState.endsAt } : null,
+  },
+  saasCharge: { count: async () => trialState.paidCharges },
+  saasSubscription: { count: async () => 0 },
 };
 const fakeRevisions = {
   withRevision: async (
@@ -90,6 +101,8 @@ const run = (push: unknown, pullFacts: unknown = noFacts) =>
 
 beforeEach(() => {
   notifyLegisproSync.mockClear();
+  trialState.endsAt = null;
+  trialState.paidCharges = 0;
 });
 
 describe("ponte do LegisPro → aviso à equipe (Feature-035)", () => {
@@ -219,7 +232,10 @@ describe("ponte do LegisPro × maioridade (Feature-049)", () => {
       email: "titular@exemplo.test",
       adultDeclaredAt: "2026-11-20T10:00:00.000Z",
       adultDeclarationVersion: "2026-11",
+      // Feature-074.5: só o booleano, nunca a data.
+      birthDateKnown: true,
     });
+    expect(JSON.stringify(payload)).not.toContain("1990");
   });
 
   it("A5.6: o envio leva o instante do cálculo (syncedAt) para o LegisPro ordenar envios", async () => {
@@ -248,7 +264,41 @@ describe("ponte do LegisPro × maioridade (Feature-049)", () => {
     expect(payload.owner).toEqual({
       name: "Titular",
       email: "titular@exemplo.test",
+      birthDateKnown: false,
     });
+  });
+});
+
+describe("ponte do LegisPro × fim do teste (Feature-074.3d)", () => {
+  const okPush = () =>
+    vi.fn(async () => ({
+      kind: "ok" as const,
+      ownerCreated: false,
+      ownerEmailSent: null,
+    }));
+  const sent = (push: ReturnType<typeof okPush>) =>
+    ((push.mock.calls[0] as unknown[])[2] as { trialEndsAt?: unknown })
+      .trialEndsAt;
+
+  it("teste concedido e nunca pago: envia o fim gravado na concessão", async () => {
+    trialState.endsAt = new Date("2026-12-23T13:00:00.000Z");
+    const push = okPush();
+    await run(push);
+    expect(sent(push)).toBe("2026-12-23T13:00:00.000Z");
+  });
+
+  it("depois do primeiro pagamento: envia null (o LegisPro apaga o aviso)", async () => {
+    trialState.endsAt = new Date("2026-12-23T13:00:00.000Z");
+    trialState.paidCharges = 1;
+    const push = okPush();
+    await run(push);
+    expect(sent(push)).toBeNull();
+  });
+
+  it("sem concessão: envia null", async () => {
+    const push = okPush();
+    await run(push);
+    expect(sent(push)).toBeNull();
   });
 });
 

@@ -1117,6 +1117,49 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
     }
   });
 
+  it("074.3d a ponte leva o fim do teste e só o booleano da data de nascimento", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoaTeste();
+      const now = new Date("2026-12-16T13:00:00.000Z");
+      await completeFreeSignup({
+        userId: user.id,
+        action: "provision_trial",
+        now,
+      });
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      const sent: {
+        trialEndsAt?: string | null;
+        owner: Record<string, unknown>;
+      }[] = [];
+      const push = vi.fn(async (_c: unknown, _slug: string, body: never) => {
+        sent.push(body);
+        return { kind: "ok", ownerCreated: true, ownerEmailSent: true };
+      });
+      const deps = {
+        config: { url: "https://legispro.invalid", secret: "s".repeat(40) },
+        push,
+        pullFacts: vi.fn(async () => ({ kind: "unreachable" })),
+        loadHiring: vi.fn(async () => null),
+        now,
+        clock: () => new Date(now.getTime() + 1000),
+      } as never;
+      expect(
+        await syncOrganizationToLegispro(provision.organizationId, deps),
+      ).toMatchObject({ kind: "synced" });
+      expect(sent[0]!.trialEndsAt).toBe("2026-12-23T13:00:00.000Z");
+      // Conta de teste não informou a data: só o booleano, nunca a data.
+      expect(sent[0]!.owner.birthDateKnown).toBe(false);
+      expect(sent[0]!.owner).not.toHaveProperty("birthDate");
+    } finally {
+      await clearPolicies();
+    }
+  });
+
   it("Adicionar produto com trial desligado vincula sem promoção; com 14 dias, 14", async () => {
     await setPolicy(false, null);
     try {

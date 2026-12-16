@@ -23,6 +23,7 @@ import { prisma } from "@backend/lib/prisma";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 import { organizationIdForUser } from "@backend/lib/client-hub/access";
 import { PAID_STATUSES } from "@backend/lib/saas-billing/state-machine";
+import { saasTransaction } from "@backend/lib/saas-billing/transaction";
 
 export const OFFICE_READY_EVENT = "legispro_office_ready";
 /** Atraso a partir do qual a equipe é avisada (decisão do dono, 2026-12-16). */
@@ -51,7 +52,7 @@ export async function recordOfficeReady(
   organizationId: string,
   readyAt: Date,
 ): Promise<{ delayMs: number | null; alert: boolean } | null> {
-  return prisma.$transaction(async (tx: Tx) => {
+  return saasTransaction(prisma, async (tx: Tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"legispro:office-ready"}), hashtext(${organizationId}))`;
     const product = await tx.saasProduct.findUnique({
       where: { key: "erp_juridico" },

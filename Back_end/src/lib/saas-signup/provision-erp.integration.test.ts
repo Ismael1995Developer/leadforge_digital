@@ -57,6 +57,11 @@ import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
 import { registerPublicSignup } from "./repository";
+import {
+  loadTrialOffice,
+  recordOfficeReady,
+  retryTrialOffice,
+} from "./trial-office";
 
 requireTestDatabaseUrl();
 
@@ -1028,6 +1033,85 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
           now: new Date(),
         }),
       ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.3b preparando → pronto: marco gravado uma vez, atraso medido, fim do teste intacto", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoaTeste();
+      expect((await loadTrialOffice(user.id)).stage).toBe("needs_provision");
+      const start = new Date();
+      await completeFreeSignup({
+        userId: user.id,
+        action: "provision_trial",
+        now: start,
+      });
+      const preparing = await loadTrialOffice(user.id);
+      expect(preparing.stage).toBe("preparing");
+      const endsAt = preparing.endsAt;
+      expect(endsAt).toBe(
+        new Date(start.getTime() + 7 * 86_400_000).toISOString(),
+      );
+
+      const provision = await prisma.saasProvision.findUniqueOrThrow({
+        where: {
+          idempotencyKey: provisionIdempotencyKey(user.id, "erp_juridico"),
+        },
+      });
+      // A ponte respondeu 40 min depois: avisa a equipe, não mexe no teste.
+      const late = new Date(start.getTime() + 40 * 60_000);
+      expect(await recordOfficeReady(provision.organizationId, late)).toEqual({
+        delayMs: 40 * 60_000,
+        alert: true,
+      });
+      // Repetir (novo login, novo sync) não grava outro marco.
+      expect(
+        await recordOfficeReady(
+          provision.organizationId,
+          new Date(late.getTime() + 60_000),
+        ),
+      ).toBeNull();
+      expect(
+        await prisma.saasGrantEvent.count({
+          where: {
+            organizationId: provision.organizationId,
+            kind: "legispro_office_ready",
+          },
+        }),
+      ).toBe(1);
+      const ready = await loadTrialOffice(user.id);
+      expect(ready).toMatchObject({ stage: "ready", endsAt });
+    } finally {
+      await clearPolicies();
+    }
+  });
+
+  it("074.3b tentar de novo chama a ponte e respeita o limite de 3 em 10 min", async () => {
+    await setPolicy(true, 7);
+    try {
+      const user = await pessoaTeste();
+      await prisma.rateLimitBucket.deleteMany({
+        where: { key: `legispro-trial-retry:${user.id}` },
+      });
+      await completeFreeSignup({
+        userId: user.id,
+        action: "provision_trial",
+        now: new Date(),
+      });
+      const sync = vi.fn(async () => undefined);
+      for (let i = 0; i < 3; i++) {
+        expect((await retryTrialOffice(user.id, sync)).kind).toBe("done");
+      }
+      expect((await retryTrialOffice(user.id, sync)).kind).toBe("rate_limited");
+      expect(sync).toHaveBeenCalledTimes(3);
+      // Conta de compra não usa esta tela.
+      const compra = await pessoa("erp_juridico");
+      expect((await retryTrialOffice(compra.id, sync)).kind).toBe(
+        "not_applicable",
+      );
     } finally {
       await clearPolicies();
     }

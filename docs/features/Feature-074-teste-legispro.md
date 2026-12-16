@@ -105,6 +105,7 @@ lembrete nunca vão para log, trilha, pixel ou analytics.
 | 074.1 | Oferta pública com `trialStatus`; falha nunca anuncia o teto | Testes: desligado, 7, herdado, agendado, teto < 7, erro, 168 h |
 | 074.2 | Fornecedor pago (SIJ) fora das promoções novas | Promoção nova sem `sij` nem cota; antigas, pacote pago e extra inalterados |
 | 074.3 | Cadastro de teste com e-mail e senha, `provision_trial`, tela pronta, reconciliação, dados de cobrança só na compra | Uma concessão, zero cobranças, sem tela de pagamento |
+| 074.3b | Marco "escritório disponível", estado preparando/pronto, nova tentativa limitada | Marco gravado uma vez; atraso > 15 min avisa a equipe; 3 tentativas em 10 min |
 | 074.4 | LegisPro: CTA do teste, `trialStatus`, data de fim no painel | CTA só com dias confirmados |
 | 074.5 | LegisPro: data opcional e lembretes (48 h, 3 exibições) | Casos de 47h59 a 144 h, duas abas, recusa |
 | 074.6 | Medição das etapas, sem dado pessoal | `StartTrial` só após concessão |
@@ -120,6 +121,17 @@ relógio controlado e navegador em desktop e 360 px.
 
 - Revisão jurídica: data opcional + declaração (ECA Digital, ANPD).
 - Religar a política em produção é decisão do dono (§13).
+- **Adiamento do fim do teste por atraso da ponte (decisão do dono em
+  2026-12-16) não foi implementado:** `SaasPromotionGrant` é imutável no banco
+  (trigger `saas_promotion_immutable`) e única por organização+produto.
+  Entregue: marco `legispro_office_ready` com o atraso medido, aviso na
+  trilha quando passa de 15 min e preparo síncrono na tela do teste. Opção
+  para decidir: tabela só de inserção `SaasPromotionAdjustment` (organização,
+  produto, minutos, motivo, autor) somada ao `endsAt` em direitos, acesso,
+  ponte e telas — mexe em regra comercial e pede plano próprio.
+- Vencido o teste, o escritório fica `active` com os módulos em leitura e
+  exportação (versão 4 precifica o Essencial: sem piso gratuito). Nada é
+  apagado nem cobrado. É a regra existente; o caso de referência confere.
 
 ## 12. Andamento
 
@@ -128,6 +140,8 @@ relógio controlado e navegador em desktop e 360 px.
 | 2026-12-16 | Plano | Auditoria e plano | — | Aprovado pelo dono |
 | 2026-12-16 | 074.1 | `trialStatus`/`trialSource` na oferta pública; falha → `unknown` e 0; cache de 30 s; caso de referência de 168 h | — | `check-rapido`: `canais.contract.integration` falhou por porta ocupada (EADDRINUSE) e passou sozinho (14/14): intermitente, sem relação |
 | 2026-12-16 | 074.2 | Evento `promotion_granted` novo grava `paidProvidersBlocked`; a ponte tira o SIJ que só vem da promoção (módulo, cota e regra legada) | — | **Desvio do plano:** em vez de uma data de corte, a marca no evento. Achado: a promoção do rascunho do LegisPro inclui `jur.sij`, então todo teste ligaria o SIJ mesmo em versão que conhece o módulo |
+| 2026-12-16 | 074.3a | Rascunho com `intent`; cadastro de teste só com e-mail/senha/aceites/declaração; `provision_trial` com nova conferência da política; destino do teste nunca é `/conta/plano` | — | Migration aditiva `20261230100000_signup_draft_intent_074`. Gitleaks marcou senha fictícia de teste (falso positivo): trocada por valor montado em tempo de execução |
+| 2026-12-16 | 074.3b | Marco `legispro_office_ready`, `GET/POST /api/auth/cadastro/teste` | — | **Desvio:** adiamento automático do fim do teste bloqueado pela concessão imutável (ver §11) |
 
 ## 13. Roteiro administrativo (depois da homologação; não autoriza mudar produção)
 

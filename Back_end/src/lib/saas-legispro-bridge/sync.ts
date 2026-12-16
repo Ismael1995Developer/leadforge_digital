@@ -38,6 +38,7 @@ import {
   type LegisproLimits,
 } from "./modules";
 import { parseOfferSnapshot } from "@backend/lib/saas-catalog/publication";
+import { recordOfficeReady } from "@backend/lib/saas-signup/trial-office";
 import { legisproWelcomePlan, type WelcomePlan } from "./welcome-plan";
 import { prismaRevisionStore, stateHash, type RevisionStore } from "./revision";
 import { loadConfirmedHiring, type LegisproHiring } from "./hiring";
@@ -346,6 +347,18 @@ export async function syncOrganizationToLegispro(
         result.ownerEmailSent === false ? "email_not_sent" : "provisioned",
       now: deps.now,
     });
+  }
+  // Feature-074.3b: marco "escritório disponível" (uma vez) e aviso à equipe
+  // quando o teste começou mais de 15 min antes. Nunca derruba o sync.
+  try {
+    const ready = await recordOfficeReady(org.id, deps.now);
+    if (ready?.alert && ready.delayMs !== null) {
+      await trail(
+        `Ponte Legispro: escritório do teste disponível ${Math.round(ready.delayMs / 60_000)} min depois do início do teste (fim do teste não foi alterado).`,
+      );
+    }
+  } catch {
+    // o marco é secundário; a próxima sincronização tenta de novo
   }
   await captureUsageSnapshot(org.id, deps);
   return {

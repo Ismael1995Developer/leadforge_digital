@@ -390,9 +390,9 @@ export class PrecificaController {
   @Post("external-addons")
   @HttpCode(201)
   async criarAddon(@Body() body: unknown) {
-    await requireTenantAdmin();
+    const access = await requireTenantAdmin();
     const parsed = createExternalAddonSchema.parse(body);
-    const addon = await createExternalAddon(parsed);
+    const addon = await createExternalAddon(parsed, access.user.id);
     return { addon };
   }
 
@@ -482,8 +482,8 @@ export class PrecificaController {
   // acima (só PATCH, mas a ordem documenta a intenção).
   @Patch("external-addons/:id")
   async atualizarAddon(@Param("id") id: string, @Body() body: unknown) {
-    await requireTenantAdmin();
+    const access = await requireTenantAdmin();
     const parsed = updateExternalAddonSchema.parse(body);
-    return { addon: await updateExternalAddon(id, parsed) };
+    return { addon: await updateExternalAddon(id, parsed, access.user.id) };
   }
 }

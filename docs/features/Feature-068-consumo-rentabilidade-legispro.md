@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                          |
 | ------------ | ------------------------------------------------------------------------------ |
-| Status       | Em execução (068.1 no código)                                                  |
+| Status       | Em execução (068.1 mesclada; 068.2 na E1)                                      |
 | Área         | Back_end + legispro (068.1); database e Front_End (068.2 e 068.3)              |
 | Branch       | `feat/feature-068-consumo-provedores` (nos dois repositórios)                  |
 | Criado em    | 2026-12-14                                                                     |
@@ -76,7 +76,26 @@ Descartado:
 
 ## 7. Dados e migrations
 
-068.1: nenhuma, nos dois repositórios. 068.2: tabela diária aditiva, a desenhar.
+068.1: nenhuma, nos dois repositórios. 068.2: só na LeadForge, uma migration
+aditiva por etapa, cada uma com `down.sql` que PRESERVA os dados financeiros
+(a tabela vai para o schema `rollback_archive`; nada é apagado).
+
+- **E1 — `20261231100000_external_addon_cost_version_068_2`:** tabela
+  `ExternalAddonCostVersion` (vigência do custo, append-only), FK composta
+  `(externalAddonId, tenantId, space)`, CHECK de fim > início, índice único
+  parcial de 1 vigência aberta e trigger contra sobreposição. Backfill: uma
+  vigência `BASELINE` por recurso que começa NA MIGRATION, nunca em
+  `createdAt` (sem preço histórico presumido).
+- **Rollback da E1 (manual):** `down.sql` move a tabela para
+  `rollback_archive."ExternalAddonCostVersion_068_2_e1_<UTC>"` (nome único por
+  reversão, informado no NOTICE, com a coluna `archivedAt`). Reversões
+  sucessivas geram arquivos separados.
+- **Recuperar o histórico:** reaplicar a migration e rodar
+  `restore-archive.sql` (mesma pasta) uma vez por arquivo, trocando o nome. A
+  vigência que estava aberta volta fechada em `archivedAt`; o intervalo entre a
+  reversão e a reaplicação fica sem vigência (custo desconhecido). Rodar de
+  novo não duplica; recurso que não existe mais não volta. O arquivo não é
+  apagado. Testado: dois rollbacks seguidos, reaplicação e restauração repetida.
 
 ## 8. Segurança
 
@@ -97,6 +116,27 @@ Sem interface na 068.1. Janela máxima de 92 dias.
 | 068.1 | Contrato de consumo (A6.1) | legispro `lib/providers/*`; `saas-legispro-bridge/{provider-usage,client}.ts` | Baixo | Exemplo igual nos dois lados; nada contado em dobro; sem zero falso |
 | 068.2 | Histórico e custos (A6.2) | migration, job diário, `external-addons/*` | Alto | Dia reprocessado não duplica; custo com vigência; real, estimado e indisponível separados |
 | 068.3 | Painel comercial (A6.3) | Gestão SaaS | Médio | Margem só aparece com a classe do custo ao lado |
+
+### 9.1 Plano da 068.2 (aprovado em 2026-12-17)
+
+Decisões do dono: suportar os dois modos de cobrança do SIJ (mensal por OAB e
+por cadastro; a FORGE confirma a configuração real); receita gerencial pelo
+regime de caixa; taxas e impostos cadastrados manualmente pelo Master, de forma
+genérica; rentabilidade por escritório fora do escopo.
+
+Ajustes obrigatórios: sem preço histórico presumido; vigências sem
+sobreposição; correção auditada das medições; reabertura auditada do
+fechamento mensal; rollback que preserva dado financeiro; isolamento por tenant
+e espaço e integridade das referências financeiras.
+
+| Etapa | Entrega | PR |
+| ----- | ------- | -- |
+| E1 | Custo com vigência (`ExternalAddonCostVersion`), gravado pela criação/edição do recurso e pelo catálogo Bolten | PR1 |
+| E2 | Histórico diário idempotente do consumo (job + backfill de até 92 dias), com correção auditada | PR2 |
+| E3 | Painel da 063 com `activeDistinct` (fim da dupla contagem) e custo por cadastro pela data do cadastro | PR2 |
+| E4 | Taxas e impostos com vigência, cadastro manual do Master | PR3 |
+| E5 | Rentabilidade (caixa) com classe de custo; fechamento mensal com reabertura auditada | PR3 |
+| E6 | Documentação e validação ponta a ponta | PR3 |
 
 ## 10. Validação
 
@@ -120,4 +160,5 @@ ponta local com dados fictícios e gate completo dos dois repositórios.
 
 | Data | Etapa | Entregue | PR | Observação |
 | ---- | ----- | -------- | -- | ---------- |
-| 2026-12-14 | 068.1 | Contrato v1, rota no LegisPro, parser e cliente na LeadForge | abertos, sem merge | Sem migration, sem tela e sem deploy |
+| 2026-12-14 | 068.1 | Contrato v1, rota no LegisPro, parser e cliente na LeadForge | LF #712, LP #143 (mesclados) | Sem migration, sem tela e sem deploy |
+| 2026-12-17 | 068.2 E1 | Vigência do custo dos recursos externos (tabela, guardas no banco, gravação na criação/edição e no catálogo Bolten) | — | Bolten e Postiz sem mudança de cálculo; sem tela |

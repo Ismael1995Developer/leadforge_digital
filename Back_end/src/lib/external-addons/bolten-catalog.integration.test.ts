@@ -71,6 +71,10 @@ async function purgeBoltenAddons(tenantIds: string[]): Promise<void> {
   await prisma.serviceExternalAddon.deleteMany({
     where: { externalAddonId: { in: ids } },
   });
+  // Feature-068.2: o recurso com histórico de custo é Restrict.
+  await prisma.externalAddonCostVersion.deleteMany({
+    where: { externalAddonId: { in: ids } },
+  });
   await prisma.externalAddon.deleteMany({ where: { id: { in: ids } } });
 }
 

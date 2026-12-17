@@ -8,6 +8,12 @@ import {
 } from "./pricing";
 import { isBoltenFeatureKey } from "./bolten-catalog";
 import { createExternalAddonSchema } from "./validation";
+import { logInfo } from "@backend/lib/observability/logger";
+import { initialCostVersionData } from "./cost-versions";
+import {
+  lockCostVersions,
+  syncCostVersionTx,
+} from "./cost-versions-repository";
 import type {
   ExternalAddonCreateInput,
   ExternalAddonUpdateInput,
@@ -163,12 +169,31 @@ function createData(input: ExternalAddonCreateInput, space: string) {
   } satisfies Prisma.ExternalAddonUncheckedCreateInput;
 }
 
+/** Campos de custo do recurso, no formato da vigência (Feature-068.2). */
+function costFieldsOfData(data: ReturnType<typeof createData>) {
+  return {
+    costAmount: data.costAmount,
+    costCurrency: data.costCurrency,
+    exchangeRateToBRL: data.exchangeRateToBRL,
+    costBillingMode: data.costBillingMode,
+    capacityUnits: data.capacityUnits,
+  };
+}
+
 export async function createExternalAddon(
   input: ExternalAddonCreateInput,
+  actorId: string | null = null,
 ): Promise<ExternalAddonDTO> {
   const space = await getActiveSpaceId();
+  const data = createData(input, space);
+  // Recurso e primeira vigência de custo nascem no mesmo comando (068.2).
   const addon = await prisma.externalAddon.create({
-    data: createData(input, space),
+    data: {
+      ...data,
+      costVersions: {
+        create: initialCostVersionData(costFieldsOfData(data), actorId),
+      },
+    },
   });
   return toDTO(addon);
 }
@@ -176,6 +201,7 @@ export async function createExternalAddon(
 export async function updateExternalAddon(
   id: string,
   patch: ExternalAddonUpdateInput,
+  actorId: string | null = null,
 ): Promise<ExternalAddonDTO> {
   const space = await getActiveSpaceId();
   const current = await prisma.externalAddon.findFirst({
@@ -235,7 +261,33 @@ export async function updateExternalAddon(
     );
   }
   const data = createData(merged.data, space);
-  const addon = await prisma.externalAddon.update({ where: { id }, data });
+  // Custo alterado fecha a vigência aberta e abre outra (068.2), na mesma
+  // transação e sob o lock do recurso: edições concorrentes se enfileiram.
+  const { addon, costVersion } = await prisma.$transaction(async (tx) => {
+    await lockCostVersions(tx, id);
+    const updated = await tx.externalAddon.update({ where: { id }, data });
+    return {
+      addon: updated,
+      costVersion: await syncCostVersionTx(tx, updated, actorId),
+    };
+  });
+  if (costVersion.kind === "opened") {
+    // Sem valor monetário no log: o histórico é a própria vigência.
+    await logInfo({
+      scope: "external-addons",
+      action: "external-addon-cost-version-opened",
+      message: "O custo de um recurso externo ganhou uma nova vigência.",
+      tenantId: TENANT_ID,
+      space,
+      userId: actorId ?? undefined,
+      metadata: {
+        externalAddonId: id,
+        versionId: costVersion.versionId,
+        closedVersionId: costVersion.closedVersionId,
+        effectiveFrom: costVersion.effectiveFrom.toISOString(),
+      },
+    });
+  }
   return toDTO(addon);
 }
 

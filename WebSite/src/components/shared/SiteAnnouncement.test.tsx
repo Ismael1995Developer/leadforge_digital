@@ -73,4 +73,30 @@ describe("SiteAnnouncement (Feature-044)", () => {
     const { container } = render(<SiteAnnouncement />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
+
+  it("anúncio em código aparece no quadro isolado, na altura do formato, e fecha", async () => {
+    const frameHtml = "<!doctype html><p>Oferta em código</p>";
+    stubFetch({
+      erp_juridico: [
+        { ...item("c1"), body: "", format: "MODAL", frameHtml },
+        item("c2"),
+      ],
+    });
+    render(<SiteAnnouncement />);
+    const frame = await screen.findByTitle("Promoção c1");
+    expect(frame.tagName).toBe("IFRAME");
+    expect(frame).toHaveAttribute("srcdoc", frameHtml);
+    // Sem allow-scripts e sem allow-same-origin: o código não executa.
+    expect(frame).toHaveAttribute(
+      "sandbox",
+      "allow-popups allow-popups-to-escape-sandbox",
+    );
+    expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(frame).toHaveStyle({ height: "320px" });
+    // Com código, o texto e o link antigos não são desenhados fora do quadro.
+    expect(screen.queryByText("Texto do anúncio.")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+    expect(screen.queryByTitle("Promoção c1")).toBeNull();
+  });
 });

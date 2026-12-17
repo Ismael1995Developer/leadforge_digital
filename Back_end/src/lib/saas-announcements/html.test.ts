@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ANNOUNCEMENT_HTML_MAX,
   ANNOUNCEMENT_HTML_TEMPLATES,
+  announcementHtmlFromText,
   buildAnnouncementFrame,
   validateAnnouncementHtml,
 } from "./html";
@@ -120,5 +121,63 @@ describe("schemas com bodyHtml", () => {
         bodyHtml: '<a href="http://x">a</a>',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("announcementHtmlFromText (anúncio antigo → código)", () => {
+  it.each(["STRIP", "CORNER", "MODAL"] as const)(
+    "gera código aceito pelo validador no formato %s",
+    (format) => {
+      const html = announcementHtmlFromText(
+        {
+          title: "Black Friday",
+          body: "20% no Plus\naté domingo",
+          linkLabel: "Assinar",
+          linkUrl: "https://exemplo.com/plus",
+        },
+        format,
+      );
+      expect(validateAnnouncementHtml(html)).toEqual([]);
+      expect(html).toContain("Black Friday");
+      expect(html).toContain('href="https://exemplo.com/plus"');
+    },
+  );
+
+  it("escapa o texto e descarta link que não seja https", () => {
+    const html = announcementHtmlFromText(
+      {
+        title: "<script>alert(1)</script>",
+        body: '<img src=x onerror="alert(1)">',
+        linkLabel: "Ver",
+        linkUrl: "javascript:alert(1)",
+      },
+      "CORNER",
+    );
+    expect(validateAnnouncementHtml(html)).toEqual([]);
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&#60;script&#62;");
+    expect(html).not.toContain("href=");
+  });
+
+  it("texto que parece CSS ou protocolo não dispara o validador", () => {
+    const html = announcementHtmlFromText(
+      {
+        title: "@import e -moz-binding",
+        body: "javascript: url(x) expression(1) behavior: a=b",
+        linkLabel: null,
+        linkUrl: null,
+      },
+      "MODAL",
+    );
+    expect(validateAnnouncementHtml(html)).toEqual([]);
+  });
+
+  it("sem link (ou sem texto do link) não gera botão", () => {
+    const html = announcementHtmlFromText(
+      { title: "Aviso", body: "Só texto", linkLabel: null, linkUrl: null },
+      "STRIP",
+    );
+    expect(html).not.toContain("<a ");
   });
 });

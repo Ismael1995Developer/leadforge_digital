@@ -83,6 +83,31 @@ describe("announcementCreateSchema", () => {
     expect(out.body).toContain("<b>texto</b>"); // a tela renderiza como texto, nunca como HTML
   });
 
+  it("anúncio em código dispensa o texto; sem código, o texto é obrigatório", () => {
+    expect(
+      announcementCreateSchema.safeParse({
+        ...ok,
+        body: "",
+        bodyHtml: "<p>Oferta</p>",
+      }).success,
+    ).toBe(true);
+    for (const body of ["", "   "]) {
+      const r = announcementCreateSchema.safeParse({ ...ok, body });
+      expect(r.success).toBe(false);
+      expect(r.error?.issues[0]).toMatchObject({
+        path: ["body"],
+        message: "informe o texto ou o código do anúncio",
+      });
+    }
+    expect(
+      announcementCreateSchema.safeParse({ ...ok, body: "", bodyHtml: null })
+        .success,
+    ).toBe(false);
+    expect(
+      announcementCreateSchema.safeParse({ ...ok, body: "a\u0001b" }).success,
+    ).toBe(false);
+  });
+
   it("o fim precisa ser depois do início", () => {
     expect(
       announcementCreateSchema.safeParse({

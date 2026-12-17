@@ -56,7 +56,7 @@ Preços, inclusão por plano, OAB adicional, retroativo e custo do fornecedor s�
 ## 3. Fluxo atual
 
 - **Chamado do LegisPro:** `POST /api/platform/legispro/suporte` (`Front_End/src/app/api/platform/legispro/suporte`) → `bridgeSupportSchema` (`Back_end/src/lib/saas-legispro-bridge/support-bridge.ts`), que exige `requester.name` e `requester.email` válidos → `createSupportRequest` (`saas-support/repository.ts`).
-  - Depois, o agendador `saas-suporte-materializar` transforma o pedido em `Ticket` no espaço `marketing` (`saas-support/materialize.ts`), com lock por pedido e até 5 tentativas.
+  - Depois, o agendador `saas-suporte-materializar` transforma o pedido em `Ticket` no espaço `marketing` (`saas-support/materialize.ts`), com lock por pedido e até 5 tentativas. A rota pede essa rotina na hora, depois de responder (`agendador/trigger.ts`); a volta de 5 min fica de reserva.
   - As categorias são fixas em `saas-support/types.ts` (PROBLEM, BILLING, PLAN, COUPON, OTHER).
   - Hoje o LegisPro (Bloco A, não publicado) abre a ativação como `PLAN`, com texto livre.
 - **Direitos e limites para o LegisPro:** `legisproLimitsFromRights` e `legisproModulesFromRights` (`saas-legispro-bridge/sync.ts:178` e seguintes).

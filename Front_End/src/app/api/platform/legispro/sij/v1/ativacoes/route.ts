@@ -1,6 +1,7 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { monitoringRequestSchema } from "@backend/lib/saas-legispro-bridge/monitoring/validation";
 import { receiveMonitoringRequest } from "@backend/lib/saas-legispro-bridge/monitoring/repository";
+import { queueSupportTicketsNow } from "@backend/lib/agendador/trigger";
 import { legisproWriteRoute } from "../../../read-route";
 
 export const runtime = "nodejs";
@@ -19,7 +20,11 @@ export function POST(req: NextRequest) {
     req,
     "sij-ativacoes",
     monitoringRequestSchema,
-    (db, organizationId, data) =>
-      receiveMonitoringRequest(db, organizationId, data),
+    async (db, organizationId, data) => {
+      const result = await receiveMonitoringRequest(db, organizationId, data);
+      // O pedido abre um chamado: vira ticket na hora, não na próxima volta.
+      queueSupportTicketsNow(after);
+      return result;
+    },
   );
 }

@@ -405,6 +405,7 @@ export function SaasPlanosView() {
 
       <SaasCadastroCard
         key={productKey}
+        refreshKey={refreshKey}
         productKey={productKey}
         productLabel={PRODUCTS.find((p) => p.key === productKey)?.label ?? ""}
       />
@@ -430,6 +431,8 @@ export function SaasPlanosView() {
         onPublished={(n) => {
           setPublished(n);
           setReload((r) => r + 1);
+          // O card do cadastro relê e oferece liberar a versão nova.
+          setRefreshKey((k) => k + 1);
         }}
       />
 
@@ -441,7 +444,9 @@ export function SaasPlanosView() {
 
       {published !== null ? (
         <p role="status" className="text-sm text-emerald-300">
-          Versão {published} publicada. Quem já assina não foi alterado.
+          Versão {published} publicada. Quem já assina não foi alterado. Para os
+          valores novos aparecerem na landing e no cadastro, use &quot;Liberar
+          versão {published}&quot; no card do cadastro acima.
         </p>
       ) : null}
 

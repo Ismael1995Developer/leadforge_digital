@@ -131,4 +131,43 @@ describe("SaasCadastroCard", () => {
       await screen.findByRole("button", { name: "Tentar de novo" }),
     ).toBeInTheDocument();
   });
+
+  it("ligado numa versão antiga: avisa e libera a versão publicada", async () => {
+    const fetchMock = stub({
+      ...on,
+      releasedVersionNumber: 2,
+      latestVersionNumber: 3,
+      latestStage: "approved",
+    });
+    renderCard();
+    expect(
+      await screen.findByText(/ainda mostram a versão 2/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Liberar versão 3" }));
+    fireEvent.change(screen.getByLabelText(/Motivo/), {
+      target: { value: "Preço novo do plano Plus" },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    const confirmar = screen
+      .getAllByRole("button", { name: "Liberar versão 3" })
+      .at(-1)!;
+    fireEvent.click(confirmar);
+    await waitFor(() =>
+      expect(screen.getByText(/Versão 3 liberada/)).toBeInTheDocument(),
+    );
+    const post = fetchMock.mock.calls.find(([, i]) => i?.method === "POST")!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({
+      action: "enable",
+      confirmCommercial: true,
+    });
+  });
+
+  it("ligado na última versão: não oferece liberar de novo", async () => {
+    stub(on);
+    renderCard();
+    expect(await screen.findByText("Ligado")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Liberar versão/ }),
+    ).not.toBeInTheDocument();
+  });
 });

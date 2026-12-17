@@ -82,31 +82,34 @@ describe("SaasComunicacaoView", () => {
     ).toBeInTheDocument();
   });
 
-  it("criar envia o corpo com o plano escolhido, a pré-visualização acompanha e o link http é recusado pelo servidor", async () => {
+  it("criar envia o código com o plano escolhido, sem texto nem link, e a pré-visualização desenha o código", async () => {
     const m = stub([]);
     render(<SaasComunicacaoView />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Novo anúncio" }),
     );
     const salvar = screen.getByRole("button", { name: "Salvar" });
-    expect(salvar).toBeDisabled(); // título e texto obrigatórios
+    expect(salvar).toBeDisabled(); // nome e código obrigatórios
+    // Anúncio é só em código: sem campo de texto nem de link.
+    expect(screen.queryByLabelText(/Texto \(até 280/)).toBeNull();
+    expect(screen.queryByLabelText(/Endereço do link/)).toBeNull();
 
-    fireEvent.change(screen.getByLabelText(/Título/), {
+    fireEvent.change(screen.getByLabelText(/Nome do anúncio/), {
       target: { value: "Oferta Plus" },
     });
-    fireEvent.change(screen.getByLabelText(/Texto \(até 280/), {
-      target: { value: "Assine hoje" },
+    expect(salvar).toBeDisabled(); // falta o código
+    fireEvent.change(screen.getByLabelText(/Código do anúncio/), {
+      target: { value: "<p>Assine hoje</p>" },
     });
     fireEvent.click(screen.getByLabelText("Plano Plus"));
     fireEvent.change(screen.getByLabelText("Formato"), {
       target: { value: "MODAL" },
     });
-    expect(screen.getByLabelText("Pré-visualização")).toHaveTextContent(
-      "Oferta Plus",
-    );
-    expect(screen.getByLabelText("Pré-visualização")).toHaveTextContent(
-      "Popup",
-    );
+    const preview = screen.getByLabelText("Pré-visualização");
+    expect(preview).toHaveTextContent("Popup");
+    expect(
+      preview.querySelector('iframe[title="Pré-visualização do anúncio"]'),
+    ).toHaveAttribute("srcdoc", expect.stringContaining("Assine hoje"));
 
     fireEvent.click(salvar);
     await waitFor(() => expect(writes(m)).toHaveLength(1));
@@ -117,7 +120,8 @@ describe("SaasComunicacaoView", () => {
       format: "MODAL",
       status: "DRAFT",
       title: "Oferta Plus",
-      body: "Assine hoje",
+      body: "",
+      bodyHtml: "<p>Assine hoje</p>",
       packages: ["plus"],
       products: [],
       linkUrl: null,
@@ -131,11 +135,11 @@ describe("SaasComunicacaoView", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Novo anúncio" }),
     );
-    fireEvent.change(screen.getByLabelText(/Título/), {
+    fireEvent.change(screen.getByLabelText(/Nome do anúncio/), {
       target: { value: "X" },
     });
-    fireEvent.change(screen.getByLabelText(/Texto \(até 280/), {
-      target: { value: "Y" },
+    fireEvent.change(screen.getByLabelText(/Código do anúncio/), {
+      target: { value: "<p>Y</p>" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -237,11 +241,11 @@ describe("SaasComunicacaoView: escopo, posições, cupom e imagem (Feature-038.4
     fireEvent.click(
       await screen.findByRole("button", { name: "Novo anúncio" }),
     );
-    fireEvent.change(screen.getByLabelText(/Título/), {
+    fireEvent.change(screen.getByLabelText(/Nome do anúncio/), {
       target: { value: "Oferta" },
     });
-    fireEvent.change(screen.getByLabelText(/Texto \(até 280/), {
-      target: { value: "Texto" },
+    fireEvent.change(screen.getByLabelText(/Código do anúncio/), {
+      target: { value: "<p>Texto</p>" },
     });
     fireEvent.click(screen.getByLabelText("Landing"));
     fireEvent.click(screen.getByLabelText("Página de planos"));
@@ -293,6 +297,49 @@ describe("SaasComunicacaoView: escopo, posições, cupom e imagem (Feature-038.4
     expect(
       await screen.findByText("Envie uma imagem PNG, JPG ou WebP."),
     ).toBeInTheDocument();
+  });
+
+  it("imagem enviada entra no código pelo endereço completo", async () => {
+    stub([{ ...row, imageUrl: `/api/public/saas/anuncio-imagem/${row.id}` }]);
+    render(<SaasComunicacaoView scope="anuncios" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inserir no código" }));
+    expect(
+      (screen.getByLabelText(/Código do anúncio/) as HTMLTextAreaElement).value,
+    ).toBe(
+      `<img src="${window.location.origin}/api/public/saas/anuncio-imagem/${row.id}" alt="" style="max-width:100%">`,
+    );
+  });
+
+  it("anúncio antigo só em texto: avisa na lista e gera o código a partir do texto", async () => {
+    const m = stub([
+      { ...row, linkLabel: "Assinar", linkUrl: "https://x.test/plus" },
+    ]);
+    render(<SaasComunicacaoView scope="anuncios" />);
+    expect(
+      await screen.findByText(/Só em texto: edite para gerar o código/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    const salvar = screen.getByRole("button", { name: "Salvar" });
+    expect(salvar).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Gerar código a partir do texto" }),
+    );
+    const code = (
+      screen.getByLabelText(/Código do anúncio/) as HTMLTextAreaElement
+    ).value;
+    expect(code).toContain("Black Friday");
+    expect(code).toContain("20% no Plus");
+    expect(code).toContain('href="https://x.test/plus"');
+    expect(salvar).toBeEnabled();
+    fireEvent.click(salvar);
+    await waitFor(() => expect(writes(m)).toHaveLength(1));
+    expect(JSON.parse(String(writes(m)[0][1]?.body))).toMatchObject({
+      body: "",
+      bodyHtml: code,
+      linkUrl: null,
+      linkLabel: null,
+    });
   });
 
   it("antes de salvar o anúncio novo, a imagem pede para salvar primeiro", async () => {

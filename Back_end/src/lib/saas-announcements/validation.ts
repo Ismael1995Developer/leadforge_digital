@@ -61,7 +61,13 @@ const rawShape = {
   format: z.enum(ANNOUNCEMENT_FORMATS),
   status: z.enum(ANNOUNCEMENT_STATUSES),
   title: plain(80),
-  body: plain(280, true),
+  /** Anúncio em código (Feature-039) dispensa o texto: vazio é aceito aqui e
+   * a criação exige texto OU código (`requireTextOrCode`). */
+  body: z
+    .string()
+    .trim()
+    .max(280)
+    .refine((v) => !CONTROL_BODY.test(v), { message: "texto inválido" }),
   bodyHtml: htmlBody.nullable(),
   placements: z
     .array(z.enum(ANNOUNCEMENT_PLACEMENTS))
@@ -109,6 +115,24 @@ function refineShape(v: Linkable, ctx: z.RefinementCtx) {
   }
 }
 
+/**
+ * Sem código, o texto é o conteúdo e continua obrigatório (novidade e anúncio
+ * antigo só em texto). A edição relê o resultado inteiro com o schema de
+ * criação (`repository.ts`), então a regra vale para os dois caminhos.
+ */
+function requireTextOrCode(
+  v: { body: string; bodyHtml?: string | null },
+  ctx: z.RefinementCtx,
+) {
+  if (!v.body && !v.bodyHtml) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["body"],
+      message: "informe o texto ou o código do anúncio",
+    });
+  }
+}
+
 /** Criação: os padrões só existem aqui. */
 export const announcementCreateSchema = z
   .object({
@@ -129,7 +153,8 @@ export const announcementCreateSchema = z
     priority: rawShape.priority.default(0),
   })
   .strict()
-  .superRefine(refineShape);
+  .superRefine(refineShape)
+  .superRefine(requireTextOrCode);
 
 /**
  * Edição: todos os campos opcionais e SEM padrão (o que não veio não muda); o

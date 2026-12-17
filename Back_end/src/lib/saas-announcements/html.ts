@@ -142,3 +142,62 @@ export const ANNOUNCEMENT_HTML_TEMPLATES = [
       '<div class="m"><h2>Campanha especial</h2><p>Condições exclusivas para você.</p><a class="b" href="https://leadforgedigital.com.br">Aproveitar</a></div>',
   },
 ] as const;
+
+/**
+ * Texto livre dentro do código: o validador olha padrões no HTML inteiro (por
+ * exemplo `on…=`, `src=`, `javascript:`, `@import`), então só letras, números
+ * e pontuação simples ficam legíveis; o resto vira entidade numérica e o
+ * texto nunca vira marcação nem dispara o validador.
+ */
+function escapeText(text: string): string {
+  return text.replace(
+    /[^\p{L}\p{N} \n.,!?%]/gu,
+    (ch) => `&#${ch.codePointAt(0)};`,
+  );
+}
+
+/** Atributo com endereço já conferido (https, sem espaço). */
+function escapeAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/**
+ * Anúncios passaram a ser só em código: converte um anúncio antigo (título,
+ * texto e link) num HTML equivalente, no visual da marca, para o admin
+ * revisar antes de salvar. O texto entra escapado; link só se for https.
+ */
+export function announcementHtmlFromText(
+  input: {
+    title: string;
+    body: string;
+    linkLabel?: string | null;
+    linkUrl?: string | null;
+  },
+  format: keyof typeof ANNOUNCEMENT_FRAME_HEIGHT,
+): string {
+  const title = escapeText(input.title.trim());
+  const body = escapeText(input.body.trim());
+  const url = input.linkUrl?.trim() ?? "";
+  const link =
+    HTTPS_URL.test(url) && input.linkLabel?.trim()
+      ? `<a class="b" href="${escapeAttr(url)}">${escapeText(input.linkLabel.trim())}</a>`
+      : "";
+  if (format === "STRIP") {
+    return (
+      "<style>.f{display:flex;align-items:center;justify-content:center;gap:8px;height:100%;padding:0 12px;" +
+      "background:#0f2a5a;color:#fff;font-size:14px;white-space:nowrap;overflow:hidden}" +
+      ".f span{overflow:hidden;text-overflow:ellipsis}.b{color:#c9a227;font-weight:700}</style>" +
+      `<div class="f"><strong>${title}</strong>${body ? `<span>${body}</span>` : ""}${link}</div>`
+    );
+  }
+  return (
+    "<style>.c{box-sizing:border-box;height:100%;padding:16px;background:#0f2a5a;color:#fff;border-radius:12px}" +
+    "h3{margin:0 0 6px;font-size:16px;color:#c9a227}p{margin:0 0 12px;font-size:13px;white-space:pre-line}" +
+    ".b{display:inline-block;padding:8px 14px;border-radius:8px;background:#c9a227;color:#0f2a5a;font-weight:700;text-decoration:none}</style>" +
+    `<div class="c"><h3>${title}</h3>${body ? `<p>${body}</p>` : ""}${link}</div>`
+  );
+}

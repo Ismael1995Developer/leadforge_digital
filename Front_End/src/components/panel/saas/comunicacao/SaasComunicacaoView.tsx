@@ -17,6 +17,7 @@ import {
   ANNOUNCEMENT_FRAME_HEIGHT,
   ANNOUNCEMENT_HTML_MAX,
   ANNOUNCEMENT_HTML_TEMPLATES,
+  announcementHtmlFromText,
   buildAnnouncementFrame,
   validateAnnouncementHtml,
 } from "@backend/lib/saas-announcements/html";
@@ -176,7 +177,8 @@ function toBody(form: FormState) {
     format: form.kind === "NEWS" ? ("STRIP" as const) : form.format,
     status: form.status,
     title: form.title.trim(),
-    body: form.body.trim(),
+    // Anúncio é só em código: o texto fica vazio (a novidade continua em texto).
+    body: form.kind === "PROMO" ? "" : form.body.trim(),
     // Novidade não tem formato visual: o HTML só vale para anúncio.
     bodyHtml:
       form.kind === "PROMO" && form.bodyHtml.trim()
@@ -188,8 +190,12 @@ function toBody(form: FormState) {
       form.kind === "PROMO" && form.couponCode.trim()
         ? form.couponCode.trim().toUpperCase()
         : null,
-    linkLabel: form.linkUrl.trim() ? form.linkLabel.trim() || null : null,
-    linkUrl: form.linkUrl.trim() || null,
+    // Anúncio em código leva o link dentro do HTML; o campo é da novidade.
+    linkLabel:
+      form.kind === "NEWS" && form.linkUrl.trim()
+        ? form.linkLabel.trim() || null
+        : null,
+    linkUrl: form.kind === "NEWS" ? form.linkUrl.trim() || null : null,
     packages: form.packages,
     products: form.products,
     startsAt: toIso(form.startsAt),
@@ -213,13 +219,10 @@ function audience(
   return `${packs} · ${prods}`;
 }
 
-/** Como o cliente vê, em caixa clara (o /flow usa o tema claro). */
+/** Como o cliente vê, em caixa clara (o /flow usa o tema claro): o código
+ * isolado, exatamente como o painel e o site o exibem. */
 function Preview({ form }: { form: FormState }) {
-  const title = form.title.trim() || "Título do anúncio";
-  const body = form.body.trim() || "Texto do anúncio.";
-  const link =
-    form.linkUrl.trim() && form.linkLabel.trim() ? form.linkLabel.trim() : null;
-  const html = form.kind === "PROMO" ? form.bodyHtml.trim() : "";
+  const html = form.bodyHtml.trim();
   const htmlOk = html !== "" && validateAnnouncementHtml(html).length === 0;
   return (
     <div
@@ -227,49 +230,30 @@ function Preview({ form }: { form: FormState }) {
       className="rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900"
     >
       <p className="mb-2 text-xs text-slate-500">
-        Pré-visualização: {FORMAT_LABEL[form.format]}
-        {html ? " (HTML, isolado como no cliente)" : ""}
+        Pré-visualização: {FORMAT_LABEL[form.format]} (isolado como no cliente)
       </p>
-      {html ? (
-        htmlOk ? (
-          <div
-            className={
-              form.format === "CORNER"
-                ? "ml-auto max-w-xs overflow-hidden rounded-lg border border-slate-300 shadow"
-                : form.format === "MODAL"
-                  ? "mx-auto max-w-sm overflow-hidden rounded-2xl border border-slate-300 shadow-lg"
-                  : "overflow-hidden rounded"
-            }
-          >
-            <SandboxedHtmlFrame
-              title="Pré-visualização do anúncio em HTML"
-              doc={buildAnnouncementFrame(html)}
-              height={ANNOUNCEMENT_FRAME_HEIGHT[form.format]}
-            />
-          </div>
-        ) : (
-          <p className="text-red-600">
-            Corrija o HTML para ver a pré-visualização.
-          </p>
-        )
-      ) : form.format === "STRIP" ? (
-        <p className="rounded bg-slate-100 px-3 py-2">
-          <strong>{title}</strong>{" "}
-          <span className="whitespace-pre-line">{body}</span>{" "}
-          {link ? <span className="font-medium underline">{link}</span> : null}
-        </p>
-      ) : (
+      {htmlOk ? (
         <div
           className={
             form.format === "CORNER"
-              ? "ml-auto max-w-xs rounded-lg border border-slate-300 p-3 shadow"
-              : "mx-auto max-w-sm rounded-2xl border border-slate-300 p-5 shadow-lg"
+              ? "ml-auto max-w-xs overflow-hidden rounded-lg border border-slate-300 shadow"
+              : form.format === "MODAL"
+                ? "mx-auto max-w-sm overflow-hidden rounded-2xl border border-slate-300 shadow-lg"
+                : "overflow-hidden rounded"
           }
         >
-          <strong className="block">{title}</strong>
-          <span className="block whitespace-pre-line">{body}</span>
-          {link ? <span className="font-medium underline">{link}</span> : null}
+          <SandboxedHtmlFrame
+            title="Pré-visualização do anúncio"
+            doc={buildAnnouncementFrame(html)}
+            height={ANNOUNCEMENT_FRAME_HEIGHT[form.format]}
+          />
         </div>
+      ) : (
+        <p className={html ? "text-red-600" : "text-slate-500"}>
+          {html
+            ? "Corrija o código para ver a pré-visualização."
+            : "Escreva o código ou use um modelo para ver a pré-visualização."}
+        </p>
       )}
     </div>
   );
@@ -278,10 +262,18 @@ function Preview({ form }: { form: FormState }) {
 function HtmlField({
   value,
   format,
+  legacy,
   onChange,
 }: {
   value: string;
   format: AnnouncementFormat;
+  /** Anúncio antigo, só em texto: base para gerar o código. */
+  legacy: {
+    title: string;
+    body: string;
+    linkLabel: string;
+    linkUrl: string;
+  } | null;
   onChange: (value: string) => void;
 }) {
   const issues = value.trim() ? validateAnnouncementHtml(value.trim()) : [];
@@ -294,13 +286,12 @@ function HtmlField({
             htmlFor="an-html"
             className="block text-xs font-medium text-navy-100/80"
           >
-            HTML do anúncio (opcional)
+            Código do anúncio (HTML)
           </label>
           <p className="text-xs text-navy-100/60">
-            Cor, gradiente e movimento por CSS. Sem JavaScript, formulário ou
-            recurso externo; links só https. Altura fixa de {height}px neste
-            formato. Com HTML, o título e o texto acima ficam como alternativa
-            de leitura.
+            O conteúdo do anúncio é este código: texto, link e visual. Cor,
+            gradiente e movimento por CSS. Sem JavaScript, formulário ou recurso
+            externo; links só https. Altura fixa de {height}px neste formato.
           </p>
         </div>
         <select
@@ -322,8 +313,28 @@ function HtmlField({
           ))}
         </select>
       </div>
+      {!value.trim() && legacy ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300/40 bg-amber-300/10 p-2 text-xs text-amber-100"
+        >
+          <span className="min-w-0 flex-1">
+            Este anúncio foi criado só com texto. Anúncios agora são só em
+            código: gere o código a partir do texto atual e revise antes de
+            salvar.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onChange(announcementHtmlFromText(legacy, format))}
+          >
+            Gerar código a partir do texto
+          </Button>
+        </div>
+      ) : null}
       <textarea
         id="an-html"
+        aria-required="true"
         className={`${fieldCls} font-mono text-xs`}
         rows={8}
         spellCheck={false}
@@ -341,7 +352,7 @@ function HtmlField({
             className="underline"
             onClick={() => onChange("")}
           >
-            Remover HTML (voltar ao texto)
+            Limpar código
           </button>
         ) : null}
       </div>
@@ -359,8 +370,14 @@ function HtmlField({
 /**
  * Posições, cupom promovido e imagem do anúncio (Feature-038.4). A imagem só
  * pode ser enviada depois de salvar (precisa do id); o servidor confere o
- * formato pelos bytes (PNG, JPG ou WebP) e o tamanho.
+ * formato pelos bytes (PNG, JPG ou WebP) e o tamanho. Como o anúncio é só em
+ * código, a imagem entra no HTML pelo endereço público (https).
  */
+/** O código só aceita https: a imagem entra pelo endereço completo. */
+function absoluteUrl(path: string): string {
+  return new URL(path, window.location.origin).toString();
+}
+
 function PromoFields({
   form,
   editingId,
@@ -473,7 +490,9 @@ function PromoFields({
       </div>
       <div className="space-y-2">
         <p className="text-xs text-navy-100/60">
-          Imagem (PNG, JPG ou WebP, até 2MB)
+          Imagem para usar no código (PNG, JPG ou WebP, até 2MB). Ela só carrega
+          quando o anúncio está no ar; antes disso a pré-visualização mostra o
+          espaço vazio.
         </p>
         {editingId ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -506,6 +525,20 @@ function PromoFields({
                 onClick={() => void remove()}
               >
                 Remover imagem
+              </button>
+            ) : null}
+            {imageUrl ? (
+              <button
+                type="button"
+                className="text-xs underline"
+                onClick={() =>
+                  set(
+                    "bodyHtml",
+                    `${form.bodyHtml}${form.bodyHtml ? "\n" : ""}<img src="${absoluteUrl(imageUrl)}" alt="" style="max-width:100%">`,
+                  )
+                }
+              >
+                Inserir no código
               </button>
             ) : null}
           </div>
@@ -768,9 +801,15 @@ export function SaasComunicacaoView({
                       <AnnouncementStatusBadge row={row} />
                     </div>
                   </div>
-                  <p className="whitespace-pre-line text-sm text-navy-100/80">
-                    {row.body}
-                  </p>
+                  {row.kind === "PROMO" && !row.bodyHtml ? (
+                    <p className="text-xs text-amber-300">
+                      Só em texto: edite para gerar o código.
+                    </p>
+                  ) : row.body ? (
+                    <p className="whitespace-pre-line text-sm text-navy-100/80">
+                      {row.body}
+                    </p>
+                  ) : null}
                   <p className="text-xs text-navy-100/60">
                     {audience(row, packageLabels)}
                     {row.kind === "PROMO"
@@ -853,10 +892,10 @@ export function SaasComunicacaoView({
                 disabled={
                   saving ||
                   !form.title.trim() ||
-                  !form.body.trim() ||
-                  (form.kind === "PROMO" &&
-                    form.bodyHtml.trim() !== "" &&
-                    validateAnnouncementHtml(form.bodyHtml.trim()).length > 0)
+                  (form.kind === "PROMO"
+                    ? !form.bodyHtml.trim() ||
+                      validateAnnouncementHtml(form.bodyHtml.trim()).length > 0
+                    : !form.body.trim())
                 }
                 onClick={save}
               >
@@ -943,7 +982,9 @@ export function SaasComunicacaoView({
                 htmlFor="an-titulo"
                 className="mb-1 block text-xs text-navy-100/60"
               >
-                Título (até 80)
+                {form.kind === "PROMO"
+                  ? "Nome do anúncio (até 80; aparece na lista e para leitores de tela)"
+                  : "Título (até 80)"}
               </label>
               <input
                 id="an-titulo"
@@ -953,22 +994,41 @@ export function SaasComunicacaoView({
                 onChange={(e) => set("title", e.target.value)}
               />
             </div>
-            <div>
-              <label
-                htmlFor="an-texto"
-                className="mb-1 block text-xs text-navy-100/60"
-              >
-                Texto (até 280, sem formatação)
-              </label>
-              <textarea
-                id="an-texto"
-                className={fieldCls}
-                rows={3}
-                maxLength={280}
-                value={form.body}
-                onChange={(e) => set("body", e.target.value)}
+            {form.kind === "NEWS" ? (
+              <div>
+                <label
+                  htmlFor="an-texto"
+                  className="mb-1 block text-xs text-navy-100/60"
+                >
+                  Texto (até 280, sem formatação)
+                </label>
+                <textarea
+                  id="an-texto"
+                  className={fieldCls}
+                  rows={3}
+                  maxLength={280}
+                  value={form.body}
+                  onChange={(e) => set("body", e.target.value)}
+                />
+              </div>
+            ) : null}
+            {form.kind === "PROMO" ? (
+              <HtmlField
+                value={form.bodyHtml}
+                format={form.format}
+                legacy={
+                  editing && form.body.trim()
+                    ? {
+                        title: form.title,
+                        body: form.body,
+                        linkLabel: form.linkLabel,
+                        linkUrl: form.linkUrl,
+                      }
+                    : null
+                }
+                onChange={(v) => set("bodyHtml", v)}
               />
-            </div>
+            ) : null}
             {form.kind === "PROMO" ? (
               <PromoFields
                 form={form}
@@ -980,46 +1040,41 @@ export function SaasComunicacaoView({
                 onImageChanged={() => setReload((n) => n + 1)}
               />
             ) : null}
-            {form.kind === "PROMO" ? (
-              <HtmlField
-                value={form.bodyHtml}
-                format={form.format}
-                onChange={(v) => set("bodyHtml", v)}
-              />
+            {form.kind === "NEWS" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="an-link-texto"
+                    className="mb-1 block text-xs text-navy-100/60"
+                  >
+                    Texto do link (opcional)
+                  </label>
+                  <input
+                    id="an-link-texto"
+                    className={fieldCls}
+                    maxLength={30}
+                    value={form.linkLabel}
+                    onChange={(e) => set("linkLabel", e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="an-link-url"
+                    className="mb-1 block text-xs text-navy-100/60"
+                  >
+                    Endereço do link (https)
+                  </label>
+                  <input
+                    id="an-link-url"
+                    type="url"
+                    className={fieldCls}
+                    placeholder="https://"
+                    value={form.linkUrl}
+                    onChange={(e) => set("linkUrl", e.target.value)}
+                  />
+                </div>
+              </div>
             ) : null}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="an-link-texto"
-                  className="mb-1 block text-xs text-navy-100/60"
-                >
-                  Texto do link (opcional)
-                </label>
-                <input
-                  id="an-link-texto"
-                  className={fieldCls}
-                  maxLength={30}
-                  value={form.linkLabel}
-                  onChange={(e) => set("linkLabel", e.target.value)}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="an-link-url"
-                  className="mb-1 block text-xs text-navy-100/60"
-                >
-                  Endereço do link (https)
-                </label>
-                <input
-                  id="an-link-url"
-                  type="url"
-                  className={fieldCls}
-                  placeholder="https://"
-                  value={form.linkUrl}
-                  onChange={(e) => set("linkUrl", e.target.value)}
-                />
-              </div>
-            </div>
 
             <fieldset className="space-y-2">
               <legend className="text-xs text-navy-100/60">

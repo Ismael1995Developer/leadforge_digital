@@ -33,6 +33,10 @@ const MIN_REASON = 10;
 export interface SignupRelease {
   offerVersionId: string;
   releasedAt: Date;
+  /** Vigência agendada (`effectiveFrom`); nula = vale desde `releasedAt`. */
+  effectiveFrom: Date | null;
+  /** Master que liberou (autor das transições automáticas da Feature-075). */
+  actorUserId: string;
   seq: number;
 }
 
@@ -181,8 +185,9 @@ export function currentSignupRelease(
 export function currentMigrationTarget(
   db: Db,
   productKey: SaasProductKey,
+  now: Date = new Date(),
 ): Promise<SignupRelease | null> {
-  return currentRelease(db, productKey, MIGRATION_TARGET_CHANNEL);
+  return currentRelease(db, productKey, MIGRATION_TARGET_CHANNEL, now);
 }
 
 export async function currentRelease(
@@ -208,6 +213,8 @@ export async function currentRelease(
       status: true,
       offerVersionId: true,
       createdAt: true,
+      effectiveFrom: true,
+      actorUserId: true,
       seq: true,
       offerVersion: { select: { limitsApproved: true, publishedAt: true } },
     },
@@ -219,6 +226,8 @@ export async function currentRelease(
   return {
     offerVersionId: last.offerVersionId,
     releasedAt: last.createdAt,
+    effectiveFrom: last.effectiveFrom,
+    actorUserId: last.actorUserId,
     seq: last.seq,
   };
 }

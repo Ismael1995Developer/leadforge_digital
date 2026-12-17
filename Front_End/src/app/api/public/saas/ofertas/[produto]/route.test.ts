@@ -49,6 +49,12 @@ describe("GET /api/public/saas/ofertas/[produto] (Feature-032.1)", () => {
     expect(getPublicOffer).not.toHaveBeenCalled();
   });
 
+  it("Flow fora de venda (075.2): 404 sem consultar o banco", async () => {
+    const res = await call("leadforge_flow");
+    expect(res.status).toBe(404);
+    expect(getPublicOffer).not.toHaveBeenCalled();
+  });
+
   it("sem liberação vigente (ou preço de teste): 404 indisponivel, nunca um preço", async () => {
     getPublicOffer.mockResolvedValue(null);
 

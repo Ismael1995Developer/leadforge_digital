@@ -23,11 +23,11 @@ import type { SaasProductKey } from "@backend/lib/saas-catalog/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Produtos cuja oferta é pública. Qualquer outro valor é 404. */
-const PUBLIC_PRODUCTS: readonly SaasProductKey[] = [
-  "erp_juridico",
-  "leadforge_flow",
-];
+/**
+ * Produtos cuja oferta é pública. Qualquer outro valor é 404.
+ * Feature-075.2: o Flow saiu de venda (decisão do dono, 2026-12-16).
+ */
+const PUBLIC_PRODUCTS: readonly SaasProductKey[] = ["erp_juridico"];
 
 const RATE_MAX = 60;
 const RATE_WINDOW_MS = 60_000;

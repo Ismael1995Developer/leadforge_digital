@@ -124,6 +124,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [072](Feature-072-ultratech-checkout-hospedado.md) | Checkout hospedado da Ultratech na LeadForge (Invoice no espaço solar + /cobranca) | Back_end / Front_End / WebSite | Em revisão (PR aberto) | `feat/feature-072-ultratech-checkout-hospedado` |
 | [073](Feature-073-ultratech-contato.md) | Formulário de contato da Ultratech no espaço solar | Back_end / Front_End | Implementada no código (PR #718 mergeado) | `feat/feature-073-ultratech-contato` |
 | [074](Feature-074-teste-legispro.md) | LegisPro: teste de 7 dias só com e-mail e senha, data de nascimento opcional e primeira publicação | Back_end / Front_End / database / legispro | Aprovada (bloco 1 em execução) | `feat/feature-074-teste-legispro` |
+| [075](Feature-075-marco-zero-precos-legispro.md) | LegisPro: marco zero dos preços (versão 1), preço travado por 1 ano com aceite e Flow fora de venda | Back_end / Front_End / database / legispro | Em execução | `feat/feature-075-marco-zero-precos` |
 
 ## Antes deste padrão
 

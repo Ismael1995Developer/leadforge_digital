@@ -960,7 +960,14 @@ const alterar = (body: object, cookie = masterCookie) =>
   http().post(CADASTRO).set("Cookie", cookie).send(body);
 const MOTIVO_CADASTRO = "Abrir o cadastro Free para o teste";
 const liberacoes = () =>
-  prisma.saasOfferRelease.count({ where: { productId } });
+  prisma.saasOfferRelease.count({
+    where: { productId, channel: "signup_default" },
+  });
+// Feature-075.3: ligar o cadastro também libera a versão como alvo de migração.
+const alvos = () =>
+  prisma.saasOfferRelease.count({
+    where: { productId, channel: "migration_target" },
+  });
 
 describe("Nest saas — cadastro Free: liga e desliga (019.4)", () => {
   it("só o Master lê e altera: anônimo 401, colaborador e admin comum 403", async () => {
@@ -1016,6 +1023,7 @@ describe("Nest saas — cadastro Free: liga e desliga (019.4)", () => {
       res.body.view.latestVersionNumber,
     );
     expect(await liberacoes()).toBe(1);
+    expect(await alvos()).toBe(1);
 
     const repetido = await alterar({
       action: "enable",
@@ -1023,6 +1031,7 @@ describe("Nest saas — cadastro Free: liga e desliga (019.4)", () => {
     }).expect(200);
     expect(repetido.body.changed).toBe(false);
     expect(await liberacoes()).toBe(1);
+    expect(await alvos()).toBe(1);
 
     // quem já é Free/assinante não muda: o vínculo continua na versão congelada
     const vinculoDepois = await prisma.saasOrganizationProduct.findFirstOrThrow(
@@ -1048,6 +1057,8 @@ describe("Nest saas — cadastro Free: liga e desliga (019.4)", () => {
     }).expect(200);
     expect(repetido.body.changed).toBe(false);
     expect(await liberacoes()).toBe(2);
+    // Fechar o cadastro não mexe no alvo de quem já assina.
+    expect(await alvos()).toBe(1);
     // a organização ativa continua com o direito calculado
     const org = await http()
       .get(`${BASE}/organizacoes/${ativaId}`)

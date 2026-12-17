@@ -74,7 +74,8 @@ async function load(userId: string, productKey: string) {
   return sub;
 }
 
-async function stopRecurrence(
+/** Para a recorrência no provedor; falha vira conciliação. Também usado pela Feature-075. */
+export async function stopRecurrence(
   sub: {
     id: string;
     externalProvider: string | null;

@@ -27,6 +27,8 @@ import {
 
 import { SaasCatalogError } from "./publication";
 import {
+  MIGRATION_TARGET_CHANNEL,
+  currentMigrationTarget,
   currentSignupRelease,
   releaseSignupVersion,
   withdrawSignupRelease,
@@ -123,16 +125,31 @@ export async function setSignupAccess(input: {
           "produto sem versão publicada para liberar",
         );
       }
-      if (current?.offerVersionId === version.id) return false;
-      await releaseSignupVersion(tx, {
+      const release = {
         productKey: input.productKey,
         offerVersionId: version.id,
         actorUserId: input.actorId,
         reason: input.reason,
         confirmCommercial: input.confirmCommercial,
         effectiveFrom: input.effectiveFrom,
-      });
-      return true;
+      };
+      let changed = false;
+      if (current?.offerVersionId !== version.id) {
+        await releaseSignupVersion(tx, release);
+        changed = true;
+      }
+      // Feature-075.3: a versão liberada para quem chega é também o destino de
+      // quem já assina. A hora desta liberação começa o ano de preço travado
+      // (`saas-billing/price-lock.ts`); ninguém muda antes de 12 meses.
+      const target = await currentMigrationTarget(tx, input.productKey);
+      if (target?.offerVersionId !== version.id) {
+        await releaseSignupVersion(tx, {
+          ...release,
+          channel: MIGRATION_TARGET_CHANNEL,
+        });
+        changed = true;
+      }
+      return changed;
     }
 
     if (!current) return false;

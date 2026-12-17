@@ -102,3 +102,10 @@ export function addCivilMonths(date: CivilDate, months: number): CivilDate {
 export function commercialMidnightAfter(instant: Date, days: number): Date {
   return commercialMidnight(addCivilDays(commercialDate(instant), days));
 }
+
+/** Data comercial no formato do Brasil (dd/mm/aaaa), para texto ao cliente. */
+export function formatCommercialDate(instant: Date): string {
+  return instant.toLocaleDateString("pt-BR", {
+    timeZone: COMMERCIAL_TIME_ZONE,
+  });
+}

@@ -123,7 +123,7 @@ export async function planFor(
   }
   const fromVersionId = binding.offerVersionId;
 
-  const target = await currentMigrationTarget(db, input.productKey);
+  const target = await currentMigrationTarget(db, input.productKey, input.now);
   const toVersion = target
     ? await db.saasOfferVersion.findUnique({
         where: { id: target.offerVersionId },
@@ -475,7 +475,39 @@ export async function scheduleTransition(
       input.productKey,
       product.id,
     );
+    return createTransitionLocked(tx, {
+      organizationId: input.organizationId,
+      productKey: input.productKey,
+      productId: product.id,
+      actorUserId: input.actorUserId,
+      reason,
+      idempotencyKey,
+      now: input.now,
+    });
+  });
+}
 
+/**
+ * Cria a transição com as travas JÁ tomadas (`lockOrganization`). Usado pelo
+ * agendamento do Master e pelo preço travado da Feature-075 (`price-lock-job.ts`),
+ * que agenda em nome do Master que liberou a versão nova.
+ */
+export async function createTransitionLocked(
+  tx: Tx,
+  input: {
+    organizationId: string;
+    productKey: SaasProductKey;
+    productId: string;
+    actorUserId: string;
+    reason: string;
+    idempotencyKey: string;
+    now: Date;
+  },
+): Promise<ScheduleResult> {
+  const product = { id: input.productId };
+  const reason = input.reason;
+  const idempotencyKey = input.idempotencyKey;
+  {
     const recorded = await tx.saasVersionTransition.findUnique({
       where: { idempotencyKey },
     });
@@ -540,7 +572,7 @@ export async function scheduleTransition(
       },
     });
     return resultOf(row, true);
-  });
+  }
 }
 
 // ---------------------------------------------------------------------------

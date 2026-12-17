@@ -99,6 +99,7 @@ import { runSaasBusinessNotices } from "@backend/lib/saas-notifications/events";
 import { reconcileAttempts } from "@backend/lib/saas-billing/payments";
 import { getSaasBillingProvider } from "@backend/lib/saas-billing/provider/registry";
 import { runSubscriptionJob } from "@backend/lib/saas-billing/repository";
+import { runPriceLockJob } from "@backend/lib/saas-billing/price-lock-job";
 import { expireExemptions } from "@backend/lib/saas-catalog/exemption";
 import { processReceivedEvents } from "@backend/lib/saas-billing/webhook";
 import { secretMatches } from "@backend/lib/security/timing-safe";
@@ -476,6 +477,10 @@ export class CronController {
   @HttpCode(200)
   async saasAssinaturas(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
+    // Feature-075: preço travado do LegisPro (aviso, proposta, fim sem aceite)
+    // ANTES da régua, para a renovação já sair na versão aceita. Nunca derruba
+    // a régua: falha vira `null` na resposta.
+    const priceLock = await runPriceLockJob(prisma).catch(() => null);
     const result = await runSubscriptionJob(prisma);
     // Bug-042: encerra isenções com prazo vencido (independe do modo de cobrança).
     const exemptions = await expireExemptions().catch(() => null);
@@ -489,7 +494,14 @@ export class CronController {
     const business = isMercadoPagoMode(result.mode)
       ? await runSaasBusinessNotices(prisma)
       : null;
-    return { ok: true, ...result, notices, business, exemptions };
+    return {
+      ok: true,
+      ...result,
+      notices,
+      business,
+      exemptions,
+      priceLock,
+    };
   }
 
   /**

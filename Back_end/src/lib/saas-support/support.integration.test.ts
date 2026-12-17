@@ -26,6 +26,10 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@backend/lib/tickets/on-opened", () => ({
   runTicketOpenedSideEffects: vi.fn().mockResolvedValue(undefined),
 }));
+// O disparo na hora é só um pedido HTTP à rotina; aqui basta ver se foi pedido.
+vi.mock("@backend/lib/agendador/trigger", () => ({
+  queueSupportTicketsNow: vi.fn(),
+}));
 vi.mock("@backend/lib/saas-catalog/repository", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@backend/lib/saas-catalog/repository")
@@ -39,6 +43,7 @@ import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { resolveEffectiveRights } from "@backend/lib/saas-catalog/resolve";
 import type { CatalogModule } from "@backend/lib/saas-catalog/types";
 import { runTicketOpenedSideEffects } from "@backend/lib/tickets/on-opened";
+import { queueSupportTicketsNow } from "@backend/lib/agendador/trigger";
 import {
   GET as LIST,
   POST as CREATE,
@@ -251,11 +256,14 @@ describe("chamados do cliente (019.8) — A × B", () => {
     const a = await organizacao("idem");
     const ana = await pessoa(a.tenantId);
     const body = corpo();
+    vi.mocked(queueSupportTicketsNow).mockClear();
     const primeiro = await abrir(ana.id, body);
     const repetido = await abrir(ana.id, body);
     expect(primeiro.status).toBe(201);
     expect(repetido.status).toBe(200);
     expect(repetido.json.request.id).toBe(primeiro.json.request.id);
+    // O ticket é pedido na hora só para o pedido novo, não para o reenvio.
+    expect(queueSupportTicketsNow).toHaveBeenCalledTimes(1);
 
     const outro = corpo();
     const [x, y] = await Promise.all([

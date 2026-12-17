@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import {
   BadRequestError,
   ForbiddenError,
@@ -12,6 +12,7 @@ import {
   organizationIdOfTenant,
 } from "@backend/lib/saas-support/repository";
 import { supportRequestSchema } from "@backend/lib/saas-support/validation";
+import { queueSupportTicketsNow } from "@backend/lib/agendador/trigger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +22,8 @@ export const dynamic = "force-dynamic";
  * (`withTenantScope`; lista `rotas-tenant-scoped.txt`). A organização vem da
  * SESSÃO, nunca do corpo; o cliente só vê e abre os pedidos da própria
  * organização. A agência recebe 403: a rota é do cliente SaaS. O pedido vira
- * ticket na fila da agência por uma rotina dela, fora desta rota.
+ * ticket na fila da agência por uma rotina dela, fora desta rota: o POST só
+ * pede que ela rode na hora (`queueSupportTicketsNow`), depois da resposta.
  */
 
 /** GET — os pedidos da organização, do mais novo ao mais antigo. */
@@ -68,6 +70,7 @@ export async function POST(req: NextRequest) {
         userId: auth.user.id,
         data: parsed.data,
       });
+      if (created) queueSupportTicketsNow(after);
       return NextResponse.json({ request }, { status: created ? 201 : 200 });
     });
   } catch (error) {

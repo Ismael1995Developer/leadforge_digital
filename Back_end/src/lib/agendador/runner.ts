@@ -26,6 +26,7 @@ import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/prisma";
 import { logError } from "@backend/lib/observability/logger";
+import { internalSchedulerBaseUrl } from "./base-url";
 import { SCHEDULED_JOBS, type ScheduledJob } from "./jobs";
 import { lastOccurrence } from "./schedule";
 
@@ -215,10 +216,7 @@ export function startInternalScheduler(
   globalThis.__lfInternalScheduler = true;
 
   const deps: RunnerDeps = {
-    baseUrl: (
-      env.INTERNAL_SCHEDULER_BASE_URL ??
-      `http://127.0.0.1:${env.PORT ?? "3000"}`
-    ).replace(/\/+$/, ""),
+    baseUrl: internalSchedulerBaseUrl(env),
     secret,
     owner: `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`,
   };

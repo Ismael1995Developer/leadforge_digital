@@ -24,13 +24,16 @@ export type UserKind = keyof typeof USER_KIND_LABELS;
 
 /**
  * Quem pode entrar pela tela de login (senha). Conta desligada nunca; conta de
- * IA nunca — o acesso dela é por chave de API.
+ * IA nunca — o acesso dela é por chave de API. Conta só com login social
+ * (Feature-076, `hasPassword = false`) nunca: o hash gravado é inutilizável e
+ * a pessoa entra pelo provedor ou define a primeira senha pela recuperação.
  */
 export function canLoginWithPassword(u: {
   active: boolean;
   kind: UserKind;
+  hasPassword: boolean;
 }): boolean {
-  return u.active && u.kind === "HUMAN";
+  return u.active && u.kind === "HUMAN" && u.hasPassword === true;
 }
 
 export function isAdminRole(role: string | null | undefined): boolean {

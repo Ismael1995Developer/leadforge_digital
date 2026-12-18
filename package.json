@@ -146,6 +146,7 @@
     "cmdk": "^1.1.1",
     "docxtemplater": "^3.69.0",
     "emoji-picker-react": "^4.19.1",
+    "jose": "^6.2.7",
     "leadforge-nodemailer": "npm:nodemailer@^10.6.7",
     "lucide-react": "^0.544.0",
     "mercadopago": "^3.2.0",

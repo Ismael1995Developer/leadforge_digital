@@ -36,6 +36,7 @@ import {
 } from "./repository";
 import { SaasBillingError } from "./types";
 import { loadConfirmedHiring } from "../saas-legispro-bridge/hiring";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f152-${Date.now()}`;
@@ -183,6 +184,7 @@ async function organization(suffix: string, bind = true) {
         offerVersionId: versionId,
       });
       await grantInitialPromotion(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         scope,
         productKey: KEY,
         startsAt: NOW0,

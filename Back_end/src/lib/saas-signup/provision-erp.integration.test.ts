@@ -48,6 +48,7 @@ import {
 import { organizationIdForUser } from "@backend/lib/client-hub/access";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+import { enableTrialClaimsForTests } from "./trial-claim-test-support";
 import { addLegisproToOrganization } from "./add-product";
 import { loadProductAccess } from "../saas-billing/access";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
@@ -65,6 +66,8 @@ import {
 } from "./trial-office";
 
 requireTestDatabaseUrl();
+
+let disableTrialClaims: (() => Promise<void>) | undefined;
 
 const RUN = `m32${Date.now()}`;
 let productId = "";
@@ -123,6 +126,8 @@ async function purge() {
     await tx.saasProvision.deleteMany({ where: { productId } });
     await tx.saasGrantEvent.deleteMany({ where: { productId } });
     await tx.saasPackageAssignment.deleteMany({ where: { productId } });
+    // 076.3: registros do teste antes do produto (FK Restrict).
+    await tx.saasTrialClaim.deleteMany({ where: { productId } });
     await tx.saasPromotionGrant.deleteMany({ where: { productId } });
     await tx.saasOrganizationProduct.deleteMany({ where: { productId } });
     if (organizationIds.length > 0) {
@@ -241,6 +246,8 @@ async function organizacaoExistente() {
 }
 
 beforeAll(async () => {
+  // 076.3: sem segredo e sem a marca do backfill o teste fica indisponível.
+  disableTrialClaims = await enableTrialClaimsForTests(prisma);
   const existing = await prisma.saasProduct.findUnique({
     where: { key: "erp_juridico" },
   });
@@ -284,6 +291,10 @@ beforeAll(async () => {
   adminId = await createTestMasterAdmin(prisma, `${RUN}-admin`);
   userIds.push(adminId);
   await release();
+});
+
+afterAll(async () => {
+  await disableTrialClaims?.();
 });
 
 afterAll(async () => {
@@ -577,7 +588,11 @@ describe("Adicionar Legispro a organização existente (032.3)", () => {
     const tenantsBefore = await prisma.tenant.count();
 
     const result = await addLegisproToOrganization(user.id);
-    expect(result).toEqual({ created: true, organizationId });
+    expect(result).toEqual({
+      created: true,
+      organizationId,
+      trialAlreadyUsed: false,
+    });
 
     expect(
       await prisma.saasOrganizationProduct.count({
@@ -1205,9 +1220,11 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
     await setPolicy(false, null);
     try {
       const a = await organizacaoExistente();
+      // 076.3: sem teste pela política, não por uso anterior.
       expect(await addLegisproToOrganization(a.user.id)).toEqual({
         created: true,
         organizationId: a.organizationId,
+        trialAlreadyUsed: false,
       });
       expect(
         await prisma.saasOrganizationProduct.count({

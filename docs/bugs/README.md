@@ -155,6 +155,7 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [043](Bug-043-lista-whatsapp-consultas-por-conversa.md) | Lista do Atendimento fazia 2 consultas por conversa a cada 5 s e deixava o painel lento (rotas e consultas acima de 1 s) | S2 | Corrigido no código | `fix/bug-043-lista-whatsapp-consultas-por-conversa` |
 | [044](Bug-044-isencao-ignorada-e-basic-vira-free.md) | Isento recebia cotação, assinatura e cobrança; `plano=basic` virava `plano=free` na URL e o checkout caía em Basic mensal | S1 | Corrigido no código | `fix/bug-044-isencao-plano-credencial-legispro` |
 | [045](Bug-045-fila-teste-relogio-1ms.md) | Teste da fila de chamados falha por 1 ms no CI (relógio lido duas vezes) | S4 | Corrigido no código | `fix/bug-045-fila-teste-relogio` |
+| [046](Bug-046-crm-diagnostico-teste-empate-updatedat.md) | Teste do diagnóstico comercial falha às vezes: duas submissões com o mesmo `updatedAt` e ordenação sem desempate | S4 | Aberto | — |
 
 ## Antes deste padrão
 

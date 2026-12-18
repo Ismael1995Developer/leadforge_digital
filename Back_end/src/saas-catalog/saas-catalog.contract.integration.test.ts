@@ -44,6 +44,7 @@ import { setSignupAccess } from "@backend/lib/saas-catalog/signup-access";
 import { disableTriggersForTest } from "@backend/lib/saas-billing/ledger-test-support";
 import type { CatalogModule } from "@backend/lib/saas-catalog/types";
 import { AppModule } from "../app.module";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const SEGREDO = "segredo-contrato-saas-somente-local";
 const BASE = "/api/painel/saas";
@@ -181,6 +182,7 @@ beforeAll(async () => {
       now: new Date(),
     });
     const encerrada = await provisionFreeOrganization(tx, {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       name: `${RUN} encerrada`,
       productKey: "erp_juridico",
       offerVersionId: version.id,
@@ -188,6 +190,7 @@ beforeAll(async () => {
       now: new Date(Date.now() - 200 * DAY),
     });
     const ativa = await provisionFreeOrganization(tx, {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       name: `${RUN} ativa`,
       productKey: "erp_juridico",
       offerVersionId: version.id,
@@ -421,6 +424,7 @@ async function novaOrg(label: string): Promise<string> {
   });
   const out = await prisma.$transaction((tx) =>
     provisionFreeOrganization(tx, {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       name: `${RUN} ${label}`,
       productKey: "erp_juridico",
       offerVersionId: v1.id,
@@ -1291,6 +1295,7 @@ describe("Nest saas — financeiro: MRR, churn e inadimplência (020.2)", () => 
     }).expect(200);
     const created = await prisma.$transaction(async (tx) => {
       const org = await provisionFreeOrganization(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         name: `${RUN} financeiro`,
         productKey: "erp_juridico",
         offerVersionId: publicada.body.versionId,

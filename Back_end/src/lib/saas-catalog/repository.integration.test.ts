@@ -28,6 +28,7 @@ import {
 import { moduleByKey } from "./resolve";
 import { AuthorizedOrganizationScope } from "./scope";
 import type { CatalogModule } from "./types";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date("2032-01-01T00:00:00.000Z");
@@ -222,6 +223,7 @@ describe("catálogo SaaS persistido", () => {
     const endsAt = new Date(NOW.getTime() + 90 * DAY);
     await prisma.$transaction((tx) =>
       grantInitialPromotion(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         scope: orgA,
         productKey: "leadforge_flow",
         startsAt: NOW,
@@ -269,6 +271,7 @@ describe("catálogo SaaS persistido", () => {
     const scope = await organization("corrida");
     await bind(scope);
     const input = {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       scope,
       productKey: "leadforge_flow" as const,
       startsAt: NOW,
@@ -306,6 +309,7 @@ describe("catálogo SaaS persistido", () => {
     await expect(
       prisma.$transaction(async (tx) => {
         await grantInitialPromotion(tx, {
+          trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
           scope,
           productKey: "leadforge_flow",
           startsAt: NOW,
@@ -397,6 +401,7 @@ describe("catálogo SaaS persistido", () => {
     await bind(scope);
     await prisma.$transaction((tx) =>
       grantInitialPromotion(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         scope,
         productKey: "leadforge_flow",
         startsAt: NOW,
@@ -496,6 +501,7 @@ describe("catálogo SaaS persistido", () => {
     await bind(orgA);
     await prisma.$transaction((tx) =>
       grantInitialPromotion(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         scope: orgA,
         productKey: "leadforge_flow",
         startsAt: NOW,
@@ -518,6 +524,7 @@ describe("catálogo SaaS persistido", () => {
     const invoices = await prisma.invoice.count();
     const payments = await prisma.payment.count();
     const input = {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       name: `${RUN}-free`,
       productKey: "leadforge_flow" as const,
       offerVersionId: versionId,
@@ -603,6 +610,7 @@ describe("catálogo SaaS persistido", () => {
 
   it("duas provisões concorrentes criam uma organização só", async () => {
     const input = {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       name: `${RUN}-corrida-free`,
       productKey: "leadforge_flow" as const,
       offerVersionId: versionId,
@@ -646,6 +654,7 @@ describe("catálogo SaaS persistido", () => {
     await expect(
       prisma.$transaction((tx) =>
         provisionFreeOrganization(tx, {
+          trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
           name: `${RUN}-rascunho`,
           productKey: "leadforge_flow",
           offerVersionId: draft.id,
@@ -717,6 +726,7 @@ describe("política de trial no cadastro (Feature-048.2)", () => {
   const provision = (key: string, now = NOW) =>
     prisma.$transaction((tx) =>
       provisionFreeOrganization(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         name: `${RUN}-pol-${key}`,
         productKey: "leadforge_flow",
         offerVersionId: versionId,

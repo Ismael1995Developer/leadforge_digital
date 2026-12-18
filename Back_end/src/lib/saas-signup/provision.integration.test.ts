@@ -60,6 +60,7 @@ import { provisionFreeOrganization } from "@backend/lib/saas-catalog/repository"
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { requireTestDatabaseUrl } from "../../../../test/guard-database";
+import { enableTrialClaimsForTests } from "./trial-claim-test-support";
 import { POST } from "../../../../Front_End/src/app/api/auth/cadastro/concluir/route";
 import { internalFlowOfferSnapshot } from "./internal-offer";
 import { provisionIdempotencyKey } from "./key";
@@ -87,8 +88,11 @@ import {
   organizationTenantSlug,
 } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 requireTestDatabaseUrl();
+
+let disableTrialClaims: (() => Promise<void>) | undefined;
 
 const DAY = 24 * 60 * 60 * 1000;
 const RUN = `m13${Date.now()}`;
@@ -158,6 +162,8 @@ async function purge() {
     await tx.saasGrantEvent.deleteMany({ where: { productId } });
     await tx.saasAddonGrant.deleteMany({ where: { productId } });
     await tx.saasPackageAssignment.deleteMany({ where: { productId } });
+    // 076.3: registros do teste antes do produto (FK Restrict).
+    await tx.saasTrialClaim.deleteMany({ where: { productId } });
     await tx.saasPromotionGrant.deleteMany({ where: { productId } });
     await tx.saasOrganizationProduct.deleteMany({ where: { productId } });
     if (organizationIds.length > 0) {
@@ -175,6 +181,8 @@ async function purge() {
 }
 
 beforeAll(async () => {
+  // 076.3: sem segredo e sem a marca do backfill o teste fica indisponível.
+  disableTrialClaims = await enableTrialClaimsForTests(prisma);
   const existing = await prisma.saasProduct.findUnique({
     where: { key: "leadforge_flow" },
   });
@@ -223,6 +231,10 @@ beforeAll(async () => {
 
 const extraTenantIds: string[] = [];
 const bareOrganizationIds: string[] = [];
+
+afterAll(async () => {
+  await disableTrialClaims?.();
+});
 
 afterAll(async () => {
   await purge();
@@ -938,6 +950,7 @@ describe("tenant operacional da organização (017.2)", () => {
     // Caminho antigo: organização e concessão, sem tenant.
     await prisma.$transaction((tx) =>
       provisionFreeOrganization(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         name: `${RUN} antiga`,
         productKey: "leadforge_flow",
         offerVersionId: release!.offerVersionId,

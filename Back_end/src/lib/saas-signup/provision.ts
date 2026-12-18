@@ -7,6 +7,13 @@ import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
 import { grantableTrialDays } from "@backend/lib/saas-catalog/trial-policy";
 
 import { SignupFlowError } from "./errors";
+import {
+  LEGISPRO_TRIAL_ALREADY_USED_MESSAGE,
+  TrialUnavailableError,
+  trialClaimGateForUser,
+  trialDecision,
+  type TrialClaimGate,
+} from "./trial-claim-store";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import {
   isSignupProductKey,
@@ -199,6 +206,13 @@ async function concludeInTransaction(
       "nenhuma versão liberada para o cadastro",
     );
   }
+  // Feature-076.3: quem recebe o teste é a pessoa (e-mail canônico e
+  // identidades vinculadas), conferida e gravada na transação da concessão.
+  // Replay (já provisionado): nada novo é concedido e o registro não é lido.
+  const trialClaims: TrialClaimGate = existing
+    ? { mode: "unavailable", reason: "unconfigured" }
+    : await trialClaimGateForUser(tx, user.id);
+
   // Feature-074.3: confere a política de novo, na hora da concessão. Mudou
   // desde o cadastro (desligada)? Nada é criado e a tela explica. Quem já foi
   // provisionado só recebe de volta o que tem (idempotência abaixo).
@@ -220,6 +234,18 @@ async function concludeInTransaction(
         "O teste grátis deixou de estar disponível desde o seu cadastro. Nada foi criado nem cobrado. Você pode ver o exemplo de publicação ou assinar.",
       );
     }
+    // Feature-076.3: a mesma pessoa não recebe o teste de novo (outro e-mail
+    // com `+tag`, pontos do Gmail, Google ou Microsoft); sem segredo ou sem
+    // backfill, o teste fica indisponível (mensagem neutra). Nada é criado e o
+    // rascunho continua de teste; a tela oferece os planos. O lock do produto
+    // fica até o commit.
+    const decision = product
+      ? await trialDecision(tx, product.id, trialClaims, input.now)
+      : "unavailable";
+    if (decision === "already_used") {
+      throw new SignupFlowError(409, LEGISPRO_TRIAL_ALREADY_USED_MESSAGE);
+    }
+    if (decision === "unavailable") throw new TrialUnavailableError();
   }
 
   const granted = await provisionFreeOrganization(tx, {
@@ -228,6 +254,7 @@ async function concludeInTransaction(
     offerVersionId,
     idempotencyKey,
     now: input.now,
+    trialClaims,
   });
   // 017.2 (D33): tenant próprio e vínculo `owner`, na mesma transação. Repetir
   // o POST /concluir completa a organização que ainda não tem tenant.

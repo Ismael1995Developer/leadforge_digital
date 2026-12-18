@@ -73,6 +73,7 @@ import {
   scheduleTransition,
   simulateTransitions,
 } from "./version-transition";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f15t${Date.now()}`;
@@ -320,6 +321,7 @@ async function holder(
     });
     if (options.promotion) {
       await grantInitialPromotion(tx, {
+        trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
         scope,
         productKey: KEY,
         startsAt: NOW0,

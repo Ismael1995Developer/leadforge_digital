@@ -258,6 +258,97 @@ describe("FlowContratar", () => {
   });
 });
 
+describe("Adicionar Legispro (Feature-076.3)", () => {
+  function stubAdd(
+    trialAlreadyUsed: boolean,
+    refusal?: { status: number; body: unknown },
+  ) {
+    let added = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        const json = (status: number, body: unknown) => ({
+          ok: status < 400,
+          status,
+          json: async () => body,
+        });
+        if (u.endsWith("/api/saas/assinaturas") && !init?.method) {
+          return json(200, { subscriptions: [] });
+        }
+        if (u.includes("/assinaturas/oferta")) {
+          return json(200, { offer: added ? offer : null });
+        }
+        if (u.includes("/assinaturas/cotacao")) return json(200, quote);
+        if (u.endsWith("/api/saas/legispro/adicionar")) {
+          if (refusal) return json(refusal.status, refusal.body);
+          added = true;
+          return json(201, { created: true, trialAlreadyUsed });
+        }
+        return json(404, {});
+      }),
+    );
+  }
+
+  it("teste já usado: avisa (sem tom de erro) que foi adicionado sem teste", async () => {
+    stubAdd(true);
+    render(<FlowContratar product="erp_juridico" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adicionar Legispro" }),
+    );
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent(/adicionado sem teste grátis/);
+    expect(notice).toHaveTextContent(/Escolha um plano/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("teste temporariamente indisponível: aviso neutro (status), sem alerta, e o botão continua", async () => {
+    stubAdd(false, {
+      status: 409,
+      body: {
+        error:
+          "O teste grátis do LegisPro está temporariamente indisponível. Nada foi alterado. Tente de novo mais tarde.",
+        code: "TRIAL_UNAVAILABLE",
+      },
+    });
+    render(<FlowContratar product="erp_juridico" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adicionar Legispro" }),
+    );
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent(/temporariamente indisponível/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Adicionar Legispro" }),
+    ).toBeEnabled();
+  });
+
+  it("outra recusa continua como erro", async () => {
+    stubAdd(false, { status: 409, body: { error: "Sem versão liberada." } });
+    render(<FlowContratar product="erp_juridico" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adicionar Legispro" }),
+    );
+    expect((await screen.findAllByRole("alert"))[0]).toHaveTextContent(
+      "Sem versão liberada.",
+    );
+  });
+
+  it("com teste: nenhum aviso", async () => {
+    stubAdd(false);
+    render(<FlowContratar product="erp_juridico" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adicionar Legispro" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Adicionar Legispro" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/sem teste grátis/)).not.toBeInTheDocument();
+  });
+});
+
 describe("pedido de estorno (Bug-031)", () => {
   const ativa = {
     status: 200,

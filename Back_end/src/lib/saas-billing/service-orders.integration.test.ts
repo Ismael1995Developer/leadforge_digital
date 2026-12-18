@@ -36,6 +36,7 @@ import {
 } from "./service-orders";
 import { enableLedgerCleanup } from "./ledger-test-support";
 import { createAiTopUpOrder, getAiTopUpView } from "../saas-ai/top-up";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f15-svc-${Date.now()}`;
@@ -195,6 +196,7 @@ async function holder(suffix: string, options: { master?: boolean } = {}) {
       offerVersionId: versionId,
     });
     await grantInitialPromotion(tx, {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       scope,
       productKey: KEY,
       startsAt: NOW0,

@@ -21,6 +21,11 @@ import {
 import { isTerminal } from "../saas-billing/state-machine";
 import { resolveEffectiveRights } from "./resolve";
 import { AuthorizedOrganizationScope } from "./scope";
+import {
+  recordTrialClaims,
+  trialDecision,
+  type TrialClaimGate,
+} from "../saas-signup/trial-claim-store";
 import type {
   AddonGrant,
   CatalogModule,
@@ -198,6 +203,12 @@ export async function grantInitialPromotion(
     endsAt: Date;
     /** Trial configurado (048.2): aceita menos dias que a versão, nunca mais. */
     allowShorter?: boolean;
+    /**
+     * Feature-076.3: quem recebe o teste (e-mail canônico e identidades). Toda
+     * concessão passa por aqui: confere e grava o `SaasTrialClaim` na mesma
+     * transação. Obrigatório para que nenhum chamador novo o esqueça.
+     */
+    trialClaims: TrialClaimGate;
   },
 ): Promise<{ id: string }> {
   const bound = await requireBinding(tx, input.scope, input.productKey);
@@ -221,6 +232,27 @@ export async function grantInitialPromotion(
       snapshot.promotion.durationDays,
     );
   }
+  // Feature-076.3: segunda conferência, sob o lock do produto. Quem chama já
+  // decidiu "sem teste" para quem usou ou quando está indisponível; chegar
+  // aqui assim é corrida ou chamador novo: recusa e desfaz a transação.
+  const decision = await trialDecision(
+    tx,
+    bound.productId,
+    input.trialClaims,
+    input.startsAt,
+  );
+  if (decision === "already_used") {
+    throw new SaasCatalogError(
+      "TRIAL_ALREADY_USED",
+      "o teste deste produto já foi usado por esta pessoa",
+    );
+  }
+  if (decision === "unavailable") {
+    throw new SaasCatalogError(
+      "TRIAL_UNAVAILABLE",
+      "registro contra teste repetido indisponível",
+    );
+  }
   const grant = await tx.saasPromotionGrant.create({
     data: {
       organizationId: bound.organizationId,
@@ -231,6 +263,12 @@ export async function grantInitialPromotion(
     },
     select: { id: true },
   });
+  const trialClaim = await recordTrialClaims(
+    tx,
+    bound.productId,
+    input.trialClaims,
+    input.startsAt,
+  );
   await tx.saasGrantEvent.create({
     data: {
       organizationId: bound.organizationId,
@@ -243,6 +281,9 @@ export async function grantInitialPromotion(
         // Feature-074.2: promoção nova não liga fornecedor pago (SIJ). A
         // ponte lê esta marca; concessões antigas não a têm e mantêm o SIJ.
         paidProvidersBlocked: true,
+        // Feature-076.3: "recorded" (o modo sem registro só existe em teste).
+        // Nunca o digest.
+        trialClaim,
       },
     },
   });
@@ -396,12 +437,20 @@ export async function provisionFreeOrganization(
     offerVersionId: string;
     idempotencyKey: string;
     now: Date;
+    /** Feature-076.3: quem recebe o teste (ver `grantInitialPromotion`). */
+    trialClaims: TrialClaimGate;
   },
 ): Promise<{
   organizationId: string;
-  /** Nulo quando a política do produto estava com o trial desligado. */
+  /**
+   * Nulo quando a política do produto estava com o trial desligado, quando a
+   * pessoa já tinha usado o teste do produto ou quando o registro contra
+   * repetição está indisponível (076.3).
+   */
   promotionId: string | null;
   created: boolean;
+  /** 076.3: por que nasceu sem teste, se não foi a política. */
+  trialSkipped: "already_used" | "unavailable" | null;
 }> {
   const idempotencyKey = input.idempotencyKey.trim();
   if (!idempotencyKey) {
@@ -473,6 +522,7 @@ export async function provisionFreeOrganization(
       organizationId: existing.organizationId,
       promotionId: promotion?.id ?? null,
       created: false,
+      trialSkipped: null,
     };
   }
 
@@ -501,10 +551,20 @@ export async function provisionFreeOrganization(
       "a versão concedida não tem promoção",
     );
   }
-  const trialDays = effectiveTrialDays(
+  const policyDays = effectiveTrialDays(
     policy,
     snapshot.promotion?.durationDays ?? 0,
   );
+  // Feature-076.3: quem já usou o teste do produto, ou com o registro contra
+  // repetição indisponível (sem segredo ou sem backfill), recebe a organização
+  // sem teste, pelo mesmo caminho do teste desligado (`trial: false`): a
+  // compra do plano segue. O lock do produto tomado aqui vale até o commit.
+  const decision =
+    policyDays > 0
+      ? await trialDecision(tx, product.id, input.trialClaims, input.now)
+      : "grant";
+  const trialSkipped = decision === "grant" ? null : decision;
+  const trialDays = trialSkipped ? 0 : policyDays;
   const startsAt = input.now;
   const endsAt = new Date(startsAt.getTime() + trialDays * PROMOTION_DAY_MS);
   if (trialDays > 0) assertTrialWindow(startsAt, endsAt, trialDays);
@@ -532,6 +592,7 @@ export async function provisionFreeOrganization(
           startsAt,
           endsAt,
           allowShorter: true,
+          trialClaims: input.trialClaims,
         })
       : null;
   await tx.saasGrantEvent.create({
@@ -543,6 +604,9 @@ export async function provisionFreeOrganization(
         offerVersionId: version.id,
         idempotencyKey,
         trial: trialDays > 0,
+        // 076.3: sem teste por uso anterior ou registro indisponível (não é
+        // a política).
+        ...(trialSkipped ? { trialSkipped } : {}),
         ...(trialDays > 0
           ? {
               startsAt: startsAt.toISOString(),
@@ -558,6 +622,7 @@ export async function provisionFreeOrganization(
     organizationId: organization.id,
     promotionId: promotion?.id ?? null,
     created: true,
+    trialSkipped,
   };
 }
 

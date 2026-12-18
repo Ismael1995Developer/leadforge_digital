@@ -54,9 +54,15 @@ describe("createUserSchema — humano × IA", () => {
 });
 
 describe("canLoginWithPassword", () => {
-  it("só conta humana e ativa entra pela tela de login", () => {
-    expect(canLoginWithPassword({ active: true, kind: "HUMAN" })).toBe(true);
-    expect(canLoginWithPassword({ active: false, kind: "HUMAN" })).toBe(false);
-    expect(canLoginWithPassword({ active: true, kind: "AI" })).toBe(false);
+  it("só conta humana, ativa e com senha entra pela tela de login", () => {
+    const base = { active: true, kind: "HUMAN" as const, hasPassword: true };
+    expect(canLoginWithPassword(base)).toBe(true);
+    expect(canLoginWithPassword({ ...base, active: false })).toBe(false);
+    expect(canLoginWithPassword({ ...base, kind: "AI" })).toBe(false);
+  });
+
+  it("Feature-076: conta só com login social (sem senha) não entra por senha", () => {
+    const social = { active: true, kind: "HUMAN" as const, hasPassword: false };
+    expect(canLoginWithPassword(social)).toBe(false);
   });
 });

@@ -49,6 +49,10 @@ afterAll(async () => {
     where: { externalAddonId: { in: addonIds } },
   });
   await prisma.combo.deleteMany({ where: { id: { in: comboIds } } });
+  // Feature-068.2: o recurso com histórico de custo é Restrict.
+  await prisma.externalAddonCostVersion.deleteMany({
+    where: { externalAddonId: { in: addonIds } },
+  });
   await prisma.externalAddon.deleteMany({ where: { id: { in: addonIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
 });

@@ -24,6 +24,7 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { calculateExternalAddonPricing } from "./pricing";
+import { initialCostVersionData } from "./cost-versions";
 import type {
   ExternalAddonCapacityUnit,
   ExternalAddonCostBillingMode,
@@ -205,8 +206,24 @@ export async function ensureBoltenExternalAddons(
       result.slugConflicts.push(entry.featureKey);
       continue;
     }
+    const data = boltenExternalAddonCreateData(entry, scope);
+    // Recurso e primeira vigência de custo no mesmo comando (Feature-068.2).
     await db.externalAddon.create({
-      data: boltenExternalAddonCreateData(entry, scope),
+      data: {
+        ...data,
+        costVersions: {
+          create: initialCostVersionData(
+            {
+              costAmount: data.costAmount,
+              costCurrency: data.costCurrency,
+              exchangeRateToBRL: data.exchangeRateToBRL,
+              costBillingMode: data.costBillingMode,
+              capacityUnits: data.capacityUnits,
+            },
+            null,
+          ),
+        },
+      },
     });
     result.created.push(entry.featureKey);
   }

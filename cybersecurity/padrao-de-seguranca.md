@@ -34,17 +34,18 @@ comportar.
 Regras para o código novo da Feature-076 (`docs/features/Feature-076-login-social.md`).
 Estado em 2026-12-18: **planejado**; nenhum provedor externo está ligado.
 
-| Regra                                                                                                                                     | Estado    |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `state`, `nonce` e PKCE em todo fluxo; `issuer` e `audience` do id_token conferidos (na Microsoft, `iss` com o `tid` do próprio token)    | Planejada |
-| Assinatura do id_token conferida com as chaves públicas do provedor (URL fixa, só RS256); falha na busca da chave recusa o login          | Planejada |
-| Conta externa identificada por `(issuer, subject)` único. E-mail, `upn`, `preferred_username` e nome nunca são chave                      | Planejada |
-| Só o Gmail comprova a titularidade do e-mail (`@gmail.com`, `email_verified` e sem `hd`). E-mail externo, Workspace e Microsoft: código   | Planejada |
-| Nunca vincular conta por e-mail. Vincular exige sessão e reautenticação recente; desvincular não pode deixar a conta sem método de acesso | Planejada |
-| O provedor não abre sessão: a sessão sai de ticket de uso único, com as mesmas recusas e o mesmo 2FA do login com senha                   | Planejada |
-| Master, equipe da agência e agente de IA não entram nem vinculam por provedor externo; nenhum claim do provedor vira papel ou permissão   | Planejada |
-| Token do provedor (access, refresh, id_token) não é guardado nem entra no JWT de sessão                                                   | Planejada |
-| Cada provedor é ligado à parte por variável de ambiente, desligado por padrão                                                             | Planejada |
+| Regra                                                                                                                                                                                                                 | Estado            |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `state`, `nonce` e PKCE em todo fluxo; `issuer` e `audience` do id_token conferidos (na Microsoft, `iss` com o `tid` do próprio token)                                                                                | Planejada         |
+| Assinatura do id_token conferida com as chaves públicas do provedor (URL fixa, só RS256); falha na busca da chave recusa o login                                                                                      | Planejada         |
+| Conta externa identificada por `(issuer, subject)` único. E-mail, `upn`, `preferred_username` e nome nunca são chave                                                                                                  | Planejada         |
+| Só o Gmail comprova a titularidade do e-mail (`@gmail.com`, `email_verified` e sem `hd`). E-mail externo, Workspace e Microsoft: código                                                                               | Planejada         |
+| Nunca vincular conta por e-mail. Vincular exige sessão e reautenticação recente; desvincular não pode deixar a conta sem método de acesso                                                                             | Planejada         |
+| O provedor não abre sessão: a sessão sai de ticket de uso único, com as mesmas recusas e o mesmo 2FA do login com senha                                                                                               | Planejada         |
+| Master, equipe da agência e agente de IA não entram nem vinculam por provedor externo; nenhum claim do provedor vira papel ou permissão                                                                               | Planejada         |
+| Token do provedor (access, refresh, id_token) não é guardado nem entra no JWT de sessão                                                                                                                               | Planejada         |
+| Cada provedor é ligado à parte por variável de ambiente, desligado por padrão                                                                                                                                         | Planejada         |
+| Teste grátis: registro só com HMAC (sem e-mail nem conta), conferido e gravado na transação da concessão, por e-mail canônico e identidade; sem segredo válido ou sem backfill completo, nenhum teste (falha fechada) | No código (076.3) |
 
 ## 2. Verificação em duas etapas (2FA)
 

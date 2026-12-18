@@ -21,6 +21,7 @@ import { enableLedgerCleanup } from "../saas-billing/ledger-test-support";
 import { runSaasAiTask } from "./gateway";
 import { AI_TERMS_VERSION } from "./terms-text";
 import { applyAiLedgerEntry } from "./wallet";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f15-gw-${Date.now()}`;
@@ -137,6 +138,7 @@ async function organization(
       offerVersionId: versionId,
     });
     await grantInitialPromotion(tx, {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       scope,
       productKey: KEY,
       startsAt: NOW0,

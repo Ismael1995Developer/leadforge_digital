@@ -52,6 +52,7 @@ import {
   type EventRequest,
 } from "./repository";
 import { processReceivedEvents, receiveWebhook } from "./webhook";
+import { TRIAL_CLAIMS_UNTRACKED_FOR_TESTS } from "@backend/lib/saas-signup/trial-claim-store";
 
 const KEY = "erp_juridico" as const;
 const RUN = `f153-${Date.now()}`;
@@ -205,6 +206,7 @@ async function organization(suffix: string) {
       offerVersionId: versionId,
     });
     await grantInitialPromotion(tx, {
+      trialClaims: TRIAL_CLAIMS_UNTRACKED_FOR_TESTS,
       scope,
       productKey: KEY,
       startsAt: NOW0,

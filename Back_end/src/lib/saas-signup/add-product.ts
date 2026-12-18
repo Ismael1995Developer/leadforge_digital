@@ -28,16 +28,30 @@ import { saasTransaction } from "@backend/lib/saas-billing/transaction";
 import { notifyLegisproAfterProvision } from "@backend/lib/saas-legispro-bridge/after-provision";
 
 import { SignupFlowError } from "./errors";
+import {
+  TrialUnavailableError,
+  trialClaimGateForUser,
+  trialDecision,
+} from "./trial-claim-store";
 
 const PRODUCT_KEY = "erp_juridico" as const;
 
 export const NO_RELEASE_MESSAGE =
   "Ainda não há uma versão publicada para criar a organização. Nada foi concedido.";
 
+/** Neutra: não diz o motivo técnico. Nada foi gravado. */
+export const ADD_TRIAL_UNAVAILABLE_MESSAGE =
+  "O teste grátis do LegisPro está temporariamente indisponível. Nada foi alterado. Tente de novo mais tarde.";
+
 export interface AddLegisproResult {
   /** false = já estava vinculado: nada foi gravado. */
   created: boolean;
   organizationId: string;
+  /**
+   * Feature-076.3: vinculado SEM teste porque o titular já tinha usado o teste
+   * do LegisPro (e-mail canônico ou identidade vinculada).
+   */
+  trialAlreadyUsed: boolean;
 }
 
 export async function addLegisproToOrganization(
@@ -61,7 +75,7 @@ export async function addLegisproToOrganization(
           },
           select: { id: true },
         });
-        if (bound) return false;
+        if (bound) return { created: false, trialAlreadyUsed: false };
       }
       const release = await currentSignupRelease(tx, PRODUCT_KEY, now);
       if (!release) throw new SignupFlowError(409, NO_RELEASE_MESSAGE);
@@ -81,10 +95,28 @@ export async function addLegisproToOrganization(
           "A versão publicada ainda não está pronta para criar a organização. Nada foi concedido.",
         );
       }
-      const trialDays = effectiveTrialDays(
+      const policyDays = effectiveTrialDays(
         policy,
         promotion?.durationDays ?? 0,
       );
+      // Feature-076.3: o titular que já usou o teste do LegisPro recebe o
+      // produto sem teste (mesmo caminho do teste desligado). Com o registro
+      // indisponível (sem segredo ou sem backfill), NADA é gravado: vincular
+      // sem teste agora tiraria de vez o teste de quem tem direito; a pessoa
+      // tenta de novo depois. Lock do produto até o commit.
+      const trialClaims =
+        policyDays > 0 && product
+          ? await trialClaimGateForUser(tx, userId)
+          : null;
+      const decision =
+        trialClaims && product
+          ? await trialDecision(tx, product.id, trialClaims, now)
+          : "grant";
+      if (decision === "unavailable") {
+        throw new TrialUnavailableError(ADD_TRIAL_UNAVAILABLE_MESSAGE);
+      }
+      const trialAlreadyUsed = decision === "already_used";
+      const trialDays = trialAlreadyUsed ? 0 : policyDays;
       const endsAt = new Date(now.getTime() + trialDays * PROMOTION_DAY_MS);
       if (trialDays > 0) assertTrialWindow(now, endsAt, trialDays);
 
@@ -93,32 +125,37 @@ export async function addLegisproToOrganization(
         productKey: PRODUCT_KEY,
         offerVersionId: release.offerVersionId,
       });
-      if (trialDays > 0) {
+      if (trialDays > 0 && trialClaims) {
         await grantInitialPromotion(tx, {
           scope: holder.scope,
           productKey: PRODUCT_KEY,
           startsAt: now,
           endsAt,
           allowShorter: true,
+          trialClaims,
         });
       }
-      return true;
+      return { created: true, trialAlreadyUsed };
     });
 
-  let created: boolean;
+  let outcome: { created: boolean; trialAlreadyUsed: boolean };
   try {
-    created = await attempt();
+    outcome = await attempt();
   } catch (error) {
     // Duplo clique: a outra requisição já vinculou. Idempotente.
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      return { created: false, organizationId: holder.organizationId };
+      return {
+        created: false,
+        organizationId: holder.organizationId,
+        trialAlreadyUsed: false,
+      };
     }
     throw error;
   }
 
-  if (created) notifyLegisproAfterProvision(holder.organizationId);
-  return { created, organizationId: holder.organizationId };
+  if (outcome.created) notifyLegisproAfterProvision(holder.organizationId);
+  return { ...outcome, organizationId: holder.organizationId };
 }

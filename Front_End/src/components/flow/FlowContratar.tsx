@@ -34,6 +34,10 @@ import {
 } from "./billing-client";
 import type { SaasPackageCode } from "@backend/lib/saas-catalog/types";
 
+/** Feature-076.3: o titular já tinha usado o teste do LegisPro. */
+const LEGISPRO_ADDED_WITHOUT_TRIAL =
+  "O LegisPro foi adicionado sem teste grátis, porque o teste já foi usado com este e-mail ou esta conta. Escolha um plano para começar a usar.";
+
 /**
  * Contratar o plano pago no Flow (Feature-022.8). O valor é sempre o do
  * servidor (oferta da versão da organização + cotação com hash); o cartão é
@@ -83,6 +87,8 @@ export function FlowContratar({
   }, []);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Feature-076.3: aviso neutro (não é erro) depois de adicionar sem teste.
+  const [notice, setNotice] = useState<string | null>(null);
   const [refunding, setRefunding] = useState(false);
   const [refundReason, setRefundReason] = useState("");
   const [refundSent, setRefundSent] = useState(false);
@@ -139,6 +145,7 @@ export function FlowContratar({
   async function addLegispro() {
     setBusy(true);
     setMessage(null);
+    setNotice(null);
     try {
       const res = await fetch("/api/saas/legispro/adicionar", {
         method: "POST",
@@ -148,10 +155,20 @@ export function FlowContratar({
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as {
           error?: string;
+          code?: string;
         } | null;
+        // 076.3: teste temporariamente indisponível é aviso, não erro.
+        if (body?.code === "TRIAL_UNAVAILABLE" && body.error) {
+          setNotice(body.error);
+          return;
+        }
         setMessage(body?.error ?? "Não foi possível adicionar o Legispro.");
         return;
       }
+      const added = (await res.json().catch(() => null)) as {
+        trialAlreadyUsed?: boolean;
+      } | null;
+      if (added?.trialAlreadyUsed) setNotice(LEGISPRO_ADDED_WITHOUT_TRIAL);
       await load();
     } catch {
       setMessage("Não foi possível adicionar o Legispro.");
@@ -411,6 +428,11 @@ export function FlowContratar({
       {message ? (
         <p role="alert" className="text-sm text-destructive">
           {message}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="text-sm text-zinc-700">
+          {notice}
         </p>
       ) : null}
 

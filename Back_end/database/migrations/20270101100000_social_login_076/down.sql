@@ -9,6 +9,8 @@
 -- Registros por e-mail ("kind" = 'email') saem: o backfill
 -- (scripts/backfill-trial-claims.ts) os refaz a partir das concessões.
 -- Tickets sociais são efêmeros (no máximo 10 min) e saem junto.
+-- Reverta antes a 076.3 (20270101110000_trial_claim_backfill_076_3/down.sql):
+-- a checagem abaixo recusa enquanto a marca do backfill existir.
 BEGIN;
 
 DO $$
@@ -18,6 +20,9 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM "UserIdentity") THEN
     RAISE EXCEPTION 'Reversão 076.2 recusada: há identidade externa vinculada.';
+  END IF;
+  IF to_regclass('"SaasTrialClaimBackfill"') IS NOT NULL THEN
+    RAISE EXCEPTION 'Reversão 076.2 recusada: reverta antes a 076.3 (SaasTrialClaimBackfill).';
   END IF;
   IF EXISTS (SELECT 1 FROM "SaasTrialClaim" WHERE "kind" = 'provider') THEN
     RAISE EXCEPTION 'Reversão 076.2 recusada: há registro de teste por identidade do provedor.';

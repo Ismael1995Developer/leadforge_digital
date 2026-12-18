@@ -7265,6 +7265,18 @@ model SaasTrialClaim {
   @@index([expiresAt])
 }
 
+/// Feature-076.3: marca do backfill COMPLETO do registro contra teste
+/// repetido, por versão do segredo. Sem a marca da versão atual ou da anterior,
+/// nenhum teste gratuito é concedido (as concessões antigas ainda não seriam
+/// enxergadas). Gravada só pelo `scripts/backfill-trial-claims.ts` (execução
+/// sem filtro de produto que termina com `pendentes = 0`). Sem dado pessoal.
+model SaasTrialClaimBackfill {
+  keyVersion  Int      @id
+  completedAt DateTime @default(now())
+  /// Registros distintos cobertos pela execução que gravou a marca.
+  candidates  Int
+}
+
 /// Pacote pago fictício. `simulated` é obrigatório nesta fase: não há fatura.
 /// Um único pacote em vigor por organização e produto (índice parcial na migration).
 model SaasPackageAssignment {

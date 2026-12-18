@@ -6,6 +6,7 @@ import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
 import { SignupFlowError } from "@backend/lib/saas-signup/errors";
 import { completeFreeSignup } from "@backend/lib/saas-signup/provision";
+import { TRIAL_TEMPORARILY_UNAVAILABLE_MESSAGE } from "@backend/lib/saas-signup/trial-claim-store";
 import {
   SIGNUP_PLAN_COOKIE,
   signupDestination,
@@ -73,6 +74,29 @@ export async function POST(req: NextRequest) {
           error:
             "Ainda não há uma versão publicada para criar a organização. Nada foi concedido.",
         },
+        { status: 409 },
+      );
+    }
+    // Feature-076.3: trava da concessão (corrida que passou da conferência do
+    // cadastro). A transação foi desfeita: nada foi criado.
+    if (
+      error instanceof SaasCatalogError &&
+      error.code === "TRIAL_ALREADY_USED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "O teste grátis já foi usado com este e-mail ou esta conta. Nada foi criado nem cobrado. Você pode assinar um plano para continuar.",
+        },
+        { status: 409 },
+      );
+    }
+    if (
+      error instanceof SaasCatalogError &&
+      error.code === "TRIAL_UNAVAILABLE"
+    ) {
+      return NextResponse.json(
+        { error: TRIAL_TEMPORARILY_UNAVAILABLE_MESSAGE },
         { status: 409 },
       );
     }

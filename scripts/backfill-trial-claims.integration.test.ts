@@ -1,5 +1,5 @@
 /**
- * Feature-076.2 — backfill do registro de teste, Postgres real.
+ * Feature-076.2/076.3 — backfill do registro de teste, Postgres real.
  *
  * Riscos cobertos: registro duplicado, concessão alterada, e-mail gravado em
  * claro, contagem que não fecha e execução repetida ou simultânea.
@@ -190,8 +190,12 @@ describe("backfill do SaasTrialClaim — Feature-076.2", () => {
       candidatos: 4,
       jaExistiam: 0,
       gravados: 0,
+      // Antes do apply: os 4 ainda faltam (a 076.3 não os enxergaria).
+      pendentes: 4,
       totalAntes: 0,
       totalDepois: 0,
+      // Sem marca do backfill completo: teste grátis indisponível (076.3).
+      concluido: false,
     });
     expect(await prisma.saasTrialClaim.count({ where: { productId } })).toBe(0);
   });
@@ -206,6 +210,7 @@ describe("backfill do SaasTrialClaim — Feature-076.2", () => {
     expect(r).toMatchObject({
       candidatos: 4,
       gravados: 4,
+      pendentes: 0,
       totalAntes: 0,
       totalDepois: 4,
     });
@@ -245,6 +250,7 @@ describe("backfill do SaasTrialClaim — Feature-076.2", () => {
       candidatos: 4,
       jaExistiam: 4,
       gravados: 0,
+      pendentes: 0,
       totalAntes: 4,
       totalDepois: 4,
     });
@@ -284,5 +290,143 @@ describe("backfill do SaasTrialClaim — Feature-076.2", () => {
       productId,
     });
     expect(r).toMatchObject({ candidatos: 4, jaExistiam: 0 });
+  });
+
+  it("076.3 rotação: com v2 e a anterior v1, os registros v1 contam e nada é copiado", async () => {
+    const rotated = trialClaimKeyringFromEnv({
+      TRIAL_CLAIM_HMAC_SECRET: "o".repeat(40),
+      TRIAL_CLAIM_HMAC_KEY_VERSION: "2",
+      TRIAL_CLAIM_HMAC_SECRET_PREVIOUS: "s".repeat(40),
+    }) as TrialClaimKeyring;
+    const r = await backfillTrialClaims(prisma, rotated, {
+      apply: true,
+      now: NOW,
+      productId,
+    });
+    expect(r).toMatchObject({
+      candidatos: 4,
+      jaExistiam: 4,
+      gravados: 0,
+      pendentes: 0,
+    });
+    expect(
+      await prisma.saasTrialClaim.count({
+        where: { productId, keyVersion: 2 },
+      }),
+    ).toBe(0);
+  });
+
+  const rotated = () =>
+    trialClaimKeyringFromEnv({
+      TRIAL_CLAIM_HMAC_SECRET: "o".repeat(40),
+      TRIAL_CLAIM_HMAC_KEY_VERSION: "2",
+      TRIAL_CLAIM_HMAC_SECRET_PREVIOUS: "s".repeat(40),
+    }) as TrialClaimKeyring;
+
+  it("076.3 rotação: o que falta é gravado nas DUAS versões (instâncias antigas e novas enxergam)", async () => {
+    await prisma.saasTrialClaim.deleteMany({
+      where: { productId, digest: digestOf(E3) },
+    });
+    const r = await backfillTrialClaims(prisma, rotated(), {
+      apply: true,
+      now: NOW,
+      productId,
+    });
+    expect(r).toMatchObject({ jaExistiam: 3, gravados: 2, pendentes: 0 });
+    const e3v2 = emailTrialClaim(rotated(), E3)!.write.digest;
+    const rows = await prisma.saasTrialClaim.findMany({
+      where: { productId, digest: { in: [digestOf(E3), e3v2] } },
+      orderBy: { keyVersion: "asc" },
+    });
+    expect(rows.map((x) => x.keyVersion)).toEqual([1, 2]);
+  });
+
+  it("076.3 identidade vinculada do titular vira registro por provedor", async () => {
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email: E2 } });
+    await prisma.userIdentity.create({
+      data: {
+        userId: owner.id,
+        provider: "google",
+        issuer: "https://accounts.google.com",
+        subject: `g-${RUN}`,
+      },
+    });
+    const r = await backfillTrialClaims(prisma, keyring, {
+      apply: true,
+      now: NOW,
+      productId,
+    });
+    expect(r).toMatchObject({ candidatos: 5, gravados: 1, pendentes: 0 });
+    const provider = await prisma.saasTrialClaim.findFirstOrThrow({
+      where: { productId, kind: "provider" },
+    });
+    // Validade da concessão original (E2: 2026-10-01), não da execução.
+    expect(provider.expiresAt.toISOString()).toBe("2028-10-01T12:00:00.000Z");
+    expect(JSON.stringify(provider)).not.toContain(`g-${RUN}`);
+  });
+
+  it("076.3 marca: só a execução completa, gravando e sem pendência, libera o teste", async () => {
+    // Com --product-id: nunca grava a marca.
+    const scoped = await backfillTrialClaims(prisma, keyring, {
+      apply: true,
+      now: NOW,
+      productId,
+    });
+    expect(scoped.pendentes).toBe(0);
+    expect(scoped.concluido).toBe(false);
+    // Report completo: lê, não grava.
+    const report = await backfillTrialClaims(prisma, keyring, {
+      apply: false,
+      now: NOW,
+    });
+    expect(report.concluido).toBe(false);
+    expect(await prisma.saasTrialClaimBackfill.count()).toBe(0);
+
+    const before = new Set(
+      (await prisma.saasTrialClaim.findMany({ select: { id: true } })).map(
+        (c) => c.id,
+      ),
+    );
+    try {
+      const full = await backfillTrialClaims(prisma, keyring, {
+        apply: true,
+        now: NOW,
+      });
+      expect(full).toMatchObject({ pendentes: 0, concluido: true });
+      const marker = await prisma.saasTrialClaimBackfill.findUniqueOrThrow({
+        where: { keyVersion: 1 },
+      });
+      expect(marker.candidates).toBe(full.candidatos);
+      // A troca de segredo com a anterior configurada continua liberada; só
+      // a nova versão sozinha (sem a anterior) volta a exigir o backfill.
+      const withPrevious = await backfillTrialClaims(prisma, rotated(), {
+        apply: false,
+        now: NOW,
+      });
+      expect(withPrevious.concluido).toBe(true);
+      const onlyV2 = trialClaimKeyringFromEnv({
+        TRIAL_CLAIM_HMAC_SECRET: "o".repeat(40),
+        TRIAL_CLAIM_HMAC_KEY_VERSION: "2",
+      }) as TrialClaimKeyring;
+      const alone = await backfillTrialClaims(prisma, onlyV2, {
+        apply: false,
+        now: NOW,
+      });
+      expect(alone.concluido).toBe(false);
+    } finally {
+      await prisma.saasTrialClaimBackfill.deleteMany({});
+      // Registros que a execução completa gravou para OUTROS produtos (sobras
+      // de outras suítes) saem, para não travar a limpeza delas.
+      const after = await prisma.saasTrialClaim.findMany({
+        where: { productId: { not: productId } },
+        select: { id: true },
+      });
+      const extra = after.map((c) => c.id).filter((id) => !before.has(id));
+      if (extra.length) {
+        await prisma.saasTrialClaim.deleteMany({
+          where: { id: { in: extra } },
+        });
+      }
+    }
   });
 });

@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Status | Em execução (076.0 a 076.2 concluídas, commit local sem push) |
+| Status | Em execução (076.0 a 076.3 em commit local, sem push) |
 | Área         | Front_End + Back_end + database + legispro                                                                                    |
 | Branch       | `feat/feature-076-login-social` (aqui e no repo legispro)                                                                     |
 | Criado em    | 2026-12-18                                                                                                                    |
@@ -399,13 +399,17 @@ suporte, e não vai para a ponte do LegisPro.
   ativo ou não); organização sem tenant ou sem titular fica de fora e é
   contada; concessão com mais de 24 meses não gera registro; o mesmo e-mail
   canônico em duas organizações vira um registro, com a data da primeira. A
-  saída tem só contagens. **Quando rodar:** depois da 076.3 no ar; rodar
-  antes também é seguro, mas aí precisa repetir para cobrir o intervalo.
+  saída tem só contagens. **Quando rodar:** depois que **todas** as
+  instâncias estiverem na 076.3 (ordem na §7.7). Só a execução completa (sem
+  `--product-id`) que termina com `pendentes: 0` grava a marca de conclusão
+  (`SaasTrialClaimBackfill`) da versão atual do segredo; sem essa marca o teste
+  fica indisponível.
 - **Rotação do segredo:** `TRIAL_CLAIM_HMAC_KEY_VERSION` (padrão 1) numera o
   segredo atual; `TRIAL_CLAIM_HMAC_SECRET_PREVIOUS` é a versão anterior e fica
-  ativo até o vencimento das linhas dela. Grava-se com a atual; a conferência
-  calcula as duas. Segredo com menos de 32 caracteres, versão fora do formato
-  ou anterior igual ao atual: a configuração é recusada.
+  ativo até o vencimento das linhas dela. A conferência calcula as duas e a
+  gravação também grava as duas (§7.7, rotação). Segredo com menos de 32
+  caracteres, versão fora do formato ou anterior igual ao atual: a
+  configuração é recusada.
 
 **Falso positivo aceito:** endereços diferentes que só se distinguem por
 `+tag` contam como um só. Quem cair nisso usa o caminho de assinatura ou o
@@ -422,6 +426,108 @@ nada** se houver conta com `hasPassword = false`, identidade vinculada ou
 registro de teste do tipo `provider` (não dá para refazer). Registros do tipo
 `email` saem, porque o backfill os refaz; tickets são efêmeros. Depois de
 ligar as flags, reverter deixa de ser possível sem antes tratar essas contas.
+
+A 076.3 tem migration própria (`20270101110000_trial_claim_backfill_076_3`,
+só a tabela `SaasTrialClaimBackfill`) com `down.sql` próprio. O `down.sql` da
+076.2 recusa enquanto essa tabela existir: reverte-se a 076.3 primeiro.
+
+### 7.7 Conferência na concessão (076.3)
+
+**Onde:** `grantInitialPromotion` é o único ponto que cria `SaasPromotionGrant`
+e passa a exigir a decisão do registro (`trialClaims`). Confere e grava o
+registro na mesma transação da concessão
+(`lib/saas-signup/trial-claim-store.ts`).
+
+**A pessoa** é o e-mail canônico da conta mais cada identidade vinculada
+(`UserIdentity`). Basta uma chave já registrada no produto para o teste contar
+como usado; a concessão grava todas as chaves. Trocar entre senha, Google e
+Microsoft não dá um teste novo.
+
+**Falha fechada.** O teste só é concedido com as duas condições:
+
+1. segredo válido (`TRIAL_CLAIM_HMAC_SECRET` com 32+ caracteres, versão e
+   anterior coerentes);
+2. backfill completo registrado em `SaasTrialClaimBackfill` para a versão
+   atual **ou** a anterior do segredo.
+
+Sem uma delas o teste fica **temporariamente indisponível**. Nada mais muda:
+login, assinaturas existentes e compra de plano pago seguem iguais. Sai um
+aviso técnico por processo e por motivo (`trial_claim_unavailable`, motivo
+`unconfigured` ou `backfill_pending`), sem dado pessoal. Conta sem nenhuma
+chave válida (e-mail que não canoniza e sem identidade) também falha fechada:
+erro 500, nada criado.
+
+| Caminho                                          | Quem já usou o teste                                                                                                 | Teste indisponível                                                                                                                       |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Teste do LegisPro (`provision_trial`, 074)       | 409 com o texto "já usado". Nada é criado e o rascunho fica intacto. A tela "Indisponível" oferece "Ver planos"      | 409 com o texto neutro. Nada é criado e o rascunho fica intacto (a pessoa pode tentar depois ou assinar)                                 |
+| Compra (`provision_checkout`) e cadastro do Flow | Organização sem teste, pelo caminho do teste desligado (`trialSkipped: "already_used"` no evento)                   | Organização sem teste (`trialSkipped: "unavailable"`). A compra não é bloqueada                                                          |
+| Adicionar LegisPro                               | Produto vinculado sem teste. A resposta traz `trialAlreadyUsed: true` e a tela mostra um aviso neutro                | Recusado (409, `code: "TRIAL_UNAVAILABLE"`), nada gravado. A tela mostra aviso neutro (`role="status"`), não erro                       |
+| Repetir o concluir (mesma conta)                 | Devolve o que já tem: o registro da própria concessão não recusa                                                     | Devolve o que já tem (não concede nada novo)                                                                                             |
+
+No "Adicionar LegisPro" a indisponibilidade **recusa** em vez de vincular sem
+teste: o vínculo é permanente e tiraria de vez o teste de quem tem direito a
+ele. Quem quer pagar já pode assinar pelo caminho de compra.
+
+Textos:
+
+- já usado: "O teste grátis do LegisPro já foi usado com este e-mail ou esta
+  conta. Nada foi criado nem cobrado. Você pode assinar um plano para
+  continuar."
+- indisponível (cadastro): "O teste grátis está temporariamente indisponível.
+  Nada foi criado nem cobrado. Tente de novo mais tarde ou assine um plano."
+- indisponível (Adicionar): "O teste grátis do LegisPro está temporariamente
+  indisponível. Nada foi alterado. Tente de novo mais tarde."
+
+Os textos só aparecem depois da posse do e-mail confirmada, não dizem qual
+chave coincidiu nem o motivo técnico, então não servem para descobrir quem é
+cliente nem o estado do servidor.
+
+**Concorrência:** um lock transacional por produto (`pg_advisory_xact_lock`)
+serializa a conferência e a gravação das concessões de teste do produto, entre
+processos e instâncias. O `@@unique` continua como segunda trava, e
+`grantInitialPromotion` recusa (`TRIAL_ALREADY_USED`, 409 na rota) se uma
+corrida passar da primeira conferência.
+
+**Rotação entre instâncias.** Durante a troca convivem instâncias com só a v1
+e instâncias com v2 + anterior v1. A instância nova **grava as duas versões**
+(dual-write); a antiga grava só a v1 e a nova também confere a v1. Assim cada
+uma enxerga o que a outra gravou, e o lock por produto impede que as duas
+concedam ao mesmo tempo (testado com as duas em paralelo). Configuração só com
+a v2 (sem a anterior) e sem marca da v2 fica indisponível, em vez de conceder
+sem enxergar os registros v1.
+
+**Validade:** registro vencido não conta, mesmo antes da limpeza, e é trocado
+pelo novo na concessão seguinte. A limpeza diária é o cron
+`saas-registro-teste-retencao`, às 03:50, e devolve só a contagem.
+
+**Ordem segura de publicação e backfill:**
+
+1. Configurar `TRIAL_CLAIM_HMAC_SECRET` (e `TRIAL_CLAIM_HMAC_KEY_VERSION`, se
+   não for 1) na FORGE, em todas as instâncias.
+2. Publicar a 076.3 (aplica a migration `20270101110000`). A partir daqui o
+   teste fica **indisponível** até o passo 4; compra e login seguem.
+3. Com **todas** as instâncias na 076.3 (nenhuma versão antiga concedendo sem
+   registro), rodar `--report`, depois `--apply --confirm-database=<nome>`
+   **sem** `--product-id`, depois `--report`.
+4. A saída do `--apply` deve trazer `pendentes: 0` e `concluido: true`. Com
+   isso a marca da versão atual é gravada e o teste volta. Se `pendentes`
+   ficar acima de 0, repetir o `--apply`.
+
+Rotação do segredo: publicar em todas as instâncias a v2 com
+`TRIAL_CLAIM_HMAC_SECRET_PREVIOUS` = v1 (o teste segue disponível pela marca
+v1), rodar o backfill completo de novo para gravar a marca da v2 e manter a
+anterior configurada até as linhas v1 vencerem (24 meses). Ligar os
+provedores (076.9) exige a marca da versão em uso.
+
+**Assinaturas existentes:** nenhuma concessão, vínculo ou assinatura que já
+existe é alterada; só as concessões novas passam pela conferência.
+
+**Identidade vinculada depois da concessão (076.6):** a concessão grava as
+identidades que a conta tem naquele momento. Ao vincular Google ou Microsoft
+depois, a 076.6 grava o registro por provedor da nova identidade para cada
+concessão ainda válida da conta, com a **data e o vencimento da concessão
+original** (não reinicia os 24 meses). O backfill já faz assim para as
+identidades que existirem quando rodar.
 
 ## 8. Segurança
 
@@ -512,10 +618,10 @@ CI verde e `make merge PR=N`. A troca em produção segue pela fila da FORGE.
 | 076.0                 | Este plano, índice, espelho no LegisPro e §1.1 do padrão de segurança                                                                                                                         | `docs/features/*`, `cybersecurity/padrao-de-seguranca.md`, `legispro/docs/legispro/FEATURE-076-*`                                       | Nenhum                                              | Documentos revisados pelo dono                                                                              |
 | 076.1                 | Spike do issuer da Microsoft e núcleo puro: registro de provedores, `resolveSocialIdentity`, e-mail confiável, normalização do issuer, e-mail canônico                                         | `Back_end/src/lib/auth/social/*`                                                                                                        | Auth.js beta                                        | Testes unitários de cada ramo; nenhuma rota nem migration                                                   |
 | 076.2                 | Migrations aditivas (`UserIdentity`, `SocialAuthTicket`, `User.hasPassword`, `SaasTrialClaim`) e backfill idempotente; `canLoginWithPassword` com `hasPassword`                                | `Back_end/database/schema.prisma`, `migrations/*`, `lib/usuarios/types.ts`, `lib/saas-signup/trial-claim.ts`, `scripts/backfill-trial-claims.ts` | Backfill                                            | Migração aplicada no `leadforge_test`; contagens do backfill conferem; suítes de login verdes               |
-| 076.3                 | Registro contra teste repetido no cadastro com senha e na concessão; textos "teste já usado"; limpeza diária                                                                                   | `lib/saas-signup/trial-claim.ts`, `lib/saas-catalog/repository.ts`, `app/api/auth/cadastro/route.ts`                                    | Mudança de regra da 074                             | Concessões simultâneas → uma; alias `+tag` recusado; concessões antigas intactas                            |
+| 076.3                 | Registro contra teste repetido no cadastro com senha e na concessão; textos "teste já usado"; limpeza diária                                                                                   | `lib/saas-signup/trial-claim-store.ts`, `lib/saas-catalog/repository.ts`, `lib/saas-signup/provision.ts`, `add-product.ts`, `cron.controller.ts` | Mudança de regra da 074                             | Concessões simultâneas → uma; alias `+tag` recusado; sem segredo ou sem backfill → nenhum teste; rotação entre instâncias sem duplicidade; concessões antigas intactas                            |
 | 076.4                 | Login social: provedores atrás das flags, `signIn` → ticket, `social-ticket` com 2FA, recusas, rate limit, trilha; `/login/social`                                                            | `Front_End/src/auth.ts`, `app/login/social/*`                                                                                           | Gravação de cookie no handler do Auth.js            | Integração com provedor OIDC simulado: entrar, recusar cada caso, 2FA exigido                               |
 | 076.5                 | Cadastro social com termos, maioridade, Turnstile, conversão, consentimento, funil e ponte                                                                                                     | `app/cadastro/social/*`, `app/api/auth/cadastro/social/route.ts`, `lib/saas-signup/repository.ts`                                       | Regressão do cadastro                               | Conta sem senha criada; teste concedido uma vez; evento só com consentimento; titular abre o LegisPro       |
-| 076.6                 | Segurança da conta: listar, vincular com reautenticação, desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(panel)/dashboard/conta/*`, `app/api/painel/conta/identidades/*`, `lib/auth/account-notices.ts`                                        | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
+| 076.6                 | Segurança da conta: listar, vincular com reautenticação (e gravar o registro de teste da identidade nova com a retenção original, §7.7), desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(panel)/dashboard/conta/*`, `app/api/painel/conta/identidades/*`, `lib/auth/account-notices.ts`                                        | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
 | 076.7                 | `SocialSignInButtons` em `/login` e `CadastroWizard`, estados e acessibilidade                                                                                                                 | `components/ui/SocialSignInButtons.tsx`, `app/login/LoginForm.tsx`, `app/cadastro/CadastroWizard.tsx`                                   | Marca dos provedores                                | Conferido no navegador (desktop, celular, teclado)                                                          |
 | 076.8 (LegisPro)      | Botões no login do LegisPro; `via` (lista fechada) em `/painel/login/leadforge` e em `/api/saas/legispro/entrar`; flag                                                                         | `legispro/src/app/painel/login/*`, `legispro/src/lib/platform/leadforge-entry.ts`, `Front_End/src/app/api/saas/legispro/entrar/route.ts` | `via` como redirecionamento aberto                  | Valor fora da lista ignorado; titular entra no escritório pelo Google no navegador                          |
 | 076.9                 | Ativação: configuração externa, `env.example`, roteiro de ligar as flags (Google primeiro, Microsoft depois)                                                                                  | `env.example`, `docs/padroes-infraestrutura.md`                                                                                         | Consentimento corporativo bloqueado                 | Login real com contas de desenvolvimento; flags ligadas pela FORGE após o aceite jurídico                   |
@@ -562,6 +668,10 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | Recuperação por e-mail como porta lateral               | Já existe hoje; aviso de troca (SEC-013) e revogação de sessões                                                                         |
 | Consentimento bloqueado em tenants corporativos         | Verificação do publicador na Microsoft (§12); mensagem orientando o administrador do diretório                                         |
 | Prazo de 24 meses do registro de teste                  | **Pendente:** confirmação jurídica                                                                                                      |
+| Segredo ausente ou inválido | Falha fechada: teste indisponível com texto neutro; compra, login e assinaturas seguem (§7.7). Configurar o segredo antes de publicar a 076.3 |
+| Janela entre o deploy e o backfill | Teste indisponível até a marca do backfill completo. Rodar o backfill assim que todas as instâncias estiverem na 076.3 (§7.7) |
+| Rotação do segredo entre instâncias | Dual-write e conferência das duas versões, lock por produto; só v2 sem marca da v2 fica indisponível (§7.7) |
+| Vínculo de provedor depois do teste | **Decidido:** a 076.6 grava o registro por provedor da identidade nova com a data e o vencimento da concessão original (§7.7) |
 | Política de Privacidade e novo aceite                   | **Pendente:** texto novo (dados do provedor, registro de teste) e decisão se a versão nova exige novo aceite (`terms.ts`)              |
 
 ## 12. Configuração externa
@@ -608,3 +718,4 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | 2026-12-18 | 076.1 | Spike de compatibilidade (§5.4) e núcleo puro em `Back_end/src/lib/auth/social/` (`providers`, `claims`, `canonical-email`, `resolve`); `Front_End/src/auth.social.ts` (ainda fora do `auth.ts`); 59 testes unitários e 27 de contrato **simulados** | — | Commit local, sem push. Sem dependência nova nem atualizada. Login real com Google e Microsoft **não** feito: exige credenciais de desenvolvimento (076.9) |
 | 2026-12-18 | 076.1 (revisão) | Correções pedidas pelo dono: **só Gmail** (`@gmail.com`/`@googlemail.com`, `email_verified` e sem `hd`) dispensa a verificação; e-mail externo do Google, Workspace e Microsoft exigem código (`googleEmailOwnershipProven`). **Assinatura do id_token conferida** com o `jose` 6.2.7 já instalado (`lib/auth/social/id-token.ts`, `socialIdentityFromAccount` em `auth.social.ts`), §5.4 | — | Commit local, sem push. `jose` declarado no `package.json` na versão já instalada (lockfile: 1 linha). Testes: 82 unitários do núcleo + 30 da assinatura + 31 de contrato **simulados**; mutações (regra antiga do e-mail; sem conferir assinatura) derrubam 7 e 23 testes |
 | 2026-12-18 | 076.2 | Migration `20270101100000_social_login_076` + `down.sql` (§7.1 a §7.3, §7.6); `trial-claim.ts` (HMAC, versões, validade); `scripts/backfill-trial-claims.ts`; `canLoginWithPassword` exige `hasPassword` | — | Commit local, sem push. Validado num Postgres 16 descartável (container próprio, em memória): dados antes e depois idênticos (hash por tabela), `migrate diff` vazio, `down.sql` recusa nos 3 casos e reverte limpo, reaplicação ok. 46 testes de integração das travas (concorrência de vínculo, ticket e registro), 5 do backfill, 24 unitários do HMAC. Backfill de produção **não** rodado: depende do segredo e da 076.3 |
+| 2026-12-18 | 076.3 | Conferência e gravação do registro na transação da concessão (`trial-claim-store.ts`, `grantInitialPromotion` com `trialClaims` obrigatório); **falha fechada** sem segredo válido ou sem marca do backfill (migration `20270101110000`, tabela `SaasTrialClaimBackfill`); 409 neutro no teste, compra sem teste, "Adicionar LegisPro" recusado com aviso; dual-write na rotação; lock por produto; validade; cron `saas-registro-teste-retencao`; backfill reconhece e grava as duas versões, grava a marca e as identidades vinculadas (§7.7) | — | Validado no Postgres descartável: 26 testes de integração da 076.3 (falha fechada nos 3 casos, senha/Google/Microsoft, 6 cadastros simultâneos, rotação entre instâncias com v1 × v2+v1 em paralelo, ordem de publicação e backfill), 9 do backfill, 3 da rota de adicionar, 4 da rota de concluir, 4 da tela, trava estrutural do modo de teste. 107 arquivos e 1641 testes das áreas vizinhas (074, catálogo, cobrança, cron) passam. `make check-rapido` no banco descartável: saída 0 (unitários 7314, integração 4839, Prisma, Prettier, TypeScript e ESLint ok). O teste intermitente do CRM passou nesta execução e segue aberto como Bug-046. `make check` completo não rodado |

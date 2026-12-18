@@ -23,7 +23,11 @@ export type SaasCatalogErrorCode =
   | "ADDON_INVALID"
   | "PRICING_INVALID"
   | "RELEASE_FORBIDDEN"
-  | "RELEASE_INVALID";
+  | "RELEASE_INVALID"
+  /** Feature-076.3: a pessoa já usou o teste deste produto (`SaasTrialClaim`). */
+  | "TRIAL_ALREADY_USED"
+  /** Feature-076.3: sem segredo ou sem backfill; teste indisponível. */
+  | "TRIAL_UNAVAILABLE";
 
 export class SaasCatalogError extends Error {
   readonly code: SaasCatalogErrorCode;

@@ -43,6 +43,7 @@ import { processConversions } from "@backend/lib/saas-referral/repository";
 import { runRecovery } from "@backend/lib/saas-recovery/repository";
 import { processLoyalty } from "@backend/lib/saas-loyalty/rewards";
 import { anonymizeClosedWaitlists } from "@backend/lib/saas-waitlist/admin";
+import { purgeExpiredTrialClaims } from "@backend/lib/saas-signup/trial-claim-store";
 import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
@@ -388,6 +389,22 @@ export class CronController {
   async saasComunicados(@Headers("x-cron-secret") cronSecret?: string) {
     this.requireCronSecret(cronSecret);
     const result = await materializeBroadcasts(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── saas-registro-teste-retencao (Feature-076.3) ─────────────────────────
+
+  /**
+   * Apaga os registros contra teste repetido (`SaasTrialClaim`) vencidos
+   * (24 meses). Idempotente; devolve só a contagem, nada sai para ninguém.
+   */
+  @Post("saas-registro-teste-retencao")
+  @HttpCode(200)
+  async saasRegistroTesteRetencao(
+    @Headers("x-cron-secret") cronSecret?: string,
+  ) {
+    this.requireCronSecret(cronSecret);
+    const result = await purgeExpiredTrialClaims(prisma);
     return { ok: true, ...result };
   }
 

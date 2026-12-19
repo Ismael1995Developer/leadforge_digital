@@ -7,11 +7,14 @@
  * um cliente com o escritório desativado, aparecia com o e-mail no monitor da
  * equipe interna. Agora:
  *
- * - com vínculo a um escritório (ativo ou não): o próprio escritório;
+ * - com vínculo ATIVO a um escritório (o escritório ativo primeiro; se só
+ *   houver escritório desativado, ele): o próprio escritório;
+ * - vínculo desativado (pessoa removida do escritório) não conta (076.9): o
+ *   escritório antigo não vê o e-mail e o IP de quem já saiu;
  * - conta de cadastro SaaS sem escritório: nenhum (`null`, não grava; é a
  *   mesma regra do login com sucesso, `signupSessionBlocksAgencyTenant`);
- * - conta antiga sem vínculo e sem cadastro SaaS: o tenant padrão, a regra de
- *   sempre do login (equipe da instalação).
+ * - conta antiga sem vínculo ativo e sem cadastro SaaS: o tenant padrão, a
+ *   regra de sempre do login (equipe da instalação).
  *
  * E-mail que não existe não passa por aqui: sem conta, não há a quem
  * atribuir, e a tentativa continua no tenant padrão (sinal de força bruta).
@@ -29,21 +32,19 @@ export async function accessTenantForUser(
     where: { id: userId },
     select: {
       tenantMemberships: {
-        // Vínculo ativo em tenant ativo primeiro; senão, o mais antigo.
-        orderBy: [{ active: "desc" }, { createdAt: "asc" }],
-        select: {
-          tenantId: true,
-          active: true,
-          tenant: { select: { active: true } },
-        },
+        where: { active: true },
+        orderBy: { createdAt: "asc" },
+        select: { tenantId: true, tenant: { select: { active: true } } },
       },
       signupDraft: { select: { userId: true } },
     },
   });
   if (!user) return null;
-  const live = user.tenantMemberships.find((m) => m.active && m.tenant.active);
-  const any = live ?? user.tenantMemberships[0];
-  if (any) return any.tenantId;
+  // Escritório ativo primeiro; senão, o escritório desativado da pessoa.
+  const own =
+    user.tenantMemberships.find((m) => m.tenant.active) ??
+    user.tenantMemberships[0];
+  if (own) return own.tenantId;
   if (user.signupDraft) return null;
   return getDefaultTenantId();
 }

@@ -977,6 +977,36 @@ describe("076.4 regressão: login com senha e checkout-ticket", () => {
       ]);
     });
 
+    it("pessoa removida do escritório (vínculo desativado): o escritório antigo não vê a falha (076.9)", async () => {
+      const removed = await makeUser({ tag: "mo9", saasSignup: true });
+      await prisma.tenantMembership.updateMany({
+        where: { userId: removed.id },
+        data: { active: false },
+      });
+      await passwordLogin(new Browser(), removed.email, "errada-076-9");
+      expect(await failuresOf(removed.email)).toEqual([]);
+
+      const legacy = await makeUser({ tag: "mo10" });
+      await prisma.tenantMembership.updateMany({
+        where: { userId: legacy.id },
+        data: { active: false },
+      });
+      await passwordLogin(new Browser(), legacy.email, "errada-076-9");
+      expect(await failuresOf(legacy.email)).toEqual([
+        { tenantId: getDefaultTenantId() },
+      ]);
+      expect(
+        await prisma.userAccessEvent.count({
+          where: {
+            tenantId: clientTenantId,
+            emailAttempted: {
+              in: [removed.email.toLowerCase(), legacy.email.toLowerCase()],
+            },
+          },
+        }),
+      ).toBe(0);
+    });
+
     it("login social recusado de cadastro SaaS sem escritório não grava na agência", async () => {
       const sub = `${RUN}mo7`;
       const user = await makeUser({

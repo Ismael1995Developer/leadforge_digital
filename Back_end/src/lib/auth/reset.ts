@@ -36,6 +36,20 @@ export async function createResetToken(userId: string): Promise<string> {
 }
 
 /**
+ * Feature-076.6: só confere o token, sem gastar. A rota de redefinição usa
+ * antes de pedir o 2FA: um código errado não queima o link do e-mail.
+ */
+export async function peekResetToken(token: string): Promise<string | null> {
+  if (!token) return null;
+  const record = await prisma.passwordResetToken.findUnique({
+    where: { tokenHash: hashToken(token) },
+    select: { userId: true, usedAt: true, expiresAt: true },
+  });
+  if (!record || record.usedAt || record.expiresAt <= new Date()) return null;
+  return record.userId;
+}
+
+/**
  * Valida e consome um token. Retorna o userId se válido (não expirado, não
  * usado) e marca como usado; senão, null.
  */

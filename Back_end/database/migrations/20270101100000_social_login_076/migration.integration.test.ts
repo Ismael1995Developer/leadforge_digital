@@ -79,7 +79,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.saasTrialClaim.deleteMany({ where: { productId } });
   await prisma.saasProduct.deleteMany({ where: { id: productId } });
-  // Cascata: identidades e tickets saem com o usuário.
+  // Tickets de cadastro não têm usuário (a cascata não os alcança): saem
+  // pelo `subject` desta execução.
+  await prisma.socialAuthTicket.deleteMany({
+    where: { subject: { startsWith: RUN } },
+  });
+  // Cascata: identidades e tickets de login saem com o usuário.
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 });
 

@@ -29,6 +29,11 @@ import type { SocialSignupContext } from "./signup-context";
 
 export const SOCIAL_TICKET_TTL_MS = 5 * 60 * 1000;
 /**
+ * Feature-076.6: a reautenticação pelo provedor cobre a ida à caixa de
+ * entrada (código por e-mail em conta sem 2FA). O banco aceita até 10.
+ */
+export const SOCIAL_REAUTH_TICKET_TTL_MS = 10 * 60 * 1000;
+/**
  * Feature-076.5: o ticket de cadastro cobre o formulário e, quando o provedor
  * não comprova o e-mail, a ida até a caixa de entrada. O banco aceita até 30.
  */
@@ -38,7 +43,12 @@ export const SOCIAL_BIND_TTL_MS = 15 * 60 * 1000;
 /** Linhas usadas ou vencidas saem depois disto (dados pessoais mínimos). */
 export const SOCIAL_TICKET_RETENTION_MS = 24 * 60 * 60 * 1000;
 
-export type SocialTicketPurpose = "login" | "signup" | "link";
+/**
+ * `login` (076.4), `signup` (076.5), `link` e `reauth` (076.6): vincular um
+ * provedor à conta da sessão, e confirmar uma ação sensível refazendo o login
+ * no provedor já vinculado.
+ */
+export type SocialTicketPurpose = "login" | "signup" | "link" | "reauth";
 
 const TOKEN_BYTES = 32;
 /** base64url de 32 bytes = 43 caracteres. */
@@ -107,7 +117,11 @@ export async function issueSocialTicket(
       createdAt: now,
       expiresAt: new Date(
         now.getTime() +
-          (signup ? SOCIAL_SIGNUP_TICKET_TTL_MS : SOCIAL_TICKET_TTL_MS),
+          (signup
+            ? SOCIAL_SIGNUP_TICKET_TTL_MS
+            : input.purpose === "reauth"
+              ? SOCIAL_REAUTH_TICKET_TTL_MS
+              : SOCIAL_TICKET_TTL_MS),
       ),
       ...(input.signupContext
         ? { signupContext: { ...input.signupContext } }

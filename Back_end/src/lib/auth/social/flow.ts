@@ -36,6 +36,7 @@ import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
 
 import type { SocialIdentity } from "./claims";
 import {
+  SOCIAL_ACCOUNT_COOKIE_BASE,
   SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NEXT_COOKIE_BASE,
   SOCIAL_REDIRECT,
@@ -241,6 +242,27 @@ export async function handleSocialCallback(
     return none(SOCIAL_REDIRECT.expired);
   }
 
+  // Feature-076.6: ida ao provedor pedida pela segurança da conta (vincular
+  // ou reautenticar). Nunca vira login nem cadastro, mesmo com a intenção
+  // inválida ou vencida.
+  const account = await import("./account");
+  const accountIntent = account.accountIntentFromCookies(
+    input.cookieHeader,
+    binding,
+    now,
+    env,
+  );
+  if (accountIntent.present) {
+    return account.handleAccountIntentCallback({
+      identity: input.identity,
+      intent: accountIntent.intent,
+      binding,
+      now,
+      env,
+      db: db as PrismaClient,
+    });
+  }
+
   if (!input.identity.ok) {
     warn("callback", input.identity.reason);
     return none(SOCIAL_REDIRECT.unavailable);
@@ -368,7 +390,7 @@ export async function handleSocialCallback(
       };
     }
     default:
-      // Vincular é da 076.6 e exige intenção; sem ela, nunca chega aqui.
+      // Vincular só com intenção de conta (076.6, tratada acima).
       warn("callback", "unexpected_decision");
       return none(SOCIAL_REDIRECT.unavailable);
   }
@@ -466,6 +488,7 @@ function clearFlowCookies(env: Env): string[] {
     SOCIAL_BIND_COOKIE_BASE,
     SOCIAL_NEXT_COOKIE_BASE,
     SOCIAL_SIGNUP_COOKIE_BASE,
+    SOCIAL_ACCOUNT_COOKIE_BASE,
   ].map((base) =>
     serializeSocialCookie(socialCookieName(base, env), "", 0, env),
   );

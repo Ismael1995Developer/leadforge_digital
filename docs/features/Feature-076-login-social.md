@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Status | Em execução (076.0 a 076.3 mescladas na main pelo PR #725; 076.4 e 076.5 em commit local, sem push). Primeira versão: só Google |
+| Status | Em execução (076.0 a 076.3 mescladas na main pelo PR #725; 076.4, 076.5 e 076.6 em commit local, sem push; 076.7 em execução). Primeira versão: só Google |
 | Área         | Front_End + Back_end + database + legispro                                                                                    |
 | Branch       | `feat/feature-076-login-social` (aqui e no repo legispro)                                                                     |
 | Criado em    | 2026-12-18                                                                                                                    |
@@ -143,7 +143,7 @@ cria sessão. A sessão só nasce no `Credentials` `social-ticket`, no padrão d
       ├─ identidade vinculada            → ticket LOGIN  → /login/social
       ├─ identidade nova, e-mail livre    → ticket SIGNUP → /cadastro/social (076.5; na 076.4: /login?social=sem-conta, nada criado)
       ├─ identidade nova, e-mail em uso   → nada é vinculado → /login?social=conta-existente
-      ├─ intenção LINK válida             → vincula       → /dashboard/conta#seguranca
+      ├─ intenção de conta (076.6)        → ticket LINK ou REAUTH → /flow/configuracoes?social=… (nunca vincula no callback)
       └─ recusa                           → /login?social=indisponivel
 /login/social → Credentials "social-ticket" (+ TOTP se exigido) → mesmo JWT de sessão de hoje
 ```
@@ -242,7 +242,7 @@ a assinatura do id_token, abaixo.
 | Registro contra teste repetido                                                    | `Back_end/src/lib/saas-signup/trial-claim.ts`, chamado da concessão                     |
 | Provedores e `social-ticket`                                                      | `Front_End/src/auth.ts`                                                                 |
 | Telas                                                                             | `Front_End/src/app/login/social`, `app/cadastro/social`, `(panel)/dashboard/conta`       |
-| Rotas                                                                             | `Front_End/src/app/api/auth/cadastro/social`, `app/api/painel/conta/identidades` (Next, como as irmãs `api/auth/*` e `api/painel/conta/*`) |
+| Rotas                                                                             | `Front_End/src/app/api/auth/cadastro/social`, `app/api/painel/conta/identidades` (lista, `iniciar`, `confirmar`, `desvincular`; Next, como as irmãs `api/auth/*` e `api/painel/conta/*`) |
 | Botões                                                                            | `SocialSignInButtons` em `Front_End/src/components/ui` e no LegisPro em `src/components` |
 
 ### 5.6 Provedores por configuração
@@ -284,7 +284,7 @@ no callback (falha fechada), sem gravar nada.
    aleatório inutilizável, trocado a pedido do dono por "nenhuma senha
    artificial"). O banco exige hash quando `hasPassword` é true (§7.3).
    "Esqueci minha senha" **define** a primeira senha (prova posse do e-mail)
-   e liga `hasPassword` (076.6).
+   e liga `hasPassword` (feito na 076.6, §7.10).
 3. **Recusa social:** `isMasterAdmin`, vínculo ativo com o tenant da agência,
    `kind !== HUMAN`, `active = false`, tenant inativo e provedor desligado.
    Mesma resposta genérica, `LOGIN_FAILED` na trilha. Essas contas também não
@@ -377,11 +377,13 @@ backfill). `canLoginWithPassword` exige `hasPassword` (076.2).
 `User_password_presence_check` (`hasPassword = false OR password IS NOT
 NULL`): conta com senha nunca fica sem hash. Toda conta existente já
 cumpre. O login com senha recusa antes de comparar (e confere o hash nulo
-como segunda trava). A rota de desligar o 2FA recusa conta sem senha com a
-resposta genérica (não há senha para confirmar); desligar por novo login no
-provedor é da 076.6. **Antes de ligar as flags**, a recuperação de senha
-precisa gravar `hasPassword = true` ao definir a senha (076.6): hoje ela
-grava o hash, mas a conta continua sem entrar por senha.
+como segunda trava).
+
+**076.6:** a redefinição de senha grava o hash **e** `hasPassword = true` na
+mesma escrita; na conta que não tinha senha, o aviso é "Uma senha foi
+definida" e a trilha `PASSWORD_SET` (nas outras, `PASSWORD_CHANGED`). O 2FA
+da conta sem senha é desligado com um novo login no provedor vinculado mais
+o código (§7.10).
 
 ### 7.4 Registro contra teste repetido: retenção e minimização
 
@@ -476,8 +478,12 @@ só a tabela `SaasTrialClaimBackfill`) com `down.sql` próprio. O `down.sql` da
 A 076.5 (`20270102100000_social_signup_076_5`) também tem `down.sql`: aborta
 se houver conta com `password` NULL (voltar o `NOT NULL` exigiria inventar
 uma senha); senão apaga os tickets de cadastro (efêmeros), remove as colunas
-e os CHECKs novos e devolve o prazo de 10 min. Ordem de reversão: 076.5,
-076.3, 076.2.
+e os CHECKs novos e devolve o prazo de 10 min.
+
+A 076.6 (`20270103100000_social_account_076_6`, só a finalidade `reauth` no
+ticket) tem `down.sql`: apaga os tickets `reauth` (efêmeros) e devolve a trava
+antiga. Validado no banco descartável (reverter, reaplicar, `migrate diff`
+vazio). Ordem de reversão: 076.6, 076.5, 076.3, 076.2.
 
 ### 7.7 Conferência na concessão (076.3)
 
@@ -705,6 +711,102 @@ JSON, obrigatório no `signup`, proibido nos outros), `signupEmail` (minúsculas
 30 min no `signup`, 10 nos outros. Tickets `signup` anteriores (sem contexto;
 só testes os criavam) são apagados pela migration.
 
+### 7.10 Segurança da conta na prática (076.6)
+
+**Onde:** `/flow/configuracoes` (a tela de segurança da conta SaaS), cartão
+"Métodos de acesso" ao lado do 2FA. Ele só aparece quando há algo a fazer com
+provedor externo (provedor ligado para vincular, provedor já vinculado ou
+conta sem senha): com os provedores desligados e a conta só com senha, a
+tela fica como antes. Só aparece botão de provedor **ligado**. A equipe da
+agência (`/dashboard/conta`) não usa provedor externo e não ganha o cartão.
+
+**Listar** (`GET /api/painel/conta/identidades`, sessão): senha (definida ou
+não), cada provedor com o e-mail mostrado no vínculo e as datas, provedores
+que dá para vincular, vínculo pendente neste navegador. Nunca `subject`,
+emissor ou token.
+
+**Reautenticação recente** (`verifyAccountProof`, `lib/auth/social/account.ts`),
+exigida para vincular, desvincular e desligar o 2FA:
+
+| Conta | Prova |
+| --- | --- |
+| Com senha | A senha atual (ou o novo login no provedor, abaixo) |
+| Sem senha | Novo login no provedor **já vinculado**: `iniciar` com `reautenticar` → provedor → o callback confere que a identidade é desta conta e grava um ticket `reauth` (10 min, deste navegador, uso único). **A volta do provedor sozinha não basta** (abaixo): vale junto com o código do 2FA ou, sem 2FA, com o código de 6 dígitos que o callback manda ao e-mail da conta |
+| Com 2FA ligado | Além disso, o código TOTP ou de backup (o provedor **não** é segundo fator) |
+
+A tentativa é contada por usuário (8 em 15 min) e o ticket `reauth` só é
+consumido depois de tudo conferir (código errado não o gasta; reusado, não
+prova de novo). O código do e-mail fica só como HMAC no próprio ticket
+(chave derivada do `AUTH_SECRET`, própria desta finalidade, amarrada ao id do
+ticket), vale o prazo do ticket, conta a tentativa antes de comparar e morre
+em 5 erros; o e-mail não tem link nem dado do provedor. Conta com 2FA não
+recebe código por e-mail.
+
+**Limite do Google** (verificado em 2026-12-19): o Google não aceita
+`prompt=login`, a documentação não confirma `max_age`, e o `auth_time` só vem
+se o projeto ligar "Session age claims" e o pedido exigir o claim. Logo, a
+volta do Google **não comprova** que a pessoa acabou de digitar a senha (uma
+sessão do Google aberta no navegador basta). Decisão da revisão (2026-12-19):
+a volta do provedor nunca é prova suficiente sozinha; ela vale presa à
+sessão, ao navegador, ao `nonce` e ao prazo, **mais** um segundo elemento
+(código do 2FA ou código no e-mail da conta). Vale também para a Microsoft
+(`prompt=login`), cujo `auth_time` a 076 não confere. Aceitar `auth_time`
+recente e assinado como alternativa ao código fica como melhoria (§11).
+
+**Vincular:**
+
+1. `POST /api/painel/conta/identidades/iniciar` com `vincular` (sessão,
+   CSRF, limite, conta apta, provedor ligado e ainda não vinculado, prova
+   acima) grava o vínculo do navegador e a **intenção de conta**
+   (`lf_social_account`): usuário da sessão, finalidade, provedor, tela de
+   volta (lista fechada) e instante, assinados com HMAC (chave derivada do
+   `AUTH_SECRET`, própria desta finalidade) sobre o vínculo + o conteúdo,
+   válida por 5 min (`account-intent.ts`).
+2. No callback, intenção presente (mesmo inválida ou vencida) **nunca** vira
+   login nem cadastro. Válida: identidade de outra conta → `indisponivel`
+   (sem dizer de quem); já desta conta → `ja-vinculado`; conta já com esse
+   provedor → `provedor-ocupado`; senão grava um ticket `link` do usuário que
+   pediu, deste navegador, e volta com `?social=vincular`. Nada é vinculado
+   no callback.
+3. A tela mostra "Vincular o acesso com Google (e-mail)?" e
+   `POST …/identidades/confirmar` (sessão do **mesmo** usuário, CSRF) faz,
+   numa transação com `SELECT … FOR UPDATE` no usuário: consumo atômico do
+   ticket (finalidade, usuário, vínculo, livre, no prazo) → `UserIdentity`
+   → registro do teste da identidade nova para cada concessão ainda válida
+   das organizações de que a pessoa é titular, com a data e o vencimento da
+   concessão **original** (`recordLateIdentityTrialClaims`). Conta com teste
+   e sem segredo do registro: o vínculo é recusado (falha fechada, 503
+   neutro). Conflito de unicidade: 409 neutro, ticket inutilizado.
+
+**Desvincular** (`POST …/identidades/desvincular`, sessão, CSRF, prova): numa
+transação com trava no usuário, recusa (409) se a conta ficaria sem jeito de
+entrar (`canRemoveAccessMethod`: senha + identidades restantes ≥ 1). Só a
+identidade da própria conta (404 para outra). O registro do teste da
+identidade fica (finalidade antifraude, §7.4).
+
+**Primeira senha:** "Definir senha" no cartão manda o link de redefinição
+para o e-mail da conta (a rota pública de sempre); a redefinição liga
+`hasPassword` (§7.3). **O e-mail sozinho não passa por cima do 2FA:** com 2FA
+ligado, `POST /api/auth/redefinir` exige o código TOTP ou de backup (limite de
+5 em 15 min por conta) e o confere ANTES de gastar o link e de gravar a senha
+— vale para a primeira senha e para a redefinição comum. Sem o código, a
+resposta pede o código (`needsCode`) e a tela de redefinição mostra o campo;
+o link continua valendo. Backup gasto sai da lista na mesma escrita.
+
+**2FA de conta sem senha:** "Confirmar com Google" no lugar da senha, depois o
+código. A rota de desligar passou a exigir JSON da mesma origem (CSRF) e
+grava a trilha também para conta sem tenant (abaixo).
+
+**Avisos ao titular** (sem link, token ou identificador do provedor):
+provedor vinculado, provedor desvinculado, senha definida, 2FA desativado.
+**Trilha** (`recordActivity`, módulo `acesso`): `IDENTITY_LINKED`,
+`IDENTITY_UNLINKED`, `PASSWORD_SET`, `PASSWORD_CHANGED`,
+`TWO_FACTOR_DISABLED`, entidade `UserIdentity` ou `User`, sem e-mail. Tenant
+da sessão; sem ele, o da conta pela regra do login. **Conta de cadastro SaaS
+sem tenant não vai para o tenant da agência** (a equipe interna não vê a conta
+de um cliente): grava em `AccountSecurityEvent`, tabela sem tenant, só com
+tipo, entidade, id e data (CHECK dos tipos; sai junto com o usuário).
+
 ## 8. Segurança
 
 | Item                       | Como fica                                                                                                                                                                                                                                                    |
@@ -713,7 +815,7 @@ só testes os criavam) são apagados pela migration.
 | issuer e audience | Conferidos pelo oauth4webapi no callback (Google pelo discovery; Microsoft pelo discovery do `tid` real, §5.4) e de novo por `verifiedSocialIdentity` e `socialIdentityFromClaims` |
 | Assinatura do id_token     | Conferida no `signIn` com as chaves públicas do provedor (`jose`, só RS256, URL fixa); falha recusa (§5.4) |
 | Identidade do provedor     | `(issuer, subject)` único; nada de e-mail como chave                                                                                                                                                                                                         |
-| Sequestro de conta         | Sem vínculo por e-mail; vincular exige sessão **e** reautenticação recente (senha + TOTP, ou novo login no provedor com `prompt=login`, `max_age` e `auth_time` conferidos); intenção LINK num cookie assinado amarrado ao `userId` e ao ticket |
+| Sequestro de conta         | Sem vínculo por e-mail; vincular exige sessão **e** reautenticação recente (senha, ou nova ida ao provedor já vinculado; mais o TOTP com 2FA); intenção de conta assinada e presa ao usuário, ao navegador e a 5 min; o callback só grava ticket, e a confirmação exige a sessão do mesmo usuário (§7.10). `auth_time` não é exigido (limite do Google, §7.10) |
 | Duplicidade                | `User.email @unique`, `UserIdentity @@unique`, criação em transação; ticket de uso único amarrado ao navegador                                                                                                                                               |
 | Privilégios                | Regra 3 e 4 da §6                                                                                                                                                                                                                                            |
 | Teste repetido             | §7.4                                                                                                                                                                                                                                                         |
@@ -733,7 +835,7 @@ só testes os criavam) são apagados pela migration.
   com a mesma regra de hoje (dispositivo confiável e step-up por risco,
   `auth.ts:211`). O provedor **não** conta como segundo fator.
 - Desligar o 2FA continua pedindo TOTP (SEC-001). Para conta sem senha, a
-  senha é trocada por um novo login no provedor.
+  senha é trocada por um novo login no provedor vinculado (076.6, §7.10).
 - Vincular e desvincular com 2FA ativo pedem o TOTP.
 - Master continua exigindo 2FA (`requireMasterAdmin`) e não usa login social.
 - LegisPro: sem MFA hoje. A entrada pelo token `owner` não muda.
@@ -776,9 +878,10 @@ As regras desta seção entram em `cybersecurity/padrao-de-seguranca.md`
   Google…"); cancelado no provedor (volta sem erro); erro genérico; conta
   existente; teste já usado; provedor indisponível; código por e-mail
   pendente. Mensagens em `role="status"` ou `role="alert"`.
-- **Segurança da conta:** lista de métodos (senha e cada provedor, com e-mail
-  e data), "Vincular", "Desvincular" com confirmação (ação destrutiva em
-  `panel/Modal`), aviso quando sobra um método só.
+- **Segurança da conta** (076.6): lista de métodos (senha e cada provedor,
+  com e-mail e data), "Vincular", "Desvincular" com reautenticação num
+  formulário em linha (não em modal), "Definir senha" para conta sem senha e
+  aviso no lugar do botão quando sobra um método só.
 - **Acessibilidade:** `button`/`a` com nome acessível, foco visível, área de
   toque de 44 px, teclado; responsivo a partir de 320 px.
 - **Textos:** revisados com `design:ux-copy` na implementação.
@@ -799,7 +902,7 @@ CI verde e `make merge PR=N`. A troca em produção segue pela fila da FORGE.
 | 076.3                 | Registro contra teste repetido no cadastro com senha e na concessão; textos "teste já usado"; limpeza diária                                                                                   | `lib/saas-signup/trial-claim-store.ts`, `lib/saas-catalog/repository.ts`, `lib/saas-signup/provision.ts`, `add-product.ts`, `cron.controller.ts` | Mudança de regra da 074                             | Concessões simultâneas → uma; alias `+tag` recusado; sem segredo ou sem backfill → nenhum teste; rotação entre instâncias sem duplicidade; concessões antigas intactas                            |
 | 076.4                 | Login social: provedores atrás das flags, `signIn` → ticket, `social-ticket` com 2FA, recusas, rate limit, trilha; `/login/social`                                                            | `Front_End/src/auth.ts`, `auth.social.ts`, `app/login/social/*`, `app/api/auth/social/iniciar`, `lib/auth/social/{ticket,flow,cookies}.ts` | Gravação de cookie no handler do Auth.js (resolvido, §7.8) | Integração com provedor OIDC simulado: entrar, recusar cada caso, 2FA exigido                               |
 | 076.5                 | Cadastro social (contexto da 074) com termos, maioridade, Turnstile, código quando o e-mail não é comprovado, conversão e consentimento; conta sem senha (`password` NULL)                     | `app/cadastro/social/*`, `app/api/auth/cadastro/social/route.ts`, `app/api/auth/social/iniciar`, `lib/auth/social/{signup,signup-context,signup-email}.ts`, `lib/saas-signup/repository.ts`, migration `20270102100000` | Regressão do cadastro; tomada de conta antecipada | Conta sem senha criada só com posse provada; uma conta por ticket, identidade e e-mail; evento só com consentimento |
-| 076.6                 | Segurança da conta: listar, vincular com reautenticação (e gravar o registro de teste da identidade nova com a retenção original, §7.7), desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(panel)/dashboard/conta/*`, `app/api/painel/conta/identidades/*`, `lib/auth/account-notices.ts`                                        | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
+| 076.6                 | Segurança da conta: listar, vincular com reautenticação (e gravar o registro de teste da identidade nova com a retenção original, §7.7), desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(flow)/flow/configuracoes`, `components/panel/conta/{MetodosAcessoCard,SegurancaCard}.tsx`, `app/api/painel/conta/identidades/*`, `app/api/painel/conta/2fa/disable`, `app/api/auth/redefinir`, `lib/auth/social/{account,account-intent}.ts`, `lib/auth/account-notices.ts`, migration `20270103100000` | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
 | 076.7                 | `SocialSignInButtons` em `/login` e `CadastroWizard`, estados e acessibilidade                                                                                                                 | `components/ui/SocialSignInButtons.tsx`, `app/login/LoginForm.tsx`, `app/cadastro/CadastroWizard.tsx`                                   | Marca dos provedores                                | Conferido no navegador (desktop, celular, teclado)                                                          |
 | 076.8 (LegisPro)      | Botões no login do LegisPro; `via` (lista fechada) em `/painel/login/leadforge` e em `/api/saas/legispro/entrar`; flag                                                                         | `legispro/src/app/painel/login/*`, `legispro/src/lib/platform/leadforge-entry.ts`, `Front_End/src/app/api/saas/legispro/entrar/route.ts` | `via` como redirecionamento aberto                  | Valor fora da lista ignorado; titular entra no escritório pelo Google no navegador                          |
 | 076.9                 | Ativação: configuração externa, `env.example`, roteiro de ligar as flags (Google primeiro, Microsoft depois)                                                                                  | `env.example`, `docs/padroes-infraestrutura.md`                                                                                         | Homologação do Google                               | Login real com o Google homologado; `SOCIAL_LOGIN_GOOGLE_ENABLED` ligada pela FORGE só com autorização de publicação e aceite jurídico. **Microsoft fora da primeira liberação** (liberação própria depois) |
@@ -839,7 +942,7 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Issuer multi-tenant da Microsoft no Auth.js | **Resolvido no spike da 076.1**: o Auth.js 0.41.3 trata o caso (§5.4) |
 | Auth.js 5 ainda beta                                    | Versão fixada; testes de contrato do callback; atualização só com changelog lido                                                       |
-| Recuperação de senha em conta sem senha | A 076.2 não mexe na recuperação. Antes de ligar as flags (076.6), definir a senha precisa gravar `hasPassword = true`; senão a pessoa troca a senha e continua sem entrar por ela |
+| Recuperação de senha em conta sem senha | **Resolvido na 076.6:** a redefinição liga `hasPassword` (§7.3) |
 | Reversão depois da ativação | O `down.sql` recusa quando há conta sem senha, identidade ou registro por provedor (§7.6) |
 | Gravar cookie a partir do callback `signIn` | **Resolvido na 076.4** (§7.8): contexto próprio em volta da rota do Auth.js, validado no `next dev` real |
 | Login social real nunca testado | Tudo foi validado com provedor **simulado**. Antes de ligar o Google: homologação com o cliente OAuth já configurado pela FORGE. A Microsoft só será testada de verdade na liberação dela |
@@ -856,8 +959,10 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | Vínculo de provedor depois do teste | **Decidido:** a 076.6 grava o registro por provedor da identidade nova com a data e o vencimento da concessão original (§7.7) |
 | Política de Privacidade e novo aceite                   | **Pendente:** texto novo (dados do provedor, registro de teste) e decisão se a versão nova exige novo aceite (`terms.ts`)              |
 | Cadastro social só no teste do LegisPro (076.5) | Compra ("assinar") e Flow continuam pelo cadastro com senha; ampliar exige os dados cadastrais (CPF/CNPJ, endereço) na tela social. Decisão do dono |
-| Conta sem senha e 2FA (076.5) | Ativar o 2FA funciona; **desligar** exige senha e por isso é recusado em conta só social até a reautenticação pelo provedor (076.6). Seguro (o 2FA fica ligado), mas a pessoa depende do suporte até lá |
-| Recuperação de senha em conta só social (076.5) | Grava o hash, mas `hasPassword` continua false: a pessoa "troca" a senha e não entra por ela. Corrigir na 076.6, antes de ligar as flags |
+| Conta sem senha e 2FA | **Resolvido na 076.6:** desligar com novo login no provedor vinculado mais o código (§7.10) |
+| Reautenticação pelo Google sem `auth_time` (076.6) | **Resolvido na revisão:** a volta do provedor não basta; exige também o código do 2FA ou o código no e-mail da conta. Resta: numa conta Gmail sem 2FA, a caixa de e-mail e o login social são a mesma conta Google; o código prova o acesso à caixa, não um fator independente. Recomendação na tela: ligar o 2FA. Melhoria: aceitar `auth_time` recente se a FORGE ligar "Session age claims" |
+| Trilha de conta SaaS sem tenant (076.6) | **Resolvido na revisão:** vai para `AccountSecurityEvent` (sem tenant), não para o tenant da agência. Ainda sem tela de consulta (leitura pelo suporte no banco). O monitor de acessos (`UserAccessEvent`, login com senha e social) segue a regra antiga do login: conta sem tenant registra no tenant padrão — fora da 076.6 |
+| Cartão de métodos só no Flow (076.6) | A conta SaaS ainda sem organização (`/cadastro/painel`) não tem o cartão; ela entra no Flow depois do teste ou da compra |
 | Envio do código falhou (076.5) | A resposta é a mesma de sucesso (não revela se o e-mail tem conta); a pessoa pede outro código (até 3). Falha registrada no log, sem e-mail |
 | Dados pessoais no ticket de cadastro (076.5) | E-mail, nome e contexto ficam no ticket até 30 min e saem na limpeza diária (até 24 h depois de vencer), como os demais tickets |
 | Origem `google`/`microsoft` no funil | **Pendente:** não gravada na 076.5; o funil conta o cadastro social junto com os outros |
@@ -916,3 +1021,4 @@ não configurado. Quando for ligada:
 | 2026-12-18 | 076.4 | Login social atrás das flags (commit local; ajuste de UX do código exigido no meio da tentativa): `iniciar` (vínculo do navegador), callback `signIn` → ticket `login` (nunca sessão), `social-ticket` com 2FA, recusas, limites, trilha, `/login/social`, aviso em `/login`, `pages.error`, limpeza diária `auth-social-tickets-limpeza` (§7.8) | — | Commit local `920ab342`, sem push. **Tudo com provedor simulado; nenhum login real.** Integração (handler real do Auth.js, banco descartável): 37 testes; tickets: 8; cookies: 5; tela de login: 1 novo. Mutações: 12 distintas, todas derrubam algum teste (callback devolvendo `true` derruba 21; as 4 que o fluxo completo não pegava, por ser defesa em dobro, caem nos testes diretos do ticket). No `next dev` real com provedor falso por preload: 23/23 com flags ligadas (cookie do ticket gravado na resposta, corrida 5 → 1 sessão, replay, `state` adulterado, cancelamento, 2FA, login com senha) e 4/4 com flags desligadas |
 | 2026-12-18 | 076.5 | Cadastro social (§7.9): `iniciar` com contexto assinado e preso ao vínculo; callback grava o ticket `signup` (30 min) só com contexto; `/cadastro/social` e `POST /api/auth/cadastro/social`; conta criada só com a posse do e-mail provada (Gmail na hora; senão código no e-mail, sem criar usuário antes); **sem senha** (`password` NULL, CHECK de coerência); uma transação para ticket + usuário + identidade + rascunho + aceite + indicação; sessão pelo `social-ticket`; teste pelo caminho da 074 com o registro da 076.3 incluindo a identidade | — | Commit local, sem push. **Tudo com provedor simulado; nenhum login ou cadastro real.** Banco descartável: integração de ponta a ponta pelo handler real do Auth.js 25 testes (Gmail, código, conta existente sem revelar, sem e-mail do provedor, replay, 3 envios simultâneos → 1 conta, 2 navegadores com a mesma identidade → 1 conta, outro navegador, contexto adulterado ou de outro começo, CSRF, corpo sem produto/senha, Turnstile, teste desligado, consentimento, provedor desligado, registro anti-repetição reconhecendo a identidade); travas da migration 5 (+ ajuste da suíte da 076.2 à regra nova); contexto 6 e e-mail 3 unitários; tela 4. Mutações: 12 distintas, todas derrubam algum teste. Regressões direcionadas (cadastro 074, concessão, 076.3, 076.4, 2FA, usuários, arquitetura): 86 arquivos, 948 testes. `make check-rapido` no banco descartável: passou (853 unitários, 4185 de integração). `make check-build`: passou. **`next dev` real** com IdP e Turnstile simulados: 20/20 (página sem campo de senha, CSRF 403, Turnstile inválido 403, conta Gmail criada sem senha e com identidade, replay 410, sessão sem tenant, checkout e `provision_trial` com `charged:false`, mesma identidade → login, Microsoft pede código e não cria conta antes dele, código errado 400, início de login → sem conta); na organização do teste: 0 cobranças, 0 assinaturas, 0 tentativas de pagamento, 1 concessão. `make check` completo não rodado |
 | 2026-12-19 | 076 (planejamento) | Primeira versão só com Google (decisões de 2026-12-19); Google independente da Microsoft; documento alinhado ao código validado (§5.3, §5.4, §5.6, §6, §7.2) | — | Teste novo: Google ligado sem nenhuma variável da Microsoft entra; a Microsoft não começa e o callback dela recusa sem gravar nada (mutação "um provedor ausente desliga todos" derrubada) |
+| 2026-12-19 | 076.6 | Segurança da conta (§7.10): listar, vincular (intenção assinada de 5 min + confirmação na sessão) e desvincular com reautenticação recente e regra do último método sob `FOR UPDATE`; ticket `reauth` (migration `20270103100000` + `down.sql`); primeira senha com `hasPassword` e aviso próprio; 2FA de conta só social; registro do teste para identidade vinculada depois, com as datas da concessão original; CSRF, limites, trilha e avisos. **Revisão do dono (2026-12-19):** a volta do provedor sozinha não prova login recente — exige também o código do 2FA ou um código no e-mail da conta (preso ao ticket, 5 tentativas); a redefinição de senha (inclusive a primeira) exige o 2FA antes de gastar o link; conta sem escritório grava em `AccountSecurityEvent`, não no tenant da agência; limpeza de tickets de cadastro nos testes | — | Commit local, sem push. Banco descartável, provedores **simulados**: 21 testes de integração da 076.6, 7 da redefinição, 4 da migration, 4 da intenção, 9 de componente; nenhuma sobra de ticket, identidade ou trilha depois de cada suíte social; `make check-rapido` passou (898 unitários e 4.449 de integração afetados); `next dev` real 34/34 (antes da revisão). Mutações: 18 de 19 mortas; a M15 sobrevive por ser defesa redundante. O gerador do código foi trazido para o módulo para a rota liberada a tenant SaaS não alcançar o CRM da agência (`tenant-scope.arch`). Nenhum login real em Google ou Microsoft |

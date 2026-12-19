@@ -103,6 +103,7 @@ model User {
   checkoutLoginTickets       CheckoutLoginTicket[]
   identities                 UserIdentity[]
   socialAuthTickets          SocialAuthTicket[]
+  accountSecurityEvents      AccountSecurityEvent[]
   signupTermsAcceptances     SignupTermsAcceptance[]
   saasAnnouncementDismissals SaasAnnouncementDismissal[]
   saasSupportRequests        SaasSupportRequest[]
@@ -7438,6 +7439,24 @@ model CheckoutLoginTicket {
   @@index([userId])
 }
 
+/// Feature-076.6: trilha de segurança de conta SEM escritório (cadastro SaaS
+/// ainda sem tenant). Não vai para o tenant da agência: a equipe interna não
+/// vê a conta de um cliente. Só tipo, entidade e data — sem e-mail, provedor
+/// cru ou IP. Contas com tenant continuam no `UserActivityEvent` dele.
+/// CHECKs dos tipos na migration; sai junto com o usuário.
+model AccountSecurityEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  entity    String
+  entityId  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, createdAt])
+}
+
 /// Feature-076: conta externa (Google, Microsoft) vinculada a um usuário.
 /// A chave é `(issuer, subject)`, normalizada; o e-mail nunca identifica a
 /// conta. Um provedor por usuário. Nenhum token do provedor é guardado.
@@ -7472,7 +7491,7 @@ model UserIdentity {
 model SocialAuthTicket {
   id                   String    @id @default(cuid())
   tokenHash            String    @unique
-  /// `login` | `link` (com usuário) ou `signup` (sem usuário).
+  /// `login` | `link` | `reauth` (076.6) (com usuário) ou `signup` (sem usuário).
   purpose              String
   userId               String?
   provider             String

@@ -232,6 +232,55 @@ export async function recordTrialClaims(
 }
 
 /**
+ * Feature-076.6 — identidade vinculada DEPOIS da concessão: grava o registro
+ * por provedor da nova identidade para cada concessão ainda válida da pessoa,
+ * com a data e o vencimento da concessão ORIGINAL (não reinicia os 24 meses).
+ * Mesma regra do backfill: por produto vale a primeira concessão; registro já
+ * existente da mesma chave fica como está (`skipDuplicates`). Na transação do
+ * vínculo, sob o lock do produto.
+ */
+export async function recordLateIdentityTrialClaims(
+  tx: Tx,
+  claim: TrialClaimLookup,
+  grants: readonly { productId: string; createdAt: Date }[],
+  now: Date,
+): Promise<number> {
+  const firstByProduct = new Map<string, Date>();
+  for (const g of grants) {
+    const prev = firstByProduct.get(g.productId);
+    if (!prev || g.createdAt < prev)
+      firstByProduct.set(g.productId, g.createdAt);
+  }
+  let written = 0;
+  for (const [productId, grantedAt] of firstByProduct) {
+    const expiresAt = trialClaimExpiresAt(grantedAt);
+    if (expiresAt <= now) continue;
+    await lockProductTrials(tx, productId);
+    await tx.saasTrialClaim.deleteMany({
+      where: {
+        productId,
+        kind: claim.kind,
+        expiresAt: { lte: now },
+        digest: { in: claim.check.map((d) => d.digest) },
+      },
+    });
+    const res = await tx.saasTrialClaim.createMany({
+      data: claim.check.map((d) => ({
+        productId,
+        kind: claim.kind,
+        keyVersion: d.keyVersion,
+        digest: d.digest,
+        createdAt: grantedAt,
+        expiresAt,
+      })),
+      skipDuplicates: true,
+    });
+    written += res.count;
+  }
+  return written;
+}
+
+/**
  * Limpeza diária (cron `saas-registro-teste-retencao`): apaga os registros
  * vencidos. Idempotente; devolve só a contagem.
  */

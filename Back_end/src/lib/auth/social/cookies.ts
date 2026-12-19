@@ -8,6 +8,8 @@
  * - destino: caminho interno (`safeNextPath`) para depois do login;
  * - contexto do cadastro (076.5): produto, intenção e indicação escolhidos
  *   antes de sair, assinados e presos ao vínculo (`signup-context.ts`).
+ * - intenção de conta (076.6): vincular ou reautenticar, gravada por uma rota
+ *   com sessão e presa ao vínculo (`account-intent.ts`).
  *
  * Todos httpOnly, `SameSite=Lax` (o retorno do provedor é navegação GET de
  * outro site, e `Lax` deixa o cookie ir só nesse caso) e `Path=/`. Em HTTPS
@@ -20,6 +22,8 @@ export const SOCIAL_TICKET_COOKIE_BASE = "lf_social_ticket";
 export const SOCIAL_NEXT_COOKIE_BASE = "lf_social_next";
 /** Feature-076.5: contexto do cadastro, assinado e preso ao vínculo. */
 export const SOCIAL_SIGNUP_COOKIE_BASE = "lf_social_signup";
+/** Feature-076.6: intenção de vincular ou reautenticar, gravada com sessão. */
+export const SOCIAL_ACCOUNT_COOKIE_BASE = "lf_social_account";
 
 /** Destinos fixos. Nenhum leva dado da pessoa nem o motivo técnico. */
 export const SOCIAL_REDIRECT = {
@@ -36,6 +40,35 @@ export const SOCIAL_REDIRECT = {
   /** Vínculo do navegador ausente ou vencido: começar de novo. */
   expired: "/login?social=expirado",
 } as const;
+
+/**
+ * Feature-076.6: avisos da segurança da conta (`?social=…` na tela de volta).
+ * Nenhum diz a que conta pertence uma identidade recusada.
+ */
+export const SOCIAL_ACCOUNT_NOTICE_TEXT = {
+  vincular: "Confira e confirme o novo acesso abaixo.",
+  reautenticado: "Identidade confirmada. Conclua a ação nos próximos minutos.",
+  "codigo-enviado":
+    "Login confirmado. Enviamos um código para o e-mail da conta: digite-o para concluir a ação nos próximos 10 minutos.",
+  "ja-vinculado": "Esse acesso já está vinculado à sua conta.",
+  "provedor-ocupado":
+    "Sua conta já tem um acesso desse provedor. Desvincule o atual antes de vincular outro.",
+  indisponivel:
+    "Não foi possível usar esse acesso. Tente de novo com outra conta do provedor.",
+  expirado: "O tempo para concluir acabou. Tente de novo.",
+} as const;
+
+export type SocialAccountNotice = keyof typeof SOCIAL_ACCOUNT_NOTICE_TEXT;
+
+export function socialAccountNotice(
+  raw: string | string[] | null | undefined,
+): SocialAccountNotice | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value &&
+    Object.prototype.hasOwnProperty.call(SOCIAL_ACCOUNT_NOTICE_TEXT, value)
+    ? (value as SocialAccountNotice)
+    : null;
+}
 
 export type SocialNotice =
   "sem-conta" | "conta-existente" | "indisponivel" | "expirado";

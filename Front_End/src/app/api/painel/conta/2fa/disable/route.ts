@@ -1,31 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import bcrypt from "bcryptjs";
 import { requireSessionAuth } from "@backend/lib/auth-guard";
 import { handleApiError, NotFoundError } from "@backend/lib/api";
 import { prisma } from "@backend/lib/prisma";
-import { acceptSecondFactor } from "@backend/lib/2fa/service";
+import {
+  auditAccountChange,
+  verifyAccountProof,
+} from "@backend/lib/auth/social/account";
+import {
+  SOCIAL_TICKET_COOKIE_BASE,
+  serializeSocialCookie,
+  socialCookieName,
+} from "@backend/lib/auth/social/cookies";
+import { refuseCrossSiteAccountRequest } from "@/app/api/painel/conta/account-http";
 import { rateLimit } from "@backend/lib/rate-limit";
 import { notifyTwoFactorDisabled } from "@backend/lib/auth/account-notices";
-import { recordActivity } from "@backend/lib/auditoria/repository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const schema = z.object({
-  password: z.string().min(1),
-  code: z.string().trim().min(1),
-});
+const schema = z
+  .object({
+    /** Ausente na conta só social: a prova é o ticket `reauth` (076.6). */
+    password: z.string().max(200).optional(),
+    code: z.string().trim().min(1).max(40),
+  })
+  .strict();
 
 const RECUSA = "Não foi possível desativar a verificação.";
 
 /**
  * POST /api/painel/conta/2fa/disable
- * Desativa o 2FA da própria conta. Exige a senha e um código TOTP ou de
- * backup. Master que desliga o fator perde as rotas de master até reativar.
+ * Desativa o 2FA da própria conta. Exige reautenticação recente — a senha, ou
+ * (Feature-076.6, conta só social) o ticket `reauth` deste navegador, gravado
+ * por um novo login no provedor já vinculado — E um código TOTP ou de backup.
+ * Master que desliga o fator perde as rotas de master até reativar.
  */
 export async function POST(req: NextRequest) {
   try {
+    const refused = refuseCrossSiteAccountRequest(req);
+    if (refused) return refused;
     const me = await requireSessionAuth();
     if (!rateLimit(`2fa-disable:${me.id}`, 8, 15 * 60 * 1000).ok) {
       return NextResponse.json(
@@ -46,17 +60,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: RECUSA }, { status: 400 });
     }
 
-    // Feature-076.5: conta só social não tem senha para confirmar; desligar o
-    // 2FA dela fica para a reautenticação pelo provedor (076.6). Recusa igual.
-    const passwordOk =
-      user.hasPassword && user.password
-        ? await bcrypt.compare(parsed.data.password, user.password)
-        : false;
-    const factor = passwordOk
-      ? await acceptSecondFactor(user, parsed.data.code)
-      : { ok: false as const };
-    if (!passwordOk || !factor.ok) {
-      return NextResponse.json({ error: RECUSA }, { status: 400 });
+    // Feature-076.6: a mesma prova das outras ações sensíveis da conta (senha
+    // OU novo login no provedor, e o código). Recusa sempre igual.
+    const proof = await verifyAccountProof({
+      userId: me.id,
+      password: parsed.data.password,
+      code: parsed.data.code,
+      cookieHeader: req.headers.get("cookie"),
+    });
+    if (!proof.ok) {
+      return NextResponse.json(
+        { error: proof.status === 429 ? proof.error : RECUSA },
+        { status: proof.status },
+      );
     }
 
     await prisma.user.update({
@@ -68,19 +84,30 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    if (me.tenantId) {
-      await recordActivity({
-        tenantId: me.tenantId,
-        userId: me.id,
-        type: "TWO_FACTOR_DISABLED",
-        module: "acesso",
-        entity: "User",
-        entityId: me.id,
-      });
-    }
+    // Feature-076.6: conta de cadastro SaaS (sem tenant na sessão) também
+    // ganha trilha, no tenant padrão (mesma regra do login social).
+    await auditAccountChange({
+      userId: me.id,
+      actorName: user.name,
+      sessionTenantId: me.tenantId ?? null,
+      type: "TWO_FACTOR_DISABLED",
+      entity: "User",
+      entityId: me.id,
+    });
     await notifyTwoFactorDisabled(user.email);
 
-    return NextResponse.json({ ok: true });
+    const res = NextResponse.json({ ok: true });
+    if (proof.via === "provider") {
+      res.headers.append(
+        "set-cookie",
+        serializeSocialCookie(
+          socialCookieName(SOCIAL_TICKET_COOKIE_BASE),
+          "",
+          0,
+        ),
+      );
+    }
+    return res;
   } catch (error) {
     return handleApiError(error);
   }

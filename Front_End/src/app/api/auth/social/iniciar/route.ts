@@ -11,6 +11,7 @@ import {
   RequestGuardError,
 } from "@backend/lib/saas-billing/request-guard";
 import {
+  SOCIAL_ACCOUNT_COOKIE_BASE,
   SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NEXT_COOKIE_BASE,
   SOCIAL_SIGNUP_COOKIE_BASE,
@@ -172,6 +173,8 @@ export async function POST(req: NextRequest) {
     signupCookie,
     // Um ticket velho de outra tentativa não serve para esta.
     serializeSocialCookie(socialCookieName(SOCIAL_TICKET_COOKIE_BASE), "", 0),
+    // Feature-076.6: intenção de conta velha não sequestra este começo.
+    serializeSocialCookie(socialCookieName(SOCIAL_ACCOUNT_COOKIE_BASE), "", 0),
     next
       ? serializeSocialCookie(
           socialCookieName(SOCIAL_NEXT_COOKIE_BASE),

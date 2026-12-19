@@ -164,4 +164,49 @@ describe("SocialSignInButtons (076.7)", () => {
       /Não foi possível abrir o Google agora/,
     );
   });
+
+  it("076.8: vindo do LegisPro, abre o Google sozinho uma vez e tira o `via` do endereço", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/login?next=%2Fapi%2Fsaas%2Flegispro%2Fentrar&via=google",
+    );
+    const { rerender } = render(
+      <SocialSignInButtons
+        providers={[GOOGLE]}
+        request={{ next: "/api/saas/legispro/entrar" }}
+        autoStart="google"
+      />,
+    );
+    await waitFor(() => expect(authMock.signIn).toHaveBeenCalledTimes(1));
+    expect(calls[0]!.body).toEqual({
+      provider: "google",
+      next: "/api/saas/legispro/entrar",
+    });
+    expect(window.location.search).toBe(
+      "?next=%2Fapi%2Fsaas%2Flegispro%2Fentrar",
+    );
+    rerender(
+      <SocialSignInButtons
+        providers={[GOOGLE]}
+        request={{ next: "/api/saas/legispro/entrar" }}
+        autoStart="google"
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("076.8: provedor fora da lista não abre sozinho", async () => {
+    render(
+      <SocialSignInButtons
+        providers={[GOOGLE]}
+        request={{ next: null }}
+        autoStart="microsoft"
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toHaveLength(0);
+    expect(authMock.signIn).not.toHaveBeenCalled();
+  });
 });

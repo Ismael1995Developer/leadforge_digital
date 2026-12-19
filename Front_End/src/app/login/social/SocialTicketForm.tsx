@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSession, signIn } from "next-auth/react";
 import { Loader2 } from "lucide-react";
+import { goAfterLogin } from "../safe-next";
 
 const FAILED =
   "Não foi possível concluir o acesso. Confira o código ou comece de novo.";
@@ -73,7 +74,7 @@ export function SocialTicketForm({
     const session = await getSession();
     const signup = (session?.user as { saasSignup?: boolean } | undefined)
       ?.saasSignup;
-    router.push(signup ? "/cadastro/painel" : (next ?? "/dashboard"));
+    goAfterLogin(router, signup ? "/cadastro/painel" : (next ?? "/dashboard"));
   }
 
   return (

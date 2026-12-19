@@ -27,6 +27,7 @@ import { recordAccess } from "@backend/lib/monitoramento/access";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { signupSessionBlocksAgencyTenant } from "@backend/lib/saas-signup/isolation";
 import { getDefaultTenantId } from "@backend/lib/tenant/context";
+import { accessTenantForUser } from "@backend/lib/monitoramento/access-tenant";
 import { canLoginWithPassword } from "@backend/lib/usuarios/types";
 import { adultDeclarationPending } from "@backend/lib/auth/adult-gate";
 import {
@@ -167,15 +168,22 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
          * invasão. Nunca registra a senha nem o código 2FA, só o e-mail
          * tentado.
          */
-        const recusar = async (tenantId?: string) => {
-          await recordAccess({
-            tenantId: tenantId ?? getDefaultTenantId(),
-            kind: "LOGIN_FAILED",
-            emailAttempted: parsed.data.email,
-            ...origem(),
-          });
+        const recusar = async (tenantId?: string | null) => {
+          // `null` (076.8): conta conhecida sem tenant a quem mostrar a
+          // falha (cadastro SaaS sem escritório) — não vai para a agência.
+          if (tenantId !== null) {
+            await recordAccess({
+              tenantId: tenantId ?? getDefaultTenantId(),
+              kind: "LOGIN_FAILED",
+              emailAttempted: parsed.data.email,
+              ...origem(),
+            });
+          }
           return null;
         };
+        /** Falha de conta conhecida: no tenant da própria conta (076.8). */
+        const recusarConta = async (userId: string) =>
+          recusar(await accessTenantForUser(userId));
 
         // Anti força-bruta: bloqueia após muitas tentativas (por e-mail e, se
         // houver proxy confiável, também por IP).
@@ -216,18 +224,17 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
           },
         });
         if (!user) return recusar();
-        if (!user.active) return recusar(); // acesso desligado
-        if (!user.emailVerifiedAt) return recusar();
+        if (!user.active) return recusarConta(user.id); // acesso desligado
+        if (!user.emailVerifiedAt) return recusarConta(user.id);
         // Conta de IA nunca entra pela tela: o acesso dela é por chave de API.
         // Mesma resposta de senha errada, registrada como LOGIN_FAILED.
-        if (!canLoginWithPassword(user))
-          return recusar(user.tenantMemberships[0]?.tenantId);
+        if (!canLoginWithPassword(user)) return recusarConta(user.id);
 
         // `canLoginWithPassword` já recusou conta sem senha (076.5); a
         // checagem do hash nulo é só a segunda trava.
-        if (!user.password) return recusar(user.tenantMemberships[0]?.tenantId);
+        if (!user.password) return recusarConta(user.id);
         const valid = await bcrypt.compare(parsed.data.password, user.password);
-        if (!valid) return recusar(user.tenantMemberships[0]?.tenantId);
+        if (!valid) return recusarConta(user.id);
 
         // 2FA (step-up): só exige o código se o usuário ativou E o dispositivo
         // NÃO é confiável, OU há sinal de risco (≥3 tentativas recentes para
@@ -241,7 +248,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
 
           if (!trusted || risky) {
             const code = (parsed.data.token ?? "").replace(/\s+/g, "");
-            if (!code) return recusar(user.tenantMemberships[0]?.tenantId);
+            if (!code) return recusarConta(user.id);
 
             let ok = false;
             if (user.twoFactorSecret) {
@@ -265,7 +272,7 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
                 });
               }
             }
-            if (!ok) return recusar(user.tenantMemberships[0]?.tenantId);
+            if (!ok) return recusarConta(user.id);
           }
         }
 

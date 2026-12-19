@@ -287,10 +287,13 @@ export interface AccessMethodsView {
   /** Reautenticação pelo provedor válida neste navegador. */
   reauthenticated: boolean;
   /**
-   * Que segundo elemento a confirmação pede junto da volta do provedor:
-   * `totp` (conta com 2FA) ou `email` (código enviado ao e-mail da conta).
+   * Que código a confirmação pede junto da volta do provedor: `totp` (conta
+   * com 2FA: o autenticador é o segundo fator) ou `email` (código enviado ao
+   * e-mail da conta). O código por e-mail **não** é segundo fator
+   * independente: prova o acesso à caixa de e-mail, e numa conta Gmail a
+   * caixa e o login pelo Google são a mesma conta Google (076.8).
    */
-  reauthSecondFactor: "totp" | "email";
+  reauthCode: "totp" | "email";
 }
 
 function cookieValues(cookieHeader: string | null, env: Env) {
@@ -394,7 +397,7 @@ export async function loadAccessMethods(input: {
       : [],
     pendingLink,
     reauthenticated,
-    reauthSecondFactor: account.row.twoFactorEnabled ? "totp" : "email",
+    reauthCode: account.row.twoFactorEnabled ? "totp" : "email",
   };
 }
 

@@ -107,6 +107,8 @@ async function makeUser(opts: {
   tenant?: "client" | "agency" | "inactive" | "none";
   identity?: { provider: "google" | "microsoft"; subject: string };
   data?: Record<string, unknown>;
+  /** 076.8: conta de cadastro SaaS (rascunho), ainda sem escritório. */
+  saasSignup?: boolean;
 }) {
   const user = await prisma.user.create({
     data: {
@@ -136,6 +138,16 @@ async function makeUser(opts: {
   } else if (tenant === "agency") {
     await prisma.tenantMembership.create({
       data: { tenantId: getDefaultTenantId(), userId: user.id },
+    });
+  }
+  if (opts.saasSignup) {
+    await prisma.saasSignupDraft.create({
+      data: {
+        userId: user.id,
+        organizationName: "Escritório 076.8",
+        productKey: "erp_juridico",
+        intent: "trial",
+      },
     });
   }
   if (opts.identity) {
@@ -210,7 +222,13 @@ afterAll(async () => {
     },
   });
   await prisma.userAccessEvent.deleteMany({
-    where: { userId: { in: userIds } },
+    where: {
+      OR: [
+        { userId: { in: userIds } },
+        // Falha com senha grava só o e-mail tentado (sem userId).
+        { emailAttempted: { startsWith: RUN.toLowerCase() } },
+      ],
+    },
   });
   await prisma.userActivityEvent.deleteMany({
     where: { userId: { in: userIds } },
@@ -891,5 +909,103 @@ describe("076.4 regressão: login com senha e checkout-ticket", () => {
     browser.store(res);
     expect(browser.hasSession()).toBe(false);
     expect((await tickets(user.id))[0]!.usedAt).toBeNull();
+  });
+
+  describe("076.8 monitor de acessos: falha de conta conhecida fica no tenant dela", () => {
+    const failuresOf = (email: string) =>
+      prisma.userAccessEvent.findMany({
+        where: { kind: "LOGIN_FAILED", emailAttempted: email.toLowerCase() },
+        select: { tenantId: true },
+      });
+
+    it("cadastro SaaS sem escritório: senha errada, conta desligada ou sem e-mail confirmado não aparecem na agência", async () => {
+      const wrong = await makeUser({
+        tag: "mo1",
+        tenant: "none",
+        saasSignup: true,
+      });
+      await passwordLogin(new Browser(), wrong.email, "errada-076-8");
+      const off = await makeUser({
+        tag: "mo2",
+        tenant: "none",
+        saasSignup: true,
+        data: { active: false },
+      });
+      await passwordLogin(new Browser(), off.email, PASSWORD);
+      const unverified = await makeUser({
+        tag: "mo3",
+        tenant: "none",
+        saasSignup: true,
+        data: { emailVerifiedAt: null },
+      });
+      await passwordLogin(new Browser(), unverified.email, PASSWORD);
+      for (const u of [wrong, off, unverified]) {
+        expect(await failuresOf(u.email)).toEqual([]);
+      }
+      expect(
+        await prisma.userAccessEvent.count({
+          where: {
+            tenantId: getDefaultTenantId(),
+            OR: [
+              { emailAttempted: { startsWith: `${RUN.toLowerCase()}-mo` } },
+              { userId: { in: [wrong.id, off.id, unverified.id] } },
+            ],
+          },
+        }),
+      ).toBe(0);
+    });
+
+    it("escritório desativado: a falha fica no próprio escritório, não na agência", async () => {
+      const user = await makeUser({ tag: "mo4", tenant: "inactive" });
+      await passwordLogin(new Browser(), user.email, "errada-076-8");
+      const rows = await failuresOf(user.email);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.tenantId).not.toBe(getDefaultTenantId());
+      expect(tenantIds).toContain(rows[0]!.tenantId);
+    });
+
+    it("cliente com escritório: igual a antes, no tenant do cliente; conta antiga sem tenant: tenant padrão", async () => {
+      const client = await makeUser({ tag: "mo5" });
+      await passwordLogin(new Browser(), client.email, "errada-076-8");
+      expect(await failuresOf(client.email)).toEqual([
+        { tenantId: clientTenantId },
+      ]);
+      const legacy = await makeUser({ tag: "mo6", tenant: "none" });
+      await passwordLogin(new Browser(), legacy.email, "errada-076-8");
+      expect(await failuresOf(legacy.email)).toEqual([
+        { tenantId: getDefaultTenantId() },
+      ]);
+    });
+
+    it("login social recusado de cadastro SaaS sem escritório não grava na agência", async () => {
+      const sub = `${RUN}mo7`;
+      const user = await makeUser({
+        tag: "mo7",
+        tenant: "none",
+        saasSignup: true,
+        data: { active: false },
+        identity: { provider: "google", subject: sub },
+      });
+      const { location } = await socialFlow("google", googleClaims(sub));
+      expect(pathOf(location)).toBe("/login?social=indisponivel");
+      expect(
+        await prisma.userAccessEvent.count({ where: { userId: user.id } }),
+      ).toBe(0);
+    });
+
+    it("login social recusado em escritório desativado fica no escritório", async () => {
+      const sub = `${RUN}mo8`;
+      const user = await makeUser({
+        tag: "mo8",
+        tenant: "inactive",
+        identity: { provider: "google", subject: sub },
+      });
+      await socialFlow("google", googleClaims(sub));
+      const row = await prisma.userAccessEvent.findFirstOrThrow({
+        where: { userId: user.id, kind: "LOGIN_FAILED" },
+      });
+      expect(row.tenantId).not.toBe(getDefaultTenantId());
+      expect(tenantIds).toContain(row.tenantId);
+    });
   });
 });

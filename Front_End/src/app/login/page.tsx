@@ -1,10 +1,11 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { safeNextPath } from "./safe-next";
+import { LEGISPRO_ENTRY_PATH, safeNextPath } from "./safe-next";
 import { LoginForm } from "./LoginForm";
 import {
   SOCIAL_BIND_COOKIE_BASE,
+  SOCIAL_NEXT_COOKIE_BASE,
   SOCIAL_NOTICE_TEXT,
   SOCIAL_SIGNUP_COOKIE_BASE,
   socialCookieName,
@@ -13,6 +14,7 @@ import {
 import { publicSocialProviders } from "@backend/lib/auth/social/providers";
 import { readSocialSignupContext } from "@backend/lib/auth/social/signup-context";
 import { TRIAL_HOME_PATH } from "@backend/lib/saas-signup/destination";
+import { legisproPublicUrl } from "@backend/lib/saas-legispro-bridge/owner-entry";
 
 /**
  * Feature-076.7: quem desistiu no Google a partir do teste grátis volta ao
@@ -27,6 +29,21 @@ async function cancelledTrialSignup(): Promise<boolean> {
       jar.get(socialCookieName(SOCIAL_BIND_COOKIE_BASE))?.value,
     ) !== null
   );
+}
+
+/**
+ * Feature-076.8: quem desistiu no Google a caminho do LegisPro (o login
+ * social começou com o destino da ponte) volta à tela de login do LegisPro.
+ * O destino é fixo; o cookie só decide se volta ou fica aqui.
+ */
+async function cancelledLegisproEntry(): Promise<string | null> {
+  const jar = await cookies();
+  const next = safeNextPath(
+    jar.get(socialCookieName(SOCIAL_NEXT_COOKIE_BASE))?.value,
+  );
+  if (next !== LEGISPRO_ENTRY_PATH) return null;
+  const base = legisproPublicUrl();
+  return base ? `${base}/painel/login` : null;
 }
 
 /**
@@ -48,6 +65,8 @@ export default async function LoginPage({
     social?: string | string[];
     /** Erro do Auth.js num fluxo com redirect (`pages.error`). Nunca exibido. */
     error?: string | string[];
+    /** Feature-076.8: provedor escolhido no login do LegisPro. */
+    via?: string | string[];
   }>;
 }) {
   const session = await auth();
@@ -67,19 +86,30 @@ export default async function LoginPage({
   const authError = Array.isArray(params?.error)
     ? params.error[0]
     : params?.error;
-  if (authError === "OAuthCallbackError" && (await cancelledTrialSignup())) {
-    redirect(TRIAL_HOME_PATH);
+  if (authError === "OAuthCallbackError") {
+    if (await cancelledTrialSignup()) redirect(TRIAL_HOME_PATH);
+    const legispro = await cancelledLegisproEntry();
+    if (legispro) redirect(legispro);
   }
   const notice =
     socialNotice(params?.social) ??
     (authError && authError !== "OAuthCallbackError" ? "indisponivel" : null);
+  // Feature-076.7: só os provedores ligados viram botão.
+  const socialProviders = publicSocialProviders(process.env);
+  // Feature-076.8: `via` só vale a caminho da ponte do LegisPro e só para um
+  // provedor ligado; qualquer outro caso abre o login normal.
+  const via = Array.isArray(params?.via) ? params.via[0] : params?.via;
+  const autoStartProvider =
+    next === LEGISPRO_ENTRY_PATH && !notice
+      ? (socialProviders.find((p) => p.key === via)?.key ?? null)
+      : null;
   return (
     <LoginForm
       produto={produto === "flow" ? "flow" : undefined}
       next={next}
       notice={notice ? SOCIAL_NOTICE_TEXT[notice] : null}
-      // Feature-076.7: só os provedores ligados viram botão.
-      socialProviders={publicSocialProviders(process.env)}
+      socialProviders={socialProviders}
+      autoStartProvider={autoStartProvider}
     />
   );
 }

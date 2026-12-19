@@ -64,7 +64,7 @@ function view(over: Partial<AccessMethodsView> = {}): AccessMethodsView {
     linkable: [],
     pendingLink: null,
     reauthenticated: false,
-    reauthSecondFactor: "email",
+    reauthCode: "email",
     ...over,
   };
 }

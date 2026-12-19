@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Status | Em execução (076.0 a 076.3 mescladas na main pelo PR #725; 076.4, 076.5 e 076.6 em commit local, sem push; 076.7 feita, sem commit). Primeira versão: só Google |
+| Status | Em execução (076.0 a 076.3 mescladas na main pelo PR #725; 076.4 a 076.7 em commit local, sem push; 076.8 feita nos dois repositórios, sem commit). Primeira versão: só Google |
 | Área         | Front_End + Back_end + database + legispro                                                                                    |
 | Branch       | `feat/feature-076-login-social` (aqui e no repo legispro)                                                                     |
 | Criado em    | 2026-12-18                                                                                                                    |
@@ -748,8 +748,12 @@ se o projeto ligar "Session age claims" e o pedido exigir o claim. Logo, a
 volta do Google **não comprova** que a pessoa acabou de digitar a senha (uma
 sessão do Google aberta no navegador basta). Decisão da revisão (2026-12-19):
 a volta do provedor nunca é prova suficiente sozinha; ela vale presa à
-sessão, ao navegador, ao `nonce` e ao prazo, **mais** um segundo elemento
-(código do 2FA ou código no e-mail da conta). Vale também para a Microsoft
+sessão, ao navegador, ao `nonce` e ao prazo, **mais** um código: o do 2FA
+(esse é o segundo fator) ou, sem 2FA, o código no e-mail da conta. **O
+código por e-mail não é segundo fator independente:** prova o acesso à caixa
+de e-mail, e numa conta Gmail a caixa e o login pelo Google são a mesma conta
+Google (quem tem uma tem a outra). Por isso a tela recomenda ligar o 2FA, e o
+código guarda o nome `reauthCode` (076.8), não "segundo fator". Vale também para a Microsoft
 (`prompt=login`), cujo `auth_time` a 076 não confere. Aceitar `auth_time`
 recente e assinado como alternativa ao código fica como melhoria (§11).
 
@@ -852,6 +856,43 @@ cadastro com senha grava `password`; o social, o provedor do ticket.
 por origem (`unknown` para NULL); `loadTrialFunnel` não mudou. Só o nome do
 método: nenhum e-mail, `sub`, nome ou dado do provedor.
 
+### 7.12 Login social no LegisPro (076.8)
+
+Reaproveita a ponte "Entrar com LeadForge" (033.D2). Nada de OAuth no
+LegisPro e nenhuma migration nos dois lados.
+
+```
+LegisPro /painel/login  ── "Continuar com o Google" ──▶ /painel/login/leadforge?via=google
+  ──▶ LeadForge /api/saas/legispro/entrar?via=google
+        ├─ com sessão: token `owner` direto (o `via` não muda nada)
+        └─ sem sessão: /login?next=/api/saas/legispro/entrar&via=google
+              → o Google começa sozinho (iniciar + signIn, como o botão)
+              → Google → callback → /login/social (2FA se ligado)
+              → /api/saas/legispro/entrar → só o TITULAR recebe o token `owner`
+              → LegisPro /api/platform/owner/enter → escritório
+```
+
+| Peça | Regra |
+| --- | --- |
+| LegisPro: botão | Só com `SOCIAL_LOGIN_VIA_LEADFORGE_ENABLED=true` e `LEADFORGE_BRIDGE_URL` válida; lista fechada `["google"]`. Microsoft não aparece. Aviso "Só para o titular, pela conta LeadForge." |
+| LegisPro: `/painel/login/leadforge` | Repassa `via` só se estiver na lista oferecida; o destino é sempre a ponte da LeadForge |
+| LeadForge: `/api/saas/legispro/entrar` | Sem sessão, repassa `via` ao `/login` só para provedor **ligado aqui**; o resto é ignorado |
+| LeadForge: `safeNextPath` | Passa a aceitar o caminho **exato** `/api/saas/legispro/entrar` (sem prefixo nem query). Antes ele era descartado e quem entrava pela ponte, com senha ou Google, parava no painel da LeadForge em vez de voltar ao LegisPro |
+| LeadForge: `/login` | Abre o provedor sozinho só com `next` igual à ponte, `via` de provedor ligado e sem aviso na tela. Tira o `via` do endereço antes de sair, para o "Voltar" não reabrir o Google |
+| LeadForge: depois do login | Destino `/api/…` vai por navegação completa (`goAfterLogin`), porque a rota redireciona para outro domínio |
+| Desistir no Google | Com o destino da ponte gravado neste começo (`lf_social_next`), o `/login` manda de volta a `{LEGISPRO_PUBLIC_URL}/painel/login`. Sem o endereço do LegisPro, fica no login daqui, sem aviso |
+| Titular | `resolveHolder` + provisão do produto (`buildLegisproOwnerEntry`), como antes. Não titular → página do plano; sem conta LeadForge → "sem conta"; Master, equipe da agência e IA → recusados no login social (076.4) |
+
+**Monitor de acessos.** Falha de login de conta **conhecida** (senha errada,
+conta desligada, e-mail não confirmado, 2FA errado) e recusa do login social
+passam a ir para o tenant da própria conta (`accessTenantForUser`,
+`lib/monitoramento/access-tenant.ts`): vínculo com escritório, ativo ou não →
+o escritório; cadastro SaaS sem escritório → não grava (a regra do login com
+sucesso); conta antiga sem vínculo e sem cadastro SaaS → tenant padrão, como
+sempre. Antes, a senha errada de um cliente sem escritório ou com escritório
+desativado aparecia, com o e-mail, no monitor da agência. E-mail inexistente
+continua no tenant padrão (não há dono; é o sinal de força bruta).
+
 ## 8. Segurança
 
 | Item                       | Como fica                                                                                                                                                                                                                                                    |
@@ -919,7 +960,8 @@ As regras desta seção entram em `cybersecurity/padrao-de-seguranca.md`
   Microsoft" (logo de quatro quadrados). Ficam acima do formulário, com o
   divisor "ou com e-mail", em `/login` e no teste grátis do LegisPro
   (`/checkout?intencao=teste`, divisor "ou crie com e-mail e senha"); no
-  login do LegisPro, na 076.8. O `CadastroWizard` fica sem botão (§7.11).
+  login do LegisPro (076.8, link para a ponte, com o aviso "Só para o
+  titular, pela conta LeadForge."). O `CadastroWizard` fica sem botão (§7.11).
 - **Estados:** carregando (botão desabilitado, `aria-busy`, "Abrindo o
   Google…"); desistência no provedor (volta sem erro, ao teste se começou
   nele); erro genérico; conta
@@ -951,7 +993,7 @@ CI verde e `make merge PR=N`. A troca em produção segue pela fila da FORGE.
 | 076.5                 | Cadastro social (contexto da 074) com termos, maioridade, Turnstile, código quando o e-mail não é comprovado, conversão e consentimento; conta sem senha (`password` NULL)                     | `app/cadastro/social/*`, `app/api/auth/cadastro/social/route.ts`, `app/api/auth/social/iniciar`, `lib/auth/social/{signup,signup-context,signup-email}.ts`, `lib/saas-signup/repository.ts`, migration `20270102100000` | Regressão do cadastro; tomada de conta antecipada | Conta sem senha criada só com posse provada; uma conta por ticket, identidade e e-mail; evento só com consentimento |
 | 076.6                 | Segurança da conta: listar, vincular com reautenticação (e gravar o registro de teste da identidade nova com a retenção original, §7.7), desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(flow)/flow/configuracoes`, `components/panel/conta/{MetodosAcessoCard,SegurancaCard}.tsx`, `app/api/painel/conta/identidades/*`, `app/api/painel/conta/2fa/disable`, `app/api/auth/redefinir`, `lib/auth/social/{account,account-intent}.ts`, `lib/auth/account-notices.ts`, migration `20270103100000` | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
 | 076.7                 | `SocialSignInButtons` em `/login` e no teste grátis; cartão de métodos em `/cadastro/painel`; estados, desistência e acessibilidade; origem no funil (§7.11)                                     | `components/ui/SocialSignInButtons.tsx`, `app/login/*`, `components/checkout/TesteLegispro.tsx`, `app/checkout/page.tsx`, `app/cadastro/painel/*`, `lib/saas-signup/trial-funnel.ts`, migration `20270104100000` | Marca dos provedores                                | Conferido no navegador (desktop, celular, teclado)                                                          |
-| 076.8 (LegisPro)      | Botões no login do LegisPro; `via` (lista fechada) em `/painel/login/leadforge` e em `/api/saas/legispro/entrar`; flag                                                                         | `legispro/src/app/painel/login/*`, `legispro/src/lib/platform/leadforge-entry.ts`, `Front_End/src/app/api/saas/legispro/entrar/route.ts` | `via` como redirecionamento aberto                  | Valor fora da lista ignorado; titular entra no escritório pelo Google no navegador                          |
+| 076.8 (LegisPro)      | Botão do Google no login do LegisPro; `via` (lista fechada) em `/painel/login/leadforge` e em `/api/saas/legispro/entrar`; flag; destino da ponte aceito depois do login; monitor de acessos por conta (§7.12) | `legispro/src/app/painel/login/*`, `legispro/src/lib/platform/leadforge-entry.ts`, `Front_End/src/app/api/saas/legispro/entrar/route.ts`, `app/login/*`, `lib/monitoramento/access-tenant.ts`, `auth.ts` | `via` como redirecionamento aberto                  | Valor fora da lista ignorado; titular entra no escritório pelo Google no navegador                          |
 | 076.9                 | Ativação: configuração externa, `env.example`, roteiro de ligar as flags (Google primeiro, Microsoft depois)                                                                                  | `env.example`, `docs/padroes-infraestrutura.md`                                                                                         | Homologação do Google                               | Login real com o Google homologado; `SOCIAL_LOGIN_GOOGLE_ENABLED` ligada pela FORGE só com autorização de publicação e aceite jurídico. **Microsoft fora da primeira liberação** (liberação própria depois) |
 
 Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) → 076.8
@@ -1008,13 +1050,17 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | Cadastro social só no teste do LegisPro (076.5) | Compra ("assinar") e Flow continuam pelo cadastro com senha; ampliar exige os dados cadastrais (CPF/CNPJ, endereço) na tela social. Decisão do dono |
 | Conta sem senha e 2FA | **Resolvido na 076.6:** desligar com novo login no provedor vinculado mais o código (§7.10) |
 | Reautenticação pelo Google sem `auth_time` (076.6) | **Resolvido na revisão:** a volta do provedor não basta; exige também o código do 2FA ou o código no e-mail da conta. Resta: numa conta Gmail sem 2FA, a caixa de e-mail e o login social são a mesma conta Google; o código prova o acesso à caixa, não um fator independente. Recomendação na tela: ligar o 2FA. Melhoria: aceitar `auth_time` recente se a FORGE ligar "Session age claims" |
-| Trilha de conta SaaS sem tenant (076.6) | **Resolvido na revisão:** vai para `AccountSecurityEvent` (sem tenant), não para o tenant da agência. Ainda sem tela de consulta (leitura pelo suporte no banco). O monitor de acessos (`UserAccessEvent`, login com senha e social) segue a regra antiga do login: conta sem tenant registra no tenant padrão — fora da 076.6 |
+| Trilha de conta SaaS sem tenant (076.6) | **Resolvido na revisão:** vai para `AccountSecurityEvent` (sem tenant), não para o tenant da agência. Ainda sem tela de consulta (leitura pelo suporte no banco). **Monitor de acessos resolvido na 076.8** (§7.12): falha de conta conhecida vai para o tenant da conta; cadastro SaaS sem escritório não grava. Falha de e-mail inexistente continua no tenant padrão |
 | Cartão de métodos só no Flow (076.6) | **Resolvido na 076.7:** o cartão também está em `/cadastro/painel` e volta para lá |
 | Envio do código falhou (076.5) | A resposta é a mesma de sucesso (não revela se o e-mail tem conta); a pessoa pede outro código (até 3). Falha registrada no log, sem e-mail |
 | Dados pessoais no ticket de cadastro (076.5) | E-mail, nome e contexto ficam no ticket até 30 min e saem na limpeza diária (até 24 h depois de vencer), como os demais tickets |
 | Origem `google`/`microsoft` no funil | **Resolvido na 076.7:** `signupVia` no rascunho e contagem por origem (§7.11). Rascunhos anteriores contam como `unknown`. Ainda sem tela: a leitura é pela função |
 | Tela `/cadastro/social` sem botões de entrada | **Resolvido na 076.7:** "Continuar com o Google" no teste grátis, com o contexto do cadastro |
 | Desistência × erro do provedor (076.7) | O Auth.js devolve os dois como `OAuthCallbackError`, sem o motivo na URL. Os dois voltam sem aviso. No Google, erro de configuração (cliente ou URI errados) fica na própria tela do Google e não chega aqui; conferir na homologação |
+| Ordem de ligar as flags (076.8) | `SOCIAL_LOGIN_VIA_LEADFORGE_ENABLED` (LegisPro) só depois de `SOCIAL_LOGIN_GOOGLE_ENABLED` (LeadForge). Ao contrário, o botão do LegisPro abre o login comum da LeadForge (sem erro, mas sem o Google) |
+| Pessoa da equipe do LegisPro clica no Google (076.8) | Sem conta LeadForge: "Não encontramos uma conta ligada a este acesso" na LeadForge, sem token. O aviso abaixo do botão diz que é só para o titular |
+| Banner de cookies da LeadForge na volta do Google (076.8) | Quem chega pela primeira vez ao domínio da LeadForge vê o banner em `/login/social`. Comportamento geral do site, fora da 076.8 |
+| Chegada ao LegisPro não exercitada com banco (076.8) | No navegador, a chegada em `/api/platform/owner/enter` foi conferida pelo token (assinatura, `aud`, escritório, e-mail), sem banco do LegisPro. O consumo é o código de sempre, com testes de integração próprios; conferir na homologação |
 | `CadastroWizard` sem botão social (076.7) | Coerente com a 076.5 (cadastro social só no teste). Compra e Flow continuam com e-mail e senha; quem já tem conta Google vinculada entra pelo `/login` |
 
 ## 12. Configuração externa
@@ -1072,4 +1118,6 @@ não configurado. Quando for ligada:
 | 2026-12-19 | 076 (planejamento) | Primeira versão só com Google (decisões de 2026-12-19); Google independente da Microsoft; documento alinhado ao código validado (§5.3, §5.4, §5.6, §6, §7.2) | — | Teste novo: Google ligado sem nenhuma variável da Microsoft entra; a Microsoft não começa e o callback dela recusa sem gravar nada (mutação "um provedor ausente desliga todos" derrubada) |
 | 2026-12-19 | 076.6 | Segurança da conta (§7.10): listar, vincular (intenção assinada de 5 min + confirmação na sessão) e desvincular com reautenticação recente e regra do último método sob `FOR UPDATE`; ticket `reauth` (migration `20270103100000` + `down.sql`); primeira senha com `hasPassword` e aviso próprio; 2FA de conta só social; registro do teste para identidade vinculada depois, com as datas da concessão original; CSRF, limites, trilha e avisos. **Revisão do dono (2026-12-19):** a volta do provedor sozinha não prova login recente — exige também o código do 2FA ou um código no e-mail da conta (preso ao ticket, 5 tentativas); a redefinição de senha (inclusive a primeira) exige o 2FA antes de gastar o link; conta sem escritório grava em `AccountSecurityEvent`, não no tenant da agência; limpeza de tickets de cadastro nos testes | — | Commit local, sem push. Banco descartável, provedores **simulados**: 21 testes de integração da 076.6, 7 da redefinição, 4 da migration, 4 da intenção, 9 de componente; nenhuma sobra de ticket, identidade ou trilha depois de cada suíte social; `make check-rapido` passou (898 unitários e 4.449 de integração afetados); `next dev` real 34/34 (antes da revisão). Mutações: 18 de 19 mortas; a M15 sobrevive por ser defesa redundante. O gerador do código foi trazido para o módulo para a rota liberada a tenant SaaS não alcançar o CRM da agência (`tenant-scope.arch`). Nenhum login real em Google ou Microsoft |
 | 2026-12-19 | 076.6 (commit) | Revisão aprovada pelo dono; `make check-rapido` e Gitleaks limpos | — | Commit local `aaf2d088`, sem push |
+| 2026-12-19 | 076.7 (commit) | Aprovada pelo dono; Gitleaks limpo | — | Commit local `d0e93d89`, sem push |
 | 2026-12-19 | 076.7 | Botões em `/login` e no teste grátis; Microsoft oculta enquanto desligada; cartão de métodos em `/cadastro/painel`; estados de carregando e erro; desistência sem aviso (e de volta ao teste quando começou nele); banner de cookies fora do `/cadastro/social`; botão de uma linha em 320 px; `signupVia` e funil por origem (§7.11) | — | Sem commit (aguarda autorização). **Provedor simulado; nenhum login real.** Testes: 7 do componente, 2 do teste grátis, 3 do `/cadastro/painel`, 3 da tela de login, 2 do funil por origem, 2 do banner; integração: origem `google`/`password` gravada, funil por origem e CHECK no banco, volta a `/cadastro/painel`. Navegador (Chrome do sistema, `next dev` real, banco descartável, ida ao Google interceptada e devolvida ao callback local): 60/60 em 1280, 375 e 320 px (teclado com foco visível, Enter, 44 px, sem rolagem lateral, erros 500/429, desistência, login com senha e senha errada, teste até `/cadastro/social`, vínculo pelo `/cadastro/painel`); nenhum pedido ao Google ou à Microsoft reais |
+| 2026-12-19 | 076.8 | Botão do Google no login do LegisPro pela ponte (flag e lista fechada); `via` na ponte e no `/login` da LeadForge, com início automático só a caminho da ponte; destino da ponte aceito depois do login (com senha também); desistência de volta ao LegisPro; monitor de acessos por conta; código por e-mail sem o nome de segundo fator; espelho do LegisPro atualizado; tela do LegisPro rola em vez de cortar em 320×568 (§7.12) | — | Sem commit (aguarda autorização). **Google simulado; nenhum login real.** LeadForge: 5 testes de integração do monitor (a mutação "cadastro SaaS no tenant padrão" derruba 2), 5 da rota da ponte, 2 do destino, 2 do `/login`, 2 do botão. LegisPro: 9 novos; 5.932 testes unitários passam. Navegador (Chrome, `next dev` dos dois sistemas, banco descartável): 47/47 em 1280×800, 375×667 e 320×568 (teclado, 44 px, nada cortado; titular até o token `owner` conferido em desktop e celular; "Voltar" sem reabrir o Google; não titular, sem conta e Master sem token; desistência de volta ao LegisPro; `via` e `next` adulterados ignorados; senha pela ponte chega ao LegisPro) |

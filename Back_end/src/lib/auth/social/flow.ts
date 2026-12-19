@@ -27,6 +27,7 @@ import {
 import { acceptSecondFactor } from "@backend/lib/2fa/service";
 import { verifyTrustToken } from "@backend/lib/2fa/trusted-device";
 import { recordAccess } from "@backend/lib/monitoramento/access";
+import { accessTenantForUser } from "@backend/lib/monitoramento/access-tenant";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { logWarn } from "@backend/lib/observability/logger";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
@@ -178,8 +179,12 @@ async function refuseAccount(
   account: SocialAccount,
   origin: { ip: string | null; userAgent: string | null },
 ) {
+  // 076.8: no tenant da própria conta; cadastro SaaS sem escritório não grava
+  // (antes caía no tenant da agência).
+  const tenantId = await accessTenantForUser(account.row.id);
+  if (!tenantId) return;
   await recordAccess({
-    tenantId: account.sessionTenantId ?? getDefaultTenantId(),
+    tenantId,
     kind: "LOGIN_FAILED",
     userId: account.row.id,
     ...origin,

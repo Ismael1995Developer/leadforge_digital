@@ -813,7 +813,7 @@ describe("076.6 a volta do provedor sozinha não prova login recente", () => {
       )
     ).json();
     expect(view.reauthenticated).toBe(true);
-    expect(view.reauthSecondFactor).toBe("email");
+    expect(view.reauthCode).toBe("email");
 
     const [google] = (await identitiesOf(user.id)).filter(
       (i) => i.provider === "google",

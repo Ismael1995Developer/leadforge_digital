@@ -145,7 +145,7 @@ describe("CadastroPainel com métodos de acesso (Feature-076.7)", () => {
     linkable: [{ provider: "google" as const, label: "Google" }],
     pendingLink: null,
     reauthenticated: false,
-    reauthSecondFactor: "email" as const,
+    reauthCode: "email" as const,
   };
 
   it("com o Google ligado, oferece vincular aqui mesmo, no fundo escuro", () => {

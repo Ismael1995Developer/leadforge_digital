@@ -12,6 +12,7 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { SHORT_SESSION_HOURS } from "@backend/lib/monitoramento/revocation";
 import type { PublicSocialProvider } from "@backend/lib/auth/social/providers";
 import { SocialSignInButtons } from "@frontend/components/ui/SocialSignInButtons";
+import { goAfterLogin } from "./safe-next";
 
 const schema = z.object({
   email: z.string().email("E-mail inválido"),
@@ -28,6 +29,7 @@ export function LoginForm({
   next = null,
   notice = null,
   socialProviders = [],
+  autoStartProvider = null,
 }: {
   produto?: "flow";
   /** Destino interno já validado por `safeNextPath` (029.5). */
@@ -36,6 +38,8 @@ export function LoginForm({
   notice?: string | null;
   /** Feature-076.7: provedores ligados (do servidor); vazio = sem botões. */
   socialProviders?: readonly PublicSocialProvider[];
+  /** Feature-076.8: vindo do LegisPro com `via`, abre este provedor sozinho. */
+  autoStartProvider?: PublicSocialProvider["key"] | null;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +120,10 @@ export function LoginForm({
       const session = await getSession();
       const signup = (session?.user as { saasSignup?: boolean } | undefined)
         ?.saasSignup;
-      router.push(signup ? "/cadastro/painel" : (next ?? "/dashboard"));
+      goAfterLogin(
+        router,
+        signup ? "/cadastro/painel" : (next ?? "/dashboard"),
+      );
     }
   };
 
@@ -186,6 +193,7 @@ export function LoginForm({
                 providers={socialProviders}
                 request={{ next }}
                 variant="dark"
+                autoStart={autoStartProvider}
               />
             </div>
           )}

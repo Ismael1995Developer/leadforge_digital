@@ -15,7 +15,7 @@
  * 44 px de altura, `aria-busy` enquanto abre, erro em `role="alert"`.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
 import { Loader2 } from "lucide-react";
 
@@ -94,6 +94,7 @@ export function SocialSignInButtons({
   request,
   variant = "dark",
   divider = "ou com e-mail",
+  autoStart = null,
 }: {
   /** Provedores ligados, do servidor. Vazio: nada é renderizado. */
   providers: readonly PublicSocialProvider[];
@@ -103,6 +104,11 @@ export function SocialSignInButtons({
   variant?: "dark" | "light";
   /** Texto do divisor abaixo dos botões; `null` tira o divisor. */
   divider?: string | null;
+  /**
+   * Feature-076.8: começa este provedor ao abrir a página (a pessoa já
+   * escolheu o Google no LegisPro). Só se ele estiver na lista; uma vez.
+   */
+  autoStart?: SocialProviderKey | null;
 }) {
   const [busy, setBusy] = useState<SocialProviderKey | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -116,8 +122,6 @@ export function SocialSignInButtons({
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
-
-  if (providers.length === 0) return null;
 
   const start = async (provider: SocialProviderKey) => {
     setBusy(provider);
@@ -154,6 +158,23 @@ export function SocialSignInButtons({
       fail();
     }
   };
+
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStarted.current) return;
+    if (!providers.some((p) => p.key === autoStart)) return;
+    autoStarted.current = true;
+    // Tira o `via` do endereço antes de sair: o "Voltar" do provedor não
+    // reabre o Google sozinho.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("via");
+    window.history.replaceState(window.history.state, "", url);
+    void start(autoStart);
+    // `start` muda a cada render; o efeito roda uma vez por página.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, providers]);
+
+  if (providers.length === 0) return null;
 
   const muted = variant === "dark" ? "text-navy-100/60" : "text-zinc-500";
   const line = variant === "dark" ? "bg-white/10" : "bg-zinc-200";

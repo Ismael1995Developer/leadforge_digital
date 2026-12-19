@@ -188,6 +188,7 @@ export async function syncOrganizationToLegispro(
             select: {
               name: true,
               email: true,
+              hasPassword: true,
               birthDate: true,
               adultDeclaredAt: true,
               adultDeclarationVersion: true,
@@ -327,6 +328,7 @@ export async function syncOrganizationToLegispro(
     owner: {
       name: owner.user.name,
       email: owner.user.email,
+      ...(owner.user.hasPassword === false ? { passwordless: true } : {}),
       // Feature-074.5: só se a data é conhecida, nunca a data. O LegisPro
       // encerra os lembretes de data de nascimento do titular.
       birthDateKnown: Boolean(owner.user.birthDate),

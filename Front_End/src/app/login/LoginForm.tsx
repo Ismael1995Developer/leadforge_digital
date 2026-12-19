@@ -24,10 +24,13 @@ const REMEMBER_KEY = "leadforge_remembered_email";
 export function LoginForm({
   produto,
   next = null,
+  notice = null,
 }: {
   produto?: "flow";
   /** Destino interno já validado por `safeNextPath` (029.5). */
   next?: string | null;
+  /** Feature-076.4: aviso fixo do retorno do login social. */
+  notice?: string | null;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -284,6 +287,16 @@ export function LoginForm({
                 Esqueci minha senha
               </a>
             </div>
+
+            {/* Feature-076.4: retorno do login social (texto fixo) */}
+            {notice && !error && (
+              <div
+                role="status"
+                className="rounded-xl bg-white/5 border border-white/10 px-4 py-3"
+              >
+                <p className="text-navy-100/80 text-sm">{notice}</p>
+              </div>
+            )}
 
             {/* Erro de autenticação */}
             {error && (

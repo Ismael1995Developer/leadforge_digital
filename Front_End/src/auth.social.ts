@@ -3,8 +3,11 @@
  * registro puro (`@backend/lib/auth/social/providers`). Desligados por padrão:
  * sem flag e credenciais, a lista sai vazia.
  *
- * 076.1: ainda NÃO entra em `auth.ts`. A ligação, o callback `signIn` que gera
- * o ticket e o `Credentials` `social-ticket` são da 076.4.
+ * 076.4: ligado em `auth.ts`. O callback `signIn` grava um ticket e devolve um
+ * redirect (nunca sessão); o `Credentials` `social-ticket` consome o ticket.
+ * Cookies do fluxo passam pelo contexto da requisição
+ * (`withSocialAuthContext`), porque o `signIn` do Auth.js não recebe a
+ * requisição nem a resposta.
  *
  * Por que cada opção existe (spike da 076.1, `auth.social.contract.test.ts`):
  * - `checks`: o padrão do Auth.js para provedor OIDC é só `["pkce"]`. Sem
@@ -23,6 +26,9 @@
  *   identidade, a partir dos claims verificados.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
 import type { Provider } from "next-auth/providers";
@@ -37,6 +43,16 @@ import {
   enabledSocialProviders,
   socialProviderByAuthjsId,
 } from "@backend/lib/auth/social/providers";
+import { SOCIAL_REDIRECT } from "@backend/lib/auth/social/cookies";
+import {
+  authorizeSocialTicket,
+  handleSocialCallback,
+} from "@backend/lib/auth/social/flow";
+import { logWarn } from "@backend/lib/observability/logger";
+import { trustedClientIp } from "@backend/lib/public-origin";
+import { resolveClientIp } from "@backend/lib/security/client-ip";
+import { TRUST_COOKIE } from "@backend/lib/2fa/trusted-device";
+import { readCookieHeader } from "@backend/lib/auth/social/cookies";
 
 export const SOCIAL_CHECKS: ("pkce" | "state" | "nonce")[] = [
   "pkce",
@@ -115,4 +131,128 @@ export async function socialIdentityFromAccount(
     enabled.clientId,
     jwks,
   );
+}
+
+// ------------------------------------------------- contexto da requisição --
+
+interface SocialAuthContext {
+  request: Request;
+  /** `Set-Cookie` a acrescentar na resposta do Auth.js. */
+  setCookies: string[];
+}
+
+const socialAuthContext = new AsyncLocalStorage<SocialAuthContext>();
+
+/**
+ * Envolve um handler do Auth.js (`GET`/`POST` de `/api/auth/[...nextauth]`):
+ * guarda a requisição para o `signIn` e o `social-ticket` lerem os cookies do
+ * fluxo e acrescenta na resposta os cookies que eles pediram.
+ */
+export function withSocialAuthContext<R extends Request, A extends unknown[]>(
+  handler: (request: R, ...rest: A) => Promise<Response>,
+): (request: R, ...rest: A) => Promise<Response> {
+  return async (request, ...rest) => {
+    const context: SocialAuthContext = { request, setCookies: [] };
+    const response = await socialAuthContext.run(context, () =>
+      handler(request, ...rest),
+    );
+    if (context.setCookies.length === 0) return response;
+    const headers = new Headers(response.headers);
+    for (const cookie of context.setCookies)
+      headers.append("set-cookie", cookie);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+}
+
+function origin(request: Request | undefined) {
+  return {
+    ip: request ? resolveClientIp(request.headers) : null,
+    userAgent: request?.headers.get("user-agent") ?? null,
+  };
+}
+
+/**
+ * Callback `signIn` do Auth.js. Credenciais seguem como antes (`true`). Para
+ * Google e Microsoft devolve SEMPRE um caminho: o Auth.js redireciona e não
+ * cria sessão. Qualquer erro, ou chamada fora do contexto, recusa.
+ */
+export async function socialSignInCallback(params: {
+  account?: { provider?: string; type?: string; id_token?: unknown } | null;
+}): Promise<true | string> {
+  const account = params.account;
+  if (account?.type === "credentials") return true;
+  try {
+    const context = socialAuthContext.getStore();
+    if (!context) {
+      void logWarn({
+        scope: "auth-social",
+        action: "callback",
+        message: "Login social recusado.",
+        metadata: { reason: "no_request_context" },
+      });
+      return SOCIAL_REDIRECT.unavailable;
+    }
+    const identity = await socialIdentityFromAccount(account);
+    const result = await handleSocialCallback({
+      identity,
+      cookieHeader: context.request.headers.get("cookie"),
+      loginIp: trustedClientIp(context.request),
+      origin: origin(context.request),
+    });
+    context.setCookies.push(...result.setCookies);
+    return result.redirect;
+  } catch (error) {
+    void logWarn({
+      scope: "auth-social",
+      action: "callback",
+      message: "Login social recusado.",
+      metadata: { reason: "error" },
+      error,
+    });
+    return SOCIAL_REDIRECT.unavailable;
+  }
+}
+
+/**
+ * `Credentials` `social-ticket`: a sessão do login social nasce só aqui, pelo
+ * ticket de uso único deste navegador. Mesmo formato de usuário do login com
+ * senha.
+ */
+export function socialTicketProvider() {
+  return Credentials({
+    id: "social-ticket",
+    name: "Login social",
+    credentials: {},
+    authorize: async (credentials, request) => {
+      const context = socialAuthContext.getStore();
+      const req = (request as Request | undefined) ?? context?.request;
+      if (!req) return null;
+      const raw = (credentials ?? {}) as Record<string, unknown>;
+      const code = typeof raw.token === "string" ? raw.token : undefined;
+      const stayConnected =
+        raw.stayConnected === "false" ? ("false" as const) : ("true" as const);
+      const cookieHeader = req.headers.get("cookie");
+      const result = await authorizeSocialTicket({
+        cookieHeader,
+        code,
+        stayConnected,
+        loginIp: trustedClientIp(req),
+        origin: origin(req),
+        trustToken: readCookieHeader(cookieHeader, TRUST_COOKIE),
+      });
+      context?.setCookies.push(...result.setCookies);
+      return result.user;
+    },
+  });
+}
+
+/** Defesa extra no `jwt`: conta OAuth/OIDC nunca vira sessão direto. */
+export function isProviderAccount(
+  account: { type?: string } | null | undefined,
+): boolean {
+  return account?.type === "oauth" || account?.type === "oidc";
 }

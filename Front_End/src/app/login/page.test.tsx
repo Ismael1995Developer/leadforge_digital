@@ -60,4 +60,23 @@ describe("página /login", () => {
     });
     expect(outro.props.produto).toBeUndefined();
   });
+
+  it("076.4: aviso do login social só em lista fechada; erro do Auth.js vira o genérico sem repetir o valor", async () => {
+    auth.mockResolvedValue(null);
+    const ok = await LoginPage({
+      searchParams: Promise.resolve({ social: "sem-conta" }),
+    });
+    expect(ok.props.notice).toMatch(/Não encontramos uma conta/);
+    const forged = await LoginPage({
+      searchParams: Promise.resolve({ social: "<script>x</script>" }),
+    });
+    expect(forged.props.notice).toBeNull();
+    const authError = await LoginPage({
+      searchParams: Promise.resolve({ error: "<b>Configuration</b>" }),
+    });
+    expect(authError.props.notice).toMatch(/Não foi possível entrar/);
+    expect(JSON.stringify(authError.props)).not.toContain("Configuration");
+    const none = await LoginPage({ searchParams: Promise.resolve({}) });
+    expect(none.props.notice).toBeNull();
+  });
 });

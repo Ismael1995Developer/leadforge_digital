@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Status | Em execução (076.0 a 076.3 na branch publicada, sem PR) |
+| Status | Em execução (076.0 a 076.3 na branch publicada, sem PR; 076.4 em commit local) |
 | Área         | Front_End + Back_end + database + legispro                                                                                    |
 | Branch       | `feat/feature-076-login-social` (aqui e no repo legispro)                                                                     |
 | Criado em    | 2026-12-18                                                                                                                    |
@@ -133,7 +133,7 @@ cria sessão. A sessão só nasce no `Credentials` `social-ticket`, no padrão d
   → provedor → /api/auth/callback/{id}                    (troca do código; id_token conferido)
   → signIn({ account, profile }) → resolveSocialIdentity()  (Back_end/src/lib/auth/social/, puro)
       ├─ identidade vinculada            → ticket LOGIN  → /login/social
-      ├─ identidade nova, e-mail livre    → ticket SIGNUP → /cadastro/social
+      ├─ identidade nova, e-mail livre    → ticket SIGNUP → /cadastro/social (076.5; na 076.4: /login?social=sem-conta, nada criado)
       ├─ identidade nova, e-mail em uso   → nada é vinculado → /login?social=conta-existente
       ├─ intenção LINK válida             → vincula       → /dashboard/conta#seguranca
       └─ recusa                           → /login?social=indisponivel
@@ -323,8 +323,9 @@ grafias do mesmo emissor furariam a unicidade. `subject` em ASCII visível, de
 `browserBindingHash`, `expiresAt` (5 min no uso), `usedAt`. A 076.2 trocou o
 JSON `identity` previsto por colunas, para o banco conferir cada campo.
 Consumo atômico (`updateMany where usedAt is null and expiresAt > now`).
-Tickets vencidos são apagados pela limpeza diária (076.3; os dados da
-identidade são pessoais e não ficam além de 24 h).
+Tickets usados ou vencidos há mais de 24 h são apagados pela limpeza diária
+(cron `auth-social-tickets-limpeza`, 03:55, 076.4; os dados da identidade são
+pessoais e não ficam além disso).
 
 CHECKs: `login` e `link` sempre com `userId`, `signup` nunca; os dois hashes
 em hexadecimal de 64; validade de no máximo **10 minutos** a partir da
@@ -529,6 +530,61 @@ concessão ainda válida da conta, com a **data e o vencimento da concessão
 original** (não reinicia os 24 meses). O backfill já faz assim para as
 identidades que existirem quando rodar.
 
+### 7.8 Login social na prática (076.4)
+
+**Início** (`POST /api/auth/social/iniciar`, JSON, `Origin` conhecida, nada
+cross-site, limite por IP): grava o cookie de **vínculo do navegador**
+(32 bytes aleatórios, 15 min) e, se houver, o destino interno
+(`safeNextPath`). Provedor desligado responde 404. A tela segue para o
+`signIn` do Auth.js com o `authjsId` devolvido (os botões são da 076.7).
+
+**Callback** (`signIn` do Auth.js, `auth.social.ts` → `flow.ts`): sem o
+cookie de vínculo, volta a `/login?social=expirado` sem gravar nada. Com ele,
+confere a assinatura do id_token (§5.4), resolve a decisão (§6) e:
+
+| Decisão                                   | Destino                          | Grava                                   |
+| ----------------------------------------- | -------------------------------- | --------------------------------------- |
+| Identidade vinculada a conta apta         | `/login/social`                  | ticket `login` (5 min) e o cookie dele  |
+| Identidade nova, e-mail livre              | `/login?social=sem-conta`         | nada (cadastro social é da 076.5)       |
+| E-mail de conta existente, não comprovado  | `/login?social=sem-conta`         | nada (mesma mensagem: não revela conta) |
+| E-mail de conta existente, Gmail comprovado | `/login?social=conta-existente`  | nada (nunca vincula)                    |
+| Recusa (Master, agência, IA, inativa, tenant inativo, provedor desligado, assinatura, erro) | `/login?social=indisponivel` | `LOGIN_FAILED` sem e-mail, quando há conta |
+
+"Equipe da agência" inclui a conta antiga sem tenant e sem rascunho de
+cadastro, que no login com senha cai no tenant padrão: o login social recusa.
+Erros do próprio Auth.js (`state` adulterado, cancelamento no provedor)
+voltam a `/login?error=…` (`pages.error`), que mostra o aviso genérico sem
+repetir o valor.
+
+**Gravar cookie no callback:** o `signIn` do Auth.js não recebe a requisição
+nem a resposta. A rota `/api/auth/[...nextauth]` passa por
+`withSocialAuthContext`, que guarda a requisição num `AsyncLocalStorage` e
+acrescenta na resposta os `Set-Cookie` pedidos pelo callback e pelo
+`social-ticket`. Não depende de `cookies()` do Next. Sem contexto, recusa.
+
+**Sessão** (`Credentials` `social-ticket`, registrado só com algum provedor
+ligado): confere o ticket deste navegador (finalidade `login`, vínculo,
+livre, no prazo), o provedor ainda ligado, a identidade ainda vinculada à
+mesma conta, a conta apta (de novo), o e-mail confirmado e a revogação
+(`sessionsValidFrom` posterior ao ticket derruba). 2FA com a régua do login
+com senha (dispositivo confiável, risco pelo contador `login:<e-mail>`,
+TOTP ou backup via `acceptSecondFactor`), até 5 tentativas por ticket. Só
+então o consumo atômico; quem perde a corrida não entra. Depois grava
+`lastLoginAt`, `lastUsedAt` da identidade, `LOGIN_SUCCESS` e a atividade
+`LOGIN` (entidade `UserIdentity`, sem e-mail), apaga os cookies do fluxo e
+devolve o mesmo formato de usuário do login com senha.
+
+**Tela** `/login/social`: não consome o ticket. Mostra "Continuar", o
+"Permanecer conectado" e, se a regra pedir, o campo do código e "Confiar
+neste dispositivo". Ticket inválido: "expirou ou já foi usado", sem motivo.
+Se o código passar a ser exigido durante a tentativa (sinal de risco do
+login), a recusa faz a tela reler o estado do ticket, sem consumi-lo, e mostrar
+o campo com "Por segurança, informe o código de verificação", em vez de
+"código incorreto". A decisão continua no servidor.
+
+**Nenhum token do provedor é guardado:** access, refresh e id_token ficam só
+na memória do callback; o `jwt` recusa conta OAuth/OIDC como segunda trava.
+
 ## 8. Segurança
 
 | Item                       | Como fica                                                                                                                                                                                                                                                    |
@@ -542,7 +598,7 @@ identidades que existirem quando rodar.
 | Privilégios                | Regra 3 e 4 da §6                                                                                                                                                                                                                                            |
 | Teste repetido             | §7.4                                                                                                                                                                                                                                                         |
 | Tokens externos            | Nenhum guardado: access, refresh e id_token são descartados após o callback e não entram no JWT de sessão                                                                                                                                                    |
-| Cookies e callbacks        | Ticket em cookie httpOnly, `SameSite=Lax`, 5 min, hash no banco; só URIs exatas cadastradas nos provedores; `next` por `safe-next.ts`; rate limit `social-start:ip` e `social-callback:ip` (`consumeSharedRateLimit`); erro genérico                        |
+| Cookies e callbacks        | Cookies próprios httpOnly, `SameSite=Lax`, `Path=/`; em HTTPS `Secure` e prefixo `__Host-` (sem `Domain`). Vínculo do navegador (15 min) criado antes de sair ao provedor; ticket (5 min) só com hash no banco; só URIs exatas cadastradas nos provedores; `next` por `safe-next.ts`; limites `social-start-ip`, `social-callback-ip`, `social-ticket-ip` e 5 tentativas por ticket (`consumeSharedRateLimit`); erro genérico (§7.8) |
 | Logs                       | Sem payload do provedor, e-mail, `sub` ou digest em log; trilha com o tipo de evento e o provedor                                                                                                                                                            |
 | Usuário suspenso           | `active`, tenant ativo e `sessionsValidFrom` conferidos no consumo do ticket e na revalidação do JWT, como hoje                                                                                                                                              |
 | Exposição pública          | Rotas novas `api/auth/*` públicas por natureza, com rate limit; `api/painel/conta/identidades` com `requireSessionAuth`                                                                                                                                      |
@@ -619,7 +675,7 @@ CI verde e `make merge PR=N`. A troca em produção segue pela fila da FORGE.
 | 076.1                 | Spike do issuer da Microsoft e núcleo puro: registro de provedores, `resolveSocialIdentity`, e-mail confiável, normalização do issuer, e-mail canônico                                         | `Back_end/src/lib/auth/social/*`                                                                                                        | Auth.js beta                                        | Testes unitários de cada ramo; nenhuma rota nem migration                                                   |
 | 076.2                 | Migrations aditivas (`UserIdentity`, `SocialAuthTicket`, `User.hasPassword`, `SaasTrialClaim`) e backfill idempotente; `canLoginWithPassword` com `hasPassword`                                | `Back_end/database/schema.prisma`, `migrations/*`, `lib/usuarios/types.ts`, `lib/saas-signup/trial-claim.ts`, `scripts/backfill-trial-claims.ts` | Backfill                                            | Migração aplicada no `leadforge_test`; contagens do backfill conferem; suítes de login verdes               |
 | 076.3                 | Registro contra teste repetido no cadastro com senha e na concessão; textos "teste já usado"; limpeza diária                                                                                   | `lib/saas-signup/trial-claim-store.ts`, `lib/saas-catalog/repository.ts`, `lib/saas-signup/provision.ts`, `add-product.ts`, `cron.controller.ts` | Mudança de regra da 074                             | Concessões simultâneas → uma; alias `+tag` recusado; sem segredo ou sem backfill → nenhum teste; rotação entre instâncias sem duplicidade; concessões antigas intactas                            |
-| 076.4                 | Login social: provedores atrás das flags, `signIn` → ticket, `social-ticket` com 2FA, recusas, rate limit, trilha; `/login/social`                                                            | `Front_End/src/auth.ts`, `app/login/social/*`                                                                                           | Gravação de cookie no handler do Auth.js            | Integração com provedor OIDC simulado: entrar, recusar cada caso, 2FA exigido                               |
+| 076.4                 | Login social: provedores atrás das flags, `signIn` → ticket, `social-ticket` com 2FA, recusas, rate limit, trilha; `/login/social`                                                            | `Front_End/src/auth.ts`, `auth.social.ts`, `app/login/social/*`, `app/api/auth/social/iniciar`, `lib/auth/social/{ticket,flow,cookies}.ts` | Gravação de cookie no handler do Auth.js (resolvido, §7.8) | Integração com provedor OIDC simulado: entrar, recusar cada caso, 2FA exigido                               |
 | 076.5                 | Cadastro social com termos, maioridade, Turnstile, conversão, consentimento, funil e ponte                                                                                                     | `app/cadastro/social/*`, `app/api/auth/cadastro/social/route.ts`, `lib/saas-signup/repository.ts`                                       | Regressão do cadastro                               | Conta sem senha criada; teste concedido uma vez; evento só com consentimento; titular abre o LegisPro       |
 | 076.6                 | Segurança da conta: listar, vincular com reautenticação (e gravar o registro de teste da identidade nova com a retenção original, §7.7), desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(panel)/dashboard/conta/*`, `app/api/painel/conta/identidades/*`, `lib/auth/account-notices.ts`                                        | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
 | 076.7                 | `SocialSignInButtons` em `/login` e `CadastroWizard`, estados e acessibilidade                                                                                                                 | `components/ui/SocialSignInButtons.tsx`, `app/login/LoginForm.tsx`, `app/cadastro/CadastroWizard.tsx`                                   | Marca dos provedores                                | Conferido no navegador (desktop, celular, teclado)                                                          |
@@ -663,7 +719,10 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | Auth.js 5 ainda beta                                    | Versão fixada; testes de contrato do callback; atualização só com changelog lido                                                       |
 | Recuperação de senha em conta sem senha | A 076.2 não mexe na recuperação. Antes de ligar as flags (076.6), definir a senha precisa gravar `hasPassword = true`; senão a pessoa troca a senha e continua sem entrar por ela |
 | Reversão depois da ativação | O `down.sql` recusa quando há conta sem senha, identidade ou registro por provedor (§7.6) |
-| Gravar cookie a partir do callback `signIn` | Fora do alcance do spike (precisa do runtime do Next). Confirmar no início da 076.4; alternativa: ticket no banco amarrado a um cookie de navegador criado no início do fluxo |
+| Gravar cookie a partir do callback `signIn` | **Resolvido na 076.4** (§7.8): contexto próprio em volta da rota do Auth.js, validado no `next dev` real |
+| Login social real nunca testado | Tudo foi validado com provedor **simulado**. Antes da 076.9: login real com contas de desenvolvimento do Google e da Microsoft num cliente OAuth de dev |
+| Auth.js muda o comportamento do `signIn` com texto | A sessão depende de o `signIn` devolver um caminho; o `jwt` recusa conta OAuth/OIDC como segunda trava; 21 testes caem se o callback devolver `true` |
+| Contexto da requisição perdido (`AsyncLocalStorage`) | Sem contexto, o callback recusa (falha fechada) e registra `no_request_context` |
 | Pessoa perde a conta Google ou Microsoft                | Regra do último método; convite para cadastrar senha ou segundo provedor                                                               |
 | Recuperação por e-mail como porta lateral               | Já existe hoje; aviso de troca (SEC-013) e revogação de sessões                                                                         |
 | Consentimento bloqueado em tenants corporativos         | Verificação do publicador na Microsoft (§12); mensagem orientando o administrador do diretório                                         |
@@ -719,3 +778,4 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | 2026-12-18 | 076.1 (revisão) | Correções pedidas pelo dono: **só Gmail** (`@gmail.com`/`@googlemail.com`, `email_verified` e sem `hd`) dispensa a verificação; e-mail externo do Google, Workspace e Microsoft exigem código (`googleEmailOwnershipProven`). **Assinatura do id_token conferida** com o `jose` 6.2.7 já instalado (`lib/auth/social/id-token.ts`, `socialIdentityFromAccount` em `auth.social.ts`), §5.4 | — | Commit local, sem push. `jose` declarado no `package.json` na versão já instalada (lockfile: 1 linha). Testes: 82 unitários do núcleo + 30 da assinatura + 31 de contrato **simulados**; mutações (regra antiga do e-mail; sem conferir assinatura) derrubam 7 e 23 testes |
 | 2026-12-18 | 076.2 | Migration `20270101100000_social_login_076` + `down.sql` (§7.1 a §7.3, §7.6); `trial-claim.ts` (HMAC, versões, validade); `scripts/backfill-trial-claims.ts`; `canLoginWithPassword` exige `hasPassword` | — | Commit local, sem push. Validado num Postgres 16 descartável (container próprio, em memória): dados antes e depois idênticos (hash por tabela), `migrate diff` vazio, `down.sql` recusa nos 3 casos e reverte limpo, reaplicação ok. 46 testes de integração das travas (concorrência de vínculo, ticket e registro), 5 do backfill, 24 unitários do HMAC. Backfill de produção **não** rodado: depende do segredo e da 076.3 |
 | 2026-12-18 | 076.3 | Conferência e gravação do registro na transação da concessão (`trial-claim-store.ts`, `grantInitialPromotion` com `trialClaims` obrigatório); **falha fechada** sem segredo válido ou sem marca do backfill (migration `20270101110000`, tabela `SaasTrialClaimBackfill`); 409 neutro no teste, compra sem teste, "Adicionar LegisPro" recusado com aviso; dual-write na rotação; lock por produto; validade; cron `saas-registro-teste-retencao`; backfill reconhece e grava as duas versões, grava a marca e as identidades vinculadas (§7.7) | — | Validado no Postgres descartável: 26 testes de integração da 076.3 (falha fechada nos 3 casos, senha/Google/Microsoft, 6 cadastros simultâneos, rotação entre instâncias com v1 × v2+v1 em paralelo, ordem de publicação e backfill), 9 do backfill, 3 da rota de adicionar, 4 da rota de concluir, 4 da tela, trava estrutural do modo de teste. 107 arquivos e 1641 testes das áreas vizinhas (074, catálogo, cobrança, cron) passam. `make check-rapido` no banco descartável: saída 0 (unitários 7314, integração 4839, Prisma, Prettier, TypeScript e ESLint ok). O teste intermitente do CRM passou nesta execução e segue aberto como Bug-046. `make check` completo não rodado |
+| 2026-12-18 | 076.4 | Login social atrás das flags (commit local; ajuste de UX do código exigido no meio da tentativa): `iniciar` (vínculo do navegador), callback `signIn` → ticket `login` (nunca sessão), `social-ticket` com 2FA, recusas, limites, trilha, `/login/social`, aviso em `/login`, `pages.error`, limpeza diária `auth-social-tickets-limpeza` (§7.8) | — | Commit local. **Tudo com provedor simulado; nenhum login real.** Integração (handler real do Auth.js, banco descartável): 37 testes; tickets: 8; cookies: 5; tela de login: 1 novo. Mutações: 12 distintas, todas derrubam algum teste (callback devolvendo `true` derruba 21; as 4 que o fluxo completo não pegava, por ser defesa em dobro, caem nos testes diretos do ticket). No `next dev` real com provedor falso por preload: 23/23 com flags ligadas (cookie do ticket gravado na resposta, corrida 5 → 1 sessão, replay, `state` adulterado, cancelamento, 2FA, login com senha) e 4/4 com flags desligadas |

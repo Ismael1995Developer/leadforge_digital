@@ -125,7 +125,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [073](Feature-073-ultratech-contato.md) | Formulário de contato da Ultratech no espaço solar | Back_end / Front_End | Implementada no código (PR #718 mergeado) | `feat/feature-073-ultratech-contato` |
 | [074](Feature-074-teste-legispro.md) | LegisPro: teste de 7 dias só com e-mail e senha, data de nascimento opcional e primeira publicação | Back_end / Front_End / database / legispro | Aprovada (bloco 1 em execução) | `feat/feature-074-teste-legispro` |
 | [075](Feature-075-marco-zero-precos-legispro.md) | LegisPro: marco zero dos preços (versão 1), preço travado por 1 ano com aceite e Flow fora de venda | Back_end / Front_End / database / legispro | Em execução | `feat/feature-075-marco-zero-precos` |
-| [076](Feature-076-login-social.md) | Login social (Google e Microsoft) e cadastro simplificado, identidade centralizada na LeadForge | Front_End / Back_end / database / legispro | Em execução (076.0 a 076.3 na branch publicada, sem PR) | `feat/feature-076-login-social` |
+| [076](Feature-076-login-social.md) | Login social (Google e Microsoft) e cadastro simplificado, identidade centralizada na LeadForge | Front_End / Back_end / database / legispro | Em execução (076.0 a 076.3 na branch publicada, sem PR; 076.4 em commit local) | `feat/feature-076-login-social` |
 
 ## Antes deste padrão
 

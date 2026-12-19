@@ -34,6 +34,12 @@ import {
   canEnterWithCheckoutTicket,
   consumeCheckoutLoginTicket,
 } from "@backend/lib/auth/checkout-ticket";
+import {
+  buildSocialProviders,
+  isProviderAccount,
+  socialSignInCallback,
+  socialTicketProvider,
+} from "./auth.social";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -73,10 +79,22 @@ function readCookie(
  */
 const REVOCATION_CACHE_MS = 60_000;
 
+/**
+ * Feature-076.4 — Google e Microsoft, desligados por padrão (flag + client id
+ * e secret). Sem nenhum ligado, nem o `social-ticket` é registrado.
+ */
+const socialProviders = buildSocialProviders();
+
 export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
   ...authConfig,
   callbacks: {
     ...authConfig.callbacks,
+    /**
+     * Feature-076.4: o callback do Google ou da Microsoft NUNCA abre sessão.
+     * Devolve um caminho (ticket de login gravado, ou recusa) e o Auth.js
+     * redireciona sem criar o JWT. Credenciais seguem como antes.
+     */
+    signIn: socialSignInCallback,
     /**
      * Revogação real num modelo sem tabela de sessão.
      *
@@ -91,6 +109,9 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
      * escrita do painel passa por `auth()` daqui e é barrada.
      */
     async jwt(params) {
+      // Defesa extra (076.4): conta OAuth/OIDC nunca vira sessão direto; o
+      // `signIn` acima já redireciona antes de chegar aqui.
+      if (isProviderAccount(params.account)) return null;
       const base = authConfig.callbacks?.jwt;
       const token = base ? await base(params) : params.token;
       if (!token) return token;
@@ -362,5 +383,8 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         };
       },
     }),
+    ...(socialProviders.length > 0
+      ? [socialTicketProvider(), ...socialProviders]
+      : []),
   ],
 });

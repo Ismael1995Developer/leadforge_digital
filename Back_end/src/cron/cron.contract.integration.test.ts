@@ -27,6 +27,7 @@ import { HttpErrorFilter } from "../platform/http-error.filter";
 import { CronModule } from "./cron.module";
 
 const CRON_JOBS = [
+  "auth-social-tickets-limpeza",
   "bolten-apuracao",
   "checkout-abandono",
   "ciclo-vida",

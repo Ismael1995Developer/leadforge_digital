@@ -2,6 +2,10 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { safeNextPath } from "./safe-next";
 import { LoginForm } from "./LoginForm";
+import {
+  SOCIAL_NOTICE_TEXT,
+  socialNotice,
+} from "@backend/lib/auth/social/cookies";
 
 /**
  * Quem já tem sessão válida não vê o formulário de novo: o "Entrar" do site,
@@ -18,6 +22,10 @@ export default async function LoginPage({
   searchParams: Promise<{
     produto?: string | string[];
     next?: string | string[];
+    /** Feature-076.4: retorno do login social (lista fechada). */
+    social?: string | string[];
+    /** Erro do Auth.js num fluxo com redirect (`pages.error`). Nunca exibido. */
+    error?: string | string[];
   }>;
 }) {
   const session = await auth();
@@ -30,7 +38,14 @@ export default async function LoginPage({
   if (session) redirect(next ?? "/dashboard");
   // `?produto=flow` só troca a marca da tela; a autenticação é a mesma.
   const produto = params?.produto;
+  // O valor de `error` nunca aparece: qualquer um vira o aviso genérico.
+  const notice =
+    socialNotice(params?.social) ?? (params?.error ? "indisponivel" : null);
   return (
-    <LoginForm produto={produto === "flow" ? "flow" : undefined} next={next} />
+    <LoginForm
+      produto={produto === "flow" ? "flow" : undefined}
+      next={next}
+      notice={notice ? SOCIAL_NOTICE_TEXT[notice] : null}
+    />
   );
 }

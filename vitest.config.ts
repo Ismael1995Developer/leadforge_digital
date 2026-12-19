@@ -64,5 +64,10 @@ export default defineConfig({
     // banco não tiver um nome reconhecido como seguro. Ver
     // vitest.setup.ts e test/guard-database.ts.
     setupFiles: ["./vitest.setup.ts"],
+    // Feature-076.4: o `next-auth` importa `next/server` sem extensão, o que
+    // o Node (ESM) recusa fora do bundler do Next. Transformado pelo Vite, o
+    // import resolve como no build e os testes podem usar o handler real do
+    // Auth.js (`/api/auth/[...nextauth]`) em vez de dublá-lo.
+    server: { deps: { inline: ["next-auth"] } },
   },
 });

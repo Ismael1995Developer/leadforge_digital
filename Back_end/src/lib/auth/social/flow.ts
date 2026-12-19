@@ -32,12 +32,14 @@ import { logWarn } from "@backend/lib/observability/logger";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
 import { signupSessionBlocksAgencyTenant } from "@backend/lib/saas-signup/isolation";
 import { adultDeclarationPending } from "@backend/lib/auth/adult-gate";
+import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
 
 import type { SocialIdentity } from "./claims";
 import {
   SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NEXT_COOKIE_BASE,
   SOCIAL_REDIRECT,
+  SOCIAL_SIGNUP_COOKIE_BASE,
   SOCIAL_TICKET_COOKIE_BASE,
   readCookieHeader,
   serializeSocialCookie,
@@ -49,7 +51,9 @@ import {
   socialIneligibility,
   type SocialUserFacts,
 } from "./resolve";
+import { readSocialSignupContext } from "./signup-context";
 import {
+  SOCIAL_SIGNUP_TICKET_TTL_MS,
   SOCIAL_TICKET_TTL_MS,
   consumeSocialTicket,
   issueSocialTicket,
@@ -308,14 +312,61 @@ export async function handleSocialCallback(
       if (linkedAccount) await refuseAccount(linkedAccount, input.origin);
       return none(SOCIAL_REDIRECT.unavailable);
     case "existing_account":
-      return none(
-        decision.disclose
-          ? SOCIAL_REDIRECT.existingAccount
-          : SOCIAL_REDIRECT.noAccount,
-      );
-    case "signup":
-      // Cadastro social é da 076.5: nada é criado aqui.
-      return none(SOCIAL_REDIRECT.noAccount);
+    case "signup": {
+      if (decision.kind === "existing_account" && decision.disclose) {
+        // E-mail comprovado pelo provedor já tem conta: nunca vincula.
+        return none(SOCIAL_REDIRECT.existingAccount);
+      }
+      // Feature-076.5: só há cadastro se ele começou numa tela de cadastro
+      // (contexto assinado e preso a este navegador). Do login, nada é
+      // criado. E-mail NÃO comprovado de conta existente também segue para o
+      // cadastro (resposta igual à de e-mail livre): lá o código vai para a
+      // caixa do e-mail e quem não é dono dela nunca chega à conta.
+      const context = publicSignupEnabled()
+        ? readSocialSignupContext(
+            readCookieHeader(
+              input.cookieHeader,
+              socialCookieName(SOCIAL_SIGNUP_COOKIE_BASE, env),
+            ),
+            binding,
+            env,
+          )
+        : null;
+      if (!context) return none(SOCIAL_REDIRECT.noAccount);
+      const token = await issueSocialTicket(db, {
+        purpose: "signup",
+        userId: null,
+        identity,
+        browserBinding: binding,
+        signupContext: context,
+        now,
+      });
+      return {
+        redirect: SOCIAL_REDIRECT.signup,
+        setCookies: [
+          serializeSocialCookie(
+            socialCookieName(SOCIAL_TICKET_COOKIE_BASE, env),
+            token,
+            SOCIAL_SIGNUP_TICKET_TTL_MS / 1000,
+            env,
+          ),
+          // O vínculo precisa durar o mesmo que o ticket do cadastro.
+          serializeSocialCookie(
+            socialCookieName(SOCIAL_BIND_COOKIE_BASE, env),
+            binding,
+            SOCIAL_SIGNUP_TICKET_TTL_MS / 1000,
+            env,
+          ),
+          // O contexto já está no banco; o cookie não serve mais.
+          serializeSocialCookie(
+            socialCookieName(SOCIAL_SIGNUP_COOKIE_BASE, env),
+            "",
+            0,
+            env,
+          ),
+        ],
+      };
+    }
     default:
       // Vincular é da 076.6 e exige intenção; sem ela, nunca chega aqui.
       warn("callback", "unexpected_decision");
@@ -414,6 +465,7 @@ function clearFlowCookies(env: Env): string[] {
     SOCIAL_TICKET_COOKIE_BASE,
     SOCIAL_BIND_COOKIE_BASE,
     SOCIAL_NEXT_COOKIE_BASE,
+    SOCIAL_SIGNUP_COOKIE_BASE,
   ].map((base) =>
     serializeSocialCookie(socialCookieName(base, env), "", 0, env),
   );

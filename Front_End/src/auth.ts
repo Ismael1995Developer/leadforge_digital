@@ -223,6 +223,9 @@ export const { handlers, signIn, signOut, auth, unstable_update } = NextAuth({
         if (!canLoginWithPassword(user))
           return recusar(user.tenantMemberships[0]?.tenantId);
 
+        // `canLoginWithPassword` já recusou conta sem senha (076.5); a
+        // checagem do hash nulo é só a segunda trava.
+        if (!user.password) return recusar(user.tenantMemberships[0]?.tenantId);
         const valid = await bcrypt.compare(parsed.data.password, user.password);
         if (!valid) return recusar(user.tenantMemberships[0]?.tenantId);
 

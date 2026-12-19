@@ -71,7 +71,7 @@ describe("conta nova: nasce com vínculo, ou não nasce", () => {
     expect(v).toMatchObject({ tenantId: TS, role: "owner", active: true });
     const u = await prisma.user.findUniqueOrThrow({ where: { email: e } });
     expect(u.role).toBe("admin");
-    expect(await bcrypt.compare(SENHA, u.password)).toBe(true);
+    expect(await bcrypt.compare(SENHA, u.password ?? "")).toBe(true);
   });
 
   it("tenant que JÁ tem dono ativo: o admin do seed entra como member — nunca um segundo owner", async () => {
@@ -127,7 +127,7 @@ describe("conta que JÁ existe: só a senha muda", () => {
     expect(r).toEqual({ created: false, email: e, membership: "unchanged" });
     expect(await vinculosDe(e)).toHaveLength(0);
     const u = await prisma.user.findUniqueOrThrow({ where: { email: e } });
-    expect(await bcrypt.compare(SENHA, u.password)).toBe(true);
+    expect(await bcrypt.compare(SENHA, u.password ?? "")).toBe(true);
   });
 
   it("vínculo REVOGADO segue revogado — nada é restaurado nem promovido", async () => {

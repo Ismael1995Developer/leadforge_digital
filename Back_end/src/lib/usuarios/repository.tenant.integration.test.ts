@@ -235,7 +235,8 @@ describe("createUser — conta de IA", () => {
     const [h1, h2] = await Promise.all(
       [um.id, dois.id].map(
         async (id) =>
-          (await prisma.user.findUniqueOrThrow({ where: { id } })).password,
+          (await prisma.user.findUniqueOrThrow({ where: { id } })).password ??
+          "",
       ),
     );
     expect(h1).not.toBe(h2);

@@ -11,7 +11,8 @@
  * - **navegador**: antes de sair para o provedor, o navegador recebe um cookie
  *   de vínculo aleatório (`SOCIAL_BIND_COOKIE`). O ticket guarda o sha256 dele.
  *   Ticket levado para outro navegador (sem o mesmo cookie) não vale;
- * - **prazo**: 5 minutos (o banco aceita no máximo 10);
+ * - **prazo**: 5 minutos no login (o banco aceita no máximo 10); 30 no
+ *   cadastro (076.5), que guarda também o contexto original do cadastro;
  * - **uso único**: `updateMany` condicional (`usedAt` nulo e dentro do prazo).
  *   Duas requisições ao mesmo tempo: só uma consome.
  *
@@ -24,8 +25,14 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 
 import type { SocialIdentity } from "./claims";
+import type { SocialSignupContext } from "./signup-context";
 
 export const SOCIAL_TICKET_TTL_MS = 5 * 60 * 1000;
+/**
+ * Feature-076.5: o ticket de cadastro cobre o formulário e, quando o provedor
+ * não comprova o e-mail, a ida até a caixa de entrada. O banco aceita até 30.
+ */
+export const SOCIAL_SIGNUP_TICKET_TTL_MS = 30 * 60 * 1000;
 /** Tempo para a pessoa escolher a conta no provedor e voltar. */
 export const SOCIAL_BIND_TTL_MS = 15 * 60 * 1000;
 /** Linhas usadas ou vencidas saem depois disto (dados pessoais mínimos). */
@@ -66,6 +73,8 @@ export interface IssueSocialTicketInput {
   identity: SocialIdentity;
   /** Valor cru do cookie de vínculo do navegador. */
   browserBinding: string;
+  /** Feature-076.5: obrigatório no `signup`, proibido nos outros. */
+  signupContext?: SocialSignupContext;
   now?: Date;
 }
 
@@ -76,6 +85,10 @@ export async function issueSocialTicket(
 ): Promise<string> {
   if (!wellFormedSocialSecret(input.browserBinding)) {
     throw new Error("ticket social: vínculo do navegador inválido");
+  }
+  const signup = input.purpose === "signup";
+  if (signup !== (input.signupContext !== undefined)) {
+    throw new Error("ticket social: contexto do cadastro fora da finalidade");
   }
   const now = input.now ?? new Date();
   const token = newSocialSecret();
@@ -92,7 +105,13 @@ export async function issueSocialTicket(
       name: input.identity.name,
       browserBindingHash: socialSecretHash(input.browserBinding),
       createdAt: now,
-      expiresAt: new Date(now.getTime() + SOCIAL_TICKET_TTL_MS),
+      expiresAt: new Date(
+        now.getTime() +
+          (signup ? SOCIAL_SIGNUP_TICKET_TTL_MS : SOCIAL_TICKET_TTL_MS),
+      ),
+      ...(input.signupContext
+        ? { signupContext: { ...input.signupContext } }
+        : {}),
     },
   });
   return token;

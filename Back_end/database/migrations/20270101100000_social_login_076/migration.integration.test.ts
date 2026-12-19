@@ -278,6 +278,17 @@ function ticketData(
     browserBindingHash: hex(randomUUID()),
     createdAt: now,
     expiresAt: new Date(now.getTime() + 5 * 60_000),
+    // Feature-076.5: o ticket de cadastro exige o contexto original.
+    ...((over.purpose ?? "signup") === "signup"
+      ? {
+          signupContext: {
+            v: 1,
+            productKey: "erp_juridico",
+            intent: "trial",
+            ref: null,
+          },
+        }
+      : {}),
     ...over,
   } satisfies Prisma.SocialAuthTicketUncheckedCreateInput;
 }
@@ -355,8 +366,10 @@ describe("SocialAuthTicket — uso único e validade curta", () => {
 
   it.each([
     [
-      "validade acima de 10 minutos",
-      (c: Date) => ({ expiresAt: new Date(c.getTime() + 11 * 60_000) }),
+      // 076.5: cadastro até 30 min; o teto de 10 min do login está na
+      // suíte da migration 076.5.
+      "validade acima de 30 minutos no cadastro",
+      (c: Date) => ({ expiresAt: new Date(c.getTime() + 31 * 60_000) }),
       /window_check/,
     ],
     [
@@ -510,8 +523,12 @@ describe("minimização: colunas das tabelas novas", () => {
       "subject",
       "userId",
     ]);
+    // 076.5 somou contexto do cadastro e o HASH do código; nada de token.
     expect(await columns("SocialAuthTicket")).toEqual([
       "browserBindingHash",
+      "codeAttempts",
+      "codeHash",
+      "codeSends",
       "createdAt",
       "email",
       "emailOwnershipProven",
@@ -521,6 +538,8 @@ describe("minimização: colunas das tabelas novas", () => {
       "name",
       "provider",
       "purpose",
+      "signupContext",
+      "signupEmail",
       "subject",
       "tokenHash",
       "usedAt",

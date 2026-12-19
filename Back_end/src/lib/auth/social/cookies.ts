@@ -5,7 +5,9 @@
  * - vínculo do navegador: criado em `/api/auth/social/iniciar`, antes de sair
  *   para o provedor; o ticket guarda o hash dele;
  * - ticket: criado no callback do provedor, consumido em `/login/social`;
- * - destino: caminho interno (`safeNextPath`) para depois do login.
+ * - destino: caminho interno (`safeNextPath`) para depois do login;
+ * - contexto do cadastro (076.5): produto, intenção e indicação escolhidos
+ *   antes de sair, assinados e presos ao vínculo (`signup-context.ts`).
  *
  * Todos httpOnly, `SameSite=Lax` (o retorno do provedor é navegação GET de
  * outro site, e `Lax` deixa o cookie ir só nesse caso) e `Path=/`. Em HTTPS
@@ -16,12 +18,16 @@
 export const SOCIAL_BIND_COOKIE_BASE = "lf_social_bind";
 export const SOCIAL_TICKET_COOKIE_BASE = "lf_social_ticket";
 export const SOCIAL_NEXT_COOKIE_BASE = "lf_social_next";
+/** Feature-076.5: contexto do cadastro, assinado e preso ao vínculo. */
+export const SOCIAL_SIGNUP_COOKIE_BASE = "lf_social_signup";
 
 /** Destinos fixos. Nenhum leva dado da pessoa nem o motivo técnico. */
 export const SOCIAL_REDIRECT = {
   /** Ticket de login gravado: a tela conclui a entrada (e pede o 2FA). */
   ticket: "/login/social",
-  /** Sem conta ligada a esta identidade (cadastro social é da 076.5). */
+  /** Feature-076.5: ticket de cadastro gravado; a tela pede termos e idade. */
+  signup: "/cadastro/social",
+  /** Sem conta ligada a esta identidade e sem cadastro começado. */
   noAccount: "/login?social=sem-conta",
   /** E-mail comprovado pelo provedor já tem conta: entrar com a senha. */
   existingAccount: "/login?social=conta-existente",

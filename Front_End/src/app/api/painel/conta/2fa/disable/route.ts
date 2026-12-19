@@ -46,10 +46,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: RECUSA }, { status: 400 });
     }
 
-    const passwordOk = await bcrypt.compare(
-      parsed.data.password,
-      user.password,
-    );
+    // Feature-076.5: conta só social não tem senha para confirmar; desligar o
+    // 2FA dela fica para a reautenticação pelo provedor (076.6). Recusa igual.
+    const passwordOk =
+      user.hasPassword && user.password
+        ? await bcrypt.compare(parsed.data.password, user.password)
+        : false;
     const factor = passwordOk
       ? await acceptSecondFactor(user, parsed.data.code)
       : { ok: false as const };

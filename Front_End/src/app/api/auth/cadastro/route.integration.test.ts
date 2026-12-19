@@ -313,7 +313,7 @@ describe("POST /api/auth/cadastro", () => {
     expect(user.role).toBe("colaborador");
     expect(user.isMasterAdmin).toBe(false);
     expect(user.spaces).toEqual([]);
-    expect(await bcrypt.compare("senha-longa", user.password)).toBe(true);
+    expect(await bcrypt.compare("senha-longa", user.password ?? "")).toBe(true);
     expect(
       await prisma.tenantMembership.count({ where: { userId: user.id } }),
     ).toBe(0);

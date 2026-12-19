@@ -380,6 +380,8 @@ export async function createSocialSignupAccount(
         planChoice: null,
         adult: input.adult,
         consent: input.consent,
+        // Feature-076.7: origem no funil (só o nome do provedor).
+        via: ticket.provider,
       });
       await tx.userIdentity.create({
         data: {

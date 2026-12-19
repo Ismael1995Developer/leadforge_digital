@@ -383,6 +383,34 @@ describe("076.6 listar e vincular", () => {
     expect(location.pathname).toBe("/login/social");
   });
 
+  it("076.7: pedido feito em /cadastro/painel volta para lá; destino fora da lista cai no padrão", async () => {
+    const user = await makeUser({ tag: "cadpainel" });
+    loginAs(user.id);
+    const flow = await accountFlow(
+      new Browser(),
+      "google",
+      googleClaims(`${RUN}cadpainel`),
+      {
+        finalidade: "vincular",
+        password: PASSWORD,
+        returnTo: "/cadastro/painel",
+      },
+    );
+    expect(flow.location).toBe("/cadastro/painel?social=vincular");
+    const fora = await accountFlow(
+      new Browser(),
+      "google",
+      googleClaims(`${RUN}cadpainel2`),
+      {
+        finalidade: "vincular",
+        password: PASSWORD,
+        returnTo: "//fora.example",
+      },
+    );
+    expect(fora.location).toBe("/flow/configuracoes?social=vincular");
+    expect(await identitiesOf(user.id)).toHaveLength(0);
+  });
+
   it("senha errada, sem senha ou sem o código do 2FA: não sai para o provedor", async () => {
     const secret = authenticator.generateSecret();
     const user = await makeUser({ tag: "prova", totpSecret: secret });

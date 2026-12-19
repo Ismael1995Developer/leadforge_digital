@@ -29,8 +29,14 @@ export const SOCIAL_ACCOUNT_INTENT_VERSION = 1 as const;
 
 export type SocialAccountIntentPurpose = "link" | "reauth";
 
-/** Telas de segurança da conta para onde o callback devolve (lista fechada). */
-export const SOCIAL_ACCOUNT_RETURN_PATHS = ["/flow/configuracoes"] as const;
+/**
+ * Telas de segurança da conta para onde o callback devolve (lista fechada).
+ * 076.7: também o painel do cadastro, para a conta ainda sem organização.
+ */
+export const SOCIAL_ACCOUNT_RETURN_PATHS = [
+  "/flow/configuracoes",
+  "/cadastro/painel",
+] as const;
 export type SocialAccountReturnPath =
   (typeof SOCIAL_ACCOUNT_RETURN_PATHS)[number];
 

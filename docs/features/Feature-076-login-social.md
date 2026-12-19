@@ -2,7 +2,7 @@
 
 | Campo        | Valor                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Status | Em execução (076.0 a 076.3 mescladas na main pelo PR #725; 076.4, 076.5 e 076.6 em commit local, sem push; 076.7 em execução). Primeira versão: só Google |
+| Status | Em execução (076.0 a 076.3 mescladas na main pelo PR #725; 076.4, 076.5 e 076.6 em commit local, sem push; 076.7 feita, sem commit). Primeira versão: só Google |
 | Área         | Front_End + Back_end + database + legispro                                                                                    |
 | Branch       | `feat/feature-076-login-social` (aqui e no repo legispro)                                                                     |
 | Criado em    | 2026-12-18                                                                                                                    |
@@ -807,6 +807,51 @@ sem tenant não vai para o tenant da agência** (a equipe interna não vê a con
 de um cliente): grava em `AccountSecurityEvent`, tabela sem tenant, só com
 tipo, entidade, id e data (CHECK dos tipos; sai junto com o usuário).
 
+### 7.11 Botões e origem no funil (076.7)
+
+**Onde aparecem.** `SocialSignInButtons` (`Front_End/src/components/ui/`)
+recebe só a lista `publicSocialProviders(env)`: chave e nome dos provedores
+ligados, nunca client id ou segredo. Lista vazia: nada aparece, nem o
+divisor. Na primeira versão, só "Continuar com o Google".
+
+| Tela                       | Pedido ao `iniciar`                                  | Volta                |
+| -------------------------- | ---------------------------------------------------- | -------------------- |
+| `/login`                   | `{ provider, next }` (login)                          | `/login/social`      |
+| `/checkout?intencao=teste` | `{ provider, cadastro: { produto: "erp_juridico", intencao: "teste" } }` | `/cadastro/social`   |
+| `/cadastro/painel`         | Cartão "Métodos de acesso" da 076.6 (vincular, desvincular, definir senha), `returnTo: "/cadastro/painel"` (lista fechada) | `/cadastro/painel?social=…` |
+
+O `CadastroWizard` (compra e Flow) **não** tem botão: a 076.5 limitou o
+cadastro social ao teste do LegisPro (§11). O cartão de métodos passa a
+aparecer também quando há um vínculo pendente de confirmação.
+
+**Estados.** Carregando: o botão clicado diz "Abrindo o Google…", com
+`aria-busy`, e todos ficam desabilitados (um clique por vez). Erro do
+`iniciar`: alerta (`role="alert"`) logo abaixo do botão; 429 mostra o texto
+do servidor e qualquer outro erro mostra "Não foi possível abrir o Google
+agora. Tente de novo ou use e-mail e senha." (nada interno aparece). Voltar
+pelo histórico (`pageshow` com cache) destrava o botão.
+
+**Desistir no Google.** O provedor volta com erro em vez do código e o
+Auth.js leva a `/login?error=OAuthCallbackError`. O `/login` trata esse
+caso como desistência: sem aviso de erro. Se o começo foi no teste grátis
+(contexto de cadastro assinado e preso a este navegador, o mesmo que o
+`iniciar` gravou), volta a `/checkout?intencao=teste`. Contexto de outro
+navegador ou adulterado não muda nada. Qualquer outro erro do Auth.js
+continua com o aviso genérico.
+
+**Consentimento.** `/cadastro/social` faz parte do teste do LegisPro e usa o
+aceite da landing (`lp_mkt_consent`), como o `/checkout`. Por isso o banner
+de cookies do site não aparece mais ali (antes ele voltava a pedir e, no
+celular, cobria o formulário).
+
+**Origem no funil.** `SaasSignupDraft.signupVia` (`password`, `google`,
+`microsoft`; NULL nos rascunhos anteriores), migration
+`20270104100000_signup_via_076_7` + `down.sql`, com CHECK da lista. O
+cadastro com senha grava `password`; o social, o provedor do ticket.
+`loadTrialFunnelByOrigin` devolve as mesmas quatro contagens do funil da 074
+por origem (`unknown` para NULL); `loadTrialFunnel` não mudou. Só o nome do
+método: nenhum e-mail, `sub`, nome ou dado do provedor.
+
 ## 8. Segurança
 
 | Item                       | Como fica                                                                                                                                                                                                                                                    |
@@ -868,14 +913,16 @@ As regras desta seção entram em `cybersecurity/padrao-de-seguranca.md`
 ## 8.5 UX/UI e performance
 
 - **Só aparece o botão de provedor ligado.** Na primeira versão, só
-  "Continuar com Google".
+  "Continuar com o Google".
 - **Botões oficiais** (diretrizes de marca do Google e da Microsoft):
-  "Continuar com Google" (logo "G" oficial, fundo claro) e "Entrar com a
+  "Continuar com o Google" (logo "G" oficial, fundo claro) e "Entrar com a
   Microsoft" (logo de quatro quadrados). Ficam acima do formulário, com o
-  divisor "ou com e-mail", em `/login`, no `CadastroWizard` e no login do
-  LegisPro.
-- **Estados:** carregando (botão desabilitado, `aria-busy`, "Abrindo
-  Google…"); cancelado no provedor (volta sem erro); erro genérico; conta
+  divisor "ou com e-mail", em `/login` e no teste grátis do LegisPro
+  (`/checkout?intencao=teste`, divisor "ou crie com e-mail e senha"); no
+  login do LegisPro, na 076.8. O `CadastroWizard` fica sem botão (§7.11).
+- **Estados:** carregando (botão desabilitado, `aria-busy`, "Abrindo o
+  Google…"); desistência no provedor (volta sem erro, ao teste se começou
+  nele); erro genérico; conta
   existente; teste já usado; provedor indisponível; código por e-mail
   pendente. Mensagens em `role="status"` ou `role="alert"`.
 - **Segurança da conta** (076.6): lista de métodos (senha e cada provedor,
@@ -903,7 +950,7 @@ CI verde e `make merge PR=N`. A troca em produção segue pela fila da FORGE.
 | 076.4                 | Login social: provedores atrás das flags, `signIn` → ticket, `social-ticket` com 2FA, recusas, rate limit, trilha; `/login/social`                                                            | `Front_End/src/auth.ts`, `auth.social.ts`, `app/login/social/*`, `app/api/auth/social/iniciar`, `lib/auth/social/{ticket,flow,cookies}.ts` | Gravação de cookie no handler do Auth.js (resolvido, §7.8) | Integração com provedor OIDC simulado: entrar, recusar cada caso, 2FA exigido                               |
 | 076.5                 | Cadastro social (contexto da 074) com termos, maioridade, Turnstile, código quando o e-mail não é comprovado, conversão e consentimento; conta sem senha (`password` NULL)                     | `app/cadastro/social/*`, `app/api/auth/cadastro/social/route.ts`, `app/api/auth/social/iniciar`, `lib/auth/social/{signup,signup-context,signup-email}.ts`, `lib/saas-signup/repository.ts`, migration `20270102100000` | Regressão do cadastro; tomada de conta antecipada | Conta sem senha criada só com posse provada; uma conta por ticket, identidade e e-mail; evento só com consentimento |
 | 076.6                 | Segurança da conta: listar, vincular com reautenticação (e gravar o registro de teste da identidade nova com a retenção original, §7.7), desvincular com a regra do último método; "esqueci minha senha" para conta sem senha; avisos e trilha                                 | `(flow)/flow/configuracoes`, `components/panel/conta/{MetodosAcessoCard,SegurancaCard}.tsx`, `app/api/painel/conta/identidades/*`, `app/api/painel/conta/2fa/disable`, `app/api/auth/redefinir`, `lib/auth/social/{account,account-intent}.ts`, `lib/auth/account-notices.ts`, migration `20270103100000` | Perda de acesso                                     | Último método recusado; vínculo de outra conta recusado; aviso enviado                                      |
-| 076.7                 | `SocialSignInButtons` em `/login` e `CadastroWizard`, estados e acessibilidade                                                                                                                 | `components/ui/SocialSignInButtons.tsx`, `app/login/LoginForm.tsx`, `app/cadastro/CadastroWizard.tsx`                                   | Marca dos provedores                                | Conferido no navegador (desktop, celular, teclado)                                                          |
+| 076.7                 | `SocialSignInButtons` em `/login` e no teste grátis; cartão de métodos em `/cadastro/painel`; estados, desistência e acessibilidade; origem no funil (§7.11)                                     | `components/ui/SocialSignInButtons.tsx`, `app/login/*`, `components/checkout/TesteLegispro.tsx`, `app/checkout/page.tsx`, `app/cadastro/painel/*`, `lib/saas-signup/trial-funnel.ts`, migration `20270104100000` | Marca dos provedores                                | Conferido no navegador (desktop, celular, teclado)                                                          |
 | 076.8 (LegisPro)      | Botões no login do LegisPro; `via` (lista fechada) em `/painel/login/leadforge` e em `/api/saas/legispro/entrar`; flag                                                                         | `legispro/src/app/painel/login/*`, `legispro/src/lib/platform/leadforge-entry.ts`, `Front_End/src/app/api/saas/legispro/entrar/route.ts` | `via` como redirecionamento aberto                  | Valor fora da lista ignorado; titular entra no escritório pelo Google no navegador                          |
 | 076.9                 | Ativação: configuração externa, `env.example`, roteiro de ligar as flags (Google primeiro, Microsoft depois)                                                                                  | `env.example`, `docs/padroes-infraestrutura.md`                                                                                         | Homologação do Google                               | Login real com o Google homologado; `SOCIAL_LOGIN_GOOGLE_ENABLED` ligada pela FORGE só com autorização de publicação e aceite jurídico. **Microsoft fora da primeira liberação** (liberação própria depois) |
 
@@ -962,11 +1009,13 @@ Dependências: 076.1 → 076.2 → (076.3, 076.4) → 076.5 → (076.6, 076.7) �
 | Conta sem senha e 2FA | **Resolvido na 076.6:** desligar com novo login no provedor vinculado mais o código (§7.10) |
 | Reautenticação pelo Google sem `auth_time` (076.6) | **Resolvido na revisão:** a volta do provedor não basta; exige também o código do 2FA ou o código no e-mail da conta. Resta: numa conta Gmail sem 2FA, a caixa de e-mail e o login social são a mesma conta Google; o código prova o acesso à caixa, não um fator independente. Recomendação na tela: ligar o 2FA. Melhoria: aceitar `auth_time` recente se a FORGE ligar "Session age claims" |
 | Trilha de conta SaaS sem tenant (076.6) | **Resolvido na revisão:** vai para `AccountSecurityEvent` (sem tenant), não para o tenant da agência. Ainda sem tela de consulta (leitura pelo suporte no banco). O monitor de acessos (`UserAccessEvent`, login com senha e social) segue a regra antiga do login: conta sem tenant registra no tenant padrão — fora da 076.6 |
-| Cartão de métodos só no Flow (076.6) | A conta SaaS ainda sem organização (`/cadastro/painel`) não tem o cartão; ela entra no Flow depois do teste ou da compra |
+| Cartão de métodos só no Flow (076.6) | **Resolvido na 076.7:** o cartão também está em `/cadastro/painel` e volta para lá |
 | Envio do código falhou (076.5) | A resposta é a mesma de sucesso (não revela se o e-mail tem conta); a pessoa pede outro código (até 3). Falha registrada no log, sem e-mail |
 | Dados pessoais no ticket de cadastro (076.5) | E-mail, nome e contexto ficam no ticket até 30 min e saem na limpeza diária (até 24 h depois de vencer), como os demais tickets |
-| Origem `google`/`microsoft` no funil | **Pendente:** não gravada na 076.5; o funil conta o cadastro social junto com os outros |
-| Tela `/cadastro/social` sem botões de entrada | Os botões "Continuar com Google/Microsoft" que chamam o `iniciar` com o contexto são da 076.7 |
+| Origem `google`/`microsoft` no funil | **Resolvido na 076.7:** `signupVia` no rascunho e contagem por origem (§7.11). Rascunhos anteriores contam como `unknown`. Ainda sem tela: a leitura é pela função |
+| Tela `/cadastro/social` sem botões de entrada | **Resolvido na 076.7:** "Continuar com o Google" no teste grátis, com o contexto do cadastro |
+| Desistência × erro do provedor (076.7) | O Auth.js devolve os dois como `OAuthCallbackError`, sem o motivo na URL. Os dois voltam sem aviso. No Google, erro de configuração (cliente ou URI errados) fica na própria tela do Google e não chega aqui; conferir na homologação |
+| `CadastroWizard` sem botão social (076.7) | Coerente com a 076.5 (cadastro social só no teste). Compra e Flow continuam com e-mail e senha; quem já tem conta Google vinculada entra pelo `/login` |
 
 ## 12. Configuração externa
 
@@ -1022,3 +1071,5 @@ não configurado. Quando for ligada:
 | 2026-12-18 | 076.5 | Cadastro social (§7.9): `iniciar` com contexto assinado e preso ao vínculo; callback grava o ticket `signup` (30 min) só com contexto; `/cadastro/social` e `POST /api/auth/cadastro/social`; conta criada só com a posse do e-mail provada (Gmail na hora; senão código no e-mail, sem criar usuário antes); **sem senha** (`password` NULL, CHECK de coerência); uma transação para ticket + usuário + identidade + rascunho + aceite + indicação; sessão pelo `social-ticket`; teste pelo caminho da 074 com o registro da 076.3 incluindo a identidade | — | Commit local, sem push. **Tudo com provedor simulado; nenhum login ou cadastro real.** Banco descartável: integração de ponta a ponta pelo handler real do Auth.js 25 testes (Gmail, código, conta existente sem revelar, sem e-mail do provedor, replay, 3 envios simultâneos → 1 conta, 2 navegadores com a mesma identidade → 1 conta, outro navegador, contexto adulterado ou de outro começo, CSRF, corpo sem produto/senha, Turnstile, teste desligado, consentimento, provedor desligado, registro anti-repetição reconhecendo a identidade); travas da migration 5 (+ ajuste da suíte da 076.2 à regra nova); contexto 6 e e-mail 3 unitários; tela 4. Mutações: 12 distintas, todas derrubam algum teste. Regressões direcionadas (cadastro 074, concessão, 076.3, 076.4, 2FA, usuários, arquitetura): 86 arquivos, 948 testes. `make check-rapido` no banco descartável: passou (853 unitários, 4185 de integração). `make check-build`: passou. **`next dev` real** com IdP e Turnstile simulados: 20/20 (página sem campo de senha, CSRF 403, Turnstile inválido 403, conta Gmail criada sem senha e com identidade, replay 410, sessão sem tenant, checkout e `provision_trial` com `charged:false`, mesma identidade → login, Microsoft pede código e não cria conta antes dele, código errado 400, início de login → sem conta); na organização do teste: 0 cobranças, 0 assinaturas, 0 tentativas de pagamento, 1 concessão. `make check` completo não rodado |
 | 2026-12-19 | 076 (planejamento) | Primeira versão só com Google (decisões de 2026-12-19); Google independente da Microsoft; documento alinhado ao código validado (§5.3, §5.4, §5.6, §6, §7.2) | — | Teste novo: Google ligado sem nenhuma variável da Microsoft entra; a Microsoft não começa e o callback dela recusa sem gravar nada (mutação "um provedor ausente desliga todos" derrubada) |
 | 2026-12-19 | 076.6 | Segurança da conta (§7.10): listar, vincular (intenção assinada de 5 min + confirmação na sessão) e desvincular com reautenticação recente e regra do último método sob `FOR UPDATE`; ticket `reauth` (migration `20270103100000` + `down.sql`); primeira senha com `hasPassword` e aviso próprio; 2FA de conta só social; registro do teste para identidade vinculada depois, com as datas da concessão original; CSRF, limites, trilha e avisos. **Revisão do dono (2026-12-19):** a volta do provedor sozinha não prova login recente — exige também o código do 2FA ou um código no e-mail da conta (preso ao ticket, 5 tentativas); a redefinição de senha (inclusive a primeira) exige o 2FA antes de gastar o link; conta sem escritório grava em `AccountSecurityEvent`, não no tenant da agência; limpeza de tickets de cadastro nos testes | — | Commit local, sem push. Banco descartável, provedores **simulados**: 21 testes de integração da 076.6, 7 da redefinição, 4 da migration, 4 da intenção, 9 de componente; nenhuma sobra de ticket, identidade ou trilha depois de cada suíte social; `make check-rapido` passou (898 unitários e 4.449 de integração afetados); `next dev` real 34/34 (antes da revisão). Mutações: 18 de 19 mortas; a M15 sobrevive por ser defesa redundante. O gerador do código foi trazido para o módulo para a rota liberada a tenant SaaS não alcançar o CRM da agência (`tenant-scope.arch`). Nenhum login real em Google ou Microsoft |
+| 2026-12-19 | 076.6 (commit) | Revisão aprovada pelo dono; `make check-rapido` e Gitleaks limpos | — | Commit local `aaf2d088`, sem push |
+| 2026-12-19 | 076.7 | Botões em `/login` e no teste grátis; Microsoft oculta enquanto desligada; cartão de métodos em `/cadastro/painel`; estados de carregando e erro; desistência sem aviso (e de volta ao teste quando começou nele); banner de cookies fora do `/cadastro/social`; botão de uma linha em 320 px; `signupVia` e funil por origem (§7.11) | — | Sem commit (aguarda autorização). **Provedor simulado; nenhum login real.** Testes: 7 do componente, 2 do teste grátis, 3 do `/cadastro/painel`, 3 da tela de login, 2 do funil por origem, 2 do banner; integração: origem `google`/`password` gravada, funil por origem e CHECK no banco, volta a `/cadastro/painel`. Navegador (Chrome do sistema, `next dev` real, banco descartável, ida ao Google interceptada e devolvida ao callback local): 60/60 em 1280, 375 e 320 px (teclado com foco visível, Enter, 44 px, sem rolagem lateral, erros 500/429, desistência, login com senha e senha errada, teste até `/cadastro/social`, vínculo pelo `/cadastro/painel`); nenhum pedido ao Google ou à Microsoft reais |

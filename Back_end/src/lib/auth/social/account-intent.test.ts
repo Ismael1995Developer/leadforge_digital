@@ -82,7 +82,17 @@ describe("intenção de conta (076.6)", () => {
     expect(socialAccountReturnPath("/flow/configuracoes")).toBe(
       "/flow/configuracoes",
     );
-    for (const raw of ["//fora.example", "/admin", undefined, 1]) {
+    // 076.7: o cadastro também abre o cartão de métodos de acesso.
+    expect(socialAccountReturnPath("/cadastro/painel")).toBe(
+      "/cadastro/painel",
+    );
+    for (const raw of [
+      "//fora.example",
+      "/admin",
+      "/cadastro/painel?x=1",
+      undefined,
+      1,
+    ]) {
       expect(socialAccountReturnPath(raw)).toBe("/flow/configuracoes");
     }
   });

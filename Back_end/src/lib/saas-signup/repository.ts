@@ -143,7 +143,15 @@ export type SignupAccountInput = Omit<
   emailVerifiedAt: Date | null;
   /** Nome vindo do provedor (076.5); sem ele vale a regra da 074. */
   name?: string | null;
+  /**
+   * Feature-076.7: origem da conta, só para o funil. Sem ela: `password`
+   * quando há senha.
+   */
+  via?: SignupVia;
 };
+
+/** Como a conta do cadastro foi criada (funil, Feature-076.7). */
+export type SignupVia = "password" | "google" | "microsoft";
 
 /**
  * Feature-076.5: as linhas do cadastro público (usuário, rascunho, aceite dos
@@ -210,6 +218,7 @@ export async function createSignupAccount(
       packageCode: input.planChoice?.plano ?? null,
       billingCycle: input.planChoice?.ciclo ?? null,
       intent: input.intent ?? null,
+      signupVia: input.via ?? (input.passwordHash !== null ? "password" : null),
     },
   });
   if (input.consent) {

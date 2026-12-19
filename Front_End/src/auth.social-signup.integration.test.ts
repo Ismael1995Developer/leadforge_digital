@@ -392,6 +392,8 @@ describe("076.5 Gmail comprovado: conta na hora, sem senha", () => {
     expect(user!.signupDraft).toMatchObject({
       productKey: "erp_juridico",
       intent: "trial",
+      // Feature-076.7: origem no funil, só o nome do provedor.
+      signupVia: "google",
       organizationName: "Meu escritório",
       packageCode: null,
       consumedAt: null,

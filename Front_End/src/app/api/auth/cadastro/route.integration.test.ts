@@ -322,6 +322,8 @@ describe("POST /api/auth/cadastro", () => {
     });
     expect(draft.productKey).toBe("leadforge_flow");
     expect(draft).toMatchObject({
+      // Feature-076.7: origem no funil.
+      signupVia: "password",
       contactName: "Maria da Silva",
       personType: "PF",
       cpfCnpj: "52998224725",

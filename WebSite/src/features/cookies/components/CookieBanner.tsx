@@ -16,6 +16,11 @@ import { useCookieConsent } from "@website/features/cookies/hooks/useCookieConse
  * Some sempre que já existir uma decisão salva (`hasConsent`); reaberto
  * pelo link "Preferências de Cookies" no rodapé (`CookiePreferences`).
  */
+/** Telas do teste do LegisPro, que usam o aceite da landing. */
+export function isLegisproTrialPath(pathname: string): boolean {
+  return pathname.startsWith("/checkout") || pathname === "/cadastro/social";
+}
+
 export function CookieBanner() {
   const pathname = usePathname();
   const [isMounted, setIsMounted] = useState(false);
@@ -54,8 +59,10 @@ export function CookieBanner() {
     setDraft((prev) => ({ ...prev, [key]: !prev[key] }));
 
   // O checkout do LegisPro não pede de novo: usa o aceite da landing
-  // (`lp_mkt_consent`), compartilhado no domínio pai.
-  if (pathname?.startsWith("/checkout")) return null;
+  // (`lp_mkt_consent`), compartilhado no domínio pai. Feature-076.7: o
+  // cadastro com o Google (`/cadastro/social`) é o mesmo teste do LegisPro,
+  // com a mesma regra de consentimento.
+  if (pathname && isLegisproTrialPath(pathname)) return null;
 
   // Não renderiza até montar no cliente (evita hidratação divergente) nem
   // quando já existe uma decisão salva.

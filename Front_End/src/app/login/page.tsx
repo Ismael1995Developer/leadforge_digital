@@ -1,11 +1,33 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { safeNextPath } from "./safe-next";
 import { LoginForm } from "./LoginForm";
 import {
+  SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NOTICE_TEXT,
+  SOCIAL_SIGNUP_COOKIE_BASE,
+  socialCookieName,
   socialNotice,
 } from "@backend/lib/auth/social/cookies";
+import { publicSocialProviders } from "@backend/lib/auth/social/providers";
+import { readSocialSignupContext } from "@backend/lib/auth/social/signup-context";
+import { TRIAL_HOME_PATH } from "@backend/lib/saas-signup/destination";
+
+/**
+ * Feature-076.7: quem desistiu no Google a partir do teste grátis volta ao
+ * teste, não à tela de login. Só com o contexto do cadastro assinado e preso
+ * a este navegador (o mesmo que o `iniciar` gravou); o destino é fixo.
+ */
+async function cancelledTrialSignup(): Promise<boolean> {
+  const jar = await cookies();
+  return (
+    readSocialSignupContext(
+      jar.get(socialCookieName(SOCIAL_SIGNUP_COOKIE_BASE))?.value,
+      jar.get(socialCookieName(SOCIAL_BIND_COOKIE_BASE))?.value,
+    ) !== null
+  );
+}
 
 /**
  * Quem já tem sessão válida não vê o formulário de novo: o "Entrar" do site,
@@ -39,13 +61,25 @@ export default async function LoginPage({
   // `?produto=flow` só troca a marca da tela; a autenticação é a mesma.
   const produto = params?.produto;
   // O valor de `error` nunca aparece: qualquer um vira o aviso genérico.
+  // 076.7: `OAuthCallbackError` é o provedor voltando com erro em vez do
+  // código; no Google, é quem desistiu na tela dele (`access_denied`). Volta
+  // sem aviso, como se nada tivesse acontecido.
+  const authError = Array.isArray(params?.error)
+    ? params.error[0]
+    : params?.error;
+  if (authError === "OAuthCallbackError" && (await cancelledTrialSignup())) {
+    redirect(TRIAL_HOME_PATH);
+  }
   const notice =
-    socialNotice(params?.social) ?? (params?.error ? "indisponivel" : null);
+    socialNotice(params?.social) ??
+    (authError && authError !== "OAuthCallbackError" ? "indisponivel" : null);
   return (
     <LoginForm
       produto={produto === "flow" ? "flow" : undefined}
       next={next}
       notice={notice ? SOCIAL_NOTICE_TEXT[notice] : null}
+      // Feature-076.7: só os provedores ligados viram botão.
+      socialProviders={publicSocialProviders(process.env)}
     />
   );
 }

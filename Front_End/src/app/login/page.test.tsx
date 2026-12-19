@@ -12,15 +12,34 @@ const { auth, redirect } = vi.hoisted(() => ({
   }),
 }));
 
+const jar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      jar.has(name) ? { name, value: jar.get(name)! } : undefined,
+  }),
+}));
+
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("next/navigation", () => ({ redirect }));
 // O formulário é client component (next-auth/react, Turnstile): fora daqui.
 vi.mock("./LoginForm", () => ({ LoginForm: () => null }));
 
 import LoginPage from "./page";
+import {
+  SOCIAL_BIND_COOKIE_BASE,
+  SOCIAL_SIGNUP_COOKIE_BASE,
+  socialCookieName,
+} from "@backend/lib/auth/social/cookies";
+import {
+  buildSocialSignupContext,
+  signSocialSignupContext,
+} from "@backend/lib/auth/social/signup-context";
+import { newSocialSecret } from "@backend/lib/auth/social/ticket";
 import { LoginForm } from "./LoginForm";
 
 beforeEach(() => {
+  jar.clear();
   auth.mockReset();
   redirect.mockClear();
 });
@@ -78,5 +97,100 @@ describe("página /login", () => {
     expect(JSON.stringify(authError.props)).not.toContain("Configuration");
     const none = await LoginPage({ searchParams: Promise.resolve({}) });
     expect(none.props.notice).toBeNull();
+  });
+
+  it("076.7: quem desiste na tela do Google volta ao login sem aviso de erro", async () => {
+    auth.mockResolvedValue(null);
+    for (const error of ["OAuthCallbackError", ["OAuthCallbackError"]]) {
+      const page = await LoginPage({
+        searchParams: Promise.resolve({ error }),
+      });
+      expect(page.props.notice).toBeNull();
+    }
+    // Outro erro do Auth.js continua com o aviso genérico.
+    expect(redirect).not.toHaveBeenCalled();
+    const other = await LoginPage({
+      searchParams: Promise.resolve({ error: "AccessDenied" }),
+    });
+    expect(other.props.notice).toMatch(/Não foi possível entrar/);
+  });
+
+  it("076.7: só provedor ligado vira botão; nada de id ou segredo na tela", async () => {
+    auth.mockResolvedValue(null);
+    const keys = [
+      "SOCIAL_LOGIN_GOOGLE_ENABLED",
+      "AUTH_GOOGLE_ID",
+      "AUTH_GOOGLE_SECRET",
+      "SOCIAL_LOGIN_MICROSOFT_ENABLED",
+      "AUTH_MICROSOFT_ENTRA_ID_ID",
+      "AUTH_MICROSOFT_ENTRA_ID_SECRET",
+    ] as const;
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      for (const k of keys) delete process.env[k];
+      const off = await LoginPage({ searchParams: Promise.resolve({}) });
+      expect(off.props.socialProviders).toEqual([]);
+
+      // Primeira versão: Google ligado, Microsoft desligada e sem variáveis.
+      process.env.SOCIAL_LOGIN_GOOGLE_ENABLED = "true";
+      process.env.AUTH_GOOGLE_ID = "google-client-exemplo";
+      process.env.AUTH_GOOGLE_SECRET = "x".repeat(24);
+      process.env.SOCIAL_LOGIN_MICROSOFT_ENABLED = "false";
+      const google = await LoginPage({ searchParams: Promise.resolve({}) });
+      expect(google.props.socialProviders).toEqual([
+        { key: "google", label: "Google" },
+      ]);
+      expect(JSON.stringify(google.props)).not.toContain("google-client");
+
+      // Flag ligada sem credencial continua sem botão.
+      process.env.SOCIAL_LOGIN_MICROSOFT_ENABLED = "true";
+      const semCredencial = await LoginPage({
+        searchParams: Promise.resolve({}),
+      });
+      expect(
+        semCredencial.props.socialProviders.map((p: { key: string }) => p.key),
+      ).toEqual(["google"]);
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+  });
+
+  it("076.7: desistiu no Google vindo do teste grátis → volta ao teste, só com o contexto assinado deste navegador", async () => {
+    auth.mockResolvedValue(null);
+    process.env.AUTH_SECRET ||= "teste-local-auth-secret-076-7";
+    const binding = newSocialSecret();
+    const signed = signSocialSignupContext(
+      buildSocialSignupContext({
+        productKey: "erp_juridico",
+        intent: "trial",
+      })!,
+      binding,
+    )!;
+    const cancel = {
+      searchParams: Promise.resolve({ error: "OAuthCallbackError" }),
+    };
+
+    jar.set(socialCookieName(SOCIAL_SIGNUP_COOKIE_BASE), signed);
+    jar.set(socialCookieName(SOCIAL_BIND_COOKIE_BASE), binding);
+    await expect(LoginPage(cancel)).rejects.toThrow(
+      "NEXT_REDIRECT:/checkout?intencao=teste",
+    );
+
+    // Contexto de outro navegador (vínculo diferente): fica no login.
+    redirect.mockClear();
+    jar.set(socialCookieName(SOCIAL_BIND_COOKIE_BASE), newSocialSecret());
+    expect((await LoginPage(cancel)).props.notice).toBeNull();
+    expect(redirect).not.toHaveBeenCalled();
+
+    // Outro erro do Auth.js com o contexto certo: não volta ao teste.
+    jar.set(socialCookieName(SOCIAL_BIND_COOKIE_BASE), binding);
+    const other = await LoginPage({
+      searchParams: Promise.resolve({ error: "Configuration" }),
+    });
+    expect(other.props.notice).toMatch(/Não foi possível entrar/);
+    expect(redirect).not.toHaveBeenCalled();
   });
 });

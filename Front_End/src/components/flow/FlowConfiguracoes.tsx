@@ -9,24 +9,14 @@
 
 import { MetodosAcessoCard } from "@/components/panel/conta/MetodosAcessoCard";
 import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
+import {
+  securityReauth,
+  showAccessMethods,
+} from "@/components/panel/conta/metodos-acesso-view";
 import type { AccessMethodsView } from "@backend/lib/auth/social/account";
 import type { FlowSecurityDTO } from "@backend/lib/saas-quota/account";
 
 const RETURN_TO = "/flow/configuracoes";
-
-/**
- * Feature-076.6: o cartão de métodos de acesso só aparece quando há algo a
- * fazer com provedor externo (provedor ligado para vincular, provedor já
- * vinculado, ou conta sem senha). Com os provedores desligados e a conta só
- * com senha, a tela fica como antes.
- */
-function showMethods(m: AccessMethodsView | null): m is AccessMethodsView {
-  return (
-    !!m &&
-    m.eligible &&
-    (m.linkable.length > 0 || m.identities.length > 0 || !m.hasPassword)
-  );
-}
 
 export function FlowConfiguracoes({
   security,
@@ -37,7 +27,6 @@ export function FlowConfiguracoes({
   methods?: AccessMethodsView | null;
   notice?: string | null;
 }) {
-  const reauthIdentity = methods?.identities.find((i) => i.providerEnabled);
   return (
     <div className="space-y-6">
       <div>
@@ -52,19 +41,10 @@ export function FlowConfiguracoes({
           enabled={security.twoFactorEnabled}
           backupCount={security.backupCodesRemaining}
           hasPassword={methods?.hasPassword ?? true}
-          reauth={
-            reauthIdentity
-              ? {
-                  provider: reauthIdentity.provider,
-                  label: reauthIdentity.label,
-                  done: methods?.reauthenticated ?? false,
-                  returnTo: RETURN_TO,
-                }
-              : null
-          }
+          reauth={securityReauth(methods, RETURN_TO)}
         />
       </div>
-      {showMethods(methods) && (
+      {showAccessMethods(methods) && (
         <div className="max-w-lg rounded-2xl bg-navy-950">
           <MetodosAcessoCard
             methods={methods}

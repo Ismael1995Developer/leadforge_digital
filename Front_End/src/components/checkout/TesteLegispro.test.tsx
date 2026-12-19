@@ -138,3 +138,31 @@ describe("TesteLegispro — fase pronto", () => {
     expect(screen.getByText(/horário de/)).toBeVisible();
   });
 });
+
+describe("TesteLegispro com o Google (Feature-076.7)", () => {
+  it("sem provedor ligado: só e-mail e senha, nenhum botão social", () => {
+    render(<TesteLegispro initial="conta" />);
+    expect(screen.queryByRole("button", { name: /Google/ })).toBeNull();
+    expect(screen.getByLabelText(/e-mail/i)).toBeInTheDocument();
+  });
+
+  it("com o Google ligado: botão acima do formulário, que continua igual", () => {
+    render(
+      <TesteLegispro
+        initial="conta"
+        socialProviders={[{ key: "google", label: "Google" }]}
+      />,
+    );
+    const google = screen.getByRole("button", {
+      name: "Continuar com o Google",
+    });
+    const email = screen.getByLabelText(/e-mail/i);
+    // O botão vem antes do campo (ordem de leitura e do Tab).
+    expect(
+      google.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("ou crie com e-mail e senha")).toBeInTheDocument();
+    expect(screen.queryByText(/Microsoft/)).toBeNull();
+    expect(screen.getByLabelText(/^senha/i)).toBeInTheDocument();
+  });
+});

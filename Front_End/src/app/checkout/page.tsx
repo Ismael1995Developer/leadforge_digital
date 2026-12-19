@@ -15,6 +15,7 @@ import {
 } from "@frontend/components/checkout/TesteLegispro";
 import { LegisproFunnelPixel } from "@frontend/components/checkout/LegisproFunnelPixel";
 import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
+import { publicSocialProviders } from "@backend/lib/auth/social/providers";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +128,8 @@ export default async function CheckoutPage({
  * escolhe a tela.
  */
 async function TestePage() {
+  // Feature-076.7: só os provedores ligados viram botão.
+  const socialProviders = publicSocialProviders(process.env);
   const session = await auth();
   const state = await loadCheckoutState(session?.user?.id ?? null);
   if (state.kind === "subscriber") {
@@ -161,7 +164,10 @@ async function TestePage() {
             Testar grátis
           </h1>
           <p className="mt-1 text-sm text-zinc-600">
-            Só e-mail e senha. Sem cartão, sem plano e sem cobrança.
+            {socialProviders.some((p) => p.key === "google")
+              ? "Com o Google ou com e-mail e senha."
+              : "Só e-mail e senha."}{" "}
+            Sem cartão, sem plano e sem cobrança.
           </p>
         </header>
         {state.kind === "master" ? (
@@ -186,6 +192,7 @@ async function TestePage() {
             initial={initial}
             email={state.kind === "anon" ? undefined : state.email}
             endsAt={state.kind === "ready" ? (state.trialEndsAt ?? null) : null}
+            socialProviders={socialProviders}
           />
         )}
       </div>

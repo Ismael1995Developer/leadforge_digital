@@ -64,6 +64,7 @@ export interface ProvisionPayload {
   owner: {
     name: string;
     email: string;
+    passwordless?: boolean;
     /**
      * Feature-049 (ECA Digital): quando o titular declarou maioridade aqui.
      * Só o momento e a versão — a data de nascimento não sai da LeadForge.

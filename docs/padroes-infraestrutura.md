@@ -12,6 +12,8 @@ rollback. Complementa, sem repetir:
 
 Caso que motivou este documento: `docs/bugs/Bug-004-painel-sem-dados-api-nest-inacessivel.md`.
 
+Para publicar ou reverter o login com Google entre LeadForge e LegisPro, seguir a ordem das flags, o backfill e os critérios de homologação do [checklist da Feature-076](features/Feature-076-login-social.md#checklist-da-0769-para-a-forge).
+
 ## Mapa atual
 
 | Peça            | Onde                                                          | Imagem / origem                                     |

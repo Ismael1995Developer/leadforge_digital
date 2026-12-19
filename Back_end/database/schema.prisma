@@ -11,7 +11,10 @@ datasource db {
 model User {
   id                      String    @id @default(cuid())
   email                   String    @unique
-  password                String
+  /// Hash bcrypt. NULL só em conta criada pelo cadastro social (Feature-076.5,
+  /// `hasPassword = false`): sem senha nenhuma, nem aleatória. O banco exige
+  /// hash quando `hasPassword` é true (CHECK `User_password_presence_check`).
+  password                String?
   name                    String    @default("Admin")
   role                    String    @default("admin") // "admin" | "colaborador"
   // Espaços que o colaborador pode acessar (marketing|solar|myfamily).
@@ -100,6 +103,7 @@ model User {
   checkoutLoginTickets       CheckoutLoginTicket[]
   identities                 UserIdentity[]
   socialAuthTickets          SocialAuthTicket[]
+  accountSecurityEvents      AccountSecurityEvent[]
   signupTermsAcceptances     SignupTermsAcceptance[]
   saasAnnouncementDismissals SaasAnnouncementDismissal[]
   saasSupportRequests        SaasSupportRequest[]
@@ -7414,6 +7418,10 @@ model SaasSignupDraft {
   /// Feature-074.3: "trial" (Testar grátis) ou "purchase" (Assinar), gravado
   /// pelo servidor. Nulo = rascunho anterior, tratado como compra.
   intent       String?
+  /// Feature-076.7: como a conta foi criada — `password`, `google` ou
+  /// `microsoft` (CHECK na migration). `null` = rascunho anterior à 076.7.
+  /// Só para o funil; nenhum dado do provedor.
+  signupVia    String?
   createdAt    DateTime          @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -7433,6 +7441,24 @@ model CheckoutLoginTicket {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([userId])
+}
+
+/// Feature-076.6: trilha de segurança de conta SEM escritório (cadastro SaaS
+/// ainda sem tenant). Não vai para o tenant da agência: a equipe interna não
+/// vê a conta de um cliente. Só tipo, entidade e data — sem e-mail, provedor
+/// cru ou IP. Contas com tenant continuam no `UserActivityEvent` dele.
+/// CHECKs dos tipos na migration; sai junto com o usuário.
+model AccountSecurityEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  entity    String
+  entityId  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 /// Feature-076: conta externa (Google, Microsoft) vinculada a um usuário.
@@ -7469,7 +7495,7 @@ model UserIdentity {
 model SocialAuthTicket {
   id                   String    @id @default(cuid())
   tokenHash            String    @unique
-  /// `login` | `link` (com usuário) ou `signup` (sem usuário).
+  /// `login` | `link` | `reauth` (076.6) (com usuário) ou `signup` (sem usuário).
   purpose              String
   userId               String?
   provider             String
@@ -7482,6 +7508,15 @@ model SocialAuthTicket {
   expiresAt            DateTime
   usedAt               DateTime?
   createdAt            DateTime  @default(now())
+  /// Feature-076.5, só no `signup`: contexto original do cadastro (produto,
+  /// intenção, indicação), vindo do cookie assinado do início.
+  signupContext        Json?
+  /// E-mail que recebeu o código (o do provedor ou o digitado, se faltou).
+  signupEmail          String?
+  /// HMAC do código de confirmação; NULL quando nenhum código vale.
+  codeHash             String?
+  codeAttempts         Int       @default(0)
+  codeSends            Int       @default(0)
 
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 

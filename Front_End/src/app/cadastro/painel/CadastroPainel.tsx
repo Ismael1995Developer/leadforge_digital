@@ -2,12 +2,21 @@
 
 import { useState } from "react";
 
+import { MetodosAcessoCard } from "@/components/panel/conta/MetodosAcessoCard";
 import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
+import {
+  securityReauth,
+  showAccessMethods,
+} from "@/components/panel/conta/metodos-acesso-view";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { ProgressBar } from "@/components/panel/shared/ProgressBar";
+import type { AccessMethodsView } from "@backend/lib/auth/social/account";
 import type { SignupHome } from "@backend/lib/saas-signup/view";
+
+/** Feature-076.7: volta do provedor para esta mesma tela. */
+const RETURN_TO = "/cadastro/painel";
 
 function formatEnds(value: string): string {
   return new Intl.DateTimeFormat("pt-BR", {
@@ -19,9 +28,15 @@ function formatEnds(value: string): string {
 export function CadastroPainel({
   initial,
   email,
+  methods = null,
+  notice = null,
 }: {
   initial: SignupHome;
   email: string;
+  /** Feature-076.7: métodos de acesso (senha e provedores) da conta. */
+  methods?: AccessMethodsView | null;
+  /** Texto do `?social=…` da volta do provedor, já validado no servidor. */
+  notice?: string | null;
 }) {
   const [home, setHome] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -125,6 +140,8 @@ export function CadastroPainel({
                     email={email}
                     enabled={home.twoFactorEnabled}
                     backupCount={home.backupCodesRemaining}
+                    hasPassword={methods?.hasPassword ?? true}
+                    reauth={securityReauth(methods, RETURN_TO)}
                     // Bug-020: sem isto o painel só via o 2FA ao recarregar.
                     onEnabledChange={(on) =>
                       setHome((current) => ({
@@ -134,6 +151,15 @@ export function CadastroPainel({
                     }
                   />
                 </div>
+                {showAccessMethods(methods) ? (
+                  <div className="rounded-2xl bg-navy-950">
+                    <MetodosAcessoCard
+                      methods={methods}
+                      notice={notice}
+                      returnTo={RETURN_TO}
+                    />
+                  </div>
+                ) : null}
                 {!home.twoFactorEnabled && !home.deferred ? (
                   <Button
                     type="button"

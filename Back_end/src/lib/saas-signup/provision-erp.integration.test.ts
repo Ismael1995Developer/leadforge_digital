@@ -57,7 +57,7 @@ import { syncOrganizationToLegispro } from "@backend/lib/saas-legispro-bridge/sy
 import { provisionIdempotencyKey, SIGNUP_PRODUCT_KEY } from "./key";
 import { ensureOrganizationTenant } from "./organization-tenant";
 import { completeFreeSignup } from "./provision";
-import { loadTrialFunnel } from "./trial-funnel";
+import { loadTrialFunnel, loadTrialFunnelByOrigin } from "./trial-funnel";
 import { registerPublicSignup } from "./repository";
 import {
   loadTrialOffice,
@@ -1211,6 +1211,32 @@ describe("política de trial no cadastro e em Adicionar produto (048.2)", () => 
         office_ready: 1,
       });
       expect(JSON.stringify(counts)).not.toMatch(/@/);
+      // Feature-076.7: por origem (rascunho anterior à 076.7 = desconhecida).
+      await prisma.saasSignupDraft.update({
+        where: { userId: pronta.id },
+        data: { signupVia: "google" },
+      });
+      await prisma.saasSignupDraft.update({
+        where: { userId: confirmada.id },
+        data: { signupVia: "password" },
+      });
+      const byOrigin = await loadTrialFunnelByOrigin(prisma, { from, to });
+      expect(byOrigin.google).toEqual({
+        signup_submitted: 1,
+        email_confirmed: 1,
+        trial_granted: 1,
+        office_ready: 1,
+      });
+      expect(byOrigin.password.trial_granted).toBe(1);
+      expect(byOrigin.unknown.signup_submitted).toBe(1);
+      expect(byOrigin.microsoft.signup_submitted).toBe(0);
+      // O banco só aceita a lista fechada.
+      await expect(
+        prisma.saasSignupDraft.update({
+          where: { userId: so.id },
+          data: { signupVia: "facebook" },
+        }),
+      ).rejects.toThrow(/check constraint|violates|23514/i);
     } finally {
       await clearPolicies();
     }

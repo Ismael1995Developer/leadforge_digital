@@ -3,7 +3,13 @@ import { notFound, redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+
+import { loadAccessMethods } from "@backend/lib/auth/social/account";
+import {
+  SOCIAL_ACCOUNT_NOTICE_TEXT,
+  socialAccountNotice,
+} from "@backend/lib/auth/social/cookies";
 
 import {
   SIGNUP_PLAN_COOKIE,
@@ -22,7 +28,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function CadastroPainelPage() {
+export default async function CadastroPainelPage({
+  searchParams,
+}: {
+  /** Feature-076.7: volta do provedor (`?social=…`, lista fechada). */
+  searchParams?: Promise<{ social?: string | string[] }>;
+}) {
   const session = await auth();
   // Feature-017.6: quem já tem organização provisionada mora em /flow. Vale
   // mesmo com o cadastro público desligado (a conta já existe).
@@ -52,5 +63,19 @@ export default async function CadastroPainelPage() {
   if (home.intent === "trial" && home.productKey === "erp_juridico") {
     redirect(TRIAL_HOME_PATH);
   }
-  return <CadastroPainel initial={home} email={session.user.email ?? ""} />;
+  // Feature-076.7: métodos de acesso também aqui, para a conta ainda sem
+  // organização (mesma leitura do Flow; o cartão some se não há o que fazer).
+  const methods = await loadAccessMethods({
+    userId: session.user.id,
+    cookieHeader: (await headers()).get("cookie"),
+  });
+  const notice = socialAccountNotice((await searchParams)?.social);
+  return (
+    <CadastroPainel
+      initial={home}
+      email={session.user.email ?? ""}
+      methods={methods}
+      notice={notice ? SOCIAL_ACCOUNT_NOTICE_TEXT[notice] : null}
+    />
+  );
 }

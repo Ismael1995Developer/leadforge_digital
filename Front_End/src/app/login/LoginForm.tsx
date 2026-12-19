@@ -10,6 +10,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { SHORT_SESSION_HOURS } from "@backend/lib/monitoramento/revocation";
+import type { PublicSocialProvider } from "@backend/lib/auth/social/providers";
+import { SocialSignInButtons } from "@frontend/components/ui/SocialSignInButtons";
+import { goAfterLogin } from "./safe-next";
 
 const schema = z.object({
   email: z.string().email("E-mail inválido"),
@@ -24,10 +27,19 @@ const REMEMBER_KEY = "leadforge_remembered_email";
 export function LoginForm({
   produto,
   next = null,
+  notice = null,
+  socialProviders = [],
+  autoStartProvider = null,
 }: {
   produto?: "flow";
   /** Destino interno já validado por `safeNextPath` (029.5). */
   next?: string | null;
+  /** Feature-076.4: aviso fixo do retorno do login social. */
+  notice?: string | null;
+  /** Feature-076.7: provedores ligados (do servidor); vazio = sem botões. */
+  socialProviders?: readonly PublicSocialProvider[];
+  /** Feature-076.8: vindo do LegisPro com `via`, abre este provedor sozinho. */
+  autoStartProvider?: PublicSocialProvider["key"] | null;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +120,10 @@ export function LoginForm({
       const session = await getSession();
       const signup = (session?.user as { saasSignup?: boolean } | undefined)
         ?.saasSignup;
-      router.push(signup ? "/cadastro/painel" : (next ?? "/dashboard"));
+      goAfterLogin(
+        router,
+        signup ? "/cadastro/painel" : (next ?? "/dashboard"),
+      );
     }
   };
 
@@ -158,6 +173,30 @@ export function LoginForm({
               ? "Entrar no LeadForge Flow"
               : "Entrar na plataforma"}
           </h1>
+
+          {/* Feature-076.4: retorno do login social (texto fixo). 076.7: no
+              topo, perto do botão que a pessoa usou. */}
+          {notice && !error && (
+            <div
+              role="status"
+              className="mb-5 rounded-xl bg-white/5 border border-white/10 px-4 py-3"
+            >
+              <p className="text-navy-100/80 text-sm">{notice}</p>
+            </div>
+          )}
+
+          {/* Feature-076.7: acima do formulário; o login com senha continua
+              igual (Turnstile, 2FA e regras de acesso no servidor). */}
+          {socialProviders.length > 0 && (
+            <div className="mb-5">
+              <SocialSignInButtons
+                providers={socialProviders}
+                request={{ next }}
+                variant="dark"
+                autoStart={autoStartProvider}
+              />
+            </div>
+          )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {/* Email */}

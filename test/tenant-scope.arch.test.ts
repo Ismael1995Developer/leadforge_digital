@@ -159,6 +159,10 @@ const BASE_AUDITADA: Record<string, string> = {
     "o classificador compara com o tenant da agência; só lê",
   "Front_End/src/auth.ts":
     "tenantId do JWT é claim, nunca autoridade (T2; teste com cookie forjado)",
+  "Back_end/src/lib/auth/social/flow.ts":
+    "076.4: compara com o tenant da agência para RECUSAR o login social e monta o tenant da sessão pela regra do auth.ts (auth.social.integration.test.ts)",
+  "Back_end/src/lib/monitoramento/access-tenant.ts":
+    "076.8: tenant do monitor de acessos para falha de conta conhecida; o tenant padrão só para conta antiga sem vínculo e sem cadastro SaaS (a regra do login), nunca para cadastro SaaS sem escritório (auth.social.integration.test.ts)",
   "Back_end/src/lib/observability/critical-alert.ts":
     "alerta de erro da plataforma para o operador (a agência), não dado de negócio",
   "Back_end/src/lib/notificacoes/repository.ts":

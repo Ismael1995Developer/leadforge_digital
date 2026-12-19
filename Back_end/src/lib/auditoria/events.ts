@@ -22,6 +22,10 @@ export const AUDIT_TYPES = [
   "TWO_FACTOR_DISABLED",
   "PASSWORD_CHANGED",
   "EMAIL_VERIFIED",
+  // Feature-076.6: métodos de acesso da própria conta.
+  "PASSWORD_SET",
+  "IDENTITY_LINKED",
+  "IDENTITY_UNLINKED",
   // Usuários e permissões
   "USER_CREATED",
   "USER_UPDATED",
@@ -110,6 +114,9 @@ export const AUDIT_TYPE_LABELS: Record<AuditType, string> = {
   SESSION_REVOKED: "Sessão encerrada por administrador",
   TWO_FACTOR_DISABLED: "Verificação em duas etapas desativada",
   PASSWORD_CHANGED: "Senha alterada",
+  PASSWORD_SET: "Primeira senha definida",
+  IDENTITY_LINKED: "Acesso externo vinculado",
+  IDENTITY_UNLINKED: "Acesso externo desvinculado",
   EMAIL_VERIFIED: "E-mail confirmado",
   USER_CREATED: "Usuário criado",
   USER_UPDATED: "Usuário alterado",

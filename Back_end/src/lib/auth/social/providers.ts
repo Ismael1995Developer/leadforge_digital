@@ -59,6 +59,24 @@ export function enabledSocialProviders(env: Env): EnabledSocialProvider[] {
   return out;
 }
 
+/** O que a tela pode saber de um provedor ligado: nunca id nem segredo. */
+export interface PublicSocialProvider {
+  key: SocialProviderKey;
+  label: string;
+}
+
+/**
+ * Feature-076.7: provedores para os botões, lidos no servidor a cada página.
+ * Só os ligados E configurados (a mesma régua do `iniciar` e do callback):
+ * sem as variáveis da Microsoft, só o Google aparece.
+ */
+export function publicSocialProviders(env: Env): PublicSocialProvider[] {
+  return enabledSocialProviders(env).map(({ definition }) => ({
+    key: definition.key,
+    label: definition.label,
+  }));
+}
+
 /** Chave interna a partir do id do Auth.js; desconhecido devolve `null`. */
 export function socialProviderByAuthjsId(
   authjsId: string | null | undefined,

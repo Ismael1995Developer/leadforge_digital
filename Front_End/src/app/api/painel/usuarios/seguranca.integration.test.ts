@@ -382,7 +382,7 @@ describe("alvo do PRÓPRIO tenant, gerível: a operação acontece", () => {
     await OPERACOES[0].rodar(a.id);
 
     const u = await prisma.user.findUniqueOrThrow({ where: { id: a.id } });
-    expect(await bcrypt.compare("senha-nova-123", u.password)).toBe(true);
+    expect(await bcrypt.compare("senha-nova-123", u.password ?? "")).toBe(true);
     const o = await prisma.user.findUniqueOrThrow({ where: { id: outro.id } });
     expect(o.password).toBe(SENHA_ORIGINAL);
   });

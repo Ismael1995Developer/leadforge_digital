@@ -22,7 +22,10 @@ export function sessionCookieOptions(
 
 export const authConfig: NextAuthConfig = {
   session: { strategy: "jwt" },
-  pages: { signIn: "/login" },
+  // Feature-076.4: erro do Auth.js num fluxo com redirect (login social:
+  // `state` adulterado, cancelamento no provedor) volta ao /login com aviso
+  // genérico, em vez da página de erro padrão do Auth.js.
+  pages: { signIn: "/login", error: "/login" },
   cookies: { sessionToken: sessionCookieOptions() },
   providers: [],
   callbacks: {

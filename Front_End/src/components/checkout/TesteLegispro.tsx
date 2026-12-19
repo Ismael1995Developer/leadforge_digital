@@ -14,6 +14,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { SocialSignInButtons } from "@frontend/components/ui/SocialSignInButtons";
+import type { PublicSocialProvider } from "@backend/lib/auth/social/providers";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
 import { post } from "@frontend/components/flow/billing-client";
@@ -52,7 +54,14 @@ export interface TesteLegisproProps {
   email?: string;
   /** Fim do teste já concedido (ISO), quando a fase inicial é "pronto". */
   endsAt?: string | null;
+  /** Feature-076.7: provedores ligados (do servidor); vazio = sem botões. */
+  socialProviders?: readonly PublicSocialProvider[];
 }
+
+/** Feature-076.7: o cadastro com Google é este mesmo teste (076.5). */
+const SOCIAL_TRIAL = {
+  cadastro: { produto: "erp_juridico", intencao: "teste" as const },
+};
 
 const HERE = "/checkout?intencao=teste";
 const POLL_MS = 3_000;
@@ -86,7 +95,13 @@ function Indisponivel({ message }: { message: string }) {
   );
 }
 
-function ContaTeste({ onSent }: { onSent: (email: string) => void }) {
+function ContaTeste({
+  onSent,
+  socialProviders = [],
+}: {
+  onSent: (email: string) => void;
+  socialProviders?: readonly PublicSocialProvider[];
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -166,6 +181,14 @@ function ContaTeste({ onSent }: { onSent: (email: string) => void }) {
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <Section title="Crie sua conta" step={1}>
+        {/* Feature-076.7: termos, maioridade e Turnstile do cadastro com
+            Google ficam na tela seguinte (/cadastro/social), no servidor. */}
+        <SocialSignInButtons
+          providers={socialProviders}
+          request={SOCIAL_TRIAL}
+          variant="light"
+          divider="ou crie com e-mail e senha"
+        />
         <Field label="E-mail" htmlFor="teste-email">
           <input
             id="teste-email"
@@ -439,6 +462,7 @@ export function TesteLegispro(props: TesteLegisproProps) {
     <div className="mx-auto max-w-xl space-y-4">
       {fase === "conta" ? (
         <ContaTeste
+          socialProviders={props.socialProviders}
           onSent={(mail) => {
             setEmail(mail);
             setFase("codigo");

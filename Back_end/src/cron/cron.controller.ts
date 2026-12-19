@@ -44,6 +44,7 @@ import { runRecovery } from "@backend/lib/saas-recovery/repository";
 import { processLoyalty } from "@backend/lib/saas-loyalty/rewards";
 import { anonymizeClosedWaitlists } from "@backend/lib/saas-waitlist/admin";
 import { purgeExpiredTrialClaims } from "@backend/lib/saas-signup/trial-claim-store";
+import { purgeSocialTickets } from "@backend/lib/auth/social/ticket";
 import { materializeBroadcasts } from "@backend/lib/saas-client-notifications/broadcast";
 import { alertHighRisk } from "@backend/lib/saas-risk/repository";
 import { syncAllOrganizationDeals } from "@backend/lib/saas-crm/sync";
@@ -405,6 +406,22 @@ export class CronController {
   ) {
     this.requireCronSecret(cronSecret);
     const result = await purgeExpiredTrialClaims(prisma);
+    return { ok: true, ...result };
+  }
+
+  // ── auth-social-tickets-limpeza (Feature-076.4) ─────────────────────────
+
+  /**
+   * Apaga os tickets do login social usados ou vencidos há mais de 24 h (têm
+   * dados mínimos da identidade). Idempotente; devolve só a contagem.
+   */
+  @Post("auth-social-tickets-limpeza")
+  @HttpCode(200)
+  async authSocialTicketsLimpeza(
+    @Headers("x-cron-secret") cronSecret?: string,
+  ) {
+    this.requireCronSecret(cronSecret);
+    const result = await purgeSocialTickets(prisma);
     return { ok: true, ...result };
   }
 

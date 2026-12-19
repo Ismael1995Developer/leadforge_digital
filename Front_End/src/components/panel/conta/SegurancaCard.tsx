@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { startSocialAccountFlow } from "./social-account-client";
 import {
   ShieldCheck,
   ShieldOff,
@@ -20,12 +21,26 @@ export function SegurancaCard({
   enabled: initialEnabled,
   backupCount,
   onEnabledChange,
+  hasPassword = true,
+  reauth = null,
 }: {
   email: string;
   enabled: boolean;
   backupCount: number;
   /** Avisa a tela que depende do 2FA (o cadastro libera a organização). */
   onEnabledChange?: (enabled: boolean) => void;
+  /**
+   * Feature-076.6: conta só social não tem senha; desligar o 2FA pede um novo
+   * login no provedor vinculado (`reauth`) e o código.
+   */
+  hasPassword?: boolean;
+  reauth?: {
+    provider: "google" | "microsoft";
+    label: string;
+    /** Já reautenticou neste navegador (ticket válido). */
+    done: boolean;
+    returnTo: string;
+  } | null;
 }) {
   const [enabled, setEnabled] = useState(initialEnabled);
   // A prop é a leitura do servidor; depois de ativar, os códigos novos valem.
@@ -99,7 +114,9 @@ export function SegurancaCard({
       const res = await fetch("/api/painel/conta/2fa/disable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password, code: disableCode }),
+        body: JSON.stringify(
+          hasPassword ? { password, code: disableCode } : { code: disableCode },
+        ),
       });
       const j = await res.json();
       if (!res.ok)
@@ -207,16 +224,46 @@ export function SegurancaCard({
               ) : (
                 <div className="space-y-2 rounded-lg border border-white/10 p-3">
                   <p className="text-xs text-navy-100/60">
-                    Confirme a senha e um código do autenticador ou de backup.
+                    {hasPassword
+                      ? "Confirme a senha e um código do autenticador ou de backup."
+                      : `Confirme com ${reauth?.label ?? "o provedor"} e informe um código do autenticador ou de backup.`}
                   </p>
-                  <input
-                    type="password"
-                    className={inputCls}
-                    placeholder="Sua senha"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="current-password"
-                  />
+                  {hasPassword ? (
+                    <input
+                      type="password"
+                      className={inputCls}
+                      placeholder="Sua senha"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="current-password"
+                    />
+                  ) : reauth?.done ? (
+                    <p className="text-xs text-emerald-300">
+                      Identidade confirmada.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || !reauth}
+                      onClick={async () => {
+                        if (!reauth) return;
+                        setBusy(true);
+                        setError(null);
+                        const r = await startSocialAccountFlow({
+                          provider: reauth.provider,
+                          finalidade: "reautenticar",
+                          returnTo: reauth.returnTo,
+                        });
+                        if (!r.ok) {
+                          setError(r.error);
+                          setBusy(false);
+                        }
+                      }}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-navy-100/80 hover:bg-white/5 hover:text-white disabled:opacity-50"
+                    >
+                      Confirmar com {reauth?.label ?? "o provedor"}
+                    </button>
+                  )}
                   <input
                     className={inputCls}
                     placeholder="Código"
@@ -229,7 +276,11 @@ export function SegurancaCard({
                     <button
                       type="button"
                       onClick={confirmDisable}
-                      disabled={busy || !password || !disableCode.trim()}
+                      disabled={
+                        busy ||
+                        (hasPassword ? !password : !reauth?.done) ||
+                        !disableCode.trim()
+                      }
                       className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/80 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                     >
                       {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

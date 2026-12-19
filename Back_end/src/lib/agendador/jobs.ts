@@ -62,6 +62,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // Registro contra teste repetido (Feature-076.3): apaga os vencidos
   // (24 meses). Só apaga; nada sai para ninguém.
   { key: "saas-registro-teste-retencao", schedule: { daily: "03:50" } },
+  // Login social (Feature-076.4): apaga tickets usados ou vencidos há mais de
+  // 24 h. Só apaga; nada sai para ninguém.
+  { key: "auth-social-tickets-limpeza", schedule: { daily: "03:55" } },
   // Fidelidade (Feature-056.2): aprova marcos que venceram a carência e expira
   // crédito vencido. Só mexe no crédito do próprio cliente; nada sai por e-mail.
   { key: "saas-fidelidade-processar", schedule: { every: 60 } },

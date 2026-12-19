@@ -15,6 +15,12 @@ import { sendEmail } from "@backend/lib/email/sender";
 import { POST } from "./route";
 
 const ids: string[] = [];
+// Feature-076.6: a rota recusa o que não vem como JSON da mesma origem (CSRF).
+const SAME_ORIGIN = {
+  "content-type": "application/json",
+  origin: "http://localhost:3000",
+  "sec-fetch-site": "same-origin",
+};
 
 afterEach(async () => {
   await prisma.userActivityEvent.deleteMany({
@@ -47,6 +53,7 @@ describe("POST /api/painel/conta/2fa/disable", () => {
       POST(
         new NextRequest("http://localhost/api/painel/conta/2fa/disable", {
           method: "POST",
+          headers: SAME_ORIGIN,
           body: JSON.stringify(body),
         }),
       );
@@ -95,12 +102,57 @@ describe("POST /api/painel/conta/2fa/disable", () => {
       POST(
         new NextRequest("http://localhost/api/painel/conta/2fa/disable", {
           method: "POST",
+          headers: SAME_ORIGIN,
           body: JSON.stringify({ password: "errada-123", code: "000000" }),
         }),
       );
 
     for (let i = 0; i < 8; i++) expect((await chamar()).status).toBe(400);
     expect((await chamar()).status).toBe(429);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: user.id } }))
+        .twoFactorEnabled,
+    ).toBe(true);
+  });
+
+  it("076.6: pedido de outro site é recusado antes de tudo e o fator continua", async () => {
+    const senha = "senha-conta-123";
+    const backup = "QRST-5678";
+    const user = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@dois-fatores.test`,
+        password: await bcrypt.hash(senha, 10),
+        name: "Cross-site",
+        role: "admin",
+        twoFactorEnabled: true,
+        twoFactorBackupCodes: await hashBackupCodes([backup]),
+      },
+    });
+    ids.push(user.id);
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: user.id, role: "admin", tenantId: "tenant-teste" },
+    } as never);
+    for (const headers of [
+      {
+        "content-type": "application/json",
+        origin: "https://atacante.example",
+        "sec-fetch-site": "cross-site",
+      },
+      {
+        "content-type": "text/plain",
+        origin: "http://localhost:3000",
+        "sec-fetch-site": "same-origin",
+      },
+    ]) {
+      const res = await POST(
+        new NextRequest("http://localhost/api/painel/conta/2fa/disable", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ password: senha, code: backup }),
+        }),
+      );
+      expect(res.status).toBe(403);
+    }
     expect(
       (await prisma.user.findUniqueOrThrow({ where: { id: user.id } }))
         .twoFactorEnabled,

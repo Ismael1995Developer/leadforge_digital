@@ -313,7 +313,7 @@ describe("POST /api/auth/cadastro", () => {
     expect(user.role).toBe("colaborador");
     expect(user.isMasterAdmin).toBe(false);
     expect(user.spaces).toEqual([]);
-    expect(await bcrypt.compare("senha-longa", user.password)).toBe(true);
+    expect(await bcrypt.compare("senha-longa", user.password ?? "")).toBe(true);
     expect(
       await prisma.tenantMembership.count({ where: { userId: user.id } }),
     ).toBe(0);
@@ -322,6 +322,8 @@ describe("POST /api/auth/cadastro", () => {
     });
     expect(draft.productKey).toBe("leadforge_flow");
     expect(draft).toMatchObject({
+      // Feature-076.7: origem no funil.
+      signupVia: "password",
       contactName: "Maria da Silva",
       personType: "PF",
       cpfCnpj: "52998224725",

@@ -14,6 +14,9 @@ export default function RedefinirSenhaPage() {
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Feature-076.6: conta com 2FA pede o código antes de trocar a senha.
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
 
   // Lê o token da URL sem useSearchParams (evita boundary de Suspense).
   useEffect(() => {
@@ -37,10 +40,13 @@ export default function RedefinirSenhaPage() {
       const res = await fetch("/api/auth/redefinir", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify(
+          needsCode ? { token, password, code } : { token, password },
+        ),
       });
       const json = await res.json();
       if (!res.ok) {
+        if (json.needsCode) setNeedsCode(true);
         setError(json.error ?? "Não foi possível redefinir a senha.");
         return;
       }
@@ -122,8 +128,40 @@ export default function RedefinirSenhaPage() {
                   className={inputCls}
                 />
 
+                {needsCode && (
+                  <div>
+                    <label
+                      htmlFor="redefinir-codigo"
+                      className="mb-1 block text-sm text-navy-100/70"
+                    >
+                      Código de verificação
+                    </label>
+                    <input
+                      id="redefinir-codigo"
+                      required
+                      autoFocus
+                      autoComplete="one-time-code"
+                      inputMode="text"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="Código do app ou de backup"
+                      aria-describedby="redefinir-codigo-ajuda"
+                      className={inputCls}
+                    />
+                    <p
+                      id="redefinir-codigo-ajuda"
+                      className="mt-1 text-xs text-navy-100/50"
+                    >
+                      Sua conta usa verificação em duas etapas.
+                    </p>
+                  </div>
+                )}
+
                 {error && (
-                  <div className="rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-3">
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-500/10 border border-red-500/20 px-4 py-3"
+                  >
                     <p className="text-red-400 text-sm">{error}</p>
                   </div>
                 )}

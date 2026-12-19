@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import { buildLegisproOwnerEntry } from "@backend/lib/saas-legispro-bridge/owner-entry";
+import { publicSocialProviders } from "@backend/lib/auth/social/providers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +22,16 @@ export async function GET(req: NextRequest) {
 
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.redirect(
-      new URL(`/login?next=${encodeURIComponent(PATH)}`, origin),
-      { status: 303, headers: noStore },
-    );
+    const login = new URL("/login", origin);
+    login.searchParams.set("next", PATH);
+    // Feature-076.8: "Continuar com o Google" no LegisPro. Só um provedor
+    // ligado aqui passa adiante; qualquer outro valor é ignorado (o login
+    // abre normal). Com sessão, `via` não muda nada: o acesso sai direto.
+    const via = req.nextUrl.searchParams.get("via");
+    if (via && publicSocialProviders(process.env).some((p) => p.key === via)) {
+      login.searchParams.set("via", via);
+    }
+    return NextResponse.redirect(login, { status: 303, headers: noStore });
   }
   try {
     const result = await buildLegisproOwnerEntry(session.user.id);

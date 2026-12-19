@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { Suspense } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 
 /**
  * Áreas logadas sem analytics nem banner de cookies (Feature-045.7): o painel
@@ -20,4 +21,38 @@ export function PublicOnly({ children }: { children: React.ReactNode }) {
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
   return isPrivate ? null : <>{children}</>;
+}
+
+const AUTH_PATHS = [
+  "/login",
+  "/cadastro",
+  "/conta",
+  "/verificar-email",
+  "/recuperar-senha",
+  "/redefinir-senha",
+  "/convite",
+];
+
+function CheckoutAnalytics({ children }: { children: React.ReactNode }) {
+  const params = useSearchParams();
+  return params?.get("intencao") === "teste" ? null : <>{children}</>;
+}
+
+/** Mantém as tags comerciais fora dos documentos de autenticação. */
+export function AnalyticsOnly({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  if (
+    !path ||
+    AUTH_PATHS.some(
+      (prefix) => path === prefix || path.startsWith(prefix + "/"),
+    )
+  )
+    return null;
+  if (path === "/checkout")
+    return (
+      <Suspense fallback={null}>
+        <CheckoutAnalytics>{children}</CheckoutAnalytics>
+      </Suspense>
+    );
+  return <>{children}</>;
 }

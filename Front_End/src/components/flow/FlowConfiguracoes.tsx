@@ -7,10 +7,26 @@
  * contêiner escuro que o cadastro usa (Bug-019).
  */
 
+import { MetodosAcessoCard } from "@/components/panel/conta/MetodosAcessoCard";
 import { SegurancaCard } from "@/components/panel/conta/SegurancaCard";
+import {
+  securityReauth,
+  showAccessMethods,
+} from "@/components/panel/conta/metodos-acesso-view";
+import type { AccessMethodsView } from "@backend/lib/auth/social/account";
 import type { FlowSecurityDTO } from "@backend/lib/saas-quota/account";
 
-export function FlowConfiguracoes({ security }: { security: FlowSecurityDTO }) {
+const RETURN_TO = "/flow/configuracoes";
+
+export function FlowConfiguracoes({
+  security,
+  methods = null,
+  notice = null,
+}: {
+  security: FlowSecurityDTO;
+  methods?: AccessMethodsView | null;
+  notice?: string | null;
+}) {
   return (
     <div className="space-y-6">
       <div>
@@ -24,8 +40,19 @@ export function FlowConfiguracoes({ security }: { security: FlowSecurityDTO }) {
           email={security.email}
           enabled={security.twoFactorEnabled}
           backupCount={security.backupCodesRemaining}
+          hasPassword={methods?.hasPassword ?? true}
+          reauth={securityReauth(methods, RETURN_TO)}
         />
       </div>
+      {showAccessMethods(methods) && (
+        <div className="max-w-lg rounded-2xl bg-navy-950">
+          <MetodosAcessoCard
+            methods={methods}
+            notice={notice}
+            returnTo={RETURN_TO}
+          />
+        </div>
+      )}
     </div>
   );
 }

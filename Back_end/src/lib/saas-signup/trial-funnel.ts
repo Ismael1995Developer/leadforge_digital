@@ -15,6 +15,10 @@
  *
  * O clique em "Testar grátis" (landing, com aceite) e o StartTrial ficam no
  * pixel; a entrada no painel e a primeira publicação são medidas no LegisPro.
+ *
+ * Feature-076.7: a mesma contagem por ORIGEM do cadastro (`password`,
+ * `google`, `microsoft`; `unknown` para rascunho anterior à 076.7), lida do
+ * `signupVia` do rascunho. Só o nome do método, nunca dado do provedor.
  */
 
 import type { PrismaClient } from "@prisma/client";
@@ -29,8 +33,18 @@ export const TRIAL_FUNNEL_STEPS = [
 ] as const;
 export type TrialFunnelStep = (typeof TRIAL_FUNNEL_STEPS)[number];
 
+export const TRIAL_FUNNEL_ORIGINS = [
+  "password",
+  "google",
+  "microsoft",
+  "unknown",
+] as const;
+export type TrialFunnelOrigin = (typeof TRIAL_FUNNEL_ORIGINS)[number];
+
 export interface TrialFunnelPerson {
   internal: boolean;
+  /** Feature-076.7: como a conta foi criada. Ausente conta como `unknown`. */
+  origin?: TrialFunnelOrigin;
   emailConfirmed: boolean;
   granted: boolean;
   officeReady: boolean;
@@ -58,6 +72,30 @@ export function trialFunnelCounts(
   return out;
 }
 
+/** Feature-076.7: a mesma contagem, separada por origem do cadastro. Puro. */
+export function trialFunnelCountsByOrigin(
+  people: readonly TrialFunnelPerson[],
+): Record<TrialFunnelOrigin, Record<TrialFunnelStep, number>> {
+  const out = {} as Record<TrialFunnelOrigin, Record<TrialFunnelStep, number>>;
+  for (const origin of TRIAL_FUNNEL_ORIGINS) {
+    out[origin] = trialFunnelCounts(
+      people.filter((p) => (p.origin ?? "unknown") === origin),
+    );
+  }
+  return out;
+}
+
+/** Valor do banco para a origem do funil (lista fechada). */
+export function trialFunnelOrigin(
+  signupVia: string | null | undefined,
+): TrialFunnelOrigin {
+  return signupVia === "password" ||
+    signupVia === "google" ||
+    signupVia === "microsoft"
+    ? signupVia
+    : "unknown";
+}
+
 type Db = Pick<
   PrismaClient,
   "saasSignupDraft" | "saasProvision" | "saasPromotionGrant" | "saasGrantEvent"
@@ -68,6 +106,21 @@ export async function loadTrialFunnel(
   db: Db,
   window: { from: Date; to: Date },
 ): Promise<Record<TrialFunnelStep, number>> {
+  return trialFunnelCounts(await loadTrialFunnelPeople(db, window));
+}
+
+/** Feature-076.7: cadastros de teste em `[from, to)`, por origem. */
+export async function loadTrialFunnelByOrigin(
+  db: Db,
+  window: { from: Date; to: Date },
+): Promise<Record<TrialFunnelOrigin, Record<TrialFunnelStep, number>>> {
+  return trialFunnelCountsByOrigin(await loadTrialFunnelPeople(db, window));
+}
+
+async function loadTrialFunnelPeople(
+  db: Db,
+  window: { from: Date; to: Date },
+): Promise<TrialFunnelPerson[]> {
   const drafts = await db.saasSignupDraft.findMany({
     where: {
       intent: "trial",
@@ -76,6 +129,7 @@ export async function loadTrialFunnel(
     },
     select: {
       userId: true,
+      signupVia: true,
       user: { select: { role: true, emailVerifiedAt: true } },
     },
   });
@@ -112,17 +166,14 @@ export async function loadTrialFunnel(
   );
   const granted = new Set(grants.map((g) => g.organizationId));
   const readySet = new Set(ready.map((r) => r.organizationId));
-  return trialFunnelCounts(
-    drafts.map((d) => {
-      const org = orgByKey.get(
-        provisionIdempotencyKey(d.userId, "erp_juridico"),
-      );
-      return {
-        internal: d.user.role === "admin",
-        emailConfirmed: d.user.emailVerifiedAt !== null,
-        granted: org ? granted.has(org) : false,
-        officeReady: org ? readySet.has(org) : false,
-      };
-    }),
-  );
+  return drafts.map((d) => {
+    const org = orgByKey.get(provisionIdempotencyKey(d.userId, "erp_juridico"));
+    return {
+      internal: d.user.role === "admin",
+      origin: trialFunnelOrigin(d.signupVia),
+      emailConfirmed: d.user.emailVerifiedAt !== null,
+      granted: org ? granted.has(org) : false,
+      officeReady: org ? readySet.has(org) : false,
+    };
+  });
 }

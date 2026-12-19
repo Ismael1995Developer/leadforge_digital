@@ -2,6 +2,12 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Feature-076.7: o cartão de métodos de acesso usa o roteador e o signIn.
+const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => nav }));
+vi.mock("next-auth/react", () => ({ signIn: vi.fn() }));
+
 import { CadastroPainel } from "./CadastroPainel";
 
 afterEach(() => {
@@ -126,5 +132,65 @@ describe("CadastroPainel sem período de teste (Feature-048.3)", () => {
       screen.queryByRole("button", { name: "Criar organização" }),
     ).toBeNull();
     expect(screen.queryByText(/90 dias/)).toBeNull();
+  });
+});
+
+describe("CadastroPainel com métodos de acesso (Feature-076.7)", () => {
+  const methods = {
+    email: "pessoa@example.invalid",
+    hasPassword: true,
+    twoFactorEnabled: false,
+    eligible: true,
+    identities: [],
+    linkable: [{ provider: "google" as const, label: "Google" }],
+    pendingLink: null,
+    reauthenticated: false,
+    reauthCode: "email" as const,
+  };
+
+  it("com o Google ligado, oferece vincular aqui mesmo, no fundo escuro", () => {
+    render(
+      <CadastroPainel
+        initial={pendente}
+        email="pessoa@example.invalid"
+        methods={methods}
+      />,
+    );
+    const vincular = screen.getByRole("button", { name: /Vincular Google/ });
+    expect(vincular.closest(".bg-navy-950")).not.toBeNull();
+  });
+
+  it("sem provedor ligado e com senha, a tela fica como antes", () => {
+    render(
+      <CadastroPainel
+        initial={pendente}
+        email="pessoa@example.invalid"
+        methods={{ ...methods, linkable: [] }}
+      />,
+    );
+    expect(screen.queryByText(/Métodos de acesso/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Vincular/ })).toBeNull();
+  });
+
+  it("aviso da volta do provedor aparece no cartão", () => {
+    render(
+      <CadastroPainel
+        initial={pendente}
+        email="pessoa@example.invalid"
+        methods={{
+          ...methods,
+          linkable: [],
+          pendingLink: {
+            provider: "google",
+            label: "Google",
+            email: "nova@gmail.com",
+          },
+        }}
+        notice="Confira e confirme o novo acesso abaixo."
+      />,
+    );
+    expect(
+      screen.getByText("Confira e confirme o novo acesso abaixo."),
+    ).toBeTruthy();
   });
 });

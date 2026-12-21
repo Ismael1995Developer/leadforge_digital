@@ -19,7 +19,7 @@ import {
 const digits = (value: string) => value.replace(/\D/g, "");
 
 /** Dados cadastrais do titular (Feature-026.2). */
-const signupContactSchema = z
+export const signupContactSchema = z
   .object({
     fullName: z
       .string()

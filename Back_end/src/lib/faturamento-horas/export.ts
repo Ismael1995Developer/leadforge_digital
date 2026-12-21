@@ -12,6 +12,7 @@ import { safeCell } from "@backend/lib/acessos/export";
 import { dayKeyInZone } from "@backend/lib/usuarios/classify-hours";
 import {
   BILLING_KIND_LABEL,
+  EXCLUSION_LABEL,
   NON_BILLABLE_LABEL,
   RATE_SOURCE_LABEL,
   SOURCE_LABEL,
@@ -206,6 +207,18 @@ export function reportTable(
           hoursOf(r.actualSeconds),
           hoursOf(r.differenceSeconds),
           r.differencePercent == null ? "" : r.differencePercent,
+        ]),
+      ];
+    case "fora":
+      return [
+        ["Origem", "Item", "Cliente", "Motivo", "Horas (h)", "Lançamentos"],
+        ...report.excludedItems.map((r) => [
+          r.kind === "PROJECT" ? "Projeto" : "Chamado",
+          text(r.label),
+          text(r.clientName),
+          EXCLUSION_LABEL[r.reason] ?? r.reason,
+          hoursOf(r.seconds),
+          r.count,
         ]),
       ];
   }

@@ -204,7 +204,7 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "prisma": "^5.22.0",
     "supertest": "7.1.4",
-    "tailwindcss": "^3.4.17",
+    "tailwindcss": "^3.4.19",
     "tsx": "^4.23.15",
     "typescript": "^5.0.0",
     "vitest": "^4.1.12"

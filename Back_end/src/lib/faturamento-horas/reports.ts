@@ -155,6 +155,23 @@ export interface EstimateRow {
   differencePercent: number | null;
 }
 
+/**
+ * Uma linha do "Fora da cobrança (revisar)": as horas de um chamado ou de um
+ * projeto que ficaram fora por um motivo. Soma exatamente o
+ * `hours.excludedSeconds` (mesma regra de `aggregateHours`).
+ */
+export interface ExcludedReportRow {
+  kind: "PROJECT" | "TICKET";
+  /** Chamado ou projeto de origem; null só se o lançamento perdeu os dois. */
+  id: string | null;
+  label: string;
+  clientName: string | null;
+  reason: ExclusionReason;
+  seconds: number;
+  /** Lançamentos de hora agrupados nesta linha. */
+  count: number;
+}
+
 export interface HourlyReport {
   periodStartDate: string;
   periodEndDate: string;
@@ -167,6 +184,8 @@ export interface HourlyReport {
   byTicket: TicketReportRow[];
   byClient: ClientReportRow[];
   estimateVsActual: EstimateRow[];
+  /** O que compõe o "Fora da cobrança (revisar)", por origem e motivo. */
+  excludedItems: ExcludedReportRow[];
 }
 
 interface SnapshotLine {
@@ -357,6 +376,47 @@ export function aggregateHours(input: AggregateInput): {
           : null,
     },
   };
+}
+
+/**
+ * Agrupa as horas fora da cobrança por chamado ou projeto e motivo. PURA.
+ * Mesma regra do `excludedSeconds` de `aggregateHours`: EXCLUDED, exceto
+ * preço fechado (a receita vem do contrato), somando trabalhado e não
+ * classificado.
+ */
+export function groupExcludedItems(
+  timeItems: CollectedTimeItem[],
+  clientName: ReadonlyMap<string, string>,
+): ExcludedReportRow[] {
+  const rows = new Map<string, ExcludedReportRow>();
+  for (const item of timeItems) {
+    const p = item.priced;
+    if (p.status !== "EXCLUDED" || p.exclusionReason === "FIXED_PRICE") {
+      continue;
+    }
+    const reason = p.exclusionReason as ExclusionReason;
+    const ticket = item.sourceType === "TICKET_TIME";
+    const id = ticket ? item.ticketId : item.projectPlanId;
+    const key = `${ticket ? "T" : "P"}:${id ?? item.taskId}:${reason}`;
+    const row = rows.get(key) ?? {
+      kind: ticket ? ("TICKET" as const) : ("PROJECT" as const),
+      id,
+      label:
+        (ticket ? item.ticketLabel : item.projectName) ?? item.taskTitle ?? "—",
+      clientName: item.clientId
+        ? (clientName.get(item.clientId) ?? null)
+        : null,
+      reason,
+      seconds: 0,
+      count: 0,
+    };
+    row.seconds += p.workedSeconds + p.unclassifiedSeconds;
+    row.count += 1;
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort(
+    (a, b) => b.seconds - a.seconds || a.label.localeCompare(b.label),
+  );
 }
 
 async function periodFilters(
@@ -744,6 +804,7 @@ export async function getHourlyReport(
       (a, b) => b.billableAmountCents - a.billableAmountCents,
     ),
     estimateVsActual,
+    excludedItems: groupExcludedItems(timeItems, clientName),
   };
 }
 

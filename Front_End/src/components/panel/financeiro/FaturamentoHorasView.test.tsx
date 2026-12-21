@@ -70,12 +70,14 @@ const NADA =
 function route(handlers: {
   list: () => ReturnType<typeof json>;
   create?: () => ReturnType<typeof json>;
+  cards?: typeof CARDS;
+  report?: (url: string) => ReturnType<typeof json>;
 }) {
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     if (url === `${API}/resumo`)
       return json({
-        cards: CARDS,
+        cards: handlers.cards ?? CARDS,
         monthlyDraft: false,
         monthlyAutoInvoice: false,
         supported: true,
@@ -83,6 +85,8 @@ function route(handlers: {
     if (url === "/api/painel/clientes?all=1")
       return json({ clients: [{ id: "c1", companyName: "Myfamily brasil" }] });
     if (url.startsWith(`${API}/projetos`)) return json({ projects: [] });
+    if (url.startsWith(`${API}/relatorios?`) && handlers.report)
+      return handlers.report(url);
     if (url === API && method === "GET") return handlers.list();
     if (url === API && method === "POST" && handlers.create)
       return handlers.create();
@@ -192,5 +196,92 @@ describe("FaturamentoHorasView", () => {
         /1 item\(ns\) em: Rascunho de 30\/09\/2026 a 30\/10\/2026/,
       ),
     ).toBeVisible();
+  });
+
+  it("'Fora da cobrança' clicável abre os chamados e projetos dessas horas, no período do card", async () => {
+    const reportUrls: string[] = [];
+    route({
+      list: () => json({ runs: [] }),
+      cards: { ...CARDS, excludedSeconds: 31 * 3600 + 52 * 60 },
+      report: (url) => {
+        reportUrls.push(url);
+        return json({
+          report: {
+            periodStartDate: "2026-10-01",
+            periodEndDate: "2026-10-31",
+            timezone: "America/Sao_Paulo",
+            canSeeCost: false,
+            hours: {
+              totalSeconds: 0,
+              projectSeconds: 0,
+              ticketSeconds: 0,
+              billableSeconds: 0,
+              nonBillableSeconds: 0,
+              excludedSeconds: 31 * 3600 + 52 * 60,
+              excluded: [],
+              fixedPriceSeconds: 0,
+            },
+            finance: {},
+            byUser: [],
+            byProject: [],
+            byTicket: [],
+            byClient: [],
+            estimateVsActual: [],
+            excludedItems: [
+              {
+                kind: "TICKET",
+                id: "tk1",
+                label: "#101 Impressora",
+                clientName: "Myfamily brasil",
+                reason: "TICKET_NOT_CLOSED",
+                seconds: 30 * 3600,
+                count: 4,
+              },
+              {
+                kind: "PROJECT",
+                id: "pp1",
+                label: "Site novo",
+                clientName: null,
+                reason: "BILLING_MODEL_UNSET",
+                seconds: 3600 + 52 * 60,
+                count: 1,
+              },
+            ],
+          },
+        });
+      },
+    });
+    render(<FaturamentoHorasView />);
+
+    const card = await screen.findByRole("button", {
+      name: /Fora da cobrança \(revisar\)/,
+    });
+    expect(card).toHaveTextContent("31h52");
+    fireEvent.click(card);
+
+    // Gera sozinho, no mês do card, e abre na seção certa.
+    const ticket = await screen.findByRole("link", { name: "#101 Impressora" });
+    expect(ticket).toHaveAttribute("href", "/dashboard/tickets/tk1");
+    expect(screen.getByRole("link", { name: "Site novo" })).toHaveAttribute(
+      "href",
+      "/dashboard/planejamentos/pp1",
+    );
+    expect(
+      screen.getByText(/Chamado ainda não encerrado/, { selector: "td" }),
+    ).toBeVisible();
+    expect(reportUrls).toHaveLength(1);
+    const q = new URL(reportUrls[0]!, "http://x").searchParams;
+    expect(q.get("startDate")).toBe("2026-10-01");
+    expect(q.get("endDate")).toBe("2026-10-31");
+    expect(q.get("clientId")).toBeNull();
+  });
+
+  it("sem horas fora da cobrança, o card não é clicável", async () => {
+    route({ list: () => json({ runs: [] }) });
+    render(<FaturamentoHorasView />);
+    expect(await screen.findByText("Fora da cobrança (revisar)")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Fora da cobrança/ }),
+    ).toBeNull();
   });
 });

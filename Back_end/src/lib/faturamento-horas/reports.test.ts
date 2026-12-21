@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { priceTimeEntry, type TimeEntryFact } from "./pricing";
-import { aggregateHours } from "./reports";
+import { aggregateHours, groupExcludedItems } from "./reports";
 import type { CollectedTimeItem } from "./types";
 
 const HOUR = 3600;
@@ -139,5 +139,109 @@ describe("aggregateHours — previsto, a faturar, faturado, a receber e recebido
     expect(f.receivableAmountCents + f.receivedAmountCents).toBe(
       f.billedAmountCents,
     );
+  });
+});
+
+describe("groupExcludedItems — o que compõe o 'Fora da cobrança (revisar)'", () => {
+  function excluded(
+    over: Partial<CollectedTimeItem>,
+    reason: string,
+    seconds: number,
+    unclassified = 0,
+  ): CollectedTimeItem {
+    const base = item("HOURLY");
+    return {
+      ...base,
+      entryId: `e-${Math.random()}`,
+      ...over,
+      priced: {
+        ...base.priced,
+        status: "EXCLUDED",
+        exclusionReason: reason as never,
+        workedSeconds: seconds,
+        unclassifiedSeconds: unclassified,
+        amountCents: null,
+      },
+    };
+  }
+  const ticket = (id: string, label: string) => ({
+    sourceType: "TICKET_TIME" as const,
+    ticketId: id,
+    ticketLabel: label,
+    projectPlanId: null,
+    projectName: null,
+  });
+  const project = (id: string, name: string) => ({
+    sourceType: "PROJECT_TIME" as const,
+    projectPlanId: id,
+    projectName: name,
+    ticketId: null,
+    ticketLabel: null,
+  });
+
+  const items: CollectedTimeItem[] = [
+    excluded(ticket("tk1", "#101 Impressora"), "TICKET_NOT_CLOSED", HOUR),
+    excluded(ticket("tk1", "#101 Impressora"), "TICKET_NOT_CLOSED", HOUR / 2),
+    excluded(ticket("tk1", "#101 Impressora"), "TICKET_UNDECIDED", 600),
+    excluded(
+      { ...project("pp1", "Site novo"), clientId: "c2" },
+      "BILLING_MODEL_UNSET",
+      2 * HOUR,
+      HOUR,
+    ),
+    // Preço fechado e hora faturável nunca entram no "revisar".
+    item("FIXED_PRICE"),
+    item("HOURLY"),
+  ];
+  const names = new Map([
+    ["c1", "Cliente Um"],
+    ["c2", "Cliente Dois"],
+  ]);
+
+  it("agrupa por chamado ou projeto e motivo, com cliente, do maior para o menor", () => {
+    expect(groupExcludedItems(items, names)).toEqual([
+      {
+        kind: "PROJECT",
+        id: "pp1",
+        label: "Site novo",
+        clientName: "Cliente Dois",
+        reason: "BILLING_MODEL_UNSET",
+        seconds: 3 * HOUR,
+        count: 1,
+      },
+      {
+        kind: "TICKET",
+        id: "tk1",
+        label: "#101 Impressora",
+        clientName: "Cliente Um",
+        reason: "TICKET_NOT_CLOSED",
+        seconds: HOUR + HOUR / 2,
+        count: 2,
+      },
+      {
+        kind: "TICKET",
+        id: "tk1",
+        label: "#101 Impressora",
+        clientName: "Cliente Um",
+        reason: "TICKET_UNDECIDED",
+        seconds: 600,
+        count: 1,
+      },
+    ]);
+  });
+
+  it("a soma das linhas é exatamente o excludedSeconds do card", () => {
+    const { hours } = aggregateHours({
+      canSeeCost: false,
+      timeItems: items,
+      feeItems: [],
+      lines: [],
+    });
+    const total = groupExcludedItems(items, names).reduce(
+      (acc, r) => acc + r.seconds,
+      0,
+    );
+    expect(total).toBe(hours.excludedSeconds);
+    expect(total).toBeGreaterThan(0);
   });
 });

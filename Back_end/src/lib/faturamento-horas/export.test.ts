@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { billingRunTable, hoursOf, reaisOf, toCsv } from "./export";
+import {
+  billingRunTable,
+  hoursOf,
+  reaisOf,
+  reportTable,
+  toCsv,
+} from "./export";
+import type { HourlyReport } from "./reports";
 import type { BillingRunDetailDTO } from "./types";
 
 const run: BillingRunDetailDTO = {
@@ -82,5 +89,51 @@ describe("exportação", () => {
       .slice(1)
       .filter((r) => r.length === 10);
     expect(dataRows[0][0]).toBe("2026-09-30");
+  });
+});
+
+describe("exportação — Fora da cobrança", () => {
+  it("uma linha por origem e motivo, com o texto do motivo e fórmula neutralizada", () => {
+    const report = {
+      excludedItems: [
+        {
+          kind: "TICKET",
+          id: "tk1",
+          label: "=CMD() #101",
+          clientName: "Cliente A",
+          reason: "TICKET_NOT_CLOSED",
+          seconds: 5400,
+          count: 2,
+        },
+        {
+          kind: "PROJECT",
+          id: "pp1",
+          label: "Site novo",
+          clientName: null,
+          reason: "BILLING_MODEL_UNSET",
+          seconds: 3600,
+          count: 1,
+        },
+      ],
+    } as unknown as HourlyReport;
+    const table = reportTable(report, "fora");
+    expect(table[0]).toEqual([
+      "Origem",
+      "Item",
+      "Cliente",
+      "Motivo",
+      "Horas (h)",
+      "Lançamentos",
+    ]);
+    expect(table[1]?.[0]).toBe("Chamado");
+    expect(String(table[1]?.[1])).not.toMatch(/^=/);
+    expect(table[1]?.[3]).toMatch(/Chamado ainda não encerrado/);
+    expect(table[1]?.slice(4)).toEqual([1.5, 2]);
+    expect(table[2]?.slice(0, 4)).toEqual([
+      "Projeto",
+      "Site novo",
+      "",
+      "Projeto sem modalidade de cobrança definida",
+    ]);
   });
 });

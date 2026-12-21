@@ -1,6 +1,13 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Calculator,
@@ -52,7 +59,7 @@ interface ClientOption {
 }
 
 type ReportSection =
-  "horas" | "projetos" | "chamados" | "clientes" | "estimado";
+  "horas" | "projetos" | "chamados" | "clientes" | "estimado" | "fora";
 
 const SECTION_LABEL: Record<ReportSection, string> = {
   horas: "Horas",
@@ -60,7 +67,17 @@ const SECTION_LABEL: Record<ReportSection, string> = {
   chamados: "Chamados",
   clientes: "Clientes",
   estimado: "Estimado × realizado",
+  fora: "Fora da cobrança",
 };
+
+/** Abre os Relatórios já num período e numa seção (clique num cartão). */
+interface ReportPreset {
+  startDate: string;
+  endDate: string;
+  section: ReportSection;
+  /** Muda a cada clique: remonta os Relatórios e gera de novo. */
+  key: number;
+}
 
 const STATUS_CLS: Record<string, string> = {
   DRAFT: "bg-amber-500/15 text-amber-200",
@@ -107,6 +124,7 @@ export function FaturamentoHorasView() {
   const [monthlyAutoInvoice, setMonthlyAutoInvoice] = useState(false);
   const [supported, setSupported] = useState(true);
   const [tab, setTab] = useState<"fechamentos" | "relatorios">("fechamentos");
+  const [reportPreset, setReportPreset] = useState<ReportPreset | null>(null);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(
     null,
   );
@@ -221,6 +239,21 @@ export function FaturamentoHorasView() {
           accent={
             cards?.excludedSeconds ? "text-amber-300" : "text-navy-100/70"
           }
+          // Abre os chamados e projetos dessas horas, no mesmo período do card.
+          onClick={
+            cards?.excludedSeconds
+              ? () => {
+                  setReportPreset({
+                    startDate: cards.periodStartDate,
+                    endDate: cards.periodEndDate,
+                    section: "fora",
+                    key: Date.now(),
+                  });
+                  setTab("relatorios");
+                }
+              : undefined
+          }
+          hint="Ver chamados e projetos"
         />
         <Card
           label="Sem fechamento no mês"
@@ -304,7 +337,12 @@ export function FaturamentoHorasView() {
       {tab === "fechamentos" ? (
         <Fechamentos clients={clients} flash={flash} onChange={loadSummary} />
       ) : (
-        <Relatorios clients={clients} flash={flash} />
+        <Relatorios
+          key={reportPreset?.key ?? "relatorios"}
+          clients={clients}
+          flash={flash}
+          preset={reportPreset}
+        />
       )}
     </div>
   );
@@ -314,16 +352,42 @@ function Card({
   label,
   value,
   accent = "text-white",
+  onClick,
+  hint,
 }: {
   label: string;
   value: string;
   accent?: string;
+  /** Com clique, o card vira botão que abre o detalhe. */
+  onClick?: () => void;
+  hint?: string;
 }) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+  const body = (
+    <>
       <p className={`text-xl font-bold ${accent}`}>{value}</p>
       <p className="text-xs text-navy-100/50">{label}</p>
-    </div>
+      {onClick && hint && (
+        <p className="mt-1 flex items-center gap-1 text-xs text-orange-300">
+          {hint} <ChevronRight className="h-3 w-3" aria-hidden="true" />
+        </p>
+      )}
+    </>
+  );
+  if (!onClick) {
+    return (
+      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+        {body}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left transition-colors hover:border-orange-400/50 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+    >
+      {body}
+    </button>
   );
 }
 
@@ -1190,15 +1254,21 @@ function RunDetail({
 function Relatorios({
   clients,
   flash,
+  preset = null,
 }: {
   clients: ClientOption[];
   flash: (text: string, error?: boolean) => void;
+  preset?: ReportPreset | null;
 }) {
   const initial = previousMonth();
-  const [startDate, setStartDate] = useState(initial.start);
-  const [endDate, setEndDate] = useState(initial.end);
+  const [startDate, setStartDate] = useState(
+    preset?.startDate ?? initial.start,
+  );
+  const [endDate, setEndDate] = useState(preset?.endDate ?? initial.end);
   const [clientId, setClientId] = useState("");
-  const [section, setSection] = useState<ReportSection>("horas");
+  const [section, setSection] = useState<ReportSection>(
+    preset?.section ?? "horas",
+  );
   const [report, setReport] = useState<HourlyReport | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -1222,6 +1292,12 @@ function Relatorios({
       setLoading(false);
     }
   };
+
+  // Veio de um card: gera na hora, com o período do card.
+  useEffect(() => {
+    if (preset) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao montar
+  }, []);
 
   const exportHref = (formato: "csv" | "xlsx") => {
     const p = query();
@@ -1399,7 +1475,7 @@ function ReportTable({
   section: ReportSection;
 }) {
   let head: string[] = [];
-  let rows: Array<Array<string>> = [];
+  let rows: Array<Array<ReactNode>> = [];
   switch (section) {
     case "horas":
       head = ["Colaborador", "Total", "Faturáveis", "Não faturáveis", "Valor"];
@@ -1495,6 +1571,30 @@ function ReportTable({
         r.differencePercent == null
           ? "sem estimativa"
           : `${r.differencePercent > 0 ? "+" : ""}${r.differencePercent}%`,
+      ]);
+      break;
+    case "fora":
+      head = ["Origem", "Item", "Cliente", "Motivo", "Horas", "Lançamentos"];
+      rows = report.excludedItems.map((r) => [
+        r.kind === "PROJECT" ? "Projeto" : "Chamado",
+        r.id ? (
+          <Link
+            href={
+              r.kind === "PROJECT"
+                ? `/dashboard/planejamentos/${r.id}`
+                : `/dashboard/tickets/${r.id}`
+            }
+            className="text-orange-300 underline-offset-2 hover:underline"
+          >
+            {r.label}
+          </Link>
+        ) : (
+          r.label
+        ),
+        r.clientName ?? "—",
+        EXCLUSION_LABEL[r.reason] ?? r.reason,
+        hours(r.seconds),
+        String(r.count),
       ]);
       break;
   }

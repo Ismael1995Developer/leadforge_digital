@@ -24,8 +24,10 @@ function knownClientError(
  * Casca comum das rotas de MÁQUINA da ponte Legispro → LeadForge (Feature-041,
  * escrita na 044): segredo `x-platform-secret`, organização do slug `org-<id>`
  * vinculada ao Legispro, teto de chamadas e erro genérico (sem detalhe).
+ * Exportada para a rota que devolve status próprio (Feature-077: 400 com os
+ * campos a corrigir).
  */
-async function withLegisproOrganization(
+export async function withLegisproOrganization(
   req: NextRequest,
   name: string,
   handle: (organizationId: string) => Promise<NextResponse>,

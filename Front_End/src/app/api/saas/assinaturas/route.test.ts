@@ -14,6 +14,12 @@ const getQuote = vi.fn();
 const simulatePayment = vi.fn();
 const refreshCheckout = vi.fn();
 const rememberSubscribeAttribution = vi.fn(async () => undefined);
+const assertRegistrationDataComplete = vi.fn(async () => undefined);
+
+vi.mock("@backend/lib/saas-signup/registration-data-repository", () => ({
+  assertRegistrationDataComplete: (...args: unknown[]) =>
+    assertRegistrationDataComplete(...(args as [])),
+}));
 
 vi.mock("@backend/lib/tracking/saas-subscribe", () => ({
   rememberSubscribeAttribution: (...args: unknown[]) =>
@@ -44,6 +50,7 @@ import { GET, POST } from "./route";
 import { POST as simulatePost } from "./simulacao/route";
 import { POST as refreshPost } from "./pagamento/atualizar/route";
 import { HolderError } from "@backend/lib/saas-billing/holder";
+import { RegistrationDataPendingError } from "@backend/lib/saas-signup/registration-data";
 
 const ORIGIN = "http://localhost:3000";
 
@@ -71,6 +78,20 @@ beforeEach(() => {
 });
 
 describe("POST /api/saas/assinaturas", () => {
+  it("Feature-077: dados cadastrais pendentes = 409 com os campos, sem contratar", async () => {
+    assertRegistrationDataComplete.mockRejectedValueOnce(
+      new RegistrationDataPendingError(["cpfCnpj", "birthDate"]),
+    );
+    const res = await POST(post("/api/saas/assinaturas", {}));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: "Complete seus dados para concluir a assinatura.",
+      code: "DADOS_CADASTRAIS_PENDENTES",
+      missingFields: ["cpfCnpj", "birthDate"],
+    });
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
   it("sem sessão responde 401 e não chama o serviço", async () => {
     requireSessionAuth.mockRejectedValue(new UnauthorizedError());
     const res = await POST(post("/api/saas/assinaturas", {}));

@@ -21,6 +21,11 @@ import {
 import { hasActiveExemption } from "../saas-billing/exemption-guard";
 import { PAID_STATUSES } from "../saas-billing/state-machine";
 import { organizationIdForUser } from "../client-hub/access";
+import {
+  registrationDataRequired,
+  registrationMissingFields,
+  type RegistrationField,
+} from "../saas-signup/registration-data";
 
 export interface CheckoutContact {
   fullName: string | null;
@@ -34,6 +39,19 @@ export interface CheckoutContact {
   neighborhood: string | null;
   city: string | null;
   state: string | null;
+}
+
+/**
+ * Feature-077: dados cadastrais exigidos antes de pagar (conta do teste
+ * criada pelo Google). `required` falso = fluxo de sempre.
+ */
+export interface CheckoutRegistration {
+  required: boolean;
+  missingFields: RegistrationField[];
+  /** Data de nascimento já gravada (não é pedida de novo nem exibida). */
+  birthDateSet: boolean;
+  /** Nome que veio do Google, só para pré-preencher. */
+  suggestedName: string | null;
 }
 
 export type CheckoutState =
@@ -50,6 +68,7 @@ export type CheckoutState =
       intent: "trial" | "purchase" | null;
       /** Fim do teste concedido (ISO); nulo sem teste ou antes da concessão. */
       trialEndsAt: string | null;
+      registration: CheckoutRegistration;
     };
 
 const PRODUCT_KEY = "erp_juridico";
@@ -72,6 +91,8 @@ export async function loadCheckoutState(
     where: { id: userId },
     select: {
       email: true,
+      name: true,
+      birthDate: true,
       active: true,
       isMasterAdmin: true,
       emailVerifiedAt: true,
@@ -101,6 +122,17 @@ export async function loadCheckoutState(
     draft?.packageCode && draft.billingCycle
       ? parseSignupPlanChoice(`${draft.packageCode}.${draft.billingCycle}`)
       : null;
+
+  const required = registrationDataRequired(draft?.signupVia);
+  const registration: CheckoutRegistration = {
+    required,
+    missingFields: required
+      ? registrationMissingFields(draft, user.birthDate)
+      : [],
+    birthDateSet: user.birthDate !== null,
+    suggestedName:
+      required && !draft?.contactName ? user.name?.trim() || null : null,
+  };
 
   const intent =
     draft?.intent === "trial" || draft?.intent === "purchase"
@@ -141,6 +173,7 @@ export async function loadCheckoutState(
       draftPlan,
       intent,
       trialEndsAt: grant?.endsAt.toISOString() ?? null,
+      registration,
     };
   }
   return {
@@ -151,5 +184,6 @@ export async function loadCheckoutState(
     draftPlan,
     intent,
     trialEndsAt: null,
+    registration,
   };
 }

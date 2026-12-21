@@ -113,6 +113,9 @@ export default async function CheckoutPage({
                 state.kind === "anon" ? undefined : state.organizationName
               }
               contact={state.kind === "anon" ? undefined : state.contact}
+              registration={
+                state.kind === "anon" ? undefined : state.registration
+              }
               plansUrl={PLANS_URL}
             />
           </>

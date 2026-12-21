@@ -6,6 +6,7 @@ import {
   RequestGuardError,
 } from "@backend/lib/saas-billing/request-guard";
 import { describeBillingError } from "@backend/lib/saas-billing/self-service";
+import { RegistrationDataPendingError } from "@backend/lib/saas-signup/registration-data";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -40,6 +41,17 @@ export function billingResponse(error: unknown): NextResponse {
     return NextResponse.json(
       { error: error.message, code: "REQUEST_REFUSED" },
       { status: 403, headers: NO_STORE },
+    );
+  }
+  // Feature-077: conta do teste pelo Google sem os dados obrigatórios.
+  if (error instanceof RegistrationDataPendingError) {
+    return NextResponse.json(
+      {
+        error: error.message,
+        code: error.code,
+        missingFields: error.missingFields,
+      },
+      { status: 409, headers: NO_STORE },
     );
   }
   if (error instanceof ZodError) {

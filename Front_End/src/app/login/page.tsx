@@ -6,6 +6,7 @@ import { LoginForm } from "./LoginForm";
 import {
   SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NEXT_COOKIE_BASE,
+  SOCIAL_NOTICE_LEGISPRO_TEXT,
   SOCIAL_NOTICE_TEXT,
   SOCIAL_SIGNUP_COOKIE_BASE,
   socialCookieName,
@@ -107,7 +108,14 @@ export default async function LoginPage({
     <LoginForm
       produto={produto === "flow" ? "flow" : undefined}
       next={next}
-      notice={notice ? SOCIAL_NOTICE_TEXT[notice] : null}
+      notice={
+        notice
+          ? // Bug-047: a caminho do LegisPro, o aviso diz como seguir.
+            (next === LEGISPRO_ENTRY_PATH
+              ? SOCIAL_NOTICE_LEGISPRO_TEXT
+              : SOCIAL_NOTICE_TEXT)[notice]
+          : null
+      }
       socialProviders={socialProviders}
       autoStartProvider={autoStartProvider}
     />

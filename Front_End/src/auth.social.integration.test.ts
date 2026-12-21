@@ -65,6 +65,7 @@ import { socialTicketState } from "@backend/lib/auth/social/flow";
 import { consumeSharedRateLimit } from "@backend/lib/rate-limit-store";
 import { socialSecretHash } from "@backend/lib/auth/social/ticket";
 import { getDefaultTenantId } from "@backend/lib/tenant/default";
+import { LEGISPRO_ENTRY_PATH } from "@backend/lib/auth/social/cookies";
 import { requireTestDatabaseUrl } from "../../test/guard-database";
 import { POST } from "./app/api/auth/[...nextauth]/route";
 import { buildSocialProviders, isProviderAccount } from "./auth.social";
@@ -245,6 +246,32 @@ afterAll(async () => {
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
 });
+
+/** Login com senha pelo handler real (Credentials). */
+async function passwordLogin(
+  b: Browser,
+  email: string,
+  password: string,
+  token?: string,
+) {
+  const csrfToken = await csrf(b);
+  const res = await POST(
+    new NextRequest(`${BASE}/callback/credentials`, {
+      method: "POST",
+      headers: b.headers({
+        "content-type": "application/x-www-form-urlencoded",
+      }),
+      body: new URLSearchParams({
+        csrfToken,
+        email,
+        password,
+        ...(token ? { token } : {}),
+      }),
+    }),
+  );
+  b.store(res);
+  return res;
+}
 
 // ================================================================ testes ==
 
@@ -790,31 +817,6 @@ describe("076.4 2FA preservado", () => {
 });
 
 describe("076.4 regressão: login com senha e checkout-ticket", () => {
-  async function passwordLogin(
-    b: Browser,
-    email: string,
-    password: string,
-    token?: string,
-  ) {
-    const csrfToken = await csrf(b);
-    const res = await POST(
-      new NextRequest(`${BASE}/callback/credentials`, {
-        method: "POST",
-        headers: b.headers({
-          "content-type": "application/x-www-form-urlencoded",
-        }),
-        body: new URLSearchParams({
-          csrfToken,
-          email,
-          password,
-          ...(token ? { token } : {}),
-        }),
-      }),
-    );
-    b.store(res);
-    return res;
-  }
-
   it("senha certa entra com os mesmos claims; errada não", async () => {
     const user = await makeUser({ tag: "pw1" });
     const bad = new Browser();
@@ -1038,4 +1040,186 @@ describe("076.4 regressão: login com senha e checkout-ticket", () => {
       expect(tenantIds).toContain(row.tenantId);
     });
   });
+});
+
+describe("Bug-047 Google a caminho do LegisPro: a recusa mantém o destino da ponte", () => {
+  const bridge = { next: LEGISPRO_ENTRY_PATH };
+  /** Destino do callback: caminho, aviso e `next` (só esses parâmetros). */
+  const target = (u: URL) => ({
+    path: u.pathname,
+    social: u.searchParams.get("social"),
+    next: u.searchParams.get("next"),
+    keys: [...u.searchParams.keys()],
+  });
+
+  it("e-mail comprovado de conta existente, vindo da ponte: aviso conta-existente com next da ponte; nada vincula nem entra", async () => {
+    const owner = await makeUser({
+      tag: "lp1",
+      data: { email: `${RUN}lp1@gmail.com` },
+    });
+    const { browser, location } = await socialFlow(
+      "google",
+      googleClaims(`${RUN}lp1g`, { email: owner.email }),
+      bridge,
+    );
+    expect(target(location)).toEqual({
+      path: "/login",
+      social: "conta-existente",
+      next: "/api/saas/legispro/entrar",
+      keys: ["social", "next"],
+    });
+    expect(browser.hasSession()).toBe(false);
+    expect(browser.jar.has("lf_social_ticket")).toBe(false);
+    expect(
+      await prisma.userIdentity.count({ where: { userId: owner.id } }),
+    ).toBe(0);
+    expect(await tickets(owner.id)).toHaveLength(0);
+
+    // Na mesma tela, o login com senha entra (e o formulário segue o `next`).
+    const res = await passwordLogin(browser, owner.email, PASSWORD);
+    expect(res.status).toBe(302);
+    expect(browser.hasSession()).toBe(true);
+    expect((await session(browser))?.user).toMatchObject({ id: owner.id });
+    // A conta continua sem identidade: o Google só entra depois de vinculado.
+    expect(
+      await prisma.userIdentity.count({ where: { userId: owner.id } }),
+    ).toBe(0);
+  });
+
+  it("sem conta e expirado, vindos da ponte: aviso com o next da ponte", async () => {
+    const free = await socialFlow(
+      "google",
+      googleClaims(`${RUN}lp2novo`),
+      bridge,
+    );
+    expect(target(free.location)).toMatchObject({
+      social: "sem-conta",
+      next: "/api/saas/legispro/entrar",
+    });
+
+    // Vínculo do navegador perdido entre o início e a volta do provedor.
+    const b = new Browser();
+    await start(b, "google", LEGISPRO_ENTRY_PATH);
+    b.jar.delete("lf_social_bind");
+    const expired = await socialFlow("google", googleClaims(`${RUN}lp2exp`), {
+      browser: b,
+      skipStart: true,
+    });
+    expect(target(expired.location)).toMatchObject({
+      social: "expirado",
+      next: "/api/saas/legispro/entrar",
+    });
+  });
+
+  it("next adulterado ou fora da lista fechada: o aviso de sempre, sem next", async () => {
+    const owner = await makeUser({
+      tag: "lp3",
+      data: { email: `${RUN}lp3@gmail.com` },
+    });
+    const claims = () => googleClaims(`${RUN}lp3g`, { email: owner.email });
+
+    // Fora da lista: o início nem grava o cookie.
+    for (const next of [
+      "https://evil.example/api/saas/legispro/entrar",
+      "//evil.example/api/saas/legispro/entrar",
+      `${LEGISPRO_ENTRY_PATH}?x=1`,
+    ]) {
+      const { browser, location } = await socialFlow("google", claims(), {
+        next,
+      });
+      expect(browser.jar.has("lf_social_next")).toBe(false);
+      expect(pathOf(location)).toBe("/login?social=conta-existente");
+    }
+    // Destino interno aceito, mas que não é a ponte: não vai para o aviso.
+    const conta = await socialFlow("google", claims(), {
+      next: "/conta/assinatura",
+    });
+    expect(pathOf(conta.location)).toBe("/login?social=conta-existente");
+
+    // Cookie plantado à mão, fora do caminho exato da ponte: ignorado.
+    for (const forged of [
+      "https://evil.example/",
+      `${LEGISPRO_ENTRY_PATH}/../../x`,
+      `${LEGISPRO_ENTRY_PATH}&next=//evil.example`,
+    ]) {
+      const b = new Browser();
+      await start(b, "google");
+      b.jar.set("lf_social_next", encodeURIComponent(forged));
+      const { location } = await socialFlow("google", claims(), {
+        browser: b,
+        skipStart: true,
+      });
+      expect(pathOf(location)).toBe("/login?social=conta-existente");
+    }
+  });
+
+  it("identidade já vinculada a conta apta, vinda da ponte: /login/social e depois a ponte", async () => {
+    const sub = `${RUN}lp4`;
+    const user = await makeUser({
+      tag: "lp4",
+      identity: { provider: "google", subject: sub },
+    });
+    const { browser, location } = await socialFlow(
+      "google",
+      googleClaims(sub),
+      bridge,
+    );
+    expect(pathOf(location)).toBe("/login/social");
+    // A tela /login/social lê este cookie (safeNextPath) e segue para a ponte.
+    expect(decodeURIComponent(browser.jar.get("lf_social_next")!)).toBe(
+      LEGISPRO_ENTRY_PATH,
+    );
+    expect(await socialTicketState({ cookieHeader: browser.header() })).toEqual(
+      { status: "ready", needsCode: false },
+    );
+    await consume(browser);
+    expect(browser.hasSession()).toBe(true);
+    expect((await session(browser))?.user).toMatchObject({ id: user.id });
+  });
+
+  it.each([
+    ["Master", { data: { isMasterAdmin: true } }],
+    ["agente de IA", { data: { kind: "AI" } }],
+    ["conta inativa", { data: { active: false } }],
+    ["equipe da agência", { tenant: "agency" }],
+  ] as [string, { data?: Record<string, unknown>; tenant?: "agency" }][])(
+    "%s vinda da ponte continua recusada: aviso genérico com o next, sem ticket nem vínculo",
+    async (_, opts) => {
+      const tag = `lr${randomUUID().slice(0, 6)}`;
+      const sub = `${RUN}${tag}`;
+      const linked = await makeUser({
+        tag,
+        identity: { provider: "google", subject: sub },
+        ...opts,
+      });
+      const r1 = await socialFlow("google", googleClaims(sub), bridge);
+      expect(target(r1.location)).toMatchObject({
+        social: "indisponivel",
+        next: "/api/saas/legispro/entrar",
+      });
+      expect(r1.browser.hasSession()).toBe(false);
+      expect(await tickets(linked.id)).toHaveLength(0);
+
+      // Sem identidade, com o e-mail comprovado: aviso, nunca vínculo.
+      const owner = await makeUser({
+        tag: `${tag}e`,
+        data: { email: `${RUN}${tag}e@gmail.com`, ...opts.data },
+        tenant: opts.tenant,
+      });
+      const r2 = await socialFlow(
+        "google",
+        googleClaims(`${RUN}${tag}eg`, { email: owner.email }),
+        bridge,
+      );
+      expect(target(r2.location)).toMatchObject({
+        social: "conta-existente",
+        next: "/api/saas/legispro/entrar",
+      });
+      expect(r2.browser.hasSession()).toBe(false);
+      expect(
+        await prisma.userIdentity.count({ where: { userId: owner.id } }),
+      ).toBe(0);
+      expect(await tickets(owner.id)).toHaveLength(0);
+    },
+  );
 });

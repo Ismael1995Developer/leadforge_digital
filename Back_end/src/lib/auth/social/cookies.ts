@@ -42,6 +42,27 @@ export const SOCIAL_REDIRECT = {
 } as const;
 
 /**
+ * Feature-076.8: a ponte "Entrar com LeadForge" do LegisPro. Caminho exato
+ * (sem prefixo, sem query); `safeNextPath` do login aceita este valor.
+ */
+export const LEGISPRO_ENTRY_PATH = "/api/saas/legispro/entrar";
+
+/**
+ * Bug-047: quando o callback recusa (`?social=…`) e o login social começou a
+ * caminho da ponte do LegisPro, o destino continua o da ponte. Assim o login
+ * com senha da mesma tela volta ao LegisPro. Só o caminho exato da ponte, lido
+ * do cookie `lf_social_next` deste navegador; qualquer outro valor é
+ * ignorado. O destino é sempre a constante, nunca o valor do cookie.
+ */
+export function socialNoticeRedirect(
+  notice: string,
+  nextCookie: string | null | undefined,
+): string {
+  if (nextCookie !== LEGISPRO_ENTRY_PATH) return notice;
+  return `${notice}&next=${encodeURIComponent(LEGISPRO_ENTRY_PATH)}`;
+}
+
+/**
  * Feature-076.6: avisos da segurança da conta (`?social=…` na tela de volta).
  * Nenhum diz a que conta pertence uma identidade recusada.
  */
@@ -83,6 +104,23 @@ export const SOCIAL_NOTICE_TEXT: Record<SocialNotice, string> = {
   indisponivel:
     "Não foi possível entrar com essa conta agora. Tente de novo ou entre com e-mail e senha.",
   expirado: "O tempo para concluir o acesso acabou. Tente de novo.",
+};
+
+const LINK_LATER =
+  "Para usar este acesso nas próximas vezes, vincule-o depois em Configurações › Métodos de acesso, se a sua conta permitir.";
+
+/**
+ * Bug-047: os mesmos avisos a caminho do LegisPro (`next` da ponte), com o
+ * caminho que segue: e-mail e senha voltam ao LegisPro pela ponte. Nenhum diz
+ * mais sobre a conta do que o aviso de sempre.
+ */
+export const SOCIAL_NOTICE_LEGISPRO_TEXT: Record<SocialNotice, string> = {
+  "sem-conta": `Não encontramos uma conta ligada a este acesso. Entre com e-mail e senha para continuar no LegisPro. ${LINK_LATER}`,
+  "conta-existente": `Já existe uma conta com este e-mail. Entre com e-mail e senha para continuar no LegisPro. ${LINK_LATER}`,
+  indisponivel:
+    "Não foi possível entrar com essa conta agora. Entre com e-mail e senha para continuar no LegisPro, ou tente de novo.",
+  expirado:
+    "O tempo para concluir o acesso acabou. Tente de novo ou entre com e-mail e senha para continuar no LegisPro.",
 };
 
 export function socialNotice(

@@ -46,6 +46,7 @@ import {
   readCookieHeader,
   serializeSocialCookie,
   socialCookieName,
+  socialNoticeRedirect,
 } from "./cookies";
 import { enabledSocialProviders } from "./providers";
 import {
@@ -228,8 +229,13 @@ export async function handleSocialCallback(
   const db = input.db ?? prisma;
   const env = input.env ?? process.env;
   const now = input.now ?? new Date();
+  // Bug-047: a caminho da ponte do LegisPro, o aviso mantém o destino dela.
+  const nextCookie = readCookieHeader(
+    input.cookieHeader,
+    socialCookieName(SOCIAL_NEXT_COOKIE_BASE, env),
+  );
   const none = (redirect: string): SocialCallbackResult => ({
-    redirect,
+    redirect: socialNoticeRedirect(redirect, nextCookie),
     setCookies: [],
   });
 

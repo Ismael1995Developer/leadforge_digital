@@ -61,6 +61,7 @@ export const reportSectionSchema = z.enum([
   "chamados",
   "clientes",
   "estimado",
+  "fora",
 ]);
 
 export const exportFormatSchema = z.enum(["csv", "xlsx"]).default("csv");

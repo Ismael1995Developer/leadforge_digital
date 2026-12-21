@@ -74,13 +74,18 @@ muda.
 
 - Recusa de Master, equipe da agência, IA e conta inativa: igual. Só o destino
   do aviso muda.
-- Erro inesperado no `socialSignInCallback` (`auth.social.ts`, `catch`) e erro
-  do Auth.js antes do nosso callback (`/login?error=…`) ainda voltam sem o
-  `next`. Os dois são raros e ficam anotados, fora desta correção.
+- Os dois caminhos raros também mantêm o destino da ponte:
+  - erro inesperado no `socialSignInCallback` (`auth.social.ts`, `catch`);
+  - erro do Auth.js antes do nosso callback (`/login?error=…`, exceto a
+    desistência no provedor, que já voltava ao LegisPro na 076.8).
+
+  Nos dois, a regra é a mesma: só o cookie com o caminho exato da ponte, e o
+  destino é a constante.
 - Nenhum dado gravado foi afetado.
 
 ## 7. Andamento
 
 | Data       | O que aconteceu                                     | PR |
 | ---------- | --------------------------------------------------- | -- |
-| 2026-12-21 | Causa confirmada, Opção A aprovada, correção e testes | —  |
+| 2026-12-21 | Causa confirmada, Opção A aprovada, correção e testes | #733 |
+| 2026-12-21 | Erro inesperado no callback e erro do Auth.js também mantêm a ponte | #733 |

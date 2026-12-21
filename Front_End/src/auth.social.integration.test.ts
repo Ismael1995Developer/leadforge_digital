@@ -1222,4 +1222,41 @@ describe("Bug-047 Google a caminho do LegisPro: a recusa mantém o destino da po
       expect(await tickets(owner.id)).toHaveLength(0);
     },
   );
+
+  it("erro inesperado no callback, vindo da ponte: aviso genérico com o next, sem ticket", async () => {
+    const sub = `${RUN}lp5`;
+    const user = await makeUser({
+      tag: "lp5",
+      identity: { provider: "google", subject: sub },
+    });
+    const spy = vi
+      .spyOn(prisma.userIdentity, "findUnique")
+      .mockRejectedValueOnce(new Error("falha simulada do banco"));
+    try {
+      const { browser, location } = await socialFlow(
+        "google",
+        googleClaims(sub),
+        bridge,
+      );
+      expect(spy).toHaveBeenCalled();
+      expect(target(location)).toMatchObject({
+        social: "indisponivel",
+        next: "/api/saas/legispro/entrar",
+      });
+      expect(browser.hasSession()).toBe(false);
+      expect(await tickets(user.id)).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+    // Fora da ponte, o mesmo erro volta ao aviso de sempre.
+    const again = vi
+      .spyOn(prisma.userIdentity, "findUnique")
+      .mockRejectedValueOnce(new Error("falha simulada do banco"));
+    try {
+      const { location } = await socialFlow("google", googleClaims(sub));
+      expect(pathOf(location)).toBe("/login?social=indisponivel");
+    } finally {
+      again.mockRestore();
+    }
+  });
 });

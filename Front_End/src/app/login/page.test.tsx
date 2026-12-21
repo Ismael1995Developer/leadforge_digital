@@ -369,5 +369,41 @@ describe("página /login", () => {
         "Já existe uma conta com este e-mail. Entre com e-mail e senha.",
       );
     });
+
+    it("erro do Auth.js (volta sem next) com o login social a caminho da ponte: mantém o destino e diz como seguir", async () => {
+      auth.mockResolvedValue(null);
+      jar.set(
+        socialCookieName(SOCIAL_NEXT_COOKIE_BASE),
+        "/api/saas/legispro/entrar",
+      );
+      const p = await page({ error: "Configuration" });
+      expect(p.props.next).toBe("/api/saas/legispro/entrar");
+      expect(p.props.autoStartProvider).toBeNull();
+      expect(p.props.notice).toMatch(
+        /Não foi possível entrar com essa conta agora\. Entre com e-mail e senha para continuar no LegisPro/,
+      );
+      expect(JSON.stringify(p.props)).not.toContain("Configuration");
+      expect(redirect).not.toHaveBeenCalled();
+
+      // Cookie fora do caminho exato da ponte: aviso de sempre, sem destino.
+      for (const forged of [
+        "https://evil.example/",
+        "/api/saas/legispro/entrar?x=1",
+        "/flow",
+      ]) {
+        jar.set(socialCookieName(SOCIAL_NEXT_COOKIE_BASE), forged);
+        const other = await page({ error: "Configuration" });
+        expect(other.props.next).toBeNull();
+        expect(other.props.notice).toBe(
+          "Não foi possível entrar com essa conta agora. Tente de novo ou entre com e-mail e senha.",
+        );
+      }
+      // Sem erro, o cookie sozinho não inventa destino.
+      jar.set(
+        socialCookieName(SOCIAL_NEXT_COOKIE_BASE),
+        "/api/saas/legispro/entrar",
+      );
+      expect((await page({})).props.next).toBeNull();
+    });
   });
 });

@@ -43,7 +43,12 @@ import {
   enabledSocialProviders,
   socialProviderByAuthjsId,
 } from "@backend/lib/auth/social/providers";
-import { SOCIAL_REDIRECT } from "@backend/lib/auth/social/cookies";
+import {
+  SOCIAL_NEXT_COOKIE_BASE,
+  SOCIAL_REDIRECT,
+  socialCookieName,
+  socialNoticeRedirect,
+} from "@backend/lib/auth/social/cookies";
 import {
   authorizeSocialTicket,
   handleSocialCallback,
@@ -213,7 +218,12 @@ export async function socialSignInCallback(params: {
       metadata: { reason: "error" },
       error,
     });
-    return SOCIAL_REDIRECT.unavailable;
+    // Bug-047: a caminho da ponte do LegisPro, o aviso mantém o destino dela.
+    const cookie = socialAuthContext.getStore()?.request.headers.get("cookie");
+    return socialNoticeRedirect(
+      SOCIAL_REDIRECT.unavailable,
+      readCookieHeader(cookie, socialCookieName(SOCIAL_NEXT_COOKIE_BASE)),
+    );
   }
 }
 

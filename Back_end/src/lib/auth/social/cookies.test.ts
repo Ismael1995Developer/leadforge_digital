@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LEGISPRO_ENTRY_PATH,
+  SOCIAL_NOTICE_LEGISPRO_TEXT,
   SOCIAL_NOTICE_TEXT,
+  SOCIAL_REDIRECT,
   readCookieHeader,
   serializeSocialCookie,
   socialCookieName,
   socialNotice,
+  socialNoticeRedirect,
 } from "./cookies";
 
 const HTTP = { AUTH_URL: "http://localhost:3000" };
@@ -57,5 +61,68 @@ describe("076.4 cookies do login social", () => {
       "indisponivel",
       "sem-conta",
     ]);
+  });
+});
+
+describe("Bug-047 aviso do callback a caminho do LegisPro", () => {
+  const notices = [
+    SOCIAL_REDIRECT.existingAccount,
+    SOCIAL_REDIRECT.noAccount,
+    SOCIAL_REDIRECT.unavailable,
+    SOCIAL_REDIRECT.expired,
+  ];
+
+  it("cookie com o caminho exato da ponte: o aviso mantém next=/api/saas/legispro/entrar", () => {
+    for (const notice of notices) {
+      const url = new URL(
+        socialNoticeRedirect(notice, LEGISPRO_ENTRY_PATH),
+        "http://localhost:3000",
+      );
+      expect(url.pathname).toBe("/login");
+      expect(url.searchParams.get("social")).toBe(
+        new URL(notice, "http://localhost:3000").searchParams.get("social"),
+      );
+      expect(url.searchParams.get("next")).toBe("/api/saas/legispro/entrar");
+      expect([...url.searchParams.keys()]).toEqual(["social", "next"]);
+    }
+  });
+
+  it("sem cookie, outro destino ou valor adulterado: o aviso de sempre, sem next", () => {
+    for (const cookie of [
+      undefined,
+      null,
+      "",
+      "/conta/assinatura",
+      "/flow",
+      `${LEGISPRO_ENTRY_PATH}?x=1`,
+      `${LEGISPRO_ENTRY_PATH}/`,
+      `${LEGISPRO_ENTRY_PATH}&next=//evil.example`,
+      "//evil.example/api/saas/legispro/entrar",
+      "https://evil.example/api/saas/legispro/entrar",
+      "/API/SAAS/LEGISPRO/ENTRAR",
+    ]) {
+      expect(
+        socialNoticeRedirect(SOCIAL_REDIRECT.existingAccount, cookie),
+      ).toBe("/login?social=conta-existente");
+    }
+  });
+
+  it("os textos a caminho do LegisPro dizem como seguir e não revelam mais que o aviso de sempre", () => {
+    expect(Object.keys(SOCIAL_NOTICE_LEGISPRO_TEXT).sort()).toEqual(
+      Object.keys(SOCIAL_NOTICE_TEXT).sort(),
+    );
+    for (const text of Object.values(SOCIAL_NOTICE_LEGISPRO_TEXT)) {
+      expect(text).toMatch(/e-mail e senha para continuar no LegisPro/);
+    }
+    expect(SOCIAL_NOTICE_LEGISPRO_TEXT["conta-existente"]).toMatch(
+      /Já existe uma conta com este e-mail/,
+    );
+    expect(SOCIAL_NOTICE_LEGISPRO_TEXT["conta-existente"]).toMatch(
+      /Métodos de acesso/,
+    );
+    // Quem não comprovou o e-mail nunca ouve que a conta existe.
+    for (const notice of ["sem-conta", "indisponivel", "expirado"] as const) {
+      expect(SOCIAL_NOTICE_LEGISPRO_TEXT[notice]).not.toMatch(/Já existe/);
+    }
   });
 });

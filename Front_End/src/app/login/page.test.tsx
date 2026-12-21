@@ -2,7 +2,7 @@
  * /login com sessão já aberta (aba nova, "Entrar" do site) vai direto ao
  * painel — antes mostrava o formulário e parecia que a sessão tinha caído.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { auth, redirect } = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -25,7 +25,9 @@ vi.mock("next/navigation", () => ({ redirect }));
 // O formulário é client component (next-auth/react, Turnstile): fora daqui.
 vi.mock("./LoginForm", () => ({ LoginForm: () => null }));
 
+import { NextRequest } from "next/server";
 import LoginPage from "./page";
+import { GET as legisproBridge } from "../api/saas/legispro/entrar/route";
 import {
   SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NEXT_COOKIE_BASE,
@@ -275,5 +277,133 @@ describe("página /login", () => {
       if (savedUrl === undefined) delete process.env.LEGISPRO_PUBLIC_URL;
       else process.env.LEGISPRO_PUBLIC_URL = savedUrl;
     }
+  });
+
+  describe("Bug-047: Google a caminho do LegisPro", () => {
+    const keys = [
+      "SOCIAL_LOGIN_GOOGLE_ENABLED",
+      "AUTH_GOOGLE_ID",
+      "AUTH_GOOGLE_SECRET",
+    ] as const;
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    beforeEach(() => {
+      process.env.SOCIAL_LOGIN_GOOGLE_ENABLED = "true";
+      process.env.AUTH_GOOGLE_ID = "google-client-exemplo";
+      process.env.AUTH_GOOGLE_SECRET = "s".repeat(24);
+    });
+    afterEach(() => {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    });
+    const page = (q: Record<string, string>) =>
+      LoginPage({ searchParams: Promise.resolve(q) });
+
+    it("ponte sem sessão com via=google leva a /login com next e via, e o Google abre sozinho", async () => {
+      auth.mockResolvedValue(null);
+      const res = await legisproBridge(
+        new NextRequest(
+          "http://localhost:3000/api/saas/legispro/entrar?via=google",
+          {
+            headers: { host: "localhost:3000" },
+          },
+        ),
+      );
+      expect(res.status).toBe(303);
+      const location = new URL(res.headers.get("location")!);
+      expect(location.pathname).toBe("/login");
+      expect(location.searchParams.get("next")).toBe(
+        "/api/saas/legispro/entrar",
+      );
+      expect(location.searchParams.get("via")).toBe("google");
+
+      const login = await page(Object.fromEntries(location.searchParams));
+      expect(login.props.next).toBe("/api/saas/legispro/entrar");
+      expect(login.props.autoStartProvider).toBe("google");
+      expect(login.props.notice).toBeNull();
+    });
+
+    it("volta do callback com aviso e o next da ponte: mantém o destino, diz como seguir e não abre o Google sozinho", async () => {
+      auth.mockResolvedValue(null);
+      const bridge = { next: "/api/saas/legispro/entrar" };
+      const existing = await page({ social: "conta-existente", ...bridge });
+      expect(existing.props.next).toBe("/api/saas/legispro/entrar");
+      expect(existing.props.autoStartProvider).toBeNull();
+      expect(existing.props.notice).toMatch(
+        /Já existe uma conta com este e-mail\. Entre com e-mail e senha para continuar no LegisPro\./,
+      );
+      expect(existing.props.notice).toMatch(/Métodos de acesso/);
+      for (const social of ["sem-conta", "indisponivel", "expirado"]) {
+        const p = await page({ social, ...bridge });
+        expect(p.props.next).toBe("/api/saas/legispro/entrar");
+        expect(p.props.autoStartProvider).toBeNull();
+        expect(p.props.notice).toMatch(/continuar no LegisPro/);
+      }
+      // Com `via` junto (ninguém manda, mas a URL é pública): aviso vence.
+      expect(
+        (await page({ social: "conta-existente", via: "google", ...bridge }))
+          .props.autoStartProvider,
+      ).toBeNull();
+    });
+
+    it("next adulterado ou fora da lista fechada é descartado: aviso de sempre, sem destino", async () => {
+      auth.mockResolvedValue(null);
+      for (const next of [
+        "https://evil.example/api/saas/legispro/entrar",
+        "//evil.example/api/saas/legispro/entrar",
+        "/api/saas/legispro/entrar?x=1",
+        "/api/saas/legispro/entrar/x",
+        "/api/saas/outro",
+      ]) {
+        const p = await page({ social: "conta-existente", next });
+        expect(p.props.next).toBeNull();
+        expect(p.props.notice).toBe(
+          "Já existe uma conta com este e-mail. Entre com e-mail e senha.",
+        );
+      }
+      // Destino válido, mas que não é a ponte: aviso de sempre, destino mantido.
+      const flow = await page({ social: "conta-existente", next: "/flow" });
+      expect(flow.props.next).toBe("/flow");
+      expect(flow.props.notice).toBe(
+        "Já existe uma conta com este e-mail. Entre com e-mail e senha.",
+      );
+    });
+
+    it("erro do Auth.js (volta sem next) com o login social a caminho da ponte: mantém o destino e diz como seguir", async () => {
+      auth.mockResolvedValue(null);
+      jar.set(
+        socialCookieName(SOCIAL_NEXT_COOKIE_BASE),
+        "/api/saas/legispro/entrar",
+      );
+      const p = await page({ error: "Configuration" });
+      expect(p.props.next).toBe("/api/saas/legispro/entrar");
+      expect(p.props.autoStartProvider).toBeNull();
+      expect(p.props.notice).toMatch(
+        /Não foi possível entrar com essa conta agora\. Entre com e-mail e senha para continuar no LegisPro/,
+      );
+      expect(JSON.stringify(p.props)).not.toContain("Configuration");
+      expect(redirect).not.toHaveBeenCalled();
+
+      // Cookie fora do caminho exato da ponte: aviso de sempre, sem destino.
+      for (const forged of [
+        "https://evil.example/",
+        "/api/saas/legispro/entrar?x=1",
+        "/flow",
+      ]) {
+        jar.set(socialCookieName(SOCIAL_NEXT_COOKIE_BASE), forged);
+        const other = await page({ error: "Configuration" });
+        expect(other.props.next).toBeNull();
+        expect(other.props.notice).toBe(
+          "Não foi possível entrar com essa conta agora. Tente de novo ou entre com e-mail e senha.",
+        );
+      }
+      // Sem erro, o cookie sozinho não inventa destino.
+      jar.set(
+        socialCookieName(SOCIAL_NEXT_COOKIE_BASE),
+        "/api/saas/legispro/entrar",
+      );
+      expect((await page({})).props.next).toBeNull();
+    });
   });
 });

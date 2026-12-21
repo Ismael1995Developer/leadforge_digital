@@ -4,13 +4,16 @@
  * coisa (URL absoluta, `//host`, `\`, caminho fora da lista) é ignorada, para
  * o login nunca virar redirecionamento aberto.
  */
+import { LEGISPRO_ENTRY_PATH } from "@backend/lib/auth/social/cookies";
+
 const ALLOWED_PREFIXES = ["/conta/", "/flow"];
 
 /**
  * Feature-076.8: a ponte "Entrar com LeadForge" do LegisPro. Caminho exato
  * (sem prefixo, sem query): a rota emite o acesso só para o titular da sessão.
+ * A constante mora no módulo do login social (Bug-047), que também a usa.
  */
-export const LEGISPRO_ENTRY_PATH = "/api/saas/legispro/entrar";
+export { LEGISPRO_ENTRY_PATH };
 const ALLOWED_EXACT: readonly string[] = [LEGISPRO_ENTRY_PATH];
 
 export function safeNextPath(

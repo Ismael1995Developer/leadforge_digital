@@ -6,6 +6,7 @@ import { LoginForm } from "./LoginForm";
 import {
   SOCIAL_BIND_COOKIE_BASE,
   SOCIAL_NEXT_COOKIE_BASE,
+  SOCIAL_NOTICE_LEGISPRO_TEXT,
   SOCIAL_NOTICE_TEXT,
   SOCIAL_SIGNUP_COOKIE_BASE,
   socialCookieName,
@@ -37,13 +38,18 @@ async function cancelledTrialSignup(): Promise<boolean> {
  * O destino é fixo; o cookie só decide se volta ou fica aqui.
  */
 async function cancelledLegisproEntry(): Promise<string | null> {
-  const jar = await cookies();
-  const next = safeNextPath(
-    jar.get(socialCookieName(SOCIAL_NEXT_COOKIE_BASE))?.value,
-  );
-  if (next !== LEGISPRO_ENTRY_PATH) return null;
+  if (!(await legisproEntryInProgress())) return null;
   const base = legisproPublicUrl();
   return base ? `${base}/painel/login` : null;
+}
+
+/** O login social deste navegador começou com o destino da ponte do LegisPro? */
+async function legisproEntryInProgress(): Promise<boolean> {
+  const jar = await cookies();
+  return (
+    safeNextPath(jar.get(socialCookieName(SOCIAL_NEXT_COOKIE_BASE))?.value) ===
+    LEGISPRO_ENTRY_PATH
+  );
 }
 
 /**
@@ -74,11 +80,6 @@ export default async function LoginPage({
     redirect("/cadastro/painel");
   }
   const params = await searchParams;
-  // `next` só aceita destinos internos de uma lista fechada (029.5).
-  const next = safeNextPath(params?.next);
-  if (session) redirect(next ?? "/dashboard");
-  // `?produto=flow` só troca a marca da tela; a autenticação é a mesma.
-  const produto = params?.produto;
   // O valor de `error` nunca aparece: qualquer um vira o aviso genérico.
   // 076.7: `OAuthCallbackError` é o provedor voltando com erro em vez do
   // código; no Google, é quem desistiu na tela dele (`access_denied`). Volta
@@ -86,6 +87,19 @@ export default async function LoginPage({
   const authError = Array.isArray(params?.error)
     ? params.error[0]
     : params?.error;
+  // `next` só aceita destinos internos de uma lista fechada (029.5).
+  // Bug-047: erro do Auth.js (que volta sem `next`) a caminho do LegisPro
+  // mantém o destino da ponte, para o login com senha voltar para lá.
+  const next =
+    safeNextPath(params?.next) ??
+    (authError &&
+    authError !== "OAuthCallbackError" &&
+    (await legisproEntryInProgress())
+      ? LEGISPRO_ENTRY_PATH
+      : null);
+  if (session) redirect(next ?? "/dashboard");
+  // `?produto=flow` só troca a marca da tela; a autenticação é a mesma.
+  const produto = params?.produto;
   if (authError === "OAuthCallbackError") {
     if (await cancelledTrialSignup()) redirect(TRIAL_HOME_PATH);
     const legispro = await cancelledLegisproEntry();
@@ -107,7 +121,14 @@ export default async function LoginPage({
     <LoginForm
       produto={produto === "flow" ? "flow" : undefined}
       next={next}
-      notice={notice ? SOCIAL_NOTICE_TEXT[notice] : null}
+      notice={
+        notice
+          ? // Bug-047: a caminho do LegisPro, o aviso diz como seguir.
+            (next === LEGISPRO_ENTRY_PATH
+              ? SOCIAL_NOTICE_LEGISPRO_TEXT
+              : SOCIAL_NOTICE_TEXT)[notice]
+          : null
+      }
       socialProviders={socialProviders}
       autoStartProvider={autoStartProvider}
     />

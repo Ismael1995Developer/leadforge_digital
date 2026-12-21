@@ -31,7 +31,12 @@ import {
   SIGNUP_TERMS_VERSION,
 } from "@backend/lib/saas-signup/terms";
 import type { SignupPlanChoice } from "@backend/lib/saas-signup/destination";
-import type { CheckoutContact } from "@backend/lib/saas-checkout/state";
+import type {
+  CheckoutContact,
+  CheckoutRegistration,
+} from "@backend/lib/saas-checkout/state";
+import type { RegistrationDataView } from "@backend/lib/saas-signup/registration-data-repository";
+import { checkBirthDate } from "@backend/lib/saas-signup/age";
 import { ResumoContratacao } from "@/app/cadastro/ResumoContratacao";
 import { AbrirLegispro } from "@frontend/components/flow/AbrirLegispro";
 import { PixPagamento } from "@frontend/components/flow/PixPagamento";
@@ -66,6 +71,8 @@ export interface CheckoutLegisproProps {
   email?: string;
   organizationName?: string | null;
   contact?: CheckoutContact | null;
+  /** Feature-077: dados cadastrais exigidos antes de pagar (teste pelo Google). */
+  registration?: CheckoutRegistration | null;
   /** Link para a landing escolher outro plano ("Trocar plano"). */
   plansUrl: string;
 }
@@ -224,50 +231,26 @@ const EMPTY_FORM: ContaForm = {
 
 type CepState = "idle" | "buscando" | "ok" | "nao_encontrado" | "falha";
 
-function ContaFase({
-  plan,
-  onSent,
-}: {
-  plan: SignupPlanChoice;
-  onSent: (email: string) => void;
-}) {
-  const [form, setForm] = useState<ContaForm>(EMPTY_FORM);
-  const [siteKey, setSiteKey] = useState<string | null | undefined>(undefined);
-  const [token, setToken] = useState("");
-  const [resetKey, setResetKey] = useState(0);
+interface EnderecoCampos {
+  streetName: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}
+
+/**
+ * Busca do endereço pelo CEP no servidor (ViaCEP → BrasilAPI), usada no
+ * cadastro e nos dados cadastrais (Feature-077). Falha nunca bloqueia: o
+ * endereço sempre pode ser digitado. Devolve a dica para o campo do CEP.
+ */
+function useCepAutofill<F extends EnderecoCampos>(
+  zipCode: string,
+  setForm: React.Dispatch<React.SetStateAction<F>>,
+): string | null {
   const [cep, setCep] = useState<CepState>("idle");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<CheckoutStep>(0);
-  const [maioridade, setMaioridade] =
-    useState<MaioridadeValue>(EMPTY_MAIORIDADE);
   const lastCep = useRef("");
-  const formRef = useRef<HTMLFormElement>(null);
-  const stepped = useRef(false);
-
-  const set = <K extends keyof ContaForm>(key: K, value: ContaForm[K]) =>
-    setForm((f) => ({ ...f, [key]: value }));
-  const onToken = useCallback((t: string) => setToken(t), []);
-
   useEffect(() => {
-    if (!stepped.current) {
-      stepped.current = true;
-      return;
-    }
-    formRef.current?.querySelector<HTMLElement>("input, select")?.focus();
-  }, [step]);
-
-  useEffect(() => {
-    fetch("/api/turnstile")
-      .then((r) => (r.ok ? r.json() : { siteKey: null }))
-      .then((b: { siteKey?: string | null }) => setSiteKey(b.siteKey ?? null))
-      .catch(() => setSiteKey(null));
-  }, []);
-
-  // CEP pelo servidor (ViaCEP → BrasilAPI). Falha nunca bloqueia: o
-  // endereço sempre pode ser digitado.
-  useEffect(() => {
-    const digits = onlyDigits(form.zipCode);
+    const digits = onlyDigits(zipCode);
     if (digits.length !== 8 || digits === lastCep.current) return;
     lastCep.current = digits;
     setCep("buscando");
@@ -294,16 +277,55 @@ function ContaFase({
         setCep(res.status === 404 ? "nao_encontrado" : "falha");
       }
     });
-  }, [form.zipCode]);
+  }, [zipCode, setForm]);
+  return cep === "buscando"
+    ? "Buscando…"
+    : cep === "nao_encontrado"
+      ? "CEP não encontrado. Confira os números ou preencha o endereço."
+      : cep === "falha"
+        ? "Não deu para buscar o CEP agora. Preencha o endereço."
+        : null;
+}
 
-  const cepHint =
-    cep === "buscando"
-      ? "Buscando…"
-      : cep === "nao_encontrado"
-        ? "CEP não encontrado. Confira os números ou preencha o endereço."
-        : cep === "falha"
-          ? "Não deu para buscar o CEP agora. Preencha o endereço."
-          : null;
+function ContaFase({
+  plan,
+  onSent,
+}: {
+  plan: SignupPlanChoice;
+  onSent: (email: string) => void;
+}) {
+  const [form, setForm] = useState<ContaForm>(EMPTY_FORM);
+  const [siteKey, setSiteKey] = useState<string | null | undefined>(undefined);
+  const [token, setToken] = useState("");
+  const [resetKey, setResetKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<CheckoutStep>(0);
+  const [maioridade, setMaioridade] =
+    useState<MaioridadeValue>(EMPTY_MAIORIDADE);
+  const formRef = useRef<HTMLFormElement>(null);
+  const stepped = useRef(false);
+
+  const set = <K extends keyof ContaForm>(key: K, value: ContaForm[K]) =>
+    setForm((f) => ({ ...f, [key]: value }));
+  const onToken = useCallback((t: string) => setToken(t), []);
+
+  useEffect(() => {
+    if (!stepped.current) {
+      stepped.current = true;
+      return;
+    }
+    formRef.current?.querySelector<HTMLElement>("input, select")?.focus();
+  }, [step]);
+
+  useEffect(() => {
+    fetch("/api/turnstile")
+      .then((r) => (r.ok ? r.json() : { siteKey: null }))
+      .then((b: { siteKey?: string | null }) => setSiteKey(b.siteKey ?? null))
+      .catch(() => setSiteKey(null));
+  }, []);
+
+  const cepHint = useCepAutofill(form.zipCode, setForm);
 
   const ready =
     form.accept &&
@@ -804,9 +826,12 @@ export function CodigoFase({
 function PagamentoFase({
   plan,
   onPaid,
+  onRegistrationPending,
 }: {
   plan: SignupPlanChoice;
   onPaid: () => void;
+  /** Feature-077: o servidor recusou (409) por falta de dado cadastral. */
+  onRegistrationPending: (missingFields: string[]) => void;
 }) {
   const [status, setStatus] = useState<StatusBody | null>(null);
   const [quote, setQuote] = useState<QuoteBody | null>(null);
@@ -945,11 +970,29 @@ function PagamentoFase({
     };
   }, [awaitingId]);
 
+  /** 409 DADOS_CADASTRAIS_PENDENTES: volta para o formulário dos dados. */
+  function registrationPending(res: { status: number; data: unknown }) {
+    const body = (res.data ?? {}) as {
+      code?: string;
+      missingFields?: unknown;
+    };
+    if (res.status !== 409 || body.code !== "DADOS_CADASTRAIS_PENDENTES") {
+      return false;
+    }
+    onRegistrationPending(
+      Array.isArray(body.missingFields)
+        ? body.missingFields.filter((f): f is string => typeof f === "string")
+        : [],
+    );
+    return true;
+  }
+
   async function pay(subscriptionId: string, chosen: SaasPaymentMethodCode) {
     const res = await post<PayResponse>("/api/saas/assinaturas/pagamento", {
       subscriptionId,
       paymentMethod: chosen,
     });
+    if (registrationPending(res)) return;
     if (!res.ok || !res.data) {
       setError(checkoutErrorMessage(failureOf(res)));
       return;
@@ -977,6 +1020,10 @@ function PagamentoFase({
       },
       { "Idempotency-Key": idem.current },
     );
+    if (registrationPending(res)) {
+      setBusy(false);
+      return;
+    }
     if (!res.ok || !res.data) {
       setBusy(false);
       if (failureOf(res).code === "COUPON_INVALID") {
@@ -1149,6 +1196,25 @@ export function CheckoutLegispro(props: CheckoutLegisproProps) {
   const planLabel = `${SAAS_PACKAGE_LABEL[props.plan.plano]} ${props.plan.ciclo === "yearly" ? "anual" : "mensal"}`;
   const here = `/checkout?produto=${PRODUCT}&plano=${props.plan.plano}&ciclo=${props.plan.ciclo}`;
   const onPaid = useCallback(() => setFase("sucesso"), []);
+  // Feature-077: dados cadastrais antes de pagar (teste pelo Google).
+  const [contact, setContact] = useState(props.contact ?? null);
+  const [registration, setRegistration] = useState(props.registration ?? null);
+  const needsRegistration = Boolean(
+    registration?.required && registration.missingFields.length > 0,
+  );
+  const onRegistrationPending = useCallback((missingFields: string[]) => {
+    setRegistration((current) =>
+      current
+        ? {
+            ...current,
+            required: true,
+            missingFields: (missingFields.length > 0
+              ? missingFields
+              : ["contactName"]) as CheckoutRegistration["missingFields"],
+          }
+        : current,
+    );
+  }, []);
 
   // Organização do checkout: sem parar no 2FA (convite depois do pagamento).
   useEffect(() => {
@@ -1193,14 +1259,33 @@ export function CheckoutLegispro(props: CheckoutLegisproProps) {
             <Alerta tone="info">Preparando o seu escritório…</Alerta>
           )
         ) : null}
-        {fase === "pagamento" ? (
+        {fase === "pagamento" && needsRegistration && registration ? (
+          <DadosCadastraisFase
+            contact={contact}
+            registration={registration}
+            onSaved={(view) => {
+              setContact(contactFromView(view));
+              setRegistration({
+                required: view.required,
+                missingFields: view.missingFields,
+                birthDateSet: view.values.birthDate !== null,
+                suggestedName: null,
+              });
+            }}
+          />
+        ) : null}
+        {fase === "pagamento" && !needsRegistration ? (
           <>
             {/* Conta de teste (só e-mail e senha) não tem titular: o pagamento
                 só precisa do e-mail, então não há quadro vazio nem formulário. */}
-            {props.contact?.fullName ? (
-              <DadosTitular contact={props.contact} email={email} />
+            {contact?.fullName ? (
+              <DadosTitular contact={contact} email={email} />
             ) : null}
-            <PagamentoFase plan={props.plan} onPaid={onPaid} />
+            <PagamentoFase
+              plan={props.plan}
+              onPaid={onPaid}
+              onRegistrationPending={onRegistrationPending}
+            />
           </>
         ) : null}
         {fase === "sucesso" ? <Sucesso planLabel={planLabel} /> : null}
@@ -1222,6 +1307,346 @@ export function CheckoutLegispro(props: CheckoutLegisproProps) {
         </div>
       </aside>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Dados cadastrais antes de pagar (Feature-077: teste criado pelo Google)
+// ---------------------------------------------------------------------------
+
+interface DadosForm {
+  contactName: string;
+  personType: "PF" | "PJ";
+  cpfCnpj: string;
+  phone: string;
+  birthDate: string;
+  zipCode: string;
+  streetName: string;
+  streetNumber: string;
+  complement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}
+
+/** O que o PUT devolve, no formato que o resumo do titular usa. */
+function contactFromView(view: RegistrationDataView): CheckoutContact {
+  const v = view.values;
+  return {
+    fullName: v.contactName,
+    personType: v.personType,
+    documentMasked: v.cpfCnpj,
+    phone: v.phone,
+    zipCode: v.zipCode,
+    streetName: v.streetName,
+    streetNumber: v.streetNumber,
+    complement: v.complement,
+    neighborhood: v.neighborhood,
+    city: v.city,
+    state: v.state,
+  };
+}
+
+function DadosCadastraisFase({
+  contact,
+  registration,
+  onSaved,
+}: {
+  contact: CheckoutContact | null;
+  registration: CheckoutRegistration;
+  onSaved: (view: RegistrationDataView) => void;
+}) {
+  // Pré-preenche o que já foi salvo (inclusive pelo popup do LegisPro).
+  const [form, setForm] = useState<DadosForm>(() => ({
+    contactName: contact?.fullName ?? registration.suggestedName ?? "",
+    personType: contact?.personType ?? "PF",
+    cpfCnpj: "",
+    phone: contact?.phone ? maskPhone(contact.phone) : "",
+    birthDate: "",
+    zipCode: contact?.zipCode ? maskCep(contact.zipCode) : "",
+    streetName: contact?.streetName ?? "",
+    streetNumber: contact?.streetNumber ?? "",
+    complement: contact?.complement ?? "",
+    neighborhood: contact?.neighborhood ?? "",
+    city: contact?.city ?? "",
+    state: contact?.state ?? "",
+  }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const cepHint = useCepAutofill(form.zipCode, setForm);
+  // Documento já gravado volta só mascarado: em branco = manter.
+  const savedDocument =
+    contact?.documentMasked && contact.personType === form.personType
+      ? contact.documentMasked
+      : null;
+
+  // Erro de um campo some quando ele é editado (os outros ficam).
+  const set = <K extends keyof DadosForm>(key: K, value: DadosForm[K]) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setFieldErrors((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+  const hint = (key: keyof DadosForm, fallback?: string | null) =>
+    fieldErrors[key] ?? fallback ?? null;
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!registration.birthDateSet) {
+      const check = checkBirthDate(form.birthDate, new Date());
+      if (!check.ok) {
+        setFieldErrors({ birthDate: check.message });
+        setError("Revise os dados destacados.");
+        return;
+      }
+    }
+    setBusy(true);
+    setError(null);
+    setFieldErrors({});
+    const body = {
+      contactName: form.contactName.trim(),
+      personType: form.personType,
+      ...(onlyDigits(form.cpfCnpj)
+        ? { cpfCnpj: onlyDigits(form.cpfCnpj) }
+        : {}),
+      phone: onlyDigits(form.phone),
+      ...(registration.birthDateSet ? {} : { birthDate: form.birthDate }),
+      zipCode: onlyDigits(form.zipCode),
+      streetName: form.streetName.trim(),
+      streetNumber: form.streetNumber.trim(),
+      complement: form.complement.trim(),
+      neighborhood: form.neighborhood.trim(),
+      city: form.city.trim(),
+      state: form.state,
+    };
+    let res: {
+      ok: boolean;
+      status: number;
+      data:
+        | (RegistrationDataView & {
+            error?: string;
+            fieldErrors?: Record<string, string>;
+          })
+        | null;
+    };
+    try {
+      const response = await fetch("/api/saas/assinaturas/dados-cadastrais", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      res = {
+        ok: response.ok,
+        status: response.status,
+        data: await response.json().catch(() => null),
+      };
+    } catch {
+      res = { ok: false, status: 0, data: null };
+    }
+    setBusy(false);
+    if (res.ok && res.data) {
+      if (res.data.missingFields.length > 0) {
+        setError("Ainda falta preencher algum dado obrigatório.");
+      }
+      onSaved(res.data);
+      return;
+    }
+    setFieldErrors(res.data?.fieldErrors ?? {});
+    setError(checkoutErrorMessage(failureOf(res)));
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4" noValidate>
+      <Section title="Complete seus dados para concluir a assinatura" step={1}>
+        <p className="text-sm text-zinc-600">
+          Precisamos destes dados para emitir a cobrança. O que você já informou
+          veio preenchido: é só conferir.
+        </p>
+        <Field
+          label="Nome completo"
+          htmlFor="dc-nome"
+          hint={hint("contactName")}
+        >
+          <input
+            id="dc-nome"
+            autoComplete="name"
+            className={inputClass}
+            required
+            value={form.contactName}
+            onChange={(e) => set("contactName", e.target.value)}
+          />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Pessoa" htmlFor="dc-tipo">
+            <select
+              id="dc-tipo"
+              className={inputClass}
+              value={form.personType}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  personType: e.target.value as "PF" | "PJ",
+                  cpfCnpj: "",
+                }))
+              }
+            >
+              <option value="PF">Física (CPF)</option>
+              <option value="PJ">Jurídica (CNPJ)</option>
+            </select>
+          </Field>
+          <Field
+            label={form.personType === "PF" ? "CPF" : "CNPJ"}
+            htmlFor="dc-doc"
+            hint={hint(
+              "cpfCnpj",
+              savedDocument
+                ? `Já informado (${savedDocument}). Deixe em branco para manter.`
+                : null,
+            )}
+          >
+            <input
+              id="dc-doc"
+              inputMode="numeric"
+              className={inputClass}
+              required={!savedDocument}
+              placeholder={savedDocument ?? undefined}
+              value={form.cpfCnpj}
+              onChange={(e) =>
+                set("cpfCnpj", maskCpfCnpj(e.target.value, form.personType))
+              }
+            />
+          </Field>
+          <Field
+            label="Telefone / WhatsApp"
+            htmlFor="dc-fone"
+            hint={hint("phone")}
+          >
+            <input
+              id="dc-fone"
+              inputMode="tel"
+              autoComplete="tel"
+              className={inputClass}
+              required
+              value={form.phone}
+              onChange={(e) => set("phone", maskPhone(e.target.value))}
+            />
+          </Field>
+        </div>
+        {registration.birthDateSet ? null : (
+          <Field
+            label="Data de nascimento"
+            htmlFor="dc-nascimento"
+            hint={hint("birthDate", "É preciso ter 18 anos ou mais.")}
+          >
+            <input
+              id="dc-nascimento"
+              type="date"
+              autoComplete="bday"
+              className={inputClass}
+              required
+              value={form.birthDate}
+              onChange={(e) => set("birthDate", e.target.value)}
+            />
+          </Field>
+        )}
+      </Section>
+
+      <Section title="Endereço" step={2}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="CEP" htmlFor="dc-cep" hint={hint("zipCode", cepHint)}>
+            <input
+              id="dc-cep"
+              inputMode="numeric"
+              autoComplete="postal-code"
+              className={inputClass}
+              required
+              value={form.zipCode}
+              onChange={(e) => set("zipCode", maskCep(e.target.value))}
+            />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Rua" htmlFor="dc-rua" hint={hint("streetName")}>
+              <input
+                id="dc-rua"
+                className={inputClass}
+                required
+                value={form.streetName}
+                onChange={(e) => set("streetName", e.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Número" htmlFor="dc-numero" hint={hint("streetNumber")}>
+            <input
+              id="dc-numero"
+              className={inputClass}
+              required
+              value={form.streetNumber}
+              onChange={(e) => set("streetNumber", e.target.value)}
+            />
+          </Field>
+          <Field label="Complemento" htmlFor="dc-compl">
+            <input
+              id="dc-compl"
+              className={inputClass}
+              value={form.complement}
+              onChange={(e) => set("complement", e.target.value)}
+            />
+          </Field>
+          <Field label="Bairro" htmlFor="dc-bairro" hint={hint("neighborhood")}>
+            <input
+              id="dc-bairro"
+              className={inputClass}
+              required
+              value={form.neighborhood}
+              onChange={(e) => set("neighborhood", e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <Field label="Cidade" htmlFor="dc-cidade" hint={hint("city")}>
+              <input
+                id="dc-cidade"
+                className={inputClass}
+                required
+                value={form.city}
+                onChange={(e) => set("city", e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="UF" htmlFor="dc-uf" hint={hint("state")}>
+            <select
+              id="dc-uf"
+              className={inputClass}
+              required
+              value={form.state}
+              onChange={(e) => set("state", e.target.value)}
+            >
+              <option value="">—</option>
+              {BR_STATES.map((uf) => (
+                <option key={uf.uf} value={uf.uf}>
+                  {uf.uf}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      </Section>
+      {error ? <Alerta>{error}</Alerta> : null}
+      <Button type="submit" className="w-full" disabled={busy}>
+        {busy ? "Salvando…" : "Salvar e continuar para o pagamento"}
+      </Button>
+    </form>
   );
 }
 

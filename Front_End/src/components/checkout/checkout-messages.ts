@@ -22,6 +22,9 @@ export function checkoutErrorMessage(failure: ApiFailure): string {
   if (failure.code === "EMAIL_NOT_VERIFIED") {
     return "Confirme o seu e-mail com o código que enviamos antes de pagar.";
   }
+  if (failure.code === "DADOS_CADASTRAIS_PENDENTES") {
+    return "Complete seus dados para concluir a assinatura.";
+  }
   if (failure.code?.startsWith("TURNSTILE_") && failure.error) {
     return failure.error;
   }

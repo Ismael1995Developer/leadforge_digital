@@ -40,3 +40,8 @@ updates:
       # Sobe junto com a troca da versão do Node.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # O 4 tira o plugin do PostCSS (`@tailwindcss/postcss`), troca o
+      # tailwind.config pela configuração no CSS e renomeia classes: o
+      # `next build` quebra. Migração planejada (painel e site), não por bump.
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]

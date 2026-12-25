@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ProgressBar } from "@/components/panel/shared/ProgressBar";
@@ -625,10 +626,10 @@ export function CadastroWizard({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="senha">Senha</Label>
-                  <Input
+                  <PasswordInput
+                    variant="ui"
                     id="senha"
                     name="password"
-                    type="password"
                     autoComplete="new-password"
                     value={password}
                     aria-invalid={error ? true : undefined}

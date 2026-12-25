@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import {
   EMPTY_MAIORIDADE,
   MaioridadeCampos,
@@ -141,9 +142,8 @@ export default function ConvitePage() {
               <label htmlFor="convite-senha" className="mb-1 block text-sm">
                 Senha (mínimo 8 caracteres)
               </label>
-              <input
+              <PasswordInput
                 id="convite-senha"
-                type="password"
                 className={campo}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { PlanNotice } from "@/components/panel/shared/PlanNotice";
 import type { FlowAccountDTO } from "@backend/lib/saas-quota/account";
 import type { MemberInviteDTO } from "@backend/lib/saas-team/invite";
@@ -19,6 +20,8 @@ import { flowFetch, jsonInit, useFlowResource, type ApiError } from "./api";
 import { ErrorBlock, LimitMeter, LoadingBlock } from "./FlowStates";
 
 const VAZIO = { name: "", email: "", password: "" };
+const campoMembro =
+  "h-10 w-full rounded-md border border-border bg-background px-3 text-sm";
 
 export function FlowEquipe() {
   const conta = useFlowResource<{ account: FlowAccountDTO }>("/api/flow/conta");
@@ -258,16 +261,31 @@ function Titular({
               <label htmlFor={`membro-${id}`} className="mb-1 block text-sm">
                 {rotulo}
               </label>
-              <input
-                id={`membro-${id}`}
-                type={tipo}
-                value={form[chave]}
-                onChange={(e) => setForm({ ...form, [chave]: e.target.value })}
-                minLength={chave === "password" ? 8 : undefined}
-                autoComplete={chave === "password" ? "new-password" : "off"}
-                required
-                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
-              />
+              {tipo === "password" ? (
+                <PasswordInput
+                  id={`membro-${id}`}
+                  value={form[chave]}
+                  onChange={(e) =>
+                    setForm({ ...form, [chave]: e.target.value })
+                  }
+                  minLength={8}
+                  autoComplete="new-password"
+                  required
+                  className={campoMembro}
+                />
+              ) : (
+                <input
+                  id={`membro-${id}`}
+                  type={tipo}
+                  value={form[chave]}
+                  onChange={(e) =>
+                    setForm({ ...form, [chave]: e.target.value })
+                  }
+                  autoComplete="off"
+                  required
+                  className={campoMembro}
+                />
+              )}
             </div>
           ))}
           <div className="flex items-end">

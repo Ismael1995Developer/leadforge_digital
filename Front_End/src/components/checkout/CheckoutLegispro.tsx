@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { BR_STATES } from "@backend/lib/prospect/scrape/br-locations";
 import { maskCpfCnpj, maskPhone } from "@backend/lib/shared/masks";
@@ -444,9 +445,8 @@ function ContaFase({
               />
             </Field>
             <Field label="Senha" htmlFor="senha" hint="Mínimo de 8 caracteres.">
-              <input
+              <PasswordInput
                 id="senha"
-                type="password"
                 autoComplete="new-password"
                 className={inputClass}
                 required

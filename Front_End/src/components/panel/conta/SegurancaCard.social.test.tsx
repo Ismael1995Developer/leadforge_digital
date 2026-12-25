@@ -46,6 +46,40 @@ const REAUTH = {
   returnTo: "/flow/configuracoes",
 };
 
+describe("SegurancaCard em conta com senha", () => {
+  it("o olho mostra e oculta a senha sem enviar; o valor vai intacto ao desativar", async () => {
+    render(
+      <SegurancaCard
+        email="pessoa@exemplo.test"
+        enabled
+        backupCount={3}
+        hasPassword
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Desativar/ }));
+    const senha = screen.getByLabelText("Sua senha");
+    expect(senha).toHaveAttribute("type", "password");
+    fireEvent.change(senha, { target: { value: "Senha@Ficticia1" } });
+    fireEvent.change(screen.getByPlaceholderText("Código"), {
+      target: { value: "123456" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar senha" }));
+    expect(senha).toHaveAttribute("type", "text");
+    expect(senha).toHaveValue("Senha@Ficticia1");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar senha" }));
+    expect(senha).toHaveAttribute("type", "password");
+    expect(calls).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Desativar 2FA" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({
+      url: "/api/painel/conta/2fa/disable",
+      body: { password: "Senha@Ficticia1", code: "123456" },
+    });
+  });
+});
+
 describe("SegurancaCard em conta só social (076.6)", () => {
   it("sem senha: não pede senha e leva ao Google para confirmar", async () => {
     render(

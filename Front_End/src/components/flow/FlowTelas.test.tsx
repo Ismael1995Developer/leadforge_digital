@@ -523,6 +523,15 @@ describe("Equipe", () => {
     fireEvent.change(screen.getByLabelText("Senha inicial"), {
       target: { value: "senha-forte-1" },
     });
+    // O olho alterna o campo e não envia o formulário (nenhum aviso de plano).
+    const senha = screen.getByLabelText("Senha inicial");
+    expect(senha).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar senha" }));
+    expect(senha).toHaveAttribute("type", "text");
+    expect(senha).toHaveValue("senha-forte-1");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar senha" }));
+    expect(senha).toHaveAttribute("type", "password");
+    expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: "Criar conta do membro" }),
     );

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { startSocialAccountFlow } from "./social-account-client";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import {
   ShieldCheck,
   ShieldOff,
@@ -229,9 +230,9 @@ export function SegurancaCard({
                       : `Confirme com ${reauth?.label ?? "o provedor"} e informe um código do autenticador ou de backup.`}
                   </p>
                   {hasPassword ? (
-                    <input
-                      type="password"
+                    <PasswordInput
                       className={inputCls}
+                      aria-label="Sua senha"
                       placeholder="Sua senha"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}

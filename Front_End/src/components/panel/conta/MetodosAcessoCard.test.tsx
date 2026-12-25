@@ -130,6 +130,14 @@ describe("MetodosAcessoCard (076.6)", () => {
     fireEvent.change(screen.getByLabelText(/Código do app/), {
       target: { value: "123456" },
     });
+    // O olho alterna o campo sem enviar nada; a senha segue intacta no envio.
+    const senha = screen.getByLabelText("Senha atual");
+    expect(senha).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar senha" }));
+    expect(senha).toHaveAttribute("type", "text");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar senha" }));
+    expect(senha).toHaveAttribute("type", "password");
+    expect(calls).toHaveLength(0);
     fireEvent.click(submit);
     await waitFor(() => expect(authMock.signIn).toHaveBeenCalled());
     expect(calls[0]).toEqual({

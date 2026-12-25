@@ -201,6 +201,34 @@ describe("CadastroWizard", () => {
     ).toHaveAttribute("href", "/politicas/privacidade");
   });
 
+  it("o olho mostra e oculta a senha sem enviar o cadastro nem perder o valor", async () => {
+    const fetchMock = stubFetch({
+      "/api/turnstile": () => json({ siteKey: "k" }),
+    });
+    render(<CadastroWizard />);
+    await reachAccessStep();
+    type("E-mail", "pessoa@exemplo.test");
+    type("Senha", "senha-longa-123");
+    // Formulário pronto para enviar: se o olho fosse submit, o cadastro sairia.
+    fireEvent.click(screen.getByLabelText(/Li e aceito/));
+    fireEvent.click(screen.getByRole("button", { name: "resolver desafio" }));
+    const senha = screen.getByLabelText("Senha");
+    expect(senha).toHaveAttribute("type", "password");
+
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar senha" }));
+    expect(senha).toHaveAttribute("type", "text");
+    expect(senha).toHaveValue("senha-longa-123");
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar senha" }));
+    expect(senha).toHaveAttribute("type", "password");
+    expect(senha).toHaveValue("senha-longa-123");
+
+    const chamadas = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(chamadas.some((url) => url.includes("/api/auth/cadastro"))).toBe(
+      false,
+    );
+    expect(screen.getByRole("button", { name: "Criar conta" })).toBeEnabled();
+  });
+
   it("sem chave do Turnstile não deixa enviar e avisa", async () => {
     stubFetch({ "/api/turnstile": () => json({ siteKey: null }) });
     render(<CadastroWizard />);

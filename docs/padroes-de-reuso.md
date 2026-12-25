@@ -71,6 +71,7 @@ Usados pelo painel e pelas páginas do Next. Base: Radix UI +
 | Menu suspenso / dica               | `DropdownMenu*`, `Tooltip`                                    |                                                                    |
 | Paleta de comandos                 | `Command`                                                     |                                                                    |
 | Campos                             | `Input`, `Textarea`, `AutoResizeTextarea`, `Label`            | use o `Input` de `ui/` (o de `forms/` não tem uso)                 |
+| Campo de senha                     | `PasswordInput`                                               | botão de mostrar/ocultar já incluso; `variant="ui"` usa o `Input` |
 | Atalhos de data                    | `DateShortcuts`                                               |                                                                    |
 | Carregando                         | `Skeleton`, `ProductSkeleton`                                 | no painel, `PanelSkeleton` (`panel/shared/`): `list`, `table`, `board`, `columns`, `cards`, `page` |
 | Dado de referência do painel (equipe, pipelines) | `useEquipe`, `usePipelines` (`panel/shared/panel-queries.tsx`, React Query com o espaço na chave) | não busque `/api/painel/equipe` de novo na tela; dado novo do mesmo tipo vira hook ali |

@@ -34,6 +34,7 @@ import {
   type UserSpaceRoleDTO,
 } from "@backend/lib/vinculos/types";
 import { CurrencyInput } from "@frontend/components/panel/shared/CurrencyField";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 import { AgentApiKeysPanel } from "./AgentApiKeysPanel";
 import { FinanceAccessPanel } from "./FinanceAccessPanel";
 import { formatCurrencyValue } from "@backend/lib/currency";
@@ -344,9 +345,8 @@ export function UsuarioForm({
           <label className={labelCls} htmlFor="u-pass">
             Senha {isEdit ? "(deixe em branco para manter)" : "*"}
           </label>
-          <input
+          <PasswordInput
             id="u-pass"
-            type="password"
             className={inputCls}
             value={password}
             onChange={(e) => setPassword(e.target.value)}

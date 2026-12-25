@@ -7,6 +7,7 @@ import { KeyRound, Link2, Loader2, Unlink } from "lucide-react";
 import type { AccessMethodsView } from "@backend/lib/auth/social/account";
 
 import { startSocialAccountFlow } from "./social-account-client";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 /**
  * Feature-076.6 — métodos de acesso da própria conta: senha e provedores
@@ -288,9 +289,8 @@ export function MetodosAcessoCard({
               >
                 Senha atual
               </label>
-              <input
+              <PasswordInput
                 id="metodos-senha"
-                type="password"
                 autoComplete="current-password"
                 className={inputCls}
                 value={password}

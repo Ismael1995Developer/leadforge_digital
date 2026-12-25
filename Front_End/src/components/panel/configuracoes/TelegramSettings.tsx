@@ -19,7 +19,7 @@ import {
   type TgAccountState,
 } from "@backend/lib/telegram/account/types";
 import { Button } from "@frontend/components/ui/Button";
-import { Input } from "@frontend/components/ui/Input";
+import { PasswordInput } from "@frontend/components/ui/PasswordInput";
 import { QrImage } from "@frontend/components/panel/whatsapp/QrImage";
 
 /** Conexão da conta do Telegram por QR (uma por espaço). Admin. Feature-010.1. */
@@ -198,9 +198,9 @@ function TelegramAccountCard({ initial }: { initial: TgAccountState }) {
             Esta conta tem senha de duas etapas. Digite-a para concluir — ela é
             usada uma vez e não fica salva.
           </label>
-          <Input
+          <PasswordInput
+            variant="ui"
             id={`tg-password-${account}`}
-            type="password"
             autoComplete="off"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

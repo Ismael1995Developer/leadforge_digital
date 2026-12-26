@@ -72,6 +72,8 @@ export interface QuoteBody {
     totalCents: number;
     couponCode: string | null;
     fromAgreement?: boolean;
+    discountCharges?: number | null;
+    afterDiscountCents?: number;
   };
   /** Feature-078: convênio da organização; `null` = nenhum. */
   agreement?: OrganizationAgreementView | null;

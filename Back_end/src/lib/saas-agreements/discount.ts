@@ -10,7 +10,12 @@
 
 import type { Prisma } from "@prisma/client";
 
-import { agreementDiscountCents, cycleMonths, parseTerms } from "./rules";
+import {
+  agreementChargesLeft,
+  agreementDiscountCents,
+  cycleMonths,
+  parseTerms,
+} from "./rules";
 
 type Db = Pick<
   Prisma.TransactionClient,
@@ -21,6 +26,8 @@ export interface AgreementDiscount {
   couponId: string;
   code: string;
   discountCents: number;
+  /** Cobranças com desconto a partir da próxima; `null` = sem prazo. */
+  chargesLeft: number | null;
 }
 
 export async function loadAgreementDiscount(
@@ -64,7 +71,8 @@ export async function loadAgreementDiscount(
     (sum, r) => sum + r.cyclesUsed * cycleMonths(r.subscription.billingCycle),
     0,
   );
-  const discountCents = agreementDiscountCents(parseTerms(joined.terms), {
+  const terms = parseTerms(joined.terms);
+  const discountCents = agreementDiscountCents(terms, {
     packageCode: input.packageCode,
     billingCycle: input.billingCycle,
     baseCents: input.baseCents,
@@ -75,6 +83,11 @@ export async function loadAgreementDiscount(
         couponId: joined.agreement.couponId,
         code: joined.agreement.code,
         discountCents,
+        chargesLeft: agreementChargesLeft(
+          terms,
+          input.billingCycle,
+          usedMonths,
+        ),
       }
     : null;
 }

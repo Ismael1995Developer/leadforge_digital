@@ -3,6 +3,12 @@
 import { z } from "zod";
 
 import { normalizeCouponCode } from "../saas-coupons/evaluate";
+import {
+  AGREEMENT_CATEGORIES,
+  AGREEMENT_STATUSES,
+  DISPLAY_STATUSES,
+  agreementProfileSchema,
+} from "./profile";
 import { agreementRulesSchema } from "./rules";
 
 const CODE = /^[A-Z0-9_-]{3,30}$/;
@@ -65,6 +71,8 @@ export const agreementCreateSchema = z
     validFrom: raw.validFrom.default(null),
     validUntil: raw.validUntil.default(null),
     usageLimit: raw.usageLimit.default(null),
+    status: z.enum(["NEGOTIATION", "ACTIVE"]).default("ACTIVE"),
+    profile: agreementProfileSchema.default({}),
   })
   .strict()
   .superRefine(window);
@@ -78,7 +86,8 @@ export const agreementUpdateSchema = z
     validFrom: raw.validFrom.optional(),
     validUntil: raw.validUntil.optional(),
     usageLimit: raw.usageLimit.optional(),
-    status: z.enum(["ACTIVE", "PAUSED", "ENDED"]).optional(),
+    status: z.enum(AGREEMENT_STATUSES).optional(),
+    profile: agreementProfileSchema.optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "nada para alterar" });
@@ -115,6 +124,21 @@ export const redemptionRejectSchema = z.object({ reason }).strict();
 export const redemptionBenefitSchema = z
   .object({ active: z.boolean(), reason })
   .strict();
+
+/** Filtros dos indicadores e da exportação (Feature-079). */
+export const agreementResultsQuerySchema = z
+  .object({
+    dias: z.enum(["30", "90", "365"]).optional(),
+    convenio: z
+      .string()
+      .regex(/^[a-z0-9]{20,32}$/)
+      .optional(),
+    categoria: z.enum(AGREEMENT_CATEGORIES).optional(),
+    situacao: z.enum(DISPLAY_STATUSES).optional(),
+    formato: z.enum(["csv", "xlsx"]).optional(),
+  })
+  .strict();
+export type AgreementResultsQuery = z.infer<typeof agreementResultsQuerySchema>;
 
 export type AgreementCreate = z.infer<typeof agreementCreateSchema>;
 export type AgreementUpdate = z.infer<typeof agreementUpdateSchema>;

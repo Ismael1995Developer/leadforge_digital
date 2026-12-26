@@ -25,6 +25,7 @@ import {
   agreementRulesSchema,
   agreementTerms,
   describeDiscount,
+  newCustomersOnly,
   parseTerms,
   requirementsOf,
   type AgreementRequirements,
@@ -72,7 +73,8 @@ export function agreementRefusal(
   used: number,
   now: Date,
 ): AgreementRefusal | null {
-  if (!row) return "NOT_FOUND";
+  // Em negociação o convênio ainda não existe para o público.
+  if (!row || row.status === "NEGOTIATION") return "NOT_FOUND";
   if (row.status === "ENDED") return "ENDED";
   if (row.status !== "ACTIVE") return "PAUSED";
   if (row.validFrom && row.validFrom > now) return "NOT_STARTED";
@@ -87,6 +89,7 @@ export interface PreparedJoin {
   approvalMode: string;
   terms: AgreementTerms;
   identity: AgreementIdentity;
+  newOnly: boolean;
 }
 
 /** Valida tudo e trava o convênio. Não grava. Lança `AgreementError`. */
@@ -144,6 +147,7 @@ export async function prepareJoin(
     approvalMode: row.approvalMode,
     terms,
     identity,
+    newOnly: newCustomersOnly(rules),
   };
 }
 
@@ -167,6 +171,17 @@ export async function recordJoin(
     },
   });
   if (live > 0) throw new AgreementError("ALREADY_JOINED");
+  // `paidAt` fica mesmo após estorno: quem já pagou não é cliente novo.
+  if (prepared.newOnly) {
+    const paid = await tx.saasCharge.count({
+      where: {
+        organizationId: input.organizationId,
+        paidAt: { not: null },
+        subscription: { productId: input.productId },
+      },
+    });
+    if (paid > 0) throw new AgreementError("NEW_ONLY");
+  }
   // Sem desconto não há o que aprovar: os dias já foram concedidos.
   const status =
     prepared.approvalMode === "auto" || !prepared.terms.discount
@@ -237,7 +252,7 @@ export async function loadAgreementOffer(
   const row = await db.saasPartnerAgreement.findFirst({
     where: { code, product: { key: productKey } },
   });
-  if (!row) return null;
+  if (!row || row.status === "NEGOTIATION") return null;
   const rules = agreementRulesSchema.parse(row.rules);
   const terms = agreementTerms(rules);
   const used =

@@ -25,7 +25,7 @@ import type { SaasMetrics, SaasMetricsContract } from "./types";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Estados em que o contrato ainda paga e portanto entra no MRR. */
-const REVENUE_STATUSES = new Set<SaasMetricsContract["status"]>([
+export const REVENUE_STATUSES = new Set<SaasMetricsContract["status"]>([
   "active",
   "past_due",
   "cancel_at_period_end",

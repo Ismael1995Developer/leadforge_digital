@@ -5,7 +5,8 @@
  * Um convênio é uma LISTA de regras tipadas, uma de cada tipo:
  * - benefícios: `trial` (dias grátis) e `discount` (desconto recorrente);
  * - exigências: `oab` (número + UF aceita) e `cpf`;
- * - limite: `plans` (pacotes e ciclos em que o desconto vale).
+ * - limites: `plans` (pacotes e ciclos em que o desconto vale) e `audience`
+ *   (só organização que nunca pagou o LegisPro, Feature-079).
  *
  * Convênio novo ou combinação nova é só cadastro no painel. Tipo inédito:
  * acrescente o esquema aqui, a leitura em `agreementTerms`/`requirementsOf` e
@@ -59,12 +60,18 @@ const plansRule = z
   })
   .strict();
 
+/** Feature-079. Sem a regra, vale para clientes novos e atuais. */
+const audienceRule = z
+  .object({ type: z.literal("audience"), who: z.literal("new") })
+  .strict();
+
 export const agreementRuleSchema = z.discriminatedUnion("type", [
   trialRule,
   discountRule,
   oabRule,
   cpfRule,
   plansRule,
+  audienceRule,
 ]);
 export type AgreementRule = z.infer<typeof agreementRuleSchema>;
 export type AgreementRuleType = AgreementRule["type"];
@@ -164,6 +171,10 @@ export function requirementsOf(
   };
 }
 
+/** O convênio aceita só quem nunca pagou o LegisPro? */
+export const newCustomersOnly = (rules: readonly AgreementRule[]): boolean =>
+  pick(rules, "audience") !== null;
+
 const termsSchema = z.object({
   trialDays: z.number().int().nullable(),
   discount: z
@@ -208,6 +219,23 @@ export function agreementDiscountCents(
   if (cycles.length > 0 && !cycles.includes(ctx.billingCycle)) return 0;
   if (d.months !== null && ctx.usedMonths >= d.months) return 0;
   return discountFor(d.discountType, d.value, ctx.baseCents);
+}
+
+/**
+ * Quantas cobranças deste ciclo ainda terão desconto, contando a próxima.
+ * `null` = sem prazo. Mesma conta de `agreementDiscountCents` (Feature-079).
+ */
+export function agreementChargesLeft(
+  terms: AgreementTerms,
+  billingCycle: string,
+  usedMonths: number,
+): number | null {
+  const months = terms.discount?.months ?? null;
+  if (months === null) return null;
+  return Math.max(
+    0,
+    Math.ceil((months - usedMonths) / cycleMonths(billingCycle)),
+  );
 }
 
 /** Texto curto do desconto para o cliente e para o painel. */

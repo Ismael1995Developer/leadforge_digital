@@ -8328,24 +8328,39 @@ model SaasCoupon {
 /// Feature-078: convênio (benefícios e exigências em `rules`, validadas por
 /// `saas-agreements/rules.ts`). O desconto usa o cupom próprio `couponId`.
 model SaasPartnerAgreement {
-  id           String    @id @default(cuid())
+  id            String    @id @default(cuid())
   /// Maiúsculas; não muda depois de criado.
-  code         String    @unique
-  partnerName  String
-  productId    String
-  couponId     String?   @unique
-  rules        Json
+  code          String    @unique
+  partnerName   String
+  productId     String
+  couponId      String?   @unique
+  rules         Json
   /// auto | discount_after_approval
-  approvalMode String    @default("discount_after_approval")
-  validFrom    DateTime?
-  validUntil   DateTime?
-  usageLimit   Int?
-  /// ACTIVE | PAUSED (sem novas adesões) | ENDED (corta o desconto de todos)
-  status       String    @default("ACTIVE")
-  createdById  String?
-  updatedById  String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  approvalMode  String    @default("discount_after_approval")
+  validFrom     DateTime?
+  validUntil    DateTime?
+  usageLimit    Int?
+  /// NEGOTIATION (ninguém adere) | ACTIVE | PAUSED (sem novas adesões) | ENDED
+  /// (corta o desconto de todos). "Expirado" é calculado por `validUntil`.
+  status        String    @default("ACTIVE")
+  /// Feature-079: dados do parceiro, só para o Master (`saas-agreements/profile.ts`).
+  category      String?
+  coverage      String?
+  /// Só dígitos.
+  cnpj          String?
+  contactName   String?
+  contactEmail  String?
+  contactPhone  String?
+  website       String?
+  internalNotes String?
+  /// Caminhos relativos ao volume de uploads; servidos só por rota do Master.
+  logoPath      String?
+  documentPath  String?
+  documentName  String?
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   product     SaasProduct                      @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   coupon      SaasCoupon?                      @relation(fields: [couponId], references: [id], onDelete: Restrict, onUpdate: Cascade)

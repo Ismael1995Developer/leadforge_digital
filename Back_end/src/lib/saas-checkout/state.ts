@@ -69,6 +69,8 @@ export type CheckoutState =
       /** Fim do teste concedido (ISO); nulo sem teste ou antes da concessão. */
       trialEndsAt: string | null;
       registration: CheckoutRegistration;
+      /** Feature-078: convênio pedido no cadastro (só o código). */
+      agreementCode: string | null;
     };
 
 const PRODUCT_KEY = "erp_juridico";
@@ -172,6 +174,7 @@ export async function loadCheckoutState(
       contact,
       draftPlan,
       intent,
+      agreementCode: draft?.agreementCode ?? null,
       trialEndsAt: grant?.endsAt.toISOString() ?? null,
       registration,
     };
@@ -183,6 +186,7 @@ export async function loadCheckoutState(
     contact,
     draftPlan,
     intent,
+    agreementCode: draft?.agreementCode ?? null,
     trialEndsAt: null,
     registration,
   };

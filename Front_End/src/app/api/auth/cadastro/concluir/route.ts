@@ -1,6 +1,9 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 
+import { trustedClientIp } from "@backend/lib/public-origin";
+import { AgreementError } from "@backend/lib/saas-agreements/errors";
+import { limitAgreementAttempts } from "@backend/lib/saas-agreements/join";
 import { requireSessionAuth } from "@backend/lib/auth-guard";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { publicSignupEnabled } from "@backend/lib/saas-signup/access";
@@ -32,10 +35,23 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
+    const { convenio } = parsed.data;
+    if (convenio) await limitAgreementAttempts(me.id, trustedClientIp(req));
     const result = await completeFreeSignup({
       userId: me.id,
       action: parsed.data.action,
       now: new Date(),
+      agreement: convenio
+        ? {
+            code: convenio.codigo,
+            identity: {
+              nome: convenio.nome,
+              oab: convenio.oab,
+              uf: convenio.uf,
+              cpf: convenio.cpf,
+            },
+          }
+        : null,
     });
     if (result.kind === "deferred") {
       return NextResponse.json({ ok: true, deferred: true });
@@ -59,6 +75,14 @@ export async function POST(req: NextRequest) {
         : {}),
     });
   } catch (error) {
+    // Feature-078: convênio recusado. A transação foi desfeita: nada foi
+    // criado; a tela deixa corrigir ou seguir com o teste padrão.
+    if (error instanceof AgreementError) {
+      return NextResponse.json(
+        { error: error.message, code: "AGREEMENT_REFUSED" },
+        { status: error.status },
+      );
+    }
     if (error instanceof SignupFlowError) {
       return NextResponse.json(
         { error: error.message },

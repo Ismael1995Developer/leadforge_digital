@@ -52,6 +52,7 @@ import {
   type SubscriptionView,
 } from "@frontend/components/flow/billing-client";
 import { checkoutErrorMessage, type ApiFailure } from "./checkout-messages";
+import { ConvenioAviso, ConvenioCheckout } from "./Convenio";
 import { CouponField, couponFromLocation } from "./CouponField";
 import {
   EMPTY_MAIORIDADE,
@@ -858,6 +859,8 @@ function PagamentoFase({
   const [couponInput, setCouponInput] = useState("");
   const [couponApplied, setCouponApplied] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
+  // Feature-078: código de convênio sem adesão: a tela pede os dados.
+  const [convenioCode, setConvenioCode] = useState<string | null>(null);
   useEffect(() => {
     const fromUrl = couponFromLocation();
     if (fromUrl) {
@@ -876,7 +879,10 @@ function PagamentoFase({
     const res = await getJson<QuoteBody>(`/api/saas/assinaturas/cotacao?${qs}`);
     if (res.ok && res.data) {
       setQuote(res.data);
-      setCouponError(null);
+      if (couponApplied) setCouponError(null);
+    } else if (res.data?.code === "AGREEMENT_DATA_REQUIRED") {
+      setConvenioCode(couponApplied);
+      setCouponApplied(null);
     } else if (res.data?.code === "COUPON_INVALID") {
       // Cupom recusado: mostra o motivo e segue sem ele.
       setCouponError(res.data.error ?? "Cupom inválido.");
@@ -1032,6 +1038,12 @@ function PagamentoFase({
         idem.current = newKey();
         return;
       }
+      if (failureOf(res).code === "AGREEMENT_DATA_REQUIRED") {
+        setConvenioCode(couponApplied);
+        setCouponApplied(null);
+        idem.current = newKey();
+        return;
+      }
       setError(checkoutErrorMessage(failureOf(res)));
       if (res.status === 409) {
         idem.current = newKey();
@@ -1113,6 +1125,7 @@ function PagamentoFase({
         onChange={setCouponInput}
         onApply={() => {
           setCouponError(null);
+          setConvenioCode(null);
           setCouponApplied(couponInput.trim().toUpperCase());
         }}
         onRemove={() => {
@@ -1121,6 +1134,23 @@ function PagamentoFase({
           setCouponError(null);
         }}
       />
+      {convenioCode ? (
+        <ConvenioCheckout
+          key={convenioCode}
+          code={convenioCode}
+          onJoined={() => {
+            setConvenioCode(null);
+            setCouponInput("");
+            setCouponError(null);
+            void loadQuote();
+          }}
+          onCancel={() => {
+            setConvenioCode(null);
+            setCouponInput("");
+          }}
+        />
+      ) : null}
+      <ConvenioAviso agreement={quote?.agreement} cycle={plan.ciclo} />
       <fieldset className="space-y-2">
         <legend className={labelClass}>Forma de pagamento</legend>
         {methods.map((m) => (

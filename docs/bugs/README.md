@@ -157,6 +157,8 @@ Status: `Aberto` → `Em análise` → `Corrigido` (ou `Contornado`,
 | [045](Bug-045-fila-teste-relogio-1ms.md) | Teste da fila de chamados falha por 1 ms no CI (relógio lido duas vezes) | S4 | Corrigido no código | `fix/bug-045-fila-teste-relogio` |
 | [046](Bug-046-crm-diagnostico-teste-empate-updatedat.md) | Teste do diagnóstico comercial falha às vezes: duas submissões com o mesmo `updatedAt` e ordenação sem desempate | S4 | Aberto | — |
 | [047](Bug-047-google-legispro-conta-existente.md) | "Continuar com o Google" no LegisPro para no login da LeadForge: a recusa do callback perdia o `next` da ponte | S2 | Corrigido (PR aberto) | `fix/bug-047-google-legispro-conta-existente` |
+| [048](Bug-048-renovacao-troca-versao-perde-desconto.md) | Renovação que troca a versão da oferta perdia cupom e crédito | S2 | Corrigido na branch (sem publicação) | `feat/feature-078-convenios` |
+| [049](Bug-049-notificacao-cliente-arredondamento-startsat.md) | Notificação do cliente pode não ser lida por até 1 ms depois de criada (teste intermitente) | S4 | Aberto | — |
 
 ## Antes deste padrão
 

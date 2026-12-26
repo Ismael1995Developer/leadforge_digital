@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
@@ -15,6 +16,8 @@ import {
 } from "@frontend/components/checkout/TesteLegispro";
 import { LegisproFunnelPixel } from "@frontend/components/checkout/LegisproFunnelPixel";
 import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
+import { AGREEMENT_COOKIE } from "@backend/lib/saas-agreements/cookie";
+import { loadTrialAgreement } from "@backend/lib/saas-agreements/trial-view";
 import { publicSocialProviders } from "@backend/lib/auth/social/providers";
 
 export const dynamic = "force-dynamic";
@@ -156,6 +159,15 @@ async function TestePage() {
     }
   }
 
+  const { convenio, notice: convenioNotice } =
+    initial === "conta" || initial === "preparando"
+      ? await loadTrialAgreement([
+          (await cookies()).get(AGREEMENT_COOKIE)?.value,
+          state.kind === "needs_org" ? state.agreementCode : null,
+        ])
+      : { convenio: null, notice: null };
+  if (initial === "preparando" && convenio) initial = "convenio";
+
   return (
     <main className="min-h-screen bg-zinc-50">
       <div className="mx-auto max-w-5xl px-4 py-8 sm:py-12">
@@ -196,6 +208,8 @@ async function TestePage() {
             email={state.kind === "anon" ? undefined : state.email}
             endsAt={state.kind === "ready" ? (state.trialEndsAt ?? null) : null}
             socialProviders={socialProviders}
+            convenio={convenio}
+            convenioNotice={convenioNotice}
           />
         )}
       </div>

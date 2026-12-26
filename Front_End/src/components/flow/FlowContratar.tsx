@@ -18,6 +18,10 @@ import { SAAS_PACKAGE_LABEL } from "@backend/lib/saas-catalog/labels";
 import { nextPollDelay } from "./poll";
 import { MASTER_MESSAGE } from "@frontend/components/checkout/checkout-messages";
 import {
+  ConvenioAviso,
+  ConvenioCheckout,
+} from "@frontend/components/checkout/Convenio";
+import {
   CouponField,
   couponFromLocation,
 } from "@frontend/components/checkout/CouponField";
@@ -78,6 +82,8 @@ export function FlowContratar({
   const [couponInput, setCouponInput] = useState("");
   const [couponApplied, setCouponApplied] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
+  // Feature-078: código de convênio sem adesão: a tela pede os dados.
+  const [convenioCode, setConvenioCode] = useState<string | null>(null);
   useEffect(() => {
     const fromUrl = couponFromLocation();
     if (fromUrl) {
@@ -242,10 +248,19 @@ export function FlowContratar({
         // Cupom recusado: mostra o motivo e cota sem ele.
         const body = (await res.json().catch(() => null)) as {
           error?: string;
+          code?: string;
         } | null;
-        setCouponError(body?.error ?? "Cupom inválido.");
         setCouponApplied(null);
         await askQuote(packageCode, null);
+        // Depois da cotação sem cupom, para a mensagem não ser apagada.
+        if (
+          body?.code === "AGREEMENT_DATA_REQUIRED" &&
+          PRODUCT === "erp_juridico"
+        ) {
+          setConvenioCode(coupon);
+        } else {
+          setCouponError(body?.error ?? "Cupom inválido.");
+        }
         return;
       }
       if (!res.ok) throw new Error("quote");
@@ -673,6 +688,7 @@ export function FlowContratar({
               onApply={() => {
                 const code = couponInput.trim().toUpperCase();
                 setCouponError(null);
+                setConvenioCode(null);
                 setCouponApplied(code);
                 void askQuote(quote.quote.packageCode, code);
               }}
@@ -682,6 +698,25 @@ export function FlowContratar({
                 setCouponError(null);
                 void askQuote(quote.quote.packageCode, null);
               }}
+            />
+            {convenioCode ? (
+              <ConvenioCheckout
+                key={convenioCode}
+                code={convenioCode}
+                onJoined={() => {
+                  setConvenioCode(null);
+                  setCouponInput("");
+                  void askQuote(quote.quote.packageCode, null);
+                }}
+                onCancel={() => {
+                  setConvenioCode(null);
+                  setCouponInput("");
+                }}
+              />
+            ) : null}
+            <ConvenioAviso
+              agreement={quote.agreement}
+              cycle={quote.quote.billingCycle}
             />
             <fieldset className="space-y-1">
               <legend className="text-sm font-medium">

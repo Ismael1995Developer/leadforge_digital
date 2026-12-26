@@ -49,6 +49,7 @@ import { requestRefund } from "./refunds";
 import { assertTwoFactorUnlessFirstPurchase } from "./first-purchase";
 import { notifyRefundRequested } from "../saas-notifications/events";
 import { createSubscriptionIntent } from "./repository";
+import { loadOrganizationAgreement } from "../saas-agreements/join";
 import { previewChargeAdjustments } from "./adjustments";
 import { SaasBillingError } from "./types";
 import {
@@ -296,10 +297,17 @@ export async function getQuote(
       organizationId: holder.organizationId,
       productKey: quote.productKey,
       packageCode: quote.packageCode,
+      billingCycle: quote.billingCycle,
       baseCents: quote.amountCents,
       couponCode: couponCode ? couponCode.trim().toUpperCase() : null,
       now: context.now,
     }),
+    // Feature-078: adesão da organização, para a tela explicar "em análise".
+    agreement: await loadOrganizationAgreement(
+      prisma,
+      holder.organizationId,
+      quote.productKey,
+    ),
   };
 }
 
@@ -984,6 +992,7 @@ const BILLING_STATUS: Partial<Record<SaasBillingError["code"], number>> = {
   PAYMENT_NOT_APPLIED: 502,
   QUOTE_MISMATCH: 409,
   COUPON_INVALID: 400,
+  AGREEMENT_DATA_REQUIRED: 400,
   QUOTE_EXPIRED: 410,
   TERMS_NOT_ACCEPTED: 400,
   PROVIDER_ERROR: 502,

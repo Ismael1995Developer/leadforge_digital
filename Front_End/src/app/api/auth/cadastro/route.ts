@@ -25,6 +25,8 @@ import {
   resolveSignupProduct,
   SIGNUP_PRODUCT_KEY,
 } from "@backend/lib/saas-signup/products";
+import { AGREEMENT_COOKIE } from "@backend/lib/saas-agreements/cookie";
+import { normalizeAgreementCode } from "@backend/lib/saas-agreements/validation";
 import {
   REFERRAL_COOKIE,
   resolveSignupRef,
@@ -153,6 +155,11 @@ export async function POST(req: NextRequest) {
       organizationName:
         parsed.data.organizationName ?? TRIAL_DEFAULT_ORGANIZATION_NAME,
       intent: trial ? "trial" : "purchase",
+      // Feature-078: fica no rascunho para sobreviver à confirmação do e-mail
+      // em outro aparelho. Só o código; nada é concedido aqui.
+      agreementCode: trial
+        ? normalizeAgreementCode(req.cookies.get(AGREEMENT_COOKIE)?.value)
+        : null,
       email: parsed.data.email,
       password: parsed.data.password,
       // Feature-038.1: o link do corpo vale mais; sem ele, o cookie de 30 dias.

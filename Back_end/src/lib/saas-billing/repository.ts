@@ -230,6 +230,7 @@ export async function createSubscriptionIntent(
     organizationId,
     productKey,
     packageCode: input.request.packageCode,
+    billingCycle: input.request.billingCycle,
     priced,
     chargeId,
     couponCode: input.couponCode,
@@ -870,8 +871,24 @@ async function createRenewalCharge(
     await tx.$executeRaw`SAVEPOINT saas_renewal_destination`;
     try {
       assertChargeConsistent(decision.priced);
+      // Bug-048: cupom e crédito valem também quando a renovação sai na versão
+      // de destino. Dentro do ponto de salvamento: se a emissão falhar, o
+      // ciclo do cupom e o crédito usados aqui voltam com ela.
+      const destinationId = newChargeId();
+      const destinationAdjusted = await applyChargeAdjustments(tx, {
+        subscriptionId,
+        organizationId: sub.organizationId,
+        productKey: sub.product.key,
+        packageCode,
+        billingCycle: sub.billingCycle,
+        priced: decision.priced,
+        chargeId: destinationId,
+        now,
+      });
+      assertChargeConsistent(destinationAdjusted.priced);
       const destination = await tx.saasCharge.create({
         data: {
+          id: destinationId,
           subscriptionId,
           offerVersionId: decision.toVersionId,
           organizationId: sub.organizationId,
@@ -880,9 +897,9 @@ async function createRenewalCharge(
           periodStart: period.start,
           periodEnd: period.end,
           dueAt: period.start,
-          amountCents: decision.priced.amountCents,
-          currency: decision.priced.currency,
-          lines: decision.priced.lines.map((line) => ({ ...line })),
+          amountCents: destinationAdjusted.priced.amountCents,
+          currency: destinationAdjusted.priced.currency,
+          lines: destinationAdjusted.priced.lines.map((line) => ({ ...line })),
         },
       });
       await linkTransitionCharge(tx, {
@@ -904,7 +921,7 @@ async function createRenewalCharge(
           type: "renewal_charge_created",
           safeFields: {
             packageCode,
-            amountCents: decision.priced.amountCents,
+            amountCents: destinationAdjusted.priced.amountCents,
             periodStart: period.start.toISOString(),
             offerVersionId: decision.toVersionId,
             transitionId: decision.transitionId,
@@ -950,6 +967,7 @@ async function createRenewalCharge(
     organizationId: sub.organizationId,
     productKey: sub.product.key,
     packageCode,
+    billingCycle: sub.billingCycle,
     priced,
     chargeId: renewalChargeId,
     now,

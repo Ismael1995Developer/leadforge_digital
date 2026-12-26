@@ -51,6 +51,8 @@ export interface AdminCouponDTO {
   status: "ACTIVE" | "PAUSED";
   /** Motivo de recuperação (remarketing) a que o cupom serve; nulo = comum. */
   remarketingReason: string | null;
+  /** Feature-078: cupom de um convênio; só muda pela aba Convênios. */
+  agreement: boolean;
   createdAt: string;
 }
 
@@ -64,7 +66,11 @@ export type CouponSimulation =
     }
   | { ok: false; reason: CouponRefusal; message: string };
 
-function toDTO(row: SaasCoupon): AdminCouponDTO {
+type CouponRow = SaasCoupon & { agreement?: { id: string } | null };
+
+const withAgreement = { agreement: { select: { id: true } } } as const;
+
+function toDTO(row: CouponRow): AdminCouponDTO {
   return {
     id: row.id,
     code: row.code,
@@ -80,6 +86,7 @@ function toDTO(row: SaasCoupon): AdminCouponDTO {
     usageCount: row.usageCount,
     status: row.status,
     remarketingReason: row.remarketingReason,
+    agreement: row.agreement != null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -148,6 +155,7 @@ function isDuplicateCode(error: unknown): boolean {
 export async function listCoupons(db: Db): Promise<AdminCouponDTO[]> {
   const rows = await db.saasCoupon.findMany({
     where: { deletedAt: null },
+    include: withAgreement,
     orderBy: { createdAt: "desc" },
     take: 200,
   });
@@ -173,9 +181,18 @@ export async function createCoupon(
   }
 }
 
+/** Cupom comum vivo. O de convênio é recusado: quem o mantém é o convênio. */
 async function liveOr404(db: Db, id: string): Promise<SaasCoupon> {
-  const row = await db.saasCoupon.findFirst({ where: { id, deletedAt: null } });
+  const row = await db.saasCoupon.findFirst({
+    where: { id, deletedAt: null },
+    include: withAgreement,
+  });
   if (!row) throw new NotFoundError("cupom inexistente");
+  if (row.agreement) {
+    throw new BadRequestError(
+      "Este cupom pertence a um convênio. Altere na aba Convênios.",
+    );
+  }
   return row;
 }
 

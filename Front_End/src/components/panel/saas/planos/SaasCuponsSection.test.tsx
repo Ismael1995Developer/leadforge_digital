@@ -31,6 +31,7 @@ const row: AdminCouponDTO = {
   usageCount: 4,
   status: "ACTIVE",
   remarketingReason: null,
+  agreement: false,
   createdAt: "2026-11-01T00:00:00.000Z",
 };
 

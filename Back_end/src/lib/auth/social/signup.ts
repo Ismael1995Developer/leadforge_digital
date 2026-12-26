@@ -330,6 +330,8 @@ export interface SocialSignupAccountInput {
   organizationName: string;
   adult: { birthDate: BirthDate | null; declaredAt: Date };
   consent: { ipTruncated: string | null; userAgent: string | null };
+  /** Feature-078: código do convênio, só o formato; revalidado na concessão. */
+  agreementCode?: string | null;
   now?: Date;
   env?: Env;
 }
@@ -380,6 +382,7 @@ export async function createSocialSignupAccount(
         planChoice: null,
         adult: input.adult,
         consent: input.consent,
+        agreementCode: input.agreementCode ?? null,
         // Feature-076.7: origem no funil (só o nome do provedor).
         via: ticket.provider,
       });

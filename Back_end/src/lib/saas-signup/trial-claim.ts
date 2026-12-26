@@ -83,16 +83,28 @@ function digestWith(key: TrialClaimKey, material: string): TrialClaimDigest {
   };
 }
 
+/**
+ * Digest de um material já com prefixo próprio (`<tipo>\n…`): atual para
+ * gravar, atual e anterior para conferir. Usado também pelos convênios
+ * (Feature-078), com prefixos que nunca colidem com os do teste.
+ */
+export function keyedDigests(
+  keyring: TrialClaimKeyring,
+  material: string,
+): { write: TrialClaimDigest; check: TrialClaimDigest[] } {
+  const write = digestWith(keyring.current, material);
+  const check = keyring.previous
+    ? [write, digestWith(keyring.previous, material)]
+    : [write];
+  return { write, check };
+}
+
 function lookup(
   keyring: TrialClaimKeyring,
   kind: TrialClaimKind,
   material: string,
 ): TrialClaimLookup {
-  const write = digestWith(keyring.current, material);
-  const check = keyring.previous
-    ? [write, digestWith(keyring.previous, material)]
-    : [write];
-  return { kind, write, check };
+  return { kind, ...keyedDigests(keyring, material) };
 }
 
 /** Registro por e-mail (canônico). `null` se o e-mail não tiver forma válida. */

@@ -19,8 +19,9 @@
 
 import type { PrismaClient } from "@prisma/client";
 
-export const TRIAL_MIN_DAYS = 1;
-export const TRIAL_MAX_DAYS = 90;
+import { TRIAL_MAX_DAYS, TRIAL_MIN_DAYS } from "./trial-days";
+
+export { TRIAL_MAX_DAYS, TRIAL_MIN_DAYS };
 export const TRIAL_REASON_MIN = 10;
 
 export interface TrialPolicy {
@@ -89,6 +90,22 @@ export async function resolveTrialPolicy(
   return pickTrialPolicy(rows, now);
 }
 
+/** Teto da versão: os dias de promoção congelados no snapshot (0 = sem). */
+export async function versionTrialDays(
+  db: Pick<PrismaClient, "saasOfferVersion">,
+  offerVersionId: string,
+): Promise<number> {
+  const version = await db.saasOfferVersion.findUnique({
+    where: { id: offerVersionId },
+    select: { snapshot: true },
+  });
+  const promotion = (version?.snapshot as { promotion?: unknown } | null)
+    ?.promotion as { durationDays?: unknown } | null | undefined;
+  return typeof promotion?.durationDays === "number"
+    ? promotion.durationDays
+    : 0;
+}
+
 /**
  * Feature-074.3: dias que uma concessão de TESTE daria agora, com a política
  * vigente e o teto da versão. 0 = sem teste (desligado ou versão sem
@@ -99,14 +116,7 @@ export async function grantableTrialDays(
   db: Pick<PrismaClient, "saasTrialPolicy" | "saasOfferVersion">,
   input: { productId: string; offerVersionId: string; now: Date },
 ): Promise<number> {
-  const version = await db.saasOfferVersion.findUnique({
-    where: { id: input.offerVersionId },
-    select: { snapshot: true },
-  });
-  const promotion = (version?.snapshot as { promotion?: unknown } | null)
-    ?.promotion as { durationDays?: unknown } | null | undefined;
-  const versionDays =
-    typeof promotion?.durationDays === "number" ? promotion.durationDays : 0;
+  const versionDays = await versionTrialDays(db, input.offerVersionId);
   const policy = await resolveTrialPolicy(db, input.productId, input.now);
   return effectiveTrialDays(policy, versionDays);
 }

@@ -28,7 +28,7 @@ const raw = {
   description: text(200).nullable(),
   discountType: z.enum(["PERCENT", "FIXED"]),
   discountValue: z.number().int().min(1).max(10_000_000),
-  packages: z.array(z.enum(["plus", "premium"])).max(2),
+  packages: z.array(z.enum(["free", "plus", "premium"])).max(3),
   products: z.array(z.enum(["leadforge_flow", "erp_juridico"])).max(2),
   durationCycles: z.number().int().min(1).max(24),
   validFrom: isoDate.nullable(),
@@ -111,7 +111,7 @@ export const couponSimulateSchema = z
   .object({
     code: raw.code,
     productKey: z.enum(["leadforge_flow", "erp_juridico"]),
-    packageCode: z.enum(["plus", "premium"]),
+    packageCode: z.enum(["free", "plus", "premium"]),
     billingCycle: z.enum(["monthly", "yearly"]),
   })
   .strict();

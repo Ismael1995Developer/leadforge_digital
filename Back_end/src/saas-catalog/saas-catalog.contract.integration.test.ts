@@ -1346,6 +1346,53 @@ describe("Nest saas — financeiro: MRR, churn e inadimplência (020.2)", () => 
   });
 });
 
+// ── Feature-078 — convênios ────────────────────────────────────────────────
+
+describe("Nest saas — convênios (078)", () => {
+  const CONVENIOS = `${BASE}/convenios`;
+  const id = "c".repeat(25);
+
+  it("toda rota exige Master com 2FA", async () => {
+    const admin = await pessoa("admin");
+    for (const [cookie, esperado] of [
+      [undefined, 401],
+      [admin.cookie, 403],
+    ] as const) {
+      const set = { Cookie: cookie ?? "" };
+      // Em série: o servidor de teste do supertest não aceita paralelas.
+      const status = [
+        (await http().get(CONVENIOS).set(set)).status,
+        (await http().post(CONVENIOS).set(set).send({})).status,
+        (await http().patch(`${CONVENIOS}/${id}`).set(set).send({})).status,
+        (await http().get(`${CONVENIOS}/adesoes`).set(set)).status,
+      ];
+      for (const acao of ["conferir", "aprovar", "rejeitar", "beneficio"]) {
+        const url = `${CONVENIOS}/adesoes/${id}/${acao}`;
+        status.push((await http().post(url).set(set).send({})).status);
+      }
+      expect(status).toEqual(Array(8).fill(esperado));
+    }
+  });
+
+  it("Master lista; corpo inválido é 400 e adesão inexistente é 404", async () => {
+    const res = await http()
+      .get(CONVENIOS)
+      .set("Cookie", masterCookie)
+      .expect(200);
+    expect(res.body).toMatchObject({ items: expect.any(Array) });
+    await http()
+      .post(CONVENIOS)
+      .set("Cookie", masterCookie)
+      .send({ code: "PARCEIRO", partnerName: "Parceiro", rules: [] })
+      .expect(400);
+    await http()
+      .post(`${CONVENIOS}/adesoes/${id}/conferir`)
+      .set("Cookie", masterCookie)
+      .send({ oab: "1" })
+      .expect(404);
+  });
+});
+
 // ── 020.4 — cupons de desconto de plano ────────────────────────────────────
 
 const CUPONS = `${BASE}/cupons`;
@@ -1412,7 +1459,7 @@ describe("Nest saas — cupons (020.4)", () => {
       { usageCount: 99 },
       { tenantId: "outro" },
       { code: "ab" },
-      { packages: ["free"] },
+      { packages: ["basico"] },
       { durationCycles: 0 },
     ]) {
       const res = await criarCupom(cupom({ code: CODIGO("X"), ...extra }));

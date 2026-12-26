@@ -66,7 +66,7 @@ describe("CouponField", () => {
     expect(screen.getByText(/Crédito de indicação/)).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*23,00/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remover" })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Cupom de desconto/)).toBeDisabled();
+    expect(screen.getByLabelText(/Cupom ou código/)).toBeDisabled();
   });
 
   it("mostra o motivo da recusa", () => {

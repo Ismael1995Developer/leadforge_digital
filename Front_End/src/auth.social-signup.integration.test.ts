@@ -664,6 +664,7 @@ describe("076.5 camada de criação (defesa além da leitura do ticket)", () => 
       organizationName: "Escritório",
       adult: { birthDate: null, declaredAt: new Date() },
       consent: { ipTruncated: null, userAgent: null },
+      agreementCode: "PARCEIRO",
     };
     expect(
       await createSocialSignupAccount({ ...input, binding: newSocialSecret() }),
@@ -680,6 +681,12 @@ describe("076.5 camada de criação (defesa além da leitura do ticket)", () => 
       await createSocialSignupAccount({ ...input, binding: read.binding }),
     ).toEqual({ ok: false, reason: "ticket" });
     expect(await prisma.user.count({ where: { email: gmail("g50") } })).toBe(1);
+    // Feature-078: o código do convênio fica no rascunho.
+    expect(
+      await prisma.saasSignupDraft.findFirstOrThrow({
+        where: { user: { email: gmail("g50") } },
+      }),
+    ).toMatchObject({ agreementCode: "PARCEIRO" });
   });
 });
 

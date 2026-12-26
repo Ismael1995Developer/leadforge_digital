@@ -127,6 +127,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [075](Feature-075-marco-zero-precos-legispro.md) | LegisPro: marco zero dos preços (versão 1), preço travado por 1 ano com aceite e Flow fora de venda | Back_end / Front_End / database / legispro | Em execução | `feat/feature-075-marco-zero-precos` |
 | [076](Feature-076-login-social.md) | Login social (Google e Microsoft) e cadastro simplificado, identidade centralizada na LeadForge | Front_End / Back_end / database / legispro | Em execução (076.0 a 076.3 mescladas, PR #725; 076.4 a 076.7 em commit local; 076.8 feita, sem commit; primeira versão só Google) | `feat/feature-076-login-social` |
 | [077](Feature-077-dados-cadastrais-google.md) | LegisPro: dados cadastrais do teste pelo Google (popup nas últimas 48 h e etapa obrigatória no checkout) | Back_end / Front_End / legispro | Em revisão (PRs abertos, sem deploy) | `feat/feature-077-dados-cadastrais-google` |
+| [078](Feature-078-convenios.md) | Convênios do LegisPro: regras por convênio, dias grátis, desconto e aprovação por cliente | Front_End / Back_end / database | Em revisão (sem merge e sem deploy) | `feat/feature-078-convenios` |
 
 ## Antes deste padrão
 

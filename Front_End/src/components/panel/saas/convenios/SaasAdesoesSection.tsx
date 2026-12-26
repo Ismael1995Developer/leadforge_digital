@@ -49,8 +49,9 @@ function badge(row: AdminRedemptionDTO) {
  * guardados em texto: o Master consulta o cadastro oficial pelo nome, digita o
  * que achou e o servidor diz se confere.
  */
-export function SaasAdesoesSection() {
-  const [filter, setFilter] = useState<string>("pending");
+export function SaasAdesoesSection({ convenioId }: { convenioId?: string }) {
+  // Na página do convênio, a lista é o histórico: começa com todas.
+  const [filter, setFilter] = useState<string>(convenioId ? "" : "pending");
   const [items, setItems] = useState<AdminRedemptionDTO[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -70,7 +71,11 @@ export function SaasAdesoesSection() {
     const controller = new AbortController();
     setItems(null);
     setFailed(false);
-    fetch(filter ? `${URL_BASE}?status=${filter}` : URL_BASE, {
+    const query = new URLSearchParams({
+      ...(filter ? { status: filter } : {}),
+      ...(convenioId ? { convenio: convenioId } : {}),
+    });
+    fetch(`${URL_BASE}?${query}`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -81,7 +86,7 @@ export function SaasAdesoesSection() {
         if (e.name !== "AbortError") setFailed(true);
       });
     return () => controller.abort();
-  }, [filter, reload]);
+  }, [filter, convenioId, reload]);
 
   function start(row: AdminRedemptionDTO, action: Action) {
     setOab("");

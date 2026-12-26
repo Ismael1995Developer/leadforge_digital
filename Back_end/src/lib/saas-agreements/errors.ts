@@ -16,6 +16,7 @@ export type AgreementRefusal =
   | "CPF_INVALID"
   | "ALREADY_USED"
   | "ALREADY_JOINED"
+  | "NEW_ONLY"
   | "TRIAL_CEILING"
   | "UNAVAILABLE"
   | "RATE_LIMITED";
@@ -38,6 +39,7 @@ export const AGREEMENT_REFUSAL_MESSAGE: Record<AgreementRefusal, string> = {
   ALREADY_USED:
     "Estes dados já foram usados neste convênio. Se você não reconhece o uso, fale com o suporte.",
   ALREADY_JOINED: "Esta conta já aderiu a um convênio.",
+  NEW_ONLY: "Este convênio vale só para novos clientes do LegisPro.",
   TRIAL_CEILING:
     "Os dias grátis deste convênio não estão disponíveis agora. Nada foi criado nem cobrado. Fale com o suporte ou siga com o teste padrão.",
   UNAVAILABLE:

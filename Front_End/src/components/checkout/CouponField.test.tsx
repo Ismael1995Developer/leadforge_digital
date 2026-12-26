@@ -69,6 +69,35 @@ describe("CouponField", () => {
     expect(screen.getByLabelText(/Cupom ou código/)).toBeDisabled();
   });
 
+  it.each([
+    [24, /por 24 cobranças, contando esta\. Depois, R\$\s*100,00/],
+    [1, /só nesta cobrança\. Depois, R\$\s*100,00/],
+    [null, /enquanto durar o convênio\. Sem ele, R\$\s*100,00/],
+  ])("diz até quando vale o desconto e o valor depois (%s)", (n, text) => {
+    render(
+      <CouponField
+        value=""
+        applied={null}
+        error={null}
+        busy={false}
+        adjustments={{
+          baseCents: 10000,
+          discountCents: 2500,
+          creditCents: 0,
+          totalCents: 7500,
+          couponCode: "PARCEIRO",
+          fromAgreement: true,
+          discountCharges: n,
+          afterDiscountCents: 10000,
+        }}
+        onChange={noop}
+        onApply={noop}
+        onRemove={noop}
+      />,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it("mostra o motivo da recusa", () => {
     render(
       <CouponField

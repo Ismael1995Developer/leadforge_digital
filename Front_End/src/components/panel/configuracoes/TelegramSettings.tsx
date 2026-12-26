@@ -20,7 +20,7 @@ import {
 } from "@backend/lib/telegram/account/types";
 import { Button } from "@frontend/components/ui/Button";
 import { PasswordInput } from "@frontend/components/ui/PasswordInput";
-import { QrImage } from "@frontend/components/panel/whatsapp/QrImage";
+import { QrImage } from "@frontend/components/panel/shared/QrImage";
 
 /** Conexão da conta do Telegram por QR (uma por espaço). Admin. Feature-010.1. */
 export function TelegramSettings() {

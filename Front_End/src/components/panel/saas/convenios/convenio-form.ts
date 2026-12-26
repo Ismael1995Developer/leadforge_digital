@@ -9,6 +9,11 @@ import type {
   AgreementRule,
   AgreementRuleType,
 } from "@backend/lib/saas-agreements/rules";
+import {
+  PROFILE_FIELDS,
+  type AgreementProfile,
+} from "@backend/lib/saas-agreements/profile";
+import { maskCnpj } from "@backend/lib/shared/masks";
 import { fromSaoPauloInput, toSaoPauloInput } from "../dates";
 
 export interface ConvenioForm {
@@ -28,12 +33,26 @@ export interface ConvenioForm {
   validFrom: string;
   validUntil: string;
   usageLimit: string;
+  /** Só na criação: começar em negociação, sem aceitar adesões. */
+  negotiating: boolean;
+  profile: Record<keyof AgreementProfile, string>;
 }
+
+const EMPTY_PROFILE = Object.fromEntries(
+  PROFILE_FIELDS.map((f) => [f, ""]),
+) as ConvenioForm["profile"];
 
 export const EMPTY_FORM: ConvenioForm = {
   code: "",
   partnerName: "",
-  on: { trial: true, discount: true, oab: true, cpf: false, plans: false },
+  on: {
+    trial: true,
+    discount: true,
+    oab: true,
+    cpf: false,
+    plans: false,
+    audience: false,
+  },
   trialDays: "30",
   discountType: "PERCENT",
   percent: "",
@@ -47,6 +66,8 @@ export const EMPTY_FORM: ConvenioForm = {
   validFrom: "",
   validUntil: "",
   usageLimit: "",
+  negotiating: false,
+  profile: EMPTY_PROFILE,
 };
 
 export function formFromAgreement(row: AdminAgreementDTO): ConvenioForm {
@@ -54,12 +75,24 @@ export function formFromAgreement(row: AdminAgreementDTO): ConvenioForm {
     ...EMPTY_FORM,
     code: row.code,
     partnerName: row.partnerName,
-    on: { trial: false, discount: false, oab: false, cpf: false, plans: false },
+    on: {
+      trial: false,
+      discount: false,
+      oab: false,
+      cpf: false,
+      plans: false,
+      audience: false,
+    },
     approvalMode: row.approvalMode,
     validFrom: toSaoPauloInput(row.validFrom),
     validUntil: toSaoPauloInput(row.validUntil),
     usageLimit: row.usageLimit === null ? "" : String(row.usageLimit),
+    negotiating: row.status === "NEGOTIATION",
+    profile: Object.fromEntries(
+      PROFILE_FIELDS.map((f) => [f, row.profile[f] ?? ""]),
+    ) as ConvenioForm["profile"],
   };
+  form.profile.cnpj = maskCnpj(form.profile.cnpj);
   for (const rule of row.rules) {
     form.on[rule.type] = true;
     if (rule.type === "trial") form.trialDays = String(rule.days);
@@ -96,6 +129,7 @@ export function rulesFromForm(form: ConvenioForm): AgreementRule[] {
   }
   if (form.on.oab) rules.push({ type: "oab", ufs: form.ufs });
   if (form.on.cpf) rules.push({ type: "cpf" });
+  if (form.on.audience) rules.push({ type: "audience", who: "new" });
   if (form.on.plans && form.on.discount) {
     rules.push({
       type: "plans",
@@ -109,7 +143,14 @@ export function rulesFromForm(form: ConvenioForm): AgreementRule[] {
 /** Corpo da API. O código só vai na criação: depois ele não muda. */
 export function bodyFromForm(form: ConvenioForm, creating: boolean) {
   return {
-    ...(creating ? { code: form.code.trim() } : {}),
+    ...(creating
+      ? {
+          code: form.code.trim(),
+          status: form.negotiating ? "NEGOTIATION" : "ACTIVE",
+        }
+      : {}),
+    // Vazio vira nulo no servidor, que também confere CNPJ, e-mail e site.
+    profile: form.profile,
     partnerName: form.partnerName.trim(),
     rules: rulesFromForm(form),
     approvalMode: form.approvalMode,
@@ -131,6 +172,7 @@ const RULE_TEXT: {
   oab: (r) =>
     r.ufs.length === 27 ? "OAB de qualquer estado" : `OAB: ${r.ufs.join(", ")}`,
   cpf: () => "CPF",
+  audience: () => "Só clientes novos",
   plans: (r, names) => {
     const packs = r.packages.map((p) => names[p] ?? p);
     const cycles = r.cycles.map((c) => (c === "yearly" ? "anual" : "mensal"));
@@ -154,4 +196,38 @@ export function describeRules(
     return text ? [text] : [];
   });
   return row.discount ? [row.discount, ...out] : out;
+}
+
+/**
+ * Link de adesão: com dias grátis, o do teste; só com desconto, o de assinar,
+ * que abre no primeiro plano e ciclo aceitos. O servidor confere tudo de novo.
+ */
+export function joinPath(
+  row: Pick<AdminAgreementDTO, "code" | "rules">,
+): string {
+  if (row.rules.some((r) => r.type === "trial")) {
+    return `/testar?${new URLSearchParams({ produto: "erp_juridico", convenio: row.code })}`;
+  }
+  const plans = row.rules.find((r) => r.type === "plans");
+  const pack = plans?.packages[0] ?? "plus";
+  return `/assinar?${new URLSearchParams({
+    produto: "erp_juridico",
+    plano: pack === "free" ? "basic" : pack,
+    ciclo: plans?.cycles[0] ?? "monthly",
+    cupom: row.code,
+  })}`;
+}
+
+const plain = (v: string) =>
+  v
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** Busca por nome ou código, sem diferença de acento ou maiúscula. */
+export function matchesSearch(
+  row: Pick<AdminAgreementDTO, "code" | "partnerName">,
+  search: string,
+): boolean {
+  return plain(`${row.partnerName} ${row.code}`).includes(plain(search.trim()));
 }

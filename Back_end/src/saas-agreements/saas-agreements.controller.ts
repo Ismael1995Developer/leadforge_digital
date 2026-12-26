@@ -14,15 +14,26 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
 import type { ZodType } from "zod";
 import { BadRequestError, NotFoundError } from "@backend/lib/api";
+import { recordActivity } from "@backend/lib/auditoria/repository";
+import {
+  paraWebFile,
+  type ArquivoUpload,
+} from "@backend/clientes/clientes.http";
 import { requireMasterAdmin } from "@backend/lib/auth-guard";
 import { prisma } from "@backend/lib/prisma";
 import {
   approveRedemption,
   checkRedemption,
   createAgreement,
+  getAgreement,
   listAgreements,
   listRedemptions,
   rejectRedemption,
@@ -30,7 +41,24 @@ import {
   updateAgreement,
 } from "@backend/lib/saas-agreements/admin";
 import {
+  AGREEMENT_DOCUMENT_MAX_BYTES,
+  AGREEMENT_LOGO_MAX_BYTES,
+  readAgreementFile,
+  saveAgreementFile,
+  type AgreementFileKind,
+} from "@backend/lib/saas-agreements/files";
+import {
+  agreementResults,
+  resultsTable,
+} from "@backend/lib/saas-agreements/results";
+import {
+  AGENCY_CRM_SPACE,
+  AGENCY_CRM_TENANT_ID,
+} from "@backend/lib/saas-crm/agency";
+import { buildExportFile } from "@backend/lib/shared/table-export";
+import {
   agreementCreateSchema,
+  agreementResultsQuerySchema,
   agreementUpdateSchema,
   redemptionBenefitSchema,
   redemptionCheckSchema,
@@ -71,6 +99,47 @@ export class SaasAgreementsController {
       actor.id,
       parse(agreementCreateSchema, body),
     );
+  }
+
+  /** Feature-079: indicadores por período de adesão, convênio e categoria. */
+  @Get("resultados")
+  async resultados(@Query() query: unknown) {
+    await requireMasterAdmin();
+    return agreementResults(prisma, parse(agreementResultsQuerySchema, query));
+  }
+
+  /** Totais por convênio; nenhum dado de cliente. */
+  @Get("exportar")
+  async exportar(@Query() query: unknown, @Res() res: Response) {
+    const actor = await requireMasterAdmin();
+    const { formato = "csv", ...filters } = parse(
+      agreementResultsQuerySchema,
+      query,
+    );
+    const file = buildExportFile(
+      resultsTable(await agreementResults(prisma, filters)),
+      formato,
+      "convenios-legispro",
+      "Convênios",
+    );
+    await recordActivity({
+      tenantId: AGENCY_CRM_TENANT_ID,
+      userId: actor.id,
+      actorName: actor.name,
+      space: AGENCY_CRM_SPACE,
+      type: "REPORT_EXPORTED",
+      module: "relatorios",
+      entity: "SaasPartnerAgreement",
+      entityId: filters.convenio ?? "todos",
+      changes: [{ field: "formato", from: null, to: formato }],
+    });
+    res
+      .set({
+        "Content-Type": file.contentType,
+        "Content-Disposition": `attachment; filename="${file.fileName}"`,
+        "Cache-Control": "no-store, private",
+      })
+      .send(Buffer.from(file.body));
   }
 
   @Get("adesoes")
@@ -125,6 +194,70 @@ export class SaasAgreementsController {
       actor.id,
       idOr404(id),
       parse(redemptionBenefitSchema, body),
+    );
+  }
+
+  @Get(":id")
+  async ler(@Param("id") id: string) {
+    await requireMasterAdmin();
+    return getAgreement(prisma, idOr404(id));
+  }
+
+  @Get(":id/logo")
+  async lerLogo(@Param("id") id: string, @Res() res: Response) {
+    await this.servir(id, "logo", res);
+  }
+
+  @Get(":id/termo")
+  async lerTermo(@Param("id") id: string, @Res() res: Response) {
+    await this.servir(id, "document", res);
+  }
+
+  @Post(":id/logo")
+  @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor("file", { limits: { fileSize: AGREEMENT_LOGO_MAX_BYTES } }),
+  )
+  async enviarLogo(
+    @Param("id") id: string,
+    @UploadedFile() file: ArquivoUpload | undefined,
+  ) {
+    return this.receber(id, "logo", file);
+  }
+
+  @Post(":id/termo")
+  @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: AGREEMENT_DOCUMENT_MAX_BYTES },
+    }),
+  )
+  async enviarTermo(
+    @Param("id") id: string,
+    @UploadedFile() file: ArquivoUpload | undefined,
+  ) {
+    return this.receber(id, "document", file);
+  }
+
+  private async servir(id: string, kind: AgreementFileKind, res: Response) {
+    await requireMasterAdmin();
+    const file = await readAgreementFile(prisma, idOr404(id), kind);
+    res.set(file.headers).send(file.body);
+  }
+
+  private async receber(
+    id: string,
+    kind: AgreementFileKind,
+    file: ArquivoUpload | undefined,
+  ) {
+    const actor = await requireMasterAdmin();
+    if (!file?.buffer?.length) throw new BadRequestError("Envie um arquivo.");
+    return saveAgreementFile(
+      prisma,
+      actor.id,
+      idOr404(id),
+      kind,
+      paraWebFile(file),
     );
   }
 

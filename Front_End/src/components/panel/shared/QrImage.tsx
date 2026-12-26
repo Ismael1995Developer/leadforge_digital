@@ -8,10 +8,13 @@ export function QrImage({
   value,
   size = 216,
   alt = "QR code do WhatsApp",
+  downloadName,
 }: {
   value: string;
   size?: number;
   alt?: string;
+  /** Com nome, mostra o link para baixar a imagem em PNG. */
+  downloadName?: string;
 }) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
 
@@ -38,10 +41,23 @@ export function QrImage({
     );
   }
 
-  return (
-    <div className="rounded-2xl bg-white p-3 shadow-lg">
+  const image = (
+    <div className="w-fit rounded-2xl bg-white p-3 shadow-lg">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={dataUrl} alt={alt} width={size} height={size} />
+    </div>
+  );
+  if (!downloadName) return image;
+  return (
+    <div className="space-y-2">
+      {image}
+      <a
+        href={dataUrl}
+        download={downloadName}
+        className="inline-block text-sm underline"
+      >
+        Baixar QR Code
+      </a>
     </div>
   );
 }

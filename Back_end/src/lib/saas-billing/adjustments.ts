@@ -402,6 +402,12 @@ export interface AdjustmentPreview {
   couponCode: string | null;
   /** Feature-078: o desconto acima veio do convênio (código em `couponCode`). */
   fromAgreement: boolean;
+  /**
+   * Feature-079, só informativo: quantas cobranças terão o desconto (`null` =
+   * enquanto durar o convênio) e o valor de tabela depois dele, sem crédito.
+   */
+  discountCharges: number | null;
+  afterDiscountCents: number;
 }
 
 /**
@@ -426,6 +432,7 @@ export async function previewChargeAdjustments(
 ): Promise<AdjustmentPreview> {
   let couponDiscountCents = 0;
   let couponCode: string | null = null;
+  let discountCharges: number | null = null;
   let typedAgreement = false;
   if (input.couponCode && input.baseCents <= 0) {
     throw new SaasBillingError(
@@ -461,6 +468,7 @@ export async function previewChargeAdjustments(
       }
       couponDiscountCents = verdict.discountCents;
       couponCode = code;
+      discountCharges = coupon!.durationCycles;
     }
   }
   const agreement =
@@ -471,6 +479,7 @@ export async function previewChargeAdjustments(
   if (agreement) {
     couponDiscountCents = agreement.discountCents;
     couponCode = agreement.code;
+    discountCharges = agreement.chargesLeft;
   }
   const wallet = await db.saasCreditWallet.findUnique({
     where: {
@@ -498,6 +507,8 @@ export async function previewChargeAdjustments(
     totalCents: plan.totalCents,
     couponCode,
     fromAgreement: agreement !== null,
+    discountCharges,
+    afterDiscountCents: input.baseCents + addonCents,
   };
 }
 

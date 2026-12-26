@@ -92,6 +92,8 @@ concatenação manual de string.
 | Modal do painel                   | `Modal` (o padrão do painel, usado em mais de 50 telas)        |
 | Campo de moeda                    | `CurrencyField`, `CurrencyInput` (`panel/shared/`)             |
 | Barra de progresso                | `ProgressBar` (`panel/shared/`), `tone` `default`/`danger`     |
+| Cartão de indicador e barra de comparação | `Stat`, `Bar` (`panel/shared/Stat.tsx`) |
+| QR Code | `QrImage` (`panel/shared/`); `downloadName` mostra o link para baixar |
 | Variáveis de template             | `TemplateVariablePicker`, `TemplateVariablePreview`            |
 | Editor JSON                       | `AdvancedJsonEditor`                                           |
 | Casca, troca de espaço, sair      | `PanelShell`, `SpaceSwitcher`, `SignOutButton`                 |

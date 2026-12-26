@@ -19,7 +19,7 @@ import {
   saveAccountConfig,
 } from "@backend/lib/whatsapp/client";
 import { sessionErrorMessage, statusInfo } from "@backend/lib/whatsapp/ui";
-import { QrImage } from "@frontend/components/panel/whatsapp/QrImage";
+import { QrImage } from "@frontend/components/panel/shared/QrImage";
 import { useWhatsApp } from "@frontend/components/panel/whatsapp/WhatsAppProvider";
 
 const INPUT_CLS =

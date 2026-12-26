@@ -1562,6 +1562,8 @@ describe("promoções na cobrança: cupom e crédito (Feature-038.3)", () => {
       totalCents: 2300,
       couponCode: c.code,
       fromAgreement: false,
+      discountCharges: 1,
+      afterDiscountCents: 3000,
     });
     // Só leitura: nada foi consumido.
     expect(await getCreditBalance(prisma, org.id, KEY)).toBe(400);

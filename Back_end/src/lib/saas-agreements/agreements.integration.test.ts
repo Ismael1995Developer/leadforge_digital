@@ -62,13 +62,15 @@ import {
   approveRedemption,
   checkRedemption,
   createAgreement,
+  getAgreement,
   listAgreements,
   listRedemptions,
   rejectRedemption,
   setRedemptionBenefit,
   updateAgreement,
 } from "./admin";
-import { joinAgreementAtCheckout } from "./join";
+import { joinAgreementAtCheckout, loadAgreementOffer } from "./join";
+import { agreementResults } from "./results";
 import type { AgreementRule } from "./rules";
 import { agreementCreateSchema } from "./validation";
 
@@ -209,6 +211,8 @@ async function convenio(
     rules: AgreementRule[];
     approvalMode: "auto" | "discount_after_approval";
     usageLimit: number | null;
+    status: "NEGOTIATION" | "ACTIVE";
+    profile: object;
   }> = {},
 ) {
   return createAgreement(
@@ -220,6 +224,8 @@ async function convenio(
       rules: options.rules ?? REGRAS_OAB,
       approvalMode: options.approvalMode ?? "discount_after_approval",
       usageLimit: options.usageLimit ?? null,
+      status: options.status,
+      profile: options.profile,
     }),
   );
 }
@@ -777,6 +783,187 @@ describe("desconto na assinatura", () => {
         billingCycle: "yearly",
       }),
     ).toMatchObject({ discountCents: 4725, fromAgreement: true });
+  });
+});
+
+/** Pede a adesão pelo checkout. */
+const aderir = (userId: string, code: string) =>
+  joinAgreementAtCheckout(prisma, {
+    userId,
+    code,
+    identity: identidade(oabNova()),
+    productKey: KEY,
+    ip: null,
+    now: new Date(),
+  });
+const SO_DESCONTO: AgreementRule[] = [
+  discount(24),
+  { type: "oab", ufs: ["RS"] },
+];
+
+describe("gestão (Feature-079)", () => {
+  it("em negociação ninguém adere nem descobre a oferta; ativar libera e não volta", async () => {
+    const c = await convenio({
+      status: "NEGOTIATION",
+      approvalMode: "auto",
+      rules: SO_DESCONTO,
+    });
+    const { user } = await comprador();
+    expect(c.displayStatus).toBe("NEGOTIATION");
+    expect(
+      await loadAgreementOffer(prisma, c.code, KEY, new Date()),
+    ).toBeNull();
+    await expect(aderir(user.id, c.code)).rejects.toMatchObject({
+      reason: "NOT_FOUND",
+    });
+    await expect(
+      updateAgreement(prisma, adminId, c.id, { status: "PAUSED" }),
+    ).rejects.toThrow(/Ative/);
+    await updateAgreement(prisma, adminId, c.id, { status: "ACTIVE" });
+    expect(await aderir(user.id, c.code)).toMatchObject({ state: "active" });
+    await expect(
+      updateAgreement(prisma, adminId, c.id, { status: "NEGOTIATION" }),
+    ).rejects.toThrow(/não volta/);
+  });
+
+  it("vencido recusa gente nova e mantém o desconto de quem aderiu", async () => {
+    const a = await aderido(SO_DESCONTO);
+    const sub = await assinar(a.organizationId);
+    const venceu = await updateAgreement(prisma, adminId, a.convenio.id, {
+      validUntil: new Date(Date.now() - DAY).toISOString(),
+    });
+    expect(venceu).toMatchObject({
+      status: "ACTIVE",
+      displayStatus: "EXPIRED",
+    });
+    const outro = await comprador();
+    await expect(aderir(outro.user.id, a.convenio.code)).rejects.toMatchObject({
+      reason: "EXPIRED",
+    });
+    expect((await renovar(sub.id)).amountCents).toBe(PLUS_OFF);
+  });
+
+  it("só clientes novos: quem já pagou é recusado, quem nunca pagou entra", async () => {
+    const c = await convenio({
+      approvalMode: "auto",
+      rules: [...SO_DESCONTO, { type: "audience", who: "new" }],
+    });
+    const novo = await comprador();
+    expect(await aderir(novo.user.id, c.code)).toMatchObject({
+      state: "active",
+    });
+    const antigo = await comprador();
+    const sub = await assinar(antigo.organizationId);
+    await pagar(sub.id, sub.charge.id, new Date());
+    await expect(aderir(antigo.user.id, c.code)).rejects.toMatchObject({
+      reason: "NEW_ONLY",
+    });
+  });
+
+  it("dados do parceiro: parcial preserva o resto e o histórico só diz o nome do campo", async () => {
+    const c = await convenio({
+      profile: {
+        category: "association",
+        cnpj: "11.222.333/0001-81",
+        contactEmail: "contato@parceiro.example",
+      },
+    });
+    expect(c.profile).toMatchObject({
+      category: "association",
+      cnpj: "11222333000181",
+    });
+    await updateAgreement(prisma, adminId, c.id, {
+      profile: { contactName: "Responsável Fictício" },
+    });
+    const d = await getAgreement(prisma, c.id);
+    expect(d.item.profile).toMatchObject({
+      contactName: "Responsável Fictício",
+      contactEmail: "contato@parceiro.example",
+    });
+    expect(d.history.map((h) => [h.action, h.fields])).toEqual([
+      ["updated", ["contactName"]],
+      ["created", []],
+    ]);
+    const raw = JSON.stringify(
+      await prisma.commercialFlowEvent.findMany({
+        where: { metadata: { path: ["agreementId"], equals: c.id } },
+      }),
+    );
+    expect(raw).not.toMatch(/Fictício|parceiro\.example|11222333/);
+  });
+
+  it("indicadores do banco: em teste, pagante com desconto e período", async () => {
+    const c = await convenio({ approvalMode: "auto" });
+    const teste = await pessoa();
+    await testar(teste.id, { code: c.code, identity: identidade(oabNova()) });
+    const { user, organizationId } = await comprador();
+    await aderir(user.id, c.code);
+    const sub = await assinar(organizationId);
+    const antes = await agreementResults(prisma, { convenio: c.id });
+    // Cobrança aberta não é receita, desconto nem conversão.
+    expect(antes.totals).toMatchObject({
+      paying: 0,
+      converted: 0,
+      mrrCents: 0,
+      discountCents: 0,
+    });
+    await pagar(sub.id, sub.charge.id, new Date());
+    const r = await agreementResults(prisma, { convenio: c.id });
+    expect(r.totals).toMatchObject({
+      signups: 1,
+      checkoutJoins: 1,
+      onTrial: 1,
+      paying: 1,
+      converted: 1,
+      canceled: 0,
+      mrrCents: PLUS_OFF,
+      discountCents: PLUS - PLUS_OFF,
+      conversion: 0.5,
+    });
+    const depois = new Date(Date.now() + 60 * DAY);
+    const janela = await agreementResults(
+      prisma,
+      { convenio: c.id, dias: "30" },
+      depois,
+    );
+    expect(janela.totals).toMatchObject({ signups: 0, paying: 0 });
+    expect(
+      (await agreementResults(prisma, { convenio: c.id, situacao: "ENDED" }))
+        .rows,
+    ).toEqual([]);
+  });
+
+  it("a prévia informa quantas cobranças têm desconto e o valor depois", async () => {
+    const a = await aderido(SO_DESCONTO);
+    const preview = (billingCycle: string, baseCents: number) =>
+      previewChargeAdjustments(prisma, {
+        organizationId: a.organizationId,
+        productKey: KEY,
+        packageCode: "plus",
+        billingCycle,
+        baseCents,
+        addonCents: 1000,
+        now: new Date(),
+      });
+    expect(await preview("monthly", PLUS)).toMatchObject({
+      discountCharges: 24,
+      afterDiscountCents: PLUS + 1000,
+    });
+    expect(await preview("yearly", 210000)).toMatchObject({
+      discountCharges: 2,
+      afterDiscountCents: 211000,
+    });
+    const vida = await aderido([discount(null), { type: "oab", ufs: ["RS"] }]);
+    expect(
+      await previewChargeAdjustments(prisma, {
+        organizationId: vida.organizationId,
+        productKey: KEY,
+        packageCode: "plus",
+        billingCycle: "monthly",
+        baseCents: PLUS,
+        now: new Date(),
+      }),
+    ).toMatchObject({ discountCharges: null, afterDiscountCents: PLUS });
   });
 });
 

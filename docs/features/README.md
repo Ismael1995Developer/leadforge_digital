@@ -128,6 +128,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [076](Feature-076-login-social.md) | Login social (Google e Microsoft) e cadastro simplificado, identidade centralizada na LeadForge | Front_End / Back_end / database / legispro | Em execução (076.0 a 076.3 mescladas, PR #725; 076.4 a 076.7 em commit local; 076.8 feita, sem commit; primeira versão só Google) | `feat/feature-076-login-social` |
 | [077](Feature-077-dados-cadastrais-google.md) | LegisPro: dados cadastrais do teste pelo Google (popup nas últimas 48 h e etapa obrigatória no checkout) | Back_end / Front_End / legispro | Em revisão (PRs abertos, sem deploy) | `feat/feature-077-dados-cadastrais-google` |
 | [078](Feature-078-convenios.md) | Convênios do LegisPro: regras por convênio, dias grátis, desconto e aprovação por cliente | Front_End / Back_end / database | Em revisão (sem merge e sem deploy) | `feat/feature-078-convenios` |
+| [079](Feature-079-convenios-gestao.md) | Convênios: dados do parceiro, termo, página, QR Code, indicadores e exportação | Front_End / Back_end / database | Em revisão (sobre a 078) | `feat/feature-079-convenios-gestao` |
 
 ## Antes deste padrão
 

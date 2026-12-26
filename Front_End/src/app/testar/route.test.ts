@@ -43,6 +43,20 @@ describe("GET /testar (Feature-074.3)", () => {
     expect(res.headers.get("set-cookie")).toContain("ABC123");
   });
 
+  it("convênio (Feature-078): código válido vira cookie httpOnly; vazio ou inválido apaga; sem parâmetro não mexe", async () => {
+    const ok = (await call("convenio=parceiro-1")).headers.get("set-cookie")!;
+    expect(ok).toContain("lf_convenio=PARCEIRO-1");
+    expect(ok).toMatch(/HttpOnly/i);
+    for (const q of ["convenio=", "convenio=a%20b%3B"]) {
+      expect((await call(q)).headers.get("set-cookie")).toMatch(
+        /lf_convenio=;.*Max-Age=0/i,
+      );
+    }
+    expect((await call("")).headers.get("set-cookie") ?? "").not.toContain(
+      "lf_convenio",
+    );
+  });
+
   it("host fora da lista não redireciona", async () => {
     expect((await call("produto=erp_juridico", "evil.example")).status).toBe(
       404,

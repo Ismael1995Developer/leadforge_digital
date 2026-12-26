@@ -77,13 +77,14 @@ const contact = {
   state: "RS",
 };
 
-function post(body: unknown) {
+function post(body: unknown, cookie?: string) {
   return POST(
     new NextRequest("http://localhost:3000/api/auth/cadastro", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         "x-forwarded-for": "203.0.113.10",
+        ...(cookie ? { cookie } : {}),
       },
       body: JSON.stringify(body),
     }),
@@ -120,6 +121,17 @@ describe("cadastro de teste do LegisPro (Feature-074.3)", () => {
       adult: { birthDate: null },
     });
     expect(input.contact).toBeUndefined();
+  });
+
+  it("convênio do link (Feature-078): só o código vai para o rascunho; fora do formato é ignorado", async () => {
+    getPublicOffer.mockResolvedValue(offer("on", 7));
+    await post(teste, "lf_convenio=parceiro-1");
+    await post(teste, "lf_convenio=a%20b");
+    expect(
+      registerPublicSignup.mock.calls.map(
+        (c) => (c[0] as { agreementCode?: unknown }).agreementCode,
+      ),
+    ).toEqual(["PARCEIRO-1", null]);
   });
 
   it("teste desligado: 409 com explicação e nenhuma conta criada", async () => {

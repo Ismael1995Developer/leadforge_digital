@@ -3,6 +3,7 @@ import {
   LayoutGrid,
   Lightbulb,
   Handshake,
+  IdCard,
   Megaphone,
   Tag,
   TrendingUp,
@@ -32,6 +33,12 @@ const ABAS = [
     href: "/dashboard/saas/crescimento/promocoes",
     label: "Promoções",
     icon: <Tag className={ICONE} aria-hidden="true" />,
+  },
+  {
+    // Feature-078: convênios (OAB, associações) e adesões.
+    href: "/dashboard/saas/crescimento/convenios",
+    label: "Convênios",
+    icon: <IdCard className={ICONE} aria-hidden="true" />,
   },
   {
     href: "/dashboard/saas/crescimento/anuncios",

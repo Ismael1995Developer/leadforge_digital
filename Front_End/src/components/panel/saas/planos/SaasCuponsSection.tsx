@@ -24,7 +24,7 @@ const PRODUCTS = [
   { key: "leadforge_flow", label: "LeadForge Flow" },
   { key: "erp_juridico", label: "Legispro" },
 ] as const;
-const PAID = ["plus", "premium"] as const;
+const PLANS = ["free", "plus", "premium"] as const;
 
 const brl = (cents: number) =>
   (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -123,7 +123,7 @@ function discountLabel(row: AdminCouponDTO): string {
 function audience(row: AdminCouponDTO, labels: Record<string, string>): string {
   const packs = row.packages.length
     ? row.packages.map((p) => labels[p as keyof typeof labels] ?? p).join(", ")
-    : "Todos os planos pagos";
+    : "Todos os planos";
   const prods = row.products.length
     ? row.products
         .map((p) => PRODUCTS.find((x) => x.key === p)?.label ?? p)
@@ -407,6 +407,7 @@ export function SaasCuponsSection() {
                     {row.remarketingReason && (
                       <Badge variant="default">Remarketing</Badge>
                     )}
+                    {row.agreement && <Badge variant="default">Convênio</Badge>}
                   </div>
                   <p className="text-sm text-navy-100/80">
                     {discountLabel(row)} · {audience(row, packageLabels)}
@@ -419,42 +420,49 @@ export function SaasCuponsSection() {
                       : ""}
                     {row.description ? ` · ${row.description}` : ""}
                   </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        setStatus(
-                          row,
-                          row.status === "ACTIVE" ? "PAUSED" : "ACTIVE",
-                        )
-                      }
-                    >
-                      {row.status === "ACTIVE" ? "Pausar" : "Ativar"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setDone(null);
-                        setEditing({
-                          id: row.id,
-                          used: row.usageCount > 0,
-                          form: fromRow(row),
-                        });
-                      }}
-                    >
-                      Editar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="text-red-300"
-                      onClick={() => setRemoving(row)}
-                    >
-                      Excluir
-                    </Button>
-                  </div>
+                  {row.agreement ? (
+                    <p className="text-xs text-navy-100/60">
+                      Este cupom é mantido pela aba Convênios. As condições de
+                      cada cliente ficam na adesão dele.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          setStatus(
+                            row,
+                            row.status === "ACTIVE" ? "PAUSED" : "ACTIVE",
+                          )
+                        }
+                      >
+                        {row.status === "ACTIVE" ? "Pausar" : "Ativar"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          setDone(null);
+                          setEditing({
+                            id: row.id,
+                            used: row.usageCount > 0,
+                            form: fromRow(row),
+                          });
+                        }}
+                      >
+                        Editar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="text-red-300"
+                        onClick={() => setRemoving(row)}
+                      >
+                        Excluir
+                      </Button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </li>
@@ -516,7 +524,7 @@ export function SaasCuponsSection() {
                 value={simPackage}
                 onChange={(e) => setSimPackage(e.target.value)}
               >
-                {PAID.map((p) => (
+                {PLANS.map((p) => (
                   <option key={p} value={p}>
                     {packageLabels[p]}
                   </option>
@@ -735,7 +743,7 @@ export function SaasCuponsSection() {
                 Vale para (sem nenhum marcado, vale para todos)
               </legend>
               <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {PAID.map((p) => (
+                {PLANS.map((p) => (
                   <Check
                     key={p}
                     id={`cp-plano-${p}`}

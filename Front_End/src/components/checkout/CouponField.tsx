@@ -8,6 +8,8 @@ export interface AdjustmentsView {
   creditCents: number;
   totalCents: number;
   couponCode: string | null;
+  /** Feature-078: o desconto veio do convênio, não de um cupom comum. */
+  fromAgreement?: boolean;
 }
 
 /** Cupom da URL (`?cupom=`): só o formato; o servidor revalida em toda cotação. */
@@ -39,7 +41,7 @@ export function CouponField(props: {
         htmlFor="cupom-campo"
         className="block text-sm font-medium text-zinc-700"
       >
-        Cupom de desconto (opcional)
+        Cupom ou código do convênio (opcional)
       </label>
       <div className="flex gap-2">
         <input
@@ -84,7 +86,9 @@ export function CouponField(props: {
           </div>
           {a.discountCents > 0 ? (
             <div className="flex justify-between text-emerald-700">
-              <dt>Cupom {a.couponCode}</dt>
+              <dt>
+                {a.fromAgreement ? "Convênio" : "Cupom"} {a.couponCode}
+              </dt>
               <dd>− {brl(a.discountCents)}</dd>
             </div>
           ) : null}

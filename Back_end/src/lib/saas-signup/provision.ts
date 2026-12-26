@@ -4,7 +4,17 @@ import { prisma } from "@backend/lib/prisma";
 import { provisionFreeOrganization } from "@backend/lib/saas-catalog/repository";
 import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { currentSignupRelease } from "@backend/lib/saas-catalog/release";
-import { grantableTrialDays } from "@backend/lib/saas-catalog/trial-policy";
+import {
+  grantableTrialDays,
+  versionTrialDays,
+} from "@backend/lib/saas-catalog/trial-policy";
+import { AgreementError } from "@backend/lib/saas-agreements/errors";
+import type { AgreementIdentityInput } from "@backend/lib/saas-agreements/identity";
+import {
+  prepareJoin,
+  recordJoin,
+  type PreparedJoin,
+} from "@backend/lib/saas-agreements/join";
 
 import { SignupFlowError } from "./errors";
 import {
@@ -45,6 +55,12 @@ export type ConcludeResult =
 
 export type { SignupHome } from "./view";
 
+/** Feature-078: convênio pedido no teste. Só vale em `provision_trial`. */
+export interface TrialAgreementRequest {
+  code: string;
+  identity: AgreementIdentityInput;
+}
+
 /**
  * Adia o 2FA uma vez ou concede o Free. A data e a chave saem do servidor.
  * Sem versão publicada, não cria organização.
@@ -53,6 +69,7 @@ export async function completeFreeSignup(input: {
   userId: string;
   action: "defer" | "provision" | "provision_checkout" | "provision_trial";
   now: Date;
+  agreement?: TrialAgreementRequest | null;
 }): Promise<ConcludeResult> {
   const result = await saasTransaction(prisma, (tx) =>
     concludeInTransaction(tx, input),
@@ -104,6 +121,7 @@ async function concludeInTransaction(
     userId: string;
     action: "defer" | "provision" | "provision_checkout" | "provision_trial";
     now: Date;
+    agreement?: TrialAgreementRequest | null;
   },
 ): Promise<ConcludeResult> {
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${input.userId} FOR UPDATE`;
@@ -216,6 +234,7 @@ async function concludeInTransaction(
   // Feature-074.3: confere a política de novo, na hora da concessão. Mudou
   // desde o cadastro (desligada)? Nada é criado e a tela explica. Quem já foi
   // provisionado só recebe de volta o que tem (idempotência abaixo).
+  let join: { prepared: PreparedJoin; productId: string } | null = null;
   if (input.action === "provision_trial" && !existing) {
     const product = await tx.saasProduct.findUnique({
       where: { key: productKey },
@@ -246,6 +265,25 @@ async function concludeInTransaction(
       throw new SignupFlowError(409, LEGISPRO_TRIAL_ALREADY_USED_MESSAGE);
     }
     if (decision === "unavailable") throw new TrialUnavailableError();
+    // Feature-078: convênio inválido não cria nada (a concessão é imutável:
+    // quem errou um dado não pode ficar preso ao teste padrão). A tela deixa
+    // corrigir ou seguir sem convênio.
+    if (input.agreement && product) {
+      const prepared = await prepareJoin(tx, {
+        code: input.agreement.code,
+        productId: product.id,
+        identity: input.agreement.identity,
+        source: "trial",
+        now: input.now,
+      });
+      if (
+        (prepared.terms.trialDays ?? 0) >
+        (await versionTrialDays(tx, offerVersionId))
+      ) {
+        throw new AgreementError("TRIAL_CEILING");
+      }
+      join = { prepared, productId: product.id };
+    }
   }
 
   const granted = await provisionFreeOrganization(tx, {
@@ -255,7 +293,19 @@ async function concludeInTransaction(
     idempotencyKey,
     now: input.now,
     trialClaims,
+    ...(join
+      ? { agreementTrialDays: join.prepared.terms.trialDays ?? undefined }
+      : {}),
   });
+  if (join && granted.created) {
+    await recordJoin(tx, join.prepared, {
+      organizationId: granted.organizationId,
+      productId: join.productId,
+      userId: user.id,
+      source: "trial",
+      now: input.now,
+    });
+  }
   // 017.2 (D33): tenant próprio e vínculo `owner`, na mesma transação. Repetir
   // o POST /concluir completa a organização que ainda não tem tenant.
   await ensureOrganizationTenant(tx, {

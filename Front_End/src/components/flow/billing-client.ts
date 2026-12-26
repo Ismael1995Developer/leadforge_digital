@@ -5,6 +5,7 @@
  * O preço nunca é calculado aqui: só exibido.
  */
 
+import type { OrganizationAgreementView } from "@backend/lib/saas-agreements/join";
 import type { PixInfo } from "./PixPagamento";
 import type { ContractedAddon } from "./FlowExtras";
 import type { SaasPaymentMethodCode } from "@backend/lib/saas-billing/payment-method";
@@ -70,7 +71,10 @@ export interface QuoteBody {
     creditCents: number;
     totalCents: number;
     couponCode: string | null;
+    fromAgreement?: boolean;
   };
+  /** Feature-078: convênio da organização; `null` = nenhum. */
+  agreement?: OrganizationAgreementView | null;
 }
 
 export const brl = (cents: number) =>

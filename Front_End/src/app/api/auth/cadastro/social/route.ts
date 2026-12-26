@@ -31,6 +31,8 @@ import {
   turnstileRefusal,
 } from "@backend/lib/saas-signup/access";
 import { checkBirthDate, type BirthDate } from "@backend/lib/saas-signup/age";
+import { AGREEMENT_COOKIE } from "@backend/lib/saas-agreements/cookie";
+import { normalizeAgreementCode } from "@backend/lib/saas-agreements/validation";
 import { TRIAL_HOME_PATH } from "@backend/lib/saas-signup/destination";
 import { truncateIpForConsent } from "@backend/lib/saas-signup/terms";
 import {
@@ -273,6 +275,10 @@ export async function POST(req: NextRequest) {
         ipTruncated: truncateIpForConsent(ip),
         userAgent: req.headers.get("user-agent"),
       },
+      // Feature-078: só o código; revalidado na concessão do teste.
+      agreementCode: normalizeAgreementCode(
+        req.cookies.get(AGREEMENT_COOKIE)?.value,
+      ),
       now,
     });
     if (!created.ok) {

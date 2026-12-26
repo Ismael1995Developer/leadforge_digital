@@ -10,6 +10,11 @@
  * do plano (decisão do dono). Complemento, módulo avulso e proporcional não
  * entram na base. O que sobrar de crédito fica para o ciclo seguinte. A parte
  * pura (`planAdjustments`) é testada sem banco.
+ *
+ * Feature-078: o desconto do CONVÊNIO usa a mesma linha `discount.<resgate>`.
+ * Só um desconto por cobrança: o cupom digitado vale primeiro; sem ele, ou
+ * quando ele acaba, entra o do convênio aprovado da organização. O cupom que
+ * pertence a um convênio nunca aplica desconto sem adesão aprovada.
  */
 
 import { randomBytes } from "node:crypto";
@@ -20,6 +25,11 @@ import {
   COUPON_REFUSAL_MESSAGE,
   type CouponRule,
 } from "../saas-coupons/evaluate";
+import {
+  loadAgreementDiscount,
+  type AgreementDiscount,
+} from "../saas-agreements/discount";
+import { loadOrganizationAgreement } from "../saas-agreements/join";
 import { applyCreditEntryInTx } from "../saas-credits/wallet";
 import { SaasBillingError, type ChargeLine, type PricedCharge } from "./types";
 
@@ -103,6 +113,52 @@ export interface AppliedAdjustments {
   redemptionId: string | null;
 }
 
+type ReadDb = Prisma.TransactionClient | import("@prisma/client").PrismaClient;
+
+/**
+ * Código digitado que pertence a um convênio (Feature-078): o desconto só sai
+ * pela adesão aprovada. Sem adesão, pede os dados; em análise, desligada ou
+ * encerrada, recusa com o motivo. Nunca ignora em silêncio.
+ */
+async function assertAgreementCode(
+  db: ReadDb,
+  input: { code: string; organizationId: string; productKey: string },
+): Promise<void> {
+  const joined = await loadOrganizationAgreement(
+    db,
+    input.organizationId,
+    input.productKey,
+  );
+  if (!joined) {
+    throw new SaasBillingError(
+      "AGREEMENT_DATA_REQUIRED",
+      "Este código é de um convênio. Informe os seus dados para continuar.",
+    );
+  }
+  const refuse = (message: string) => {
+    throw new SaasBillingError("COUPON_INVALID", message);
+  };
+  if (joined.code !== input.code) {
+    refuse("Esta conta já aderiu a outro convênio.");
+  }
+  if (joined.state === "pending") {
+    refuse(
+      "O seu convênio está em análise. O desconto entra na próxima cobrança depois da aprovação.",
+    );
+  }
+  if (joined.state !== "active") {
+    refuse("O desconto deste convênio não está ativo para a sua conta.");
+  }
+}
+
+/** Aprovado, mas sem desconto aqui (plano fora do convênio ou meses gastos). */
+function agreementNotApplicable(): SaasBillingError {
+  return new SaasBillingError(
+    "COUPON_INVALID",
+    "O desconto do convênio não vale para este plano ou já foi todo usado.",
+  );
+}
+
 /**
  * Aplica cupom e crédito a uma cobrança que está para ser criada. Chamar
  * DENTRO da transação da criação, com `chargeId` já escolhido (`newChargeId`).
@@ -121,6 +177,8 @@ export async function applyChargeAdjustments(
     organizationId: string;
     productKey: string;
     packageCode: string;
+    /** Feature-078: a duração do convênio é em meses. */
+    billingCycle: string;
     priced: PricedCharge;
     chargeId: string;
     couponCode?: string | null;
@@ -138,17 +196,22 @@ export async function applyChargeAdjustments(
   let couponDiscountCents = 0;
   let redemptionId: string | null = null;
 
+  // Resgate de cupom comum; o do convênio é tratado à parte, abaixo.
   let redemption = await tx.saasCouponRedemption.findFirst({
-    where: { subscriptionId: input.subscriptionId },
+    where: {
+      subscriptionId: input.subscriptionId,
+      coupon: { agreement: { is: null } },
+    },
     include: { coupon: true },
     orderBy: { createdAt: "asc" },
   });
 
+  let typedAgreement = false;
   if (!redemption && input.couponCode) {
     const code = normalizeCouponCode(input.couponCode);
     const found = await tx.saasCoupon.findFirst({
       where: { code, deletedAt: null },
-      select: { id: true },
+      select: { id: true, agreement: { select: { id: true } } },
     });
     if (!found) {
       throw new SaasBillingError(
@@ -156,37 +219,46 @@ export async function applyChargeAdjustments(
         COUPON_REFUSAL_MESSAGE.NOT_FOUND,
       );
     }
-    // Trava a linha do cupom: dois resgates ao mesmo tempo não passam do limite.
-    await tx.$queryRaw`SELECT id FROM "SaasCoupon" WHERE id = ${found.id} FOR UPDATE`;
-    const coupon = await tx.saasCoupon.findUniqueOrThrow({
-      where: { id: found.id },
-    });
-    const verdict = evaluateCoupon(toRule(coupon), {
-      now: input.now,
-      packageCode: input.packageCode,
-      productKey: input.productKey,
-      baseAmountCents: planCents,
-    });
-    if (!verdict.ok) {
-      throw new SaasBillingError(
-        "COUPON_INVALID",
-        COUPON_REFUSAL_MESSAGE[verdict.reason],
-      );
-    }
-    const created = await tx.saasCouponRedemption.create({
-      data: {
-        couponId: coupon.id,
-        subscriptionId: input.subscriptionId,
+    if (found.agreement) {
+      typedAgreement = true;
+      await assertAgreementCode(tx, {
+        code,
         organizationId: input.organizationId,
         productKey: input.productKey,
-      },
-      include: { coupon: true },
-    });
-    await tx.saasCoupon.update({
-      where: { id: coupon.id },
-      data: { usageCount: { increment: 1 } },
-    });
-    redemption = created;
+      });
+    } else {
+      // Trava a linha do cupom: dois resgates ao mesmo tempo não passam do limite.
+      await tx.$queryRaw`SELECT id FROM "SaasCoupon" WHERE id = ${found.id} FOR UPDATE`;
+      const coupon = await tx.saasCoupon.findUniqueOrThrow({
+        where: { id: found.id },
+      });
+      const verdict = evaluateCoupon(toRule(coupon), {
+        now: input.now,
+        packageCode: input.packageCode,
+        productKey: input.productKey,
+        baseAmountCents: planCents,
+      });
+      if (!verdict.ok) {
+        throw new SaasBillingError(
+          "COUPON_INVALID",
+          COUPON_REFUSAL_MESSAGE[verdict.reason],
+        );
+      }
+      const created = await tx.saasCouponRedemption.create({
+        data: {
+          couponId: coupon.id,
+          subscriptionId: input.subscriptionId,
+          organizationId: input.organizationId,
+          productKey: input.productKey,
+        },
+        include: { coupon: true },
+      });
+      await tx.saasCoupon.update({
+        where: { id: coupon.id },
+        data: { usageCount: { increment: 1 } },
+      });
+      redemption = created;
+    }
   }
 
   if (redemption && redemption.cyclesUsed < redemption.coupon.durationCycles) {
@@ -211,6 +283,47 @@ export async function applyChargeAdjustments(
       redemptionId = redemption.id;
     }
   }
+
+  // Feature-078: sem desconto de cupom nesta cobrança, vale o do convênio.
+  let agreement: AgreementDiscount | null = null;
+  if (couponDiscountCents === 0 && planCents > 0) {
+    agreement = await loadAgreementDiscount(tx, {
+      organizationId: input.organizationId,
+      productKey: input.productKey,
+      packageCode: input.packageCode,
+      billingCycle: input.billingCycle,
+      baseCents: planCents,
+    });
+    if (agreement) {
+      const key = {
+        couponId: agreement.couponId,
+        subscriptionId: input.subscriptionId,
+      };
+      const known = await tx.saasCouponRedemption.findUnique({
+        where: { couponId_subscriptionId: key },
+        include: { coupon: true },
+      });
+      redemption =
+        known ??
+        (await tx.saasCouponRedemption.create({
+          data: {
+            ...key,
+            organizationId: input.organizationId,
+            productKey: input.productKey,
+          },
+          include: { coupon: true },
+        }));
+      if (!known) {
+        await tx.saasCoupon.update({
+          where: { id: agreement.couponId },
+          data: { usageCount: { increment: 1 } },
+        });
+      }
+      couponDiscountCents = agreement.discountCents;
+      redemptionId = redemption.id;
+    }
+  }
+  if (typedAgreement && !agreement) throw agreementNotApplicable();
 
   // Crédito: lê o saldo com a carteira travada.
   let creditAvailable = 0;
@@ -245,7 +358,7 @@ export async function applyChargeAdjustments(
     });
     lines.push({
       code: `${DISCOUNT_LINE_PREFIX}${redemption.id}`,
-      description: `Cupom ${redemption.coupon.code}`,
+      description: `${agreement ? "Convênio" : "Cupom"} ${redemption.coupon.code}`,
       amountCents: -plan.discountCents,
     });
   } else {
@@ -287,6 +400,8 @@ export interface AdjustmentPreview {
   creditCents: number;
   totalCents: number;
   couponCode: string | null;
+  /** Feature-078: o desconto acima veio do convênio (código em `couponCode`). */
+  fromAgreement: boolean;
 }
 
 /**
@@ -296,11 +411,12 @@ export interface AdjustmentPreview {
  * na criação da cobrança.
  */
 export async function previewChargeAdjustments(
-  db: Prisma.TransactionClient | import("@prisma/client").PrismaClient,
+  db: ReadDb,
   input: {
     organizationId: string;
     productKey: string;
     packageCode: string;
+    billingCycle: string;
     /** Centavos da linha do plano. Complemento não entra aqui. */
     baseCents: number;
     addonCents?: number;
@@ -310,6 +426,7 @@ export async function previewChargeAdjustments(
 ): Promise<AdjustmentPreview> {
   let couponDiscountCents = 0;
   let couponCode: string | null = null;
+  let typedAgreement = false;
   if (input.couponCode && input.baseCents <= 0) {
     throw new SaasBillingError(
       "COUPON_INVALID",
@@ -320,21 +437,40 @@ export async function previewChargeAdjustments(
     const code = normalizeCouponCode(input.couponCode);
     const coupon = await db.saasCoupon.findFirst({
       where: { code, deletedAt: null },
+      include: { agreement: { select: { id: true } } },
     });
-    const verdict = evaluateCoupon(coupon ? toRule(coupon) : null, {
-      now: input.now,
-      packageCode: input.packageCode,
-      productKey: input.productKey,
-      baseAmountCents: input.baseCents,
-    });
-    if (!verdict.ok) {
-      throw new SaasBillingError(
-        "COUPON_INVALID",
-        COUPON_REFUSAL_MESSAGE[verdict.reason],
-      );
+    if (coupon?.agreement) {
+      typedAgreement = true;
+      await assertAgreementCode(db, {
+        code,
+        organizationId: input.organizationId,
+        productKey: input.productKey,
+      });
+    } else {
+      const verdict = evaluateCoupon(coupon ? toRule(coupon) : null, {
+        now: input.now,
+        packageCode: input.packageCode,
+        productKey: input.productKey,
+        baseAmountCents: input.baseCents,
+      });
+      if (!verdict.ok) {
+        throw new SaasBillingError(
+          "COUPON_INVALID",
+          COUPON_REFUSAL_MESSAGE[verdict.reason],
+        );
+      }
+      couponDiscountCents = verdict.discountCents;
+      couponCode = code;
     }
-    couponDiscountCents = verdict.discountCents;
-    couponCode = code;
+  }
+  const agreement =
+    couponDiscountCents === 0 && input.baseCents > 0
+      ? await loadAgreementDiscount(db, input)
+      : null;
+  if (typedAgreement && !agreement) throw agreementNotApplicable();
+  if (agreement) {
+    couponDiscountCents = agreement.discountCents;
+    couponCode = agreement.code;
   }
   const wallet = await db.saasCreditWallet.findUnique({
     where: {
@@ -361,6 +497,7 @@ export async function previewChargeAdjustments(
     creditCents: plan.creditCents,
     totalCents: plan.totalCents,
     couponCode,
+    fromAgreement: agreement !== null,
   };
 }
 

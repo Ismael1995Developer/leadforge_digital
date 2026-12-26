@@ -31,6 +31,7 @@ import { MonitoramentoModule } from "./monitoramento/monitoramento.module";
 import { NotificacoesModule } from "./notificacoes/notificacoes.module";
 import { ObservabilidadeModule } from "./observabilidade/observabilidade.module";
 import { SaasCouponsModule } from "./saas-coupons/saas-coupons.module";
+import { SaasAgreementsModule } from "./saas-agreements/saas-agreements.module";
 import { SaasAnnouncementsModule } from "./saas-announcements/saas-announcements.module";
 import { SaasHelpModule } from "./saas-help/saas-help.module";
 import { SaasIdeasModule } from "./saas-ideas/saas-ideas.module";
@@ -93,6 +94,7 @@ import { slowRequestMiddleware } from "./platform/slow-request.middleware";
     SaasReferralModule,
     SaasChatModule,
     SaasCouponsModule,
+    SaasAgreementsModule,
     OnboardingModule,
     ModelosContratoModule,
     ContratosModule,

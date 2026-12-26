@@ -1738,6 +1738,68 @@ async function issued(label: string, name: keyof typeof SPECS = "t2") {
   return { ...h, scheduled };
 }
 
+describe("Bug-048: renovação que troca de versão mantém cupom e crédito", () => {
+  it("a cobrança de destino sai com a linha de desconto e consome um ciclo do cupom", async () => {
+    await target("t2");
+    const h = await activeHolder("bug-048", "plus");
+    const coupon = await prisma.saasCoupon.create({
+      data: {
+        code: `B048${Date.now()}`,
+        discountType: "PERCENT",
+        discountValue: 25,
+        durationCycles: 24,
+        packages: [],
+        products: [KEY],
+      },
+    });
+    try {
+      const redemption = await prisma.saasCouponRedemption.create({
+        data: {
+          couponId: coupon.id,
+          subscriptionId: h.subscriptionId,
+          organizationId: h.organizationId,
+          productKey: KEY,
+          cyclesUsed: 1,
+        },
+      });
+      const proposal = await schedule(h.organizationId);
+      await jobAtNow(h.subscriptionId, NOW_RENEW);
+      const t = await transitionOf(proposal.transitionId);
+      const charge = await prisma.saasCharge.findUniqueOrThrow({
+        where: { id: t.chargeId! },
+      });
+      expect(charge).toMatchObject({
+        offerVersionId: versions.t2,
+        amountCents: 750,
+      });
+      expect(charge.lines).toContainEqual(
+        expect.objectContaining({
+          code: `discount.${redemption.id}`,
+          amountCents: -250,
+        }),
+      );
+      expect(
+        (
+          await prisma.saasCouponRedemption.findUniqueOrThrow({
+            where: { id: redemption.id },
+          })
+        ).cyclesUsed,
+      ).toBe(2);
+      await pay(h, NOW_RENEW);
+      await jobAtNow(
+        h.subscriptionId,
+        new Date(PERIOD_END.getTime() + 3600_000),
+      );
+      expect((await transitionOf(t.id)).status).toBe("applied");
+    } finally {
+      await prisma.saasCouponRedemption.deleteMany({
+        where: { couponId: coupon.id },
+      });
+      await prisma.saasCoupon.delete({ where: { id: coupon.id } });
+    }
+  });
+});
+
 describe("D32: pagamento antecipado não muda o período vigente", () => {
   it("pago até 7 dias antes: o período rola, a versão e os direitos só mudam no periodStart", async () => {
     const h = await issued("d32-cedo", "t2");

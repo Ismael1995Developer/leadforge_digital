@@ -38,6 +38,8 @@ export type SaasBillingErrorCode =
   | "QUOTE_EXPIRED"
   | "QUOTE_MISMATCH"
   | "COUPON_INVALID"
+  /** Feature-078: o código é de convênio e falta a adesão (dados pedidos). */
+  | "AGREEMENT_DATA_REQUIRED"
   | "TERMS_NOT_ACCEPTED"
   | "ADDON_UNKNOWN"
   | "ADDON_INCOMPATIBLE"

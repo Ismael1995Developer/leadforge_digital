@@ -146,7 +146,7 @@ describe("couponCreateSchema", () => {
       { durationCycles: 0 },
       { durationCycles: 25 },
       { usageLimit: 0 },
-      { packages: ["free"] },
+      { packages: ["basico"] },
       { tenantId: "outro" },
       { usageCount: 99 },
     ]) {
@@ -197,8 +197,13 @@ describe("couponSimulateSchema", () => {
     expect(
       couponSimulateSchema.safeParse({ ...base, amountCents: 1 }).success,
     ).toBe(false);
+    // Feature-078: o Essencial do LegisPro é pago e pode ter cupom.
     expect(
       couponSimulateSchema.safeParse({ ...base, packageCode: "free" }).success,
+    ).toBe(true);
+    expect(
+      couponSimulateSchema.safeParse({ ...base, packageCode: "basico" })
+        .success,
     ).toBe(false);
   });
 });

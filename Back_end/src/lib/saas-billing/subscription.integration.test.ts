@@ -1550,6 +1550,7 @@ describe("promoções na cobrança: cupom e crédito (Feature-038.3)", () => {
       organizationId: org.id,
       productKey: KEY,
       packageCode: "premium",
+      billingCycle: "monthly",
       baseCents: 3000,
       couponCode: c.code.toLowerCase(),
       now: NOW0,
@@ -1560,6 +1561,7 @@ describe("promoções na cobrança: cupom e crédito (Feature-038.3)", () => {
       creditCents: 400,
       totalCents: 2300,
       couponCode: c.code,
+      fromAgreement: false,
     });
     // Só leitura: nada foi consumido.
     expect(await getCreditBalance(prisma, org.id, KEY)).toBe(400);
@@ -1572,6 +1574,7 @@ describe("promoções na cobrança: cupom e crédito (Feature-038.3)", () => {
         organizationId: org.id,
         productKey: KEY,
         packageCode: "premium",
+        billingCycle: "monthly",
         baseCents: 3000,
         couponCode: "NAOEXISTE1",
         now: NOW0,

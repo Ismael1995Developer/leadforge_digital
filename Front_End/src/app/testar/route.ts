@@ -3,6 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizedRedirectOrigin } from "@backend/lib/public-origin";
 import { resolveSignupProduct } from "@backend/lib/saas-signup/products";
 import { TRIAL_HOME_PATH } from "@backend/lib/saas-signup/destination";
+import {
+  AGREEMENT_COOKIE,
+  agreementCookieOptions,
+} from "@backend/lib/saas-agreements/cookie";
+import { normalizeAgreementCode } from "@backend/lib/saas-agreements/validation";
 import { trackReferralClick } from "@backend/lib/saas-referral/click";
 import {
   REFERRAL_COOKIE,
@@ -21,6 +26,9 @@ export const dynamic = "force-dynamic";
  * nada: a intenção só vale quando o servidor confere a política do teste no
  * cadastro e de novo na concessão. Plano, ciclo, preço e qualquer outro
  * parâmetro são descartados; o `?ref=` segue a mesma regra do `/assinar`.
+ * Feature-078: `?convenio=CODIGO` vira o cookie `lf_convenio` (só o formato é
+ * conferido aqui; vazio ou inválido apaga o anterior). Sem o parâmetro, o
+ * cookie fica como está.
  * Só o LegisPro tem o teste enxuto; outro produto cai na página dele.
  */
 export async function GET(req: NextRequest) {
@@ -40,6 +48,15 @@ export async function GET(req: NextRequest) {
       REFERRAL_COOKIE,
       ref,
       referralCookieOptions(origin.startsWith("https://")),
+    );
+  }
+  const convenio = params.get("convenio");
+  if (convenio !== null) {
+    const code = normalizeAgreementCode(convenio);
+    response.cookies.set(
+      AGREEMENT_COOKIE,
+      code ?? "",
+      agreementCookieOptions(origin.startsWith("https://"), code === null),
     );
   }
   return response;

@@ -439,6 +439,12 @@ export async function provisionFreeOrganization(
     now: Date;
     /** Feature-076.3: quem recebe o teste (ver `grantInitialPromotion`). */
     trialClaims: TrialClaimGate;
+    /**
+     * Feature-078: dias do convênio já validado, no lugar dos dias da política.
+     * A política desligada continua mandando e a versão continua sendo o teto:
+     * acima dele a concessão é recusada, nunca encurtada em silêncio.
+     */
+    agreementTrialDays?: number;
   },
 ): Promise<{
   organizationId: string;
@@ -551,9 +557,21 @@ export async function provisionFreeOrganization(
       "a versão concedida não tem promoção",
     );
   }
+  const versionDays = snapshot.promotion?.durationDays ?? 0;
+  if (
+    input.agreementTrialDays !== undefined &&
+    input.agreementTrialDays > versionDays
+  ) {
+    throw new SaasCatalogError(
+      "PROMOTION_WINDOW",
+      "os dias do convênio passam da duração da versão concedida",
+    );
+  }
   const policyDays = effectiveTrialDays(
-    policy,
-    snapshot.promotion?.durationDays ?? 0,
+    input.agreementTrialDays !== undefined
+      ? { ...policy, durationDays: input.agreementTrialDays }
+      : policy,
+    versionDays,
   );
   // Feature-076.3: quem já usou o teste do produto, ou com o registro contra
   // repetição indisponível (sem segredo ou sem backfill), recebe a organização

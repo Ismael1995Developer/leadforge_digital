@@ -71,6 +71,8 @@ export async function registerPublicSignup(input: {
    * política confirmar o teste). Ausente = compra, como sempre.
    */
   intent?: SignupIntent;
+  /** Feature-078: código do convênio, só o formato; revalidado na concessão. */
+  agreementCode?: string | null;
 }): Promise<RegisterResult> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
@@ -88,7 +90,12 @@ export async function registerPublicSignup(input: {
           consumedAt: null,
           productKey: input.productKey ?? SIGNUP_PRODUCT_KEY,
         },
-        data: { intent: input.intent },
+        data: {
+          intent: input.intent,
+          ...(input.agreementCode
+            ? { agreementCode: input.agreementCode }
+            : {}),
+        },
       });
     }
     return existingResult(existing);
@@ -218,6 +225,7 @@ export async function createSignupAccount(
       packageCode: input.planChoice?.plano ?? null,
       billingCycle: input.planChoice?.ciclo ?? null,
       intent: input.intent ?? null,
+      agreementCode: input.agreementCode ?? null,
       signupVia: input.via ?? (input.passwordHash !== null ? "password" : null),
     },
   });

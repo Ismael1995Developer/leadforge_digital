@@ -48,6 +48,8 @@ export type CommercialEventType =
   | "saas.affiliate_demo_revoked"
   | "saas.affiliate_demo_used"
   | "saas.coupon_changed"
+  | "saas.agreement_changed"
+  | "saas.agreement_mail_failed"
   | "saas.onboarding_step_changed"
   | "saas.broadcast_changed"
   | "saas.survey_changed"

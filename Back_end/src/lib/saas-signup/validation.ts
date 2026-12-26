@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { agreementJoinSchema } from "@backend/lib/saas-agreements/validation";
+
 import { isValidUf } from "@backend/lib/prospect/scrape/br-locations";
 import { isValidCpfCnpj } from "@backend/lib/shared/documento";
 
@@ -237,6 +239,11 @@ export type SignupBody = z.infer<typeof signupBodySchema>;
 export const concludeBodySchema = z
   .object({
     /**
+     * Feature-078: convênio do teste (código + dados que ele exige). Só em
+     * `provision_trial`; o servidor valida tudo na transação da concessão.
+     */
+    convenio: agreementJoinSchema.optional(),
+    /**
      * `provision_checkout` (Feature-036): checkout do LegisPro — cria a
      * organização sem parar no 2FA (convite depois do pagamento).
      * `provision_trial` (Feature-074.3): teste do LegisPro — confere a
@@ -249,4 +256,8 @@ export const concludeBodySchema = z
       "provision_trial",
     ]),
   })
-  .strict();
+  .strict()
+  .refine((v) => !v.convenio || v.action === "provision_trial", {
+    path: ["convenio"],
+    message: "Convênio só no teste grátis.",
+  });

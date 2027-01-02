@@ -11,6 +11,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@vitest/mocker"
         update-types: ["version-update:semver-major"]
+      # O 8 exige vitest >= 5 (peer) e aqui o vitest segue no 4 (PR #751). O 7
+      # segue liberado. Sobe junto com o vitest 5.
+      - dependency-name: "@testing-library/jest-dom"
+        versions: [">=8"]
       - dependency-name: vite
         update-types: ["version-update:semver-major"]
       - dependency-name: tinypool

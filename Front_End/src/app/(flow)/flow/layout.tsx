@@ -7,9 +7,14 @@ import {
   FlowShell,
   type FlowNavItem,
 } from "@frontend/components/flow/FlowShell";
-import { loadFlowAccount } from "@backend/lib/saas-quota/account";
+import {
+  isProductNotGranted,
+  loadFlowAccount,
+  loadOrganizationWithoutFlow,
+} from "@backend/lib/saas-quota/account";
 import { resolveActorTenancy } from "@backend/lib/tenant/actor-tenancy";
 import { currentFlowSupport } from "@backend/lib/saas-master-access/session";
+import { FlowSemProduto } from "@frontend/components/flow/FlowSemProduto";
 import { FlowSupportBanner } from "@frontend/components/flow/FlowSupportBanner";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +45,8 @@ const NAV: (FlowNavItem & { module?: string })[] = [
  * Autoridade no servidor: o banco decide quem entra em `/flow`
  * (`resolveActorTenancy`). Tenant SaaS entra; a agência volta ao painel dela;
  * rascunho sem tenant volta ao cadastro; o resto vê aviso (sem redirecionar,
- * para não formar laço com o login).
+ * para não formar laço com o login). Organização sem o Flow concedido também vê
+ * aviso (Bug-050): `/dashboard` manda o tenant de volta para cá.
  */
 export default async function FlowLayout({
   children,
@@ -87,7 +93,25 @@ export default async function FlowLayout({
       ? tenancy.tenantId
       : null;
   if (!tenantId) redirect("/login");
-  const account = await loadFlowAccount(tenantId, session.user.id);
+  const account = await loadFlowAccount(tenantId, session.user.id).catch(
+    (error) => {
+      // Só "produto não concedido" vira aviso; o resto continua erro.
+      if (isProductNotGranted(error)) return "sem-produto" as const;
+      throw error;
+    },
+  );
+  if (account === "sem-produto") {
+    const org = await loadOrganizationWithoutFlow(tenantId, session.user.id);
+    if (!org) redirect("/login");
+    return (
+      <>
+        {support ? (
+          <FlowSupportBanner organizationName={org.organizationName} />
+        ) : null}
+        <FlowSemProduto org={org} support={support !== null} />
+      </>
+    );
+  }
   if (!account) redirect("/login");
 
   // Só módulo que o plano tem (ativo ou só leitura) entra na navegação.

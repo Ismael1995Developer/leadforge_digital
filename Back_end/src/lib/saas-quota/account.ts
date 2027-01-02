@@ -13,6 +13,7 @@
 import { prisma } from "@backend/lib/prisma";
 import { countOpenDeals } from "@backend/lib/crm/deals/core";
 import { measureStorageMb } from "@backend/lib/arquivos/core";
+import { SaasCatalogError } from "@backend/lib/saas-catalog/publication";
 import { loadEffectiveRights } from "@backend/lib/saas-catalog/repository";
 import { AuthorizedOrganizationScope } from "@backend/lib/saas-catalog/scope";
 import type {
@@ -65,7 +66,50 @@ function stateOf(
   return m.access === "operate" && m.write ? "active" : "read_only";
 }
 
-/** `null` quando o tenant não é de uma organização SaaS (a rota recusa). */
+/**
+ * A organização existe, mas não tem o produto concedido (Bug-050). É um estado
+ * esperado (ex.: cliente só do LegisPro), não uma falha: quem mostra a conta do
+ * Flow responde com aviso ou 403. Qualquer outro erro do catálogo continua
+ * sendo erro.
+ */
+export function isProductNotGranted(error: unknown): boolean {
+  return error instanceof SaasCatalogError && error.code === "NOT_FOUND";
+}
+
+export interface OrganizationWithoutFlow {
+  organizationName: string;
+  hasLegispro: boolean;
+  isOwner: boolean;
+}
+
+/** O que a tela de aviso do `/flow` precisa quando o Flow não foi concedido. */
+export async function loadOrganizationWithoutFlow(
+  tenantId: string,
+  userId: string,
+): Promise<OrganizationWithoutFlow | null> {
+  const org = await prisma.saasOrganization.findUnique({
+    where: { tenantId },
+    select: {
+      name: true,
+      products: {
+        where: { product: { key: "erp_juridico" } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  if (!org) return null;
+  return {
+    organizationName: org.name,
+    hasLegispro: org.products.length > 0,
+    isOwner: await isTenantOwner(userId, tenantId),
+  };
+}
+
+/**
+ * `null` quando o tenant não é de uma organização SaaS (a rota recusa). Lança
+ * quando a organização não tem o Flow: ver `isProductNotGranted`.
+ */
 export async function loadFlowAccount(
   tenantId: string,
   userId: string,
@@ -132,7 +176,8 @@ export async function loadFlowAccount(
 
 /**
  * Segmento da organização para comunicação (anúncios): pacote efetivo e
- * produto. Só lê; não mede consumo. `null` fora de uma organização SaaS.
+ * produto. Só lê; não mede consumo. `null` fora de uma organização SaaS ou
+ * quando ela não tem o Flow (Bug-050).
  */
 export async function loadFlowSegment(
   tenantId: string,
@@ -146,7 +191,12 @@ export async function loadFlowSegment(
     select: { id: true },
   });
   if (!org) return null;
-  return loadProductSegment(org.id, FLOW_PRODUCT_KEY, now);
+  try {
+    return await loadProductSegment(org.id, FLOW_PRODUCT_KEY, now);
+  } catch (error) {
+    if (isProductNotGranted(error)) return null;
+    throw error;
+  }
 }
 
 /**

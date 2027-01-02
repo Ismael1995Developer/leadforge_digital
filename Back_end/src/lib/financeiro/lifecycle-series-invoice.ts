@@ -10,7 +10,7 @@
  *
  * - "Adiar" empurra o vencimento, que decide a posição da próxima fatura —
  *   pularia ou repetiria competências. Bloqueado nestas séries.
- * - `recurring` e `recurrenceCadence` são a identidade (um ligaria o motor
+ * - `recurring`, `recurrenceCadence` e o fim da série são a identidade (um ligaria o motor
  *   genérico, o outro mudaria o período). Bloqueados.
  * - O VENCIMENTO não se edita: o da fatura paga é a âncora de toda a série e o
  *   da PENDING decide a posição da próxima (editá-lo pularia ou repetiria
@@ -78,6 +78,10 @@ export function assertLifecycleSeriesEditable(
     input.recurrenceCadence !== undefined &&
     input.recurrenceCadence !== existing.recurrenceCadence
   ) {
+    throw new BadRequestError(SERIES_MESSAGE);
+  }
+  // Feature-080: quem encerra esta série é o ciclo de vida, não uma data.
+  if (input.recurrenceEndDate || input.recurrenceMaxOccurrences) {
     throw new BadRequestError(SERIES_MESSAGE);
   }
   if (

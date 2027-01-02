@@ -466,6 +466,7 @@ export function FinanceiroPanel({ space }: { space: SpaceConfig }) {
         {i.recurring && (
           <span className="ml-2 text-[10px] uppercase text-navy-100/30">
             recorrente
+            {i.recurrenceEndDate && ` até ${fmtDate(i.recurrenceEndDate)}`}
           </span>
         )}
       </td>

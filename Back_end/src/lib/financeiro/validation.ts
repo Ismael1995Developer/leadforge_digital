@@ -50,6 +50,19 @@ const optMethod = z.preprocess(
   z.enum(PAYMENT_METHODS, { error: "Forma de pagamento inválida" }).optional(),
 );
 
+/** Data opcional que aceita `null` ("sem data") — para apagar na edição. */
+const nullableDate = z.preprocess(
+  emptyToUndef,
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida")
+    .nullable()
+    .optional(),
+);
+
+/** Teto de parcelas: 30 anos de série mensal. */
+const MAX_OCCURRENCES = 360;
+
 const FUTURE_PAYMENT = "A data do pagamento não pode ser futura.";
 
 const invoiceObject = z.object({
@@ -70,6 +83,21 @@ const invoiceObject = z.object({
   recurrenceCadence: z.preprocess(
     emptyToUndef,
     z.enum(["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"]).optional(),
+  ),
+  // Fim da série (Feature-080): até uma data OU um número de parcelas, com a
+  // primeira incluída. `null` na edição tira o fim. Vale para a série inteira;
+  // o servidor converte parcelas em data (`./recurrence-end.ts`).
+  recurrenceEndDate: nullableDate,
+  recurrenceMaxOccurrences: z.preprocess(
+    (v) =>
+      v === "" ? undefined : typeof v === "string" && v.trim() ? Number(v) : v,
+    z
+      .number("Número de parcelas inválido")
+      .int("Número de parcelas inválido")
+      .min(2, "Informe pelo menos 2 parcelas")
+      .max(MAX_OCCURRENCES, `No máximo ${MAX_OCCURRENCES} parcelas`)
+      .nullable()
+      .optional(),
   ),
   status: z.preprocess(
     emptyToUndef,
@@ -99,7 +127,26 @@ const invoiceObject = z.object({
   ),
 });
 
+const TWO_ENDS =
+  "Escolha um fim só para a série: uma data ou um número de parcelas.";
+
 export const createInvoiceSchema = invoiceObject.superRefine((v, ctx) => {
+  if (v.recurrenceEndDate && v.recurrenceMaxOccurrences) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["recurrenceEndDate"],
+      message: TWO_ENDS,
+    });
+  }
+  if ((v.recurrenceEndDate || v.recurrenceMaxOccurrences) && !v.recurring) {
+    ctx.addIssue({
+      code: "custom",
+      path: [
+        v.recurrenceEndDate ? "recurrenceEndDate" : "recurrenceMaxOccurrences",
+      ],
+      message: "O fim da série só vale para cobrança recorrente.",
+    });
+  }
   // Cancelar exige motivo e quem cancelou — coisa de um lançamento que já
   // existe. Nascer cancelado não tem nem uma coisa nem outra.
   if (v.status === "CANCELLED") {
@@ -147,6 +194,13 @@ export const updateInvoiceSchema = invoiceObject
     cancelReason: optStr(500),
   })
   .superRefine((v, ctx) => {
+    if (v.recurrenceEndDate && v.recurrenceMaxOccurrences) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["recurrenceEndDate"],
+        message: TWO_ENDS,
+      });
+    }
     const asked = v.canceled === true || v.cancel === true;
     if ((asked || v.status === "CANCELLED") && !v.cancelReason) {
       ctx.addIssue({

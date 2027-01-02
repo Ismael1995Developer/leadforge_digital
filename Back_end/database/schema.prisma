@@ -3373,6 +3373,13 @@ model Invoice {
   // pela âncora, e nunca é tocada pelo motor genérico. Sem backfill: toda série
   // anterior fica NULL. Ver Back_end/src/lib/ciclo-vida/recorrencia.ts.
   recurrenceManagedBy InvoiceRecurrenceManager?
+  // Fim da série (Feature-080), copiado a cada ocorrência como a cadência: não
+  // há tabela de série. O motor não cria vencimento depois desta data. NULL =
+  // sem fim (toda série anterior). `recurrenceMaxOccurrences` é o número de
+  // parcelas informado, só para exibir: o servidor o converte na data. Ver
+  // Back_end/src/lib/financeiro/recurrence-end.ts.
+  recurrenceEndDate        DateTime?
+  recurrenceMaxOccurrences Int?
   category            String? // moradia, alimentação, transporte... (livre por espaço)
   toolId              String? // origem: Ferramenta sincronizada (soft FK, sem @relation)
   proposalId          String? // origem: Proposta aprovada sincronizada (soft FK, sem @relation)

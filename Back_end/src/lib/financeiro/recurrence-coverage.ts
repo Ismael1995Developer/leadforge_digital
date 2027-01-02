@@ -22,6 +22,7 @@
  */
 
 import { nextRecurringDueDate } from "@backend/lib/shared/recurrence";
+import { isAfterEnd } from "./recurrence-end";
 import { normalizeText } from "./sensitive";
 
 export interface SeriesFacts {
@@ -96,7 +97,8 @@ export type NextOccurrencePlan =
       previousDue: Date;
       skipped: string[];
     }
-  /** Nenhum mês livre no horizonte: esperar, sem marcar a semente. */
+  /** Nenhum mês livre no horizonte, ou a série chegou ao fim (Feature-080):
+   *  esperar, sem marcar a semente — estender o fim a retoma daqui. */
   | { kind: "waiting"; skipped: string[] };
 
 /**
@@ -107,7 +109,7 @@ export type NextOccurrencePlan =
  * os títulos vivos ou cancelados do mesmo tenant, espaço e tipo, sem a semente.
  */
 export function planNextOccurrence(input: {
-  seed: SeriesFacts & { dueDate: Date };
+  seed: SeriesFacts & { dueDate: Date; recurrenceEndDate: Date | null };
   months: number;
   anchorDay: number | null;
   rows: CoverageRow[];
@@ -119,7 +121,11 @@ export function planNextOccurrence(input: {
   // Termina sempre: `rows` é finita, e mês sem linha é "create" ou "waiting".
   while (true) {
     const dueDate = nextRecurringDueDate(previousDue, months, anchorDay);
-    if (!allows(dueDate, previousDue)) return { kind: "waiting", skipped };
+    if (
+      isAfterEnd(dueDate, seed.recurrenceEndDate) ||
+      !allows(dueDate, previousDue)
+    )
+      return { kind: "waiting", skipped };
     const inMonth = rows.filter(
       (r) => monthIndex(r.dueDate) === monthIndex(dueDate),
     );

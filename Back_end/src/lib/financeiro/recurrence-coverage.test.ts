@@ -11,6 +11,7 @@ const seed = {
   description: "Assinatura Exemplo",
   category: "Lazer",
   dueDate: new Date("2027-01-31"),
+  recurrenceEndDate: null,
 };
 
 function row(over: Partial<CoverageRow> & { due?: string } = {}): CoverageRow {

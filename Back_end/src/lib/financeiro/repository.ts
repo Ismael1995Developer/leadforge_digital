@@ -34,6 +34,12 @@ import type {
 import { systemFinanceTenantId } from "./tenant";
 import { applySensitiveScope, isSensitiveInvoice } from "./sensitive";
 import { monthIndex, planNextOccurrence } from "./recurrence-coverage";
+import {
+  endFromOccurrences,
+  NO_END,
+  occurrencePosition,
+  type SeriesEnd,
+} from "./recurrence-end";
 import { dueDateRangeFilter } from "./stats";
 import {
   assertBillingRunInvoiceEditable,
@@ -106,6 +112,8 @@ function auditFacts(i: InvoiceDTO): Record<string, unknown> {
     paymentMethod: i.paymentMethod,
     lineType: i.lineType,
     recurring: i.recurring,
+    recurrenceEndDate: i.recurrenceEndDate?.slice(0, 10) ?? null,
+    recurrenceMaxOccurrences: i.recurrenceMaxOccurrences,
     clientId: i.clientId,
   };
 }
@@ -222,6 +230,9 @@ export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
     createdAt: i.createdAt.toISOString(),
     updatedAt: i.updatedAt.toISOString(),
     deletedAt: i.deletedAt ? i.deletedAt.toISOString() : null,
+    recurrenceEndDate: i.recurrenceEndDate
+      ? i.recurrenceEndDate.toISOString()
+      : null,
     overdue: i.status === "PENDING" && i.dueDate < startOfToday(),
     partial: isPartial(payment),
     remainingAmount: remainingOf(payment),
@@ -231,7 +242,11 @@ export function toInvoiceDTO(i: InvoiceWithClient): InvoiceDTO {
 }
 
 function toPrismaData(input: InvoiceCreateInput | InvoiceUpdateInput) {
+  // O fim da série não vai direto ao banco: `createInvoice` e `updateInvoice`
+  // o resolvem (parcelas viram data).
   const { dueDate, paidAt, ...rest } = input;
+  delete rest.recurrenceEndDate;
+  delete rest.recurrenceMaxOccurrences;
   return {
     ...rest,
     ...(dueDate !== undefined ? { dueDate: new Date(dueDate) } : {}),
@@ -337,6 +352,123 @@ export async function getInvoice(
   return toInvoiceDTO(i);
 }
 
+/** Fim informado na criação. A semente é a 1ª parcela. */
+function endOnCreation(
+  input: Pick<
+    InvoiceCreateInput,
+    | "dueDate"
+    | "recurrenceCadence"
+    | "recurrenceEndDate"
+    | "recurrenceMaxOccurrences"
+  >,
+): SeriesEnd {
+  const due = new Date(input.dueDate);
+  const max = input.recurrenceMaxOccurrences ?? null;
+  if (max !== null) {
+    return {
+      recurrenceEndDate: endFromOccurrences({
+        due,
+        position: 1,
+        cadence: input.recurrenceCadence,
+        max,
+      }),
+      recurrenceMaxOccurrences: max,
+    };
+  }
+  if (!input.recurrenceEndDate) return NO_END;
+  const end = new Date(input.recurrenceEndDate);
+  if (end < due) throw new BadRequestError(END_BEFORE_START);
+  return { recurrenceEndDate: end, recurrenceMaxOccurrences: null };
+}
+
+const END_BEFORE_START =
+  "O fim da série não pode ser antes do primeiro vencimento.";
+
+/**
+ * O fim que a edição pede para a série, ou `undefined` se ela não o muda.
+ * Parcelas contam desde a primeira ocorrência (mesmo excluída ou cancelada), e
+ * mudar a cadência refaz a conta das que faltam.
+ */
+async function endOnUpdate(
+  tx: Prisma.TransactionClient,
+  existing: InvoiceDTO,
+  fields: Omit<InvoiceUpdateInput, "cancelReason">,
+): Promise<SeriesEnd | undefined> {
+  const recurring = fields.recurring ?? existing.recurring;
+  const current = existing.recurrenceMaxOccurrences;
+  const cadence = fields.recurrenceCadence ?? existing.recurrenceCadence;
+  const cadenceChanged = cadence !== existing.recurrenceCadence;
+  const { recurrenceEndDate: date, recurrenceMaxOccurrences: max } = fields;
+  if (!recurring) {
+    if (date || max) {
+      throw new BadRequestError(
+        "O fim da série só vale para cobrança recorrente.",
+      );
+    }
+    return existing.recurrenceEndDate ? NO_END : undefined;
+  }
+  // Sem série ainda, a própria ocorrência é a 1ª, já no vencimento editado.
+  const due = new Date(
+    existing.recurringGroupId
+      ? existing.dueDate
+      : (fields.dueDate ?? existing.dueDate),
+  );
+  const first = await seriesFirstDue(tx, existing, due);
+  if (date) {
+    if (current === null && date === existing.recurrenceEndDate?.slice(0, 10)) {
+      return undefined;
+    }
+    const end = new Date(date);
+    if (end < first) throw new BadRequestError(END_BEFORE_START);
+    return { recurrenceEndDate: end, recurrenceMaxOccurrences: null };
+  }
+  // `null` tira o fim; `max: null` sozinho não apaga um fim por data.
+  if (date === null && !max) {
+    return existing.recurrenceEndDate ? NO_END : undefined;
+  }
+  if (max === null) return current !== null ? NO_END : undefined;
+  const wanted = max ?? (cadenceChanged ? current : null);
+  if (wanted === null || (wanted === current && !cadenceChanged)) {
+    return undefined;
+  }
+  return {
+    recurrenceEndDate: endFromOccurrences({
+      due,
+      position: occurrencePosition(first, due, existing.recurrenceCadence),
+      cadence,
+      max: wanted,
+    }),
+    recurrenceMaxOccurrences: wanted,
+  };
+}
+
+/** Vencimento da primeira ocorrência da série pelo calendário. */
+async function seriesFirstDue(
+  tx: Prisma.TransactionClient,
+  inv: Pick<Invoice, "tenantId" | "space" | "recurringGroupId">,
+  own: Date,
+): Promise<Date> {
+  if (!inv.recurringGroupId) return own;
+  const first = await tx.invoice.findFirst({
+    where: {
+      tenantId: inv.tenantId,
+      space: inv.space,
+      recurringGroupId: inv.recurringGroupId,
+    },
+    orderBy: { dueDate: "asc" },
+    select: { dueDate: true },
+  });
+  return first?.dueDate ?? own;
+}
+
+/** Uma geração ou mudança de fim por série de cada vez (Bug-051). */
+async function lockSeries(
+  tx: Prisma.TransactionClient,
+  inv: { id: string; recurringGroupId: string | null },
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`invoice-series:${inv.recurringGroupId ?? inv.id}`})::bigint)`;
+}
+
 export async function createInvoice(
   input: InvoiceCreateInput &
     Partial<
@@ -365,9 +497,11 @@ export async function createInvoice(
   // proposta, renovação, lançamento manual do painel) — ver lib/cobranca/gate.
   await assertContractBillable(input.contractId ?? null);
   const data = toPrismaData(input) as Prisma.InvoiceUncheckedCreateInput;
+  const end = input.recurring ? endOnCreation(input) : NO_END;
   const i = await prisma.invoice.create({
     data: {
       ...data,
+      ...end,
       tenantId: tenantOverride ?? systemFinanceTenantId(),
       space,
       createdById: userId ?? null,
@@ -443,6 +577,11 @@ function changesMoneyFacts(
       fields.recurring !== existing.recurring) ||
     (fields.recurrenceCadence !== undefined &&
       fields.recurrenceCadence !== existing.recurrenceCadence) ||
+    (fields.recurrenceEndDate !== undefined &&
+      fields.recurrenceEndDate !==
+        (existing.recurrenceEndDate?.slice(0, 10) ?? null)) ||
+    (fields.recurrenceMaxOccurrences !== undefined &&
+      fields.recurrenceMaxOccurrences !== existing.recurrenceMaxOccurrences) ||
     fields.paidAt !== undefined ||
     fields.paidAmount !== undefined ||
     fields.paymentMethod !== undefined
@@ -506,24 +645,64 @@ export async function updateInvoice(
     if (paymentError) throw new BadRequestError(paymentError);
   }
 
-  const i = await prisma.invoice.update({
-    where: { id },
-    data: {
-      ...(toPrismaData(fields) as Prisma.InvoiceUncheckedUpdateInput),
-      ...(undoingPayment
-        ? { paidAt: null, paidAmount: null, paymentMethod: null }
-        : {}),
-      // Cancelar não mexe em valor, vencimento nem datas de pagamento: só
-      // registra quem, quando e por quê.
-      ...(cancelling
-        ? {
-            cancelledAt: new Date(),
-            cancelledById: actor?.id ?? null,
-            cancelReason,
-          }
-        : {}),
-    },
-    include: includeClient,
+  const data: Prisma.InvoiceUncheckedUpdateInput = {
+    ...(toPrismaData(fields) as Prisma.InvoiceUncheckedUpdateInput),
+    ...(undoingPayment
+      ? { paidAt: null, paidAmount: null, paymentMethod: null }
+      : {}),
+    // Cancelar não mexe em valor, vencimento nem datas de pagamento: só
+    // registra quem, quando e por quê.
+    ...(cancelling
+      ? {
+          cancelledAt: new Date(),
+          cancelledById: actor?.id ?? null,
+          cancelReason,
+        }
+      : {}),
+  };
+  const touchesEnd =
+    fields.recurring !== undefined ||
+    fields.recurrenceCadence !== undefined ||
+    fields.recurrenceEndDate !== undefined ||
+    fields.recurrenceMaxOccurrences !== undefined;
+  let occurrencesAfterEnd: number | undefined;
+  const i = await prisma.$transaction(async (tx) => {
+    let end: SeriesEnd | undefined;
+    if (touchesEnd) {
+      await lockSeries(tx, existing);
+      end = await endOnUpdate(tx, existing, fields);
+    }
+    // Feature-080: o fim é da SÉRIE. Vai para todas as ocorrências, para a
+    // cauda (de onde o motor continua) ter o mesmo valor. Desligar a
+    // recorrência de uma ocorrência só mexe nela.
+    if (end && existing.recurringGroupId && fields.recurring !== false) {
+      const series = {
+        tenantId: existing.tenantId,
+        space: existing.space,
+        recurringGroupId: existing.recurringGroupId,
+        deletedAt: null,
+      };
+      await tx.invoice.updateMany({
+        where: { ...series, status: { not: "CANCELLED" } },
+        data: end,
+      });
+      // O que já existe depois do fim não é cancelado sozinho: quem edita
+      // fica sabendo quantos são e decide.
+      if (end.recurrenceEndDate) {
+        occurrencesAfterEnd = await tx.invoice.count({
+          where: {
+            ...series,
+            status: "PENDING",
+            dueDate: { gt: end.recurrenceEndDate },
+          },
+        });
+      }
+    }
+    return tx.invoice.update({
+      where: { id },
+      data: { ...data, ...end },
+      include: includeClient,
+    });
   });
   if (cancelling) {
     await auditInvoice(i, "INVOICE_CANCELLED", actor, [
@@ -556,7 +735,10 @@ export async function updateInvoice(
     await recalcPricesForSpace(i.space);
   }
 
-  return toInvoiceDTO(i);
+  return {
+    ...toInvoiceDTO(i),
+    ...(occurrencesAfterEnd ? { occurrencesAfterEnd } : {}),
+  };
 }
 
 /**
@@ -811,8 +993,9 @@ export async function softDeleteInvoice(
  *   #279 — a versão anterior tratava "perdeu o claim" e "nunca mais tem o
  *   que fazer" como a mesma coisa, cortando o front-load/materialização
  *   pela metade sempre que perdia UMA corrida no meio do caminho).
- * - `waiting` (Bug-051): os meses até o horizonte já têm título. A semente
- *   NÃO é marcada: a série retoma daqui numa rodada futura.
+ * - `waiting` (Bug-051): os meses até o horizonte já têm título, ou a série
+ *   chegou ao fim (Feature-080). A semente NÃO é marcada: a série retoma daqui
+ *   numa rodada futura, ou se o fim for estendido.
  * - `not_applicable`: o seed deixou de ser elegível de verdade (cancelado,
  *   deixou de ser recorrente, ou foi apagado) — aí sim a cadeia para.
  *
@@ -955,7 +1138,7 @@ async function spawnNextOccurrence(
   return prisma.$transaction(async (tx) => {
     // Bug-051: uma geração por série de cada vez. Sem isto, duas sementes da
     // MESMA série (cron × botão) checariam o mês antes de a outra gravar.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`invoice-series:${inv.recurringGroupId ?? inv.id}`})::bigint)`;
+    await lockSeries(tx, inv);
 
     // Decide ANTES do claim: mês coberto até o horizonte não pode marcar a
     // semente, senão a série morreria. Se a semente já gerou, o claim abaixo
@@ -1024,6 +1207,8 @@ async function spawnNextOccurrence(
           recurringSpawned: false,
           recurrenceCadence: fresh.recurrenceCadence,
           recurringGroupId: fresh.recurringGroupId,
+          recurrenceEndDate: fresh.recurrenceEndDate,
+          recurrenceMaxOccurrences: fresh.recurrenceMaxOccurrences,
           category: fresh.category,
           notes: fresh.notes,
           contractId: fresh.contractId,

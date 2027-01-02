@@ -33,6 +33,7 @@ import type {
 } from "./validation";
 import { systemFinanceTenantId } from "./tenant";
 import { applySensitiveScope, isSensitiveInvoice } from "./sensitive";
+import { monthIndex, planNextOccurrence } from "./recurrence-coverage";
 import { dueDateRangeFilter } from "./stats";
 import {
   assertBillingRunInvoiceEditable,
@@ -54,7 +55,7 @@ import {
 const PAYMENT_STALE =
   "Outro pagamento foi registrado neste lançamento agora há pouco (ou este já entrou) — atualize a página e confira o saldo.";
 import { startOfDay as startOfToday } from "@backend/lib/shared/dates";
-import { logError, logWarn } from "@backend/lib/observability/logger";
+import { logError, logInfo, logWarn } from "@backend/lib/observability/logger";
 import { logCommercialEvent } from "@backend/lib/comercial/eventos";
 import { recordActivity } from "@backend/lib/auditoria/repository";
 import { diffFields, type AuditChange } from "@backend/lib/auditoria/events";
@@ -387,7 +388,7 @@ export async function createInvoice(
       // materializa só até 31/dez do ano do vencimento, como já era.
       spawnedCount = i.proposalId
         ? await materializeProposalYear(i, userId)
-        : await materializeThroughYearEnd(i, userId);
+        : await materializeFromCreation(i, userId);
     } catch (err) {
       // A linha semente já existe e é válida sozinha; o botão "Gerar
       // recorrentes"/cron (idempotente) cobre o que faltar. Não falha a
@@ -810,13 +811,49 @@ export async function softDeleteInvoice(
  *   #279 — a versão anterior tratava "perdeu o claim" e "nunca mais tem o
  *   que fazer" como a mesma coisa, cortando o front-load/materialização
  *   pela metade sempre que perdia UMA corrida no meio do caminho).
+ * - `waiting` (Bug-051): os meses até o horizonte já têm título. A semente
+ *   NÃO é marcada: a série retoma daqui numa rodada futura.
  * - `not_applicable`: o seed deixou de ser elegível de verdade (cancelado,
  *   deixou de ser recorrente, ou foi apagado) — aí sim a cadeia para.
+ *
+ * `previousDue`: vencimento da posição anterior à ocorrência. É o da semente,
+ * ou o do último mês coberto que foi pulado.
  */
 type SpawnResult =
-  | { kind: "created"; invoice: Invoice }
-  | { kind: "existing"; invoice: Invoice }
+  | { kind: "created"; invoice: Invoice; previousDue: Date }
+  | { kind: "existing"; invoice: Invoice; previousDue: Date }
+  | { kind: "waiting" }
   | { kind: "not_applicable" };
+
+/** Contexto de uma rodada do motor: quem pediu e o que foi pulado. */
+interface SpawnRun {
+  userId?: string;
+  /** Ids dos títulos que já cobriam o mês (Bug-051), para o log da rodada. */
+  skipped: Set<string>;
+}
+
+/** Até onde a rodada pode criar. Ver `planNextOccurrence`. */
+type Horizon = (due: Date, previousDue: Date) => boolean;
+
+/** Um registro por rodada que criou algo; só ids, nunca valor ou descrição. */
+async function logSkippedMonths(
+  space: string,
+  run: SpawnRun,
+  created: number,
+): Promise<void> {
+  if (!run.skipped.size || !created) return;
+  try {
+    await logInfo({
+      scope: "financeiro",
+      action: "recurring-month-covered",
+      message: `Recorrência: ${run.skipped.size} mês(es) já tinham título e foram pulados.`,
+      space,
+      metadata: { invoiceIds: [...run.skipped].slice(0, 100).join(",") },
+    });
+  } catch {
+    // Log é secundário: nunca derruba a geração.
+  }
+}
 
 /**
  * Cria a próxima ocorrência de `inv` (clona os campos, avança `dueDate`
@@ -881,11 +918,63 @@ async function seriesAnchorDay(
   return root ? root.dueDate.getUTCDate() : null;
 }
 
+/** Títulos que podem cobrir um mês depois da semente (Bug-051). */
+function coverageRows(tx: Prisma.TransactionClient, seed: Invoice) {
+  const firstOfNextMonth = new Date(
+    Date.UTC(seed.dueDate.getUTCFullYear(), seed.dueDate.getUTCMonth() + 1, 1),
+  );
+  return tx.invoice.findMany({
+    where: {
+      id: { not: seed.id },
+      tenantId: seed.tenantId,
+      space: seed.space,
+      type: seed.type,
+      deletedAt: null,
+      dueDate: { gte: firstOfNextMonth },
+      OR: [
+        ...(seed.recurringGroupId
+          ? [{ recurringGroupId: seed.recurringGroupId }]
+          : []),
+        {
+          recurring: false,
+          recurringGroupId: null,
+          clientId: seed.clientId,
+          status: { not: "CANCELLED" as const },
+        },
+      ],
+    },
+    orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+  });
+}
+
 async function spawnNextOccurrence(
   inv: Invoice,
-  userId?: string,
+  run: SpawnRun,
+  allows: Horizon,
 ): Promise<SpawnResult> {
   return prisma.$transaction(async (tx) => {
+    // Bug-051: uma geração por série de cada vez. Sem isto, duas sementes da
+    // MESMA série (cron × botão) checariam o mês antes de a outra gravar.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`invoice-series:${inv.recurringGroupId ?? inv.id}`})::bigint)`;
+
+    // Decide ANTES do claim: mês coberto até o horizonte não pode marcar a
+    // semente, senão a série morreria. Se a semente já gerou, o claim abaixo
+    // falha e o caminho de "outro worker venceu" resolve.
+    const seed = await tx.invoice.findFirst({
+      where: { id: inv.id, tenantId: inv.tenantId, space: inv.space },
+    });
+    if (!seed) return { kind: "not_applicable" };
+    const plan = planNextOccurrence({
+      seed,
+      months: monthsForCadence(seed.recurrenceCadence),
+      anchorDay: await seriesAnchorDay(tx, seed),
+      rows: await coverageRows(tx, seed),
+      allows,
+    });
+    if (plan.kind === "waiting" && !seed.recurringSpawned) {
+      return { kind: "waiting" };
+    }
+
     const claim = await tx.invoice.updateMany({
       where: {
         id: inv.id,
@@ -901,7 +990,20 @@ async function spawnNextOccurrence(
       data: { recurringSpawned: true },
     });
 
-    if (claim.count === 1) {
+    if (claim.count === 1 && plan.kind !== "waiting") {
+      for (const id of plan.skipped) run.skipped.add(id);
+      const { previousDue } = plan;
+      if (plan.kind === "existing") {
+        // A série já tem ocorrência viva no mês. Só continua dela se ninguém
+        // continuou ainda; senão a cadeia já tem dono.
+        if (!plan.row.recurring || plan.row.recurringSpawned) {
+          return { kind: "not_applicable" };
+        }
+        const invoice = await tx.invoice.findUniqueOrThrow({
+          where: { id: plan.row.id },
+        });
+        return { kind: "existing", invoice, previousDue };
+      }
       // Recarrega sob a transação — a leitura que decide o QUE clonar
       // nunca é o snapshot pré-transação.
       const fresh = await tx.invoice.findUniqueOrThrow({
@@ -916,11 +1018,7 @@ async function spawnNextOccurrence(
           type: fresh.type,
           description: fresh.description,
           amount: fresh.amount,
-          dueDate: nextRecurringDueDate(
-            fresh.dueDate,
-            monthsForCadence(fresh.recurrenceCadence),
-            await seriesAnchorDay(tx, fresh),
-          ),
+          dueDate: plan.dueDate,
           status: "PENDING",
           recurring: true,
           recurringSpawned: false,
@@ -931,10 +1029,10 @@ async function spawnNextOccurrence(
           contractId: fresh.contractId,
           proposalId: fresh.proposalId,
           lineType: fresh.lineType,
-          createdById: userId ?? fresh.createdById,
+          createdById: run.userId ?? fresh.createdById,
         },
       });
-      return { kind: "created", invoice };
+      return { kind: "created", invoice, previousDue };
     }
 
     // Perdeu o claim — nunca assume por que sozinho. Relê o seed fresco
@@ -996,9 +1094,42 @@ async function spawnNextOccurrence(
       },
     });
     if (candidates.length === 1) {
-      return { kind: "existing", invoice: candidates[0] };
+      return {
+        kind: "existing",
+        invoice: candidates[0],
+        previousDue: fresh.dueDate,
+      };
     }
     if (candidates.length === 0) {
+      // Bug-051: o vencedor pode ter pulado meses cobertos (ou seguido uma
+      // ocorrência da série em outro dia do mês). O sucessor é a ocorrência
+      // viva do PRIMEIRO mês da série depois da semente; duas no mesmo mês
+      // continuam sendo ambiguidade.
+      const later = await tx.invoice.findMany({
+        where: {
+          id: { not: fresh.id },
+          tenantId: fresh.tenantId,
+          space: fresh.space,
+          recurringGroupId: fresh.recurringGroupId,
+          type: fresh.type,
+          deletedAt: null,
+          status: { not: "CANCELLED" },
+          dueDate: { gt: fresh.dueDate },
+        },
+        orderBy: { dueDate: "asc" },
+        take: 2,
+      });
+      if (
+        later.length === 1 ||
+        (later.length === 2 &&
+          monthIndex(later[0].dueDate) !== monthIndex(later[1].dueDate))
+      ) {
+        return {
+          kind: "existing",
+          invoice: later[0],
+          previousDue: addMonths(later[0].dueDate, -months),
+        };
+      }
       throw new Error(
         `spawnNextOccurrence: seed ${fresh.id} perdeu o claim (recurringSpawned já true) mas nenhum sucessor foi encontrado em ${expectedDueDate.toISOString()} — estado inconsistente. Falha fechado, nunca finge sucesso.`,
       );
@@ -1021,24 +1152,39 @@ async function spawnNextOccurrence(
  */
 async function materializeThroughYearEnd(
   seed: Invoice,
-  userId?: string,
-): Promise<number> {
+  run: SpawnRun,
+): Promise<{ count: number; waiting: boolean }> {
   const year = seed.dueDate.getUTCFullYear();
   const months = monthsForCadence(seed.recurrenceCadence);
+  const withinYear: Horizon = (due) => due.getUTCFullYear() <= year;
   let current = seed;
   let count = 0;
+  let waiting = false;
   while (true) {
     const nextDue = addMonths(current.dueDate, months);
     if (nextDue.getUTCFullYear() > year) break;
-    const result = await spawnNextOccurrence(current, userId);
+    const result = await spawnNextOccurrence(current, run, withinYear);
     // Hotfix pós-#279: "existing" (outro worker já criou o sucessor) TAMBÉM
     // avança a cadeia — o índice do loop representa a progressão da
     // ocorrência no calendário, não quantas ESTE worker criou. Só
-    // "not_applicable" (seed genuinamente não elegível mais) para de vez.
-    if (result.kind === "not_applicable") break;
+    // "not_applicable" (seed genuinamente não elegível mais) para de vez, e
+    // "waiting" (Bug-051: o resto do ano já tem título) até a próxima rodada.
+    if (result.kind === "waiting") waiting = true;
+    if (result.kind === "not_applicable" || result.kind === "waiting") break;
     current = result.invoice;
     if (result.kind === "created") count++;
   }
+  return { count, waiting };
+}
+
+/** Materialização de um lançamento recorrente recém-criado. */
+async function materializeFromCreation(
+  seed: Invoice,
+  userId?: string,
+): Promise<number> {
+  const run: SpawnRun = { userId, skipped: new Set() };
+  const { count } = await materializeThroughYearEnd(seed, run);
+  await logSkippedMonths(seed.space, run, count);
   return count;
 }
 
@@ -1061,19 +1207,23 @@ export async function materializeProposalYear(
   seed: Invoice,
   userId?: string,
 ): Promise<number> {
-  const months = monthsForCadence(seed.recurrenceCadence);
-  const occurrencesPerYear = Math.round(12 / months);
+  const end = monthIndex(seed.dueDate) + 12;
+  // Por data, não por contagem: um mês já coberto (Bug-051) ocupa a posição
+  // dele e não empurra a série para além dos 12 meses.
+  const withinContractYear: Horizon = (due) => monthIndex(due) < end;
+  const run: SpawnRun = { userId, skipped: new Set() };
   let current = seed;
   let count = 0;
-  for (let i = 1; i < occurrencesPerYear; i++) {
-    const result = await spawnNextOccurrence(current, userId);
+  while (true) {
+    const result = await spawnNextOccurrence(current, run, withinContractYear);
     // Hotfix pós-#279: mesma regra de materializeThroughYearEnd — "existing"
-    // avança a cadeia sem contar como criada por ESTE worker; só
-    // "not_applicable" interrompe o front-load antes dos 12 meses completos.
-    if (result.kind === "not_applicable") break;
+    // avança a cadeia sem contar como criada por ESTE worker.
+    if (result.kind === "not_applicable" || result.kind === "waiting") break;
+    if (monthIndex(result.invoice.dueDate) >= end) break;
     current = result.invoice;
     if (result.kind === "created") count++;
   }
+  await logSkippedMonths(seed.space, run, count);
   return count;
 }
 
@@ -1088,30 +1238,54 @@ export async function materializeProposalYear(
  * ciclo dela chegar, na rodada do mês dela. Horizonte por rodada: o ano da
  * fatura selecionada, ou só a próxima se ela já é do ano seguinte.
  *
+ * DECISÃO (Bug-051, 2027-01-02): o horizonte continua sendo o ano inteiro. O
+ * planejamento de contas e o custo/hora do Precifica (`computeCostPerHour`)
+ * somam as ocorrências reais do ano; criar só a próxima os deixaria errados. O
+ * que mudou é que mês com título (`recurrence-coverage.ts`) é pulado.
+ *
+ * Com o resto do ano coberto por títulos lançados à parte, a cauda fica como
+ * está e a série retoma quando o último mês coberto chega — como se ele fosse
+ * a cauda. Assim ela não morre nem adianta o ano seguinte.
+ *
  * Só para o cron/botão: a criação de um lançamento (`createInvoice`) segue
  * materializando apenas até o fim do ano do vencimento, como antes.
  */
-async function advanceDueSeries(
-  tail: Invoice,
-  userId?: string,
-): Promise<number> {
+async function advanceDueSeries(tail: Invoice, run: SpawnRun): Promise<number> {
   const nextDue = addMonths(
     tail.dueDate,
     monthsForCadence(tail.recurrenceCadence),
   );
   if (nextDue.getUTCFullYear() <= tail.dueDate.getUTCFullYear()) {
-    return materializeThroughYearEnd(tail, userId);
+    const year = await materializeThroughYearEnd(tail, run);
+    if (year.count > 0 || !year.waiting) return year.count;
   }
-  const result = await spawnNextOccurrence(tail, userId);
-  return result.kind === "created" ? 1 : 0;
+  // A próxima livre está depois do ano da cauda: só quando a posição anterior
+  // (a própria cauda ou o último mês coberto) já chegou.
+  const limit = startOfNextMonth();
+  const result = await spawnNextOccurrence(
+    tail,
+    run,
+    (_due, previousDue) => previousDue < limit,
+  );
+  if (result.kind !== "created") return 0;
+  // Vários meses cobertos até dentro do ano novo: completa o ano dele, como
+  // qualquer cauda no meio do ano.
+  const sameYear =
+    result.invoice.dueDate.getUTCFullYear() ===
+    result.previousDue.getUTCFullYear();
+  if (!sameYear) return 1;
+  return 1 + (await materializeThroughYearEnd(result.invoice, run)).count;
 }
 
 /**
- * Gera a PRÓXIMA ocorrência das cobranças recorrentes cujo ciclo já chegou
- * (vencimento neste mês ou antes e que ainda não geraram a próxima). Cada
- * lançamento gera no máximo um sucessor (marca `recurringSpawned`), formando
- * uma cadeia mês a mês. Idempotente: rodar de novo no mesmo mês não duplica.
- * Retorna quantas foram criadas.
+ * Continua as séries recorrentes cujo ciclo já chegou (cauda com vencimento
+ * neste mês ou antes, que ainda não gerou a próxima): cria as ocorrências até
+ * 31/12 do ano da cauda ou, se a próxima já é do ano seguinte, só ela (ver
+ * `advanceDueSeries`). Por isso a rodada de janeiro cria fevereiro a dezembro
+ * de uma vez. Cada lançamento tem no máximo um sucessor (`recurringSpawned`).
+ * Idempotente na cadeia e no MÊS: rodar de novo não duplica, e mês que já tem
+ * o título, na série ou lançado à parte, é pulado (Bug-051,
+ * `recurrence-coverage.ts`). Retorna quantas foram criadas.
  *
  * `spaceOverride` permite chamar fora do escopo de uma requisição de painel
  * (ex.: o cron em /api/cron/financeiro-recorrentes, que não tem cookie/sessão
@@ -1146,6 +1320,7 @@ export async function generateRecurringInvoices(
 
   let created = 0;
   let companyExpenseTouched = false;
+  const run: SpawnRun = { userId, skipped: new Set() };
   for (const inv of due) {
     // Materializa até o fim do ANO DO VENCIMENTO de `inv`, não só a próxima
     // ocorrência — mesma lógica usada ao criar um lançamento recorrente novo.
@@ -1155,7 +1330,7 @@ export async function generateRecurringInvoices(
     // garante ao menos a próxima (ver `advanceDueSeries`).
     let spawned: number;
     try {
-      spawned = await advanceDueSeries(inv, userId);
+      spawned = await advanceDueSeries(inv, run);
     } catch (err) {
       // Observabilidade só — o comportamento de hoje (uma falha interrompe o
       // lote inteiro) é preservado: relança o MESMO erro depois de logar.
@@ -1180,6 +1355,7 @@ export async function generateRecurringInvoices(
     created += spawned;
     if (affectsOperationalCost(inv)) companyExpenseTouched = true;
   }
+  await logSkippedMonths(space, run, created);
   // Virada de ano: as ocorrências novas entram na soma anual do custo — um
   // recálculo só para o lote inteiro.
   if (created > 0 && companyExpenseTouched) await recalcPricesForSpace(space);

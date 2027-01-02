@@ -77,6 +77,10 @@ para a trilha de auditoria, em nome do agente.
 - **Cancelar** exige `cancelReason`. `canceled` é o campo documentado;
   `cancel: true` também é aceito. Cancelar preserva valor e datas de
   pagamento e registra quem e quando. Cancelado não reabre.
+- **Antes de lançar os meses de uma conta que se repete**, veja se ela já é
+  recorrente (`recurring: true` na listagem): a série cria os meses sozinha, até
+  dezembro. Um avulso com a mesma descrição, cliente e categoria faz a série
+  pular aquele mês; com descrição diferente, o mês fica com dois títulos.
 - **A chave nunca exclui** lançamento (`DELETE` responde 403). Duplicidade se
   resolve cancelando com motivo.
 - Exemplo — registrar um Pix parcial do espaço Particular:

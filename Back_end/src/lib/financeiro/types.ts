@@ -80,6 +80,7 @@ export interface InvoiceDTO extends Omit<
   | "createdAt"
   | "updatedAt"
   | "deletedAt"
+  | "recurrenceEndDate"
 > {
   amount: number;
   dueDate: string;
@@ -92,6 +93,11 @@ export interface InvoiceDTO extends Omit<
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Último dia em que a série pode vencer; `null` = sem fim (Feature-080). */
+  recurrenceEndDate: string | null;
+  /** Só na resposta da edição que mudou o fim: pendentes da série que já
+   *  existiam depois dele. Não são cancelados sozinhos. */
+  occurrencesAfterEnd?: number;
   /** Derivado: pendente e vencido. */
   overdue: boolean;
   /** Derivado: pendente com parte já paga ("Pendente · Parcial"). */

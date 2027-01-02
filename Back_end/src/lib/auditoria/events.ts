@@ -247,6 +247,8 @@ export const AUDIT_FIELD_ALLOWLIST: Record<string, readonly string[]> = {
     "paymentMethod",
     "lineType",
     "recurring",
+    "recurrenceEndDate",
+    "recurrenceMaxOccurrences",
     "clientId",
   ],
   // Sem annualTarget: meta em R$ só com canReadFinance (D8).

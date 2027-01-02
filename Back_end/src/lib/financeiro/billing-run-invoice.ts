@@ -27,7 +27,13 @@ export interface BillingRunInvoiceFacts {
 }
 
 export type LockedField =
-  "amount" | "type" | "clientId" | "recurring" | "recurrenceCadence" | "status";
+  | "amount"
+  | "type"
+  | "clientId"
+  | "recurring"
+  | "recurrenceCadence"
+  | "recurrenceEnd"
+  | "status";
 
 const FIELD_LABEL: Record<LockedField, string> = {
   amount: "valor",
@@ -35,6 +41,7 @@ const FIELD_LABEL: Record<LockedField, string> = {
   clientId: "cliente",
   recurring: "recorrência",
   recurrenceCadence: "recorrência",
+  recurrenceEnd: "recorrência",
   status: "cancelamento",
 };
 
@@ -63,6 +70,9 @@ export function billingRunInvoiceViolations(
     input.recurrenceCadence !== existing.recurrenceCadence
   )
     locked.push("recurrenceCadence");
+  // Feature-080: fatura de fechamento não é série, então não tem fim.
+  if (input.recurrenceEndDate || input.recurrenceMaxOccurrences)
+    locked.push("recurrenceEnd");
   // Entrar ou sair de CANCELLED: cancelar é o estorno; "descancelar" cobraria
   // de novo horas que o estorno já devolveu.
   if (

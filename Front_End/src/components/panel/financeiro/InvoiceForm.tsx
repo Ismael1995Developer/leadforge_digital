@@ -25,6 +25,9 @@ interface ClientOption {
   id: string;
   companyName: string;
 }
+/** Como a série termina (Feature-080). Vazio = sem fim. */
+type SeriesEndMode = "" | "date" | "count";
+
 interface FormValues {
   type: InvoiceType;
   description: string;
@@ -33,6 +36,9 @@ interface FormValues {
   clientId: string;
   status: InvoiceStatus;
   recurring: boolean;
+  seriesEnd: SeriesEndMode;
+  recurrenceEndDate: string;
+  recurrenceMaxOccurrences: string;
   skipThisMonth: boolean;
   missedThisMonth: boolean;
   category: string;
@@ -51,6 +57,9 @@ const EMPTY: FormValues = {
   clientId: "",
   status: "PENDING",
   recurring: false,
+  seriesEnd: "",
+  recurrenceEndDate: "",
+  recurrenceMaxOccurrences: "",
   skipThisMonth: false,
   missedThisMonth: false,
   category: "",
@@ -70,6 +79,15 @@ function dtoToForm(i: InvoiceDTO): FormValues {
     clientId: i.clientId ?? "",
     status: i.status,
     recurring: i.recurring,
+    seriesEnd: i.recurrenceMaxOccurrences
+      ? "count"
+      : i.recurrenceEndDate
+        ? "date"
+        : "",
+    recurrenceEndDate: i.recurrenceEndDate?.slice(0, 10) ?? "",
+    recurrenceMaxOccurrences: i.recurrenceMaxOccurrences
+      ? String(i.recurrenceMaxOccurrences)
+      : "",
     skipThisMonth: false,
     missedThisMonth: false,
     category: i.category ?? "",
@@ -79,6 +97,26 @@ function dtoToForm(i: InvoiceDTO): FormValues {
     paidAmount: i.paidAmount != null ? formatCurrencyValue(i.paidAmount) : "",
     paymentMethod: i.paymentMethod ?? "",
   };
+}
+
+/** Só o fim escolhido vai ao servidor. "Sem fim" na edição manda `null`, que
+ *  tira o fim da série; campo ausente não mexe nele. */
+function seriesEndInput(values: FormValues, isEdit: boolean) {
+  const none = {
+    recurrenceEndDate: undefined,
+    recurrenceMaxOccurrences: undefined,
+  };
+  if (!values.recurring) return none;
+  if (values.seriesEnd === "date")
+    return { ...none, recurrenceEndDate: values.recurrenceEndDate };
+  if (values.seriesEnd === "count")
+    return {
+      ...none,
+      recurrenceMaxOccurrences: values.recurrenceMaxOccurrences,
+    };
+  return isEdit
+    ? { recurrenceEndDate: null, recurrenceMaxOccurrences: null }
+    : none;
 }
 
 const inputCls =
@@ -123,6 +161,11 @@ export function InvoiceForm({
   const lockedMoney = lockedByRun || isCancelled;
   const [serverError, setServerError] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientOption[]>([]);
+  // Salvou, mas sobraram pendentes depois do novo fim: avisa antes de fechar.
+  const [savedWithLeftovers, setSavedWithLeftovers] =
+    useState<InvoiceDTO | null>(null);
+  // Série do ciclo de vida do cliente: quem a encerra é ele, não uma data.
+  const showSeriesEnd = !lockedMoney && !initial?.recurrenceManagedBy;
 
   // Inclui a categoria atual (legada/de outro espaço) caso não esteja mais
   // entre as sugestões — mesmo padrão de `segment` em ClienteForm.tsx.
@@ -184,6 +227,18 @@ export function InvoiceForm({
       }
       return;
     }
+    if (values.recurring && showSeriesEnd) {
+      if (values.seriesEnd === "date" && !values.recurrenceEndDate) {
+        setError("recurrenceEndDate", { message: "Informe a data final" });
+        return;
+      }
+      if (values.seriesEnd === "count" && !values.recurrenceMaxOccurrences) {
+        setError("recurrenceMaxOccurrences", {
+          message: "Informe o número de parcelas",
+        });
+        return;
+      }
+    }
     // Cancelado não troca de status. Pagamento só vai junto com o bloco de
     // pagamento à vista: fora dele a edição não mexe no que já foi pago (e
     // voltar um pago para pendente desfaz a baixa no servidor).
@@ -191,6 +246,12 @@ export function InvoiceForm({
     const withPayment = paymentBlockFor(status);
     const parsed = createInvoiceSchema.safeParse({
       ...values,
+      ...(showSeriesEnd
+        ? seriesEndInput(values, isEdit)
+        : {
+            recurrenceEndDate: undefined,
+            recurrenceMaxOccurrences: undefined,
+          }),
       status,
       paidAt: withPayment ? values.paidAt : "",
       paidAmount: withPayment ? values.paidAmount : "",
@@ -218,6 +279,10 @@ export function InvoiceForm({
       );
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao salvar lançamento");
+      if (json.invoice?.occurrencesAfterEnd) {
+        setSavedWithLeftovers(json.invoice);
+        return;
+      }
       onSuccess(json.invoice);
     } catch (e) {
       setServerError(e instanceof Error ? e.message : "Erro ao salvar");
@@ -229,6 +294,8 @@ export function InvoiceForm({
   const skipThisMonth = watch("skipThisMonth");
   const missedThisMonth = watch("missedThisMonth");
   const watchedStatus = watch("status");
+  const watchedRecurring = watch("recurring");
+  const watchedSeriesEnd = watch("seriesEnd");
 
   /** Bloco "Pagamento": pago, ou pendente que já é parcial. */
   function paymentBlockFor(status: InvoiceStatus | undefined): boolean {
@@ -236,6 +303,30 @@ export function InvoiceForm({
     return status === "PAID" || (status === "PENDING" && !!initial?.partial);
   }
   const showPayment = paymentBlockFor(watchedStatus);
+
+  if (savedWithLeftovers) {
+    const n = savedWithLeftovers.occurrencesAfterEnd ?? 0;
+    return (
+      <div role="status" className="space-y-4 text-sm text-navy-100/70">
+        <p>
+          Fim da série salvo.{" "}
+          {n === 1
+            ? "1 lançamento pendente já existia depois dessa data e continua na lista."
+            : `${n} lançamentos pendentes já existiam depois dessa data e continuam na lista.`}{" "}
+          Se não forem mais necessários, cancele cada um com motivo.
+        </p>
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => onSuccess(savedWithLeftovers)}
+            className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-400 px-5 py-2 text-sm font-semibold text-white shadow-lg"
+          >
+            Entendi
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -478,6 +569,77 @@ export function InvoiceForm({
           />
           Cobrança recorrente
         </label>
+      )}
+
+      {showSeriesEnd && watchedRecurring && (
+        <div className="rounded-lg border border-white/10 bg-white/5 p-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls} htmlFor="seriesEnd">
+                Fim da série
+              </label>
+              <select
+                id="seriesEnd"
+                className={inputCls}
+                {...register("seriesEnd")}
+              >
+                <option value="" className="bg-navy-950">
+                  Sem fim
+                </option>
+                <option value="date" className="bg-navy-950">
+                  Termina em uma data
+                </option>
+                <option value="count" className="bg-navy-950">
+                  Número de parcelas
+                </option>
+              </select>
+            </div>
+            {watchedSeriesEnd === "date" && (
+              <div>
+                <label className={labelCls} htmlFor="recurrenceEndDate">
+                  Último vencimento até
+                </label>
+                <input
+                  id="recurrenceEndDate"
+                  type="date"
+                  className={inputCls}
+                  {...register("recurrenceEndDate")}
+                />
+                {errors.recurrenceEndDate && (
+                  <p className="mt-1 text-xs text-red-400">
+                    {errors.recurrenceEndDate.message}
+                  </p>
+                )}
+              </div>
+            )}
+            {watchedSeriesEnd === "count" && (
+              <div>
+                <label className={labelCls} htmlFor="recurrenceMaxOccurrences">
+                  Parcelas, contando a primeira
+                </label>
+                <input
+                  id="recurrenceMaxOccurrences"
+                  type="number"
+                  min={2}
+                  max={360}
+                  step={1}
+                  className={inputCls}
+                  {...register("recurrenceMaxOccurrences")}
+                />
+                {errors.recurrenceMaxOccurrences && (
+                  <p className="mt-1 text-xs text-red-400">
+                    {errors.recurrenceMaxOccurrences.message}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+          {isEdit && initial?.recurring && (
+            <p className="mt-2 text-xs text-navy-100/50">
+              O fim vale para a série inteira, não só para este lançamento.
+            </p>
+          )}
+        </div>
       )}
 
       {showPostponeOptions && (

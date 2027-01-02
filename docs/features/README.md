@@ -129,6 +129,7 @@ Status possíveis: `Planejada` → `Aprovada` → `Em execução` → `Concluíd
 | [077](Feature-077-dados-cadastrais-google.md) | LegisPro: dados cadastrais do teste pelo Google (popup nas últimas 48 h e etapa obrigatória no checkout) | Back_end / Front_End / legispro | Em revisão (PRs abertos, sem deploy) | `feat/feature-077-dados-cadastrais-google` |
 | [078](Feature-078-convenios.md) | Convênios do LegisPro: regras por convênio, dias grátis, desconto e aprovação por cliente | Front_End / Back_end / database | Em revisão (sem merge e sem deploy) | `feat/feature-078-convenios` |
 | [079](Feature-079-convenios-gestao.md) | Convênios: dados do parceiro, termo, página, QR Code, indicadores e exportação | Front_End / Back_end / database | Em revisão (sobre a 078) | `feat/feature-079-convenios-gestao` |
+| [081](Feature-081-delete-por-chave.md) | Exclusão de lançamento cancelado por chave de agente, com concessão própria por espaço | Back_end / Front_End / database | Em revisão (merge só com aprovação do proprietário) | `feat/feature-081-delete-por-chave` |
 
 ## Antes deste padrão
 

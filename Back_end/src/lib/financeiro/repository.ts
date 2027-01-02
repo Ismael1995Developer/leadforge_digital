@@ -800,6 +800,98 @@ export async function softDeleteInvoice(
   }
 }
 
+/** Quem exclui pela chave, com o que a trilha precisa. */
+export interface ApiKeyActor extends FinanceActor {
+  /** Id da linha da chave — nunca a chave nem o hash. */
+  apiKeyId: string | null;
+  space: string;
+}
+
+/**
+ * Exclusão LÓGICA pela chave de um agente (Feature-081): a saída para a
+ * duplicata que ele mesmo cancelou. Só lançamento CANCELADO e sem nenhum
+ * sinal de pagamento; tudo o mais é recusado, com as mesmas travas de
+ * `softDeleteInvoice`. Sucesso e recusa vão para a trilha com agente, chave,
+ * espaço, id e resultado. Quem pode chamar: concessão DELETE
+ * (`assertCanDeleteInvoice`).
+ */
+export async function deleteCancelledInvoiceByKey(
+  id: string,
+  scope: FinanceScope,
+  actor: ApiKeyActor,
+): Promise<void> {
+  const trail = (result: "OK" | "DENIED", changes: AuditChange[]) =>
+    recordActivity({
+      tenantId: scope.tenantId,
+      userId: actor.id,
+      actorName: actor.name ?? null,
+      space: actor.space,
+      type: "INVOICE_DELETED",
+      module: "financeiro",
+      entity: "Invoice",
+      entityId: id.slice(0, 64),
+      result,
+      changes: [
+        { field: "via", from: null, to: "api-key" },
+        { field: "chave", from: null, to: actor.apiKeyId },
+        ...changes,
+      ],
+    });
+
+  let removed: InvoiceDTO;
+  const deletedAt = new Date();
+  try {
+    const existing = await getInvoice(id, scope);
+    // Inexistente, de outro espaço ou remuneração sem a concessão: mesma
+    // resposta, para não confirmar que existe.
+    if (!existing) throw new NotFoundError("Lançamento não encontrado");
+    assertBillingRunInvoiceRemovable(existing);
+    assertLifecycleSeriesRemovable(existing);
+    await assertBoltenReconciledInvoiceRemovable(existing);
+    // A condição vai no próprio UPDATE: um pagamento registrado entre a
+    // leitura e aqui não pode sumir junto com o lançamento.
+    const { count } = await prisma.invoice.updateMany({
+      where: {
+        id,
+        tenantId: existing.tenantId,
+        space: existing.space,
+        deletedAt: null,
+        status: "CANCELLED",
+        paidAt: null,
+        paidAmount: null,
+        paymentId: null,
+      },
+      data: { deletedAt },
+    });
+    if (count !== 1) {
+      throw new ConflictError(
+        "Pela chave, só dá para excluir lançamento cancelado e sem pagamento registrado.",
+      );
+    }
+    removed = existing;
+  } catch (error) {
+    await trail("DENIED", [
+      {
+        field: "motivo",
+        from: null,
+        to:
+          error instanceof NotFoundError
+            ? "não encontrado"
+            : error instanceof ConflictError || error instanceof BadRequestError
+              ? error.message
+              : "erro",
+      },
+    ]);
+    throw error;
+  }
+  await trail("OK", [
+    { field: "deletedAt", from: null, to: deletedAt.toISOString() },
+  ]);
+  if (affectsOperationalCost(removed)) {
+    await recalcPricesForSpace(removed.space);
+  }
+}
+
 /**
  * Resultado de `spawnNextOccurrence`:
  * - `created`: esta chamada venceu o claim e criou o sucessor agora.

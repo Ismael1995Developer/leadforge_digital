@@ -38,6 +38,7 @@ import {
   postponeInvoice,
   recordInvoiceCreated,
   softDeleteInvoice,
+  deleteCancelledInvoiceByKey,
   updateInvoice,
 } from "@backend/lib/financeiro/repository";
 import {
@@ -378,8 +379,21 @@ export class FinanceiroController {
 
   @Delete(":id")
   async apagar(@Param("id") id: string) {
-    const access = await requireFinance("write");
+    const access = await requireFinance("delete", {
+      apiKey: true,
+      invoiceId: id,
+    });
     assertCanDeleteInvoice(access);
+    // Chave de agente: caminho estreito, só cancelado e sem pagamento.
+    if (access.user.via === "api-key") {
+      await deleteCancelledInvoiceByKey(id, financeScope(access), {
+        id: access.user.id,
+        name: access.user.name,
+        apiKeyId: access.user.apiKeyId ?? null,
+        space: access.space.id,
+      });
+      return { ok: true };
+    }
     await softDeleteInvoice(id, financeScope(access), {
       id: access.user.id,
       name: access.user.name,

@@ -1,7 +1,8 @@
 /**
  * Quem exclui lançamento (exclusão lógica, só para duplicidade) — decisão do
- * proprietário de 2026-10-08: dono, Master ou administrador LOGADOS. Chave de
- * agente nunca, mesmo que um dia tenha escrita no Financeiro.
+ * proprietário de 2026-10-08: dono, Master ou administrador LOGADOS. A chave
+ * de agente só com a concessão DELETE do espaço (Feature-081); escrita não
+ * basta. O que ela pode excluir: `delete-por-chave.contract.integration.test`.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ vi.mock("@backend/lib/auditoria/repository", () => ({
   recordActivity: vi.fn(),
 }));
 
+import type { FinanceGrantCapability } from "./access-grants";
 import {
   assertCanDeleteInvoice,
   canDeleteInvoice,
@@ -55,7 +57,24 @@ describe("assertCanDeleteInvoice", () => {
     ).not.toThrow();
   });
 
-  it("chave de agente nunca exclui, nem como dona", () => {
+  it("chave de agente só exclui com a concessão DELETE", () => {
+    const chave = (grants: FinanceGrantCapability[]) =>
+      acesso(
+        { id: "a1", role: "colaborador", via: "api-key" },
+        { grants: new Set(grants) },
+      );
+    expect(() => assertCanDeleteInvoice(chave(["READ", "WRITE"]))).toThrow(
+      ForbiddenError,
+    );
+    expect(() => assertCanDeleteInvoice(chave(["DELETE"]))).toThrow(
+      ForbiddenError,
+    );
+    expect(() =>
+      assertCanDeleteInvoice(chave(["READ", "DELETE"])),
+    ).not.toThrow();
+  });
+
+  it("papel nunca vale pela chave, nem como dona", () => {
     expect(() =>
       assertCanDeleteInvoice(
         acesso(

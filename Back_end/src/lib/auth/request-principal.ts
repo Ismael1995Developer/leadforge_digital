@@ -41,6 +41,9 @@ export interface RequestPrincipal {
   whatsappSpaces?: string[];
   tenantId?: string;
   via: PrincipalVia;
+  /** Id da linha da chave (só `via: "api-key"`), para a trilha. Nunca a chave
+   *  nem o hash. */
+  apiKeyId?: string;
 }
 
 /** Espaço da chamada por chave (só dentre os espaços do agente). */
@@ -74,7 +77,7 @@ export async function getRequestPrincipal(
   // continua exigindo `id`, então sessão sem id segue sendo 401.
   if (session?.user) {
     const user = session.user as Partial<Omit<RequestPrincipal, "via">>;
-    return { ...user, id: user.id ?? "", via: "session" };
+    return { ...user, id: user.id ?? "", via: "session", apiKeyId: undefined };
   }
 
   return resolveApiKeyPrincipal(await readRequestHeader("authorization"), {
@@ -160,5 +163,6 @@ export async function resolveApiKeyPrincipal(
     whatsappSpaces: row.user.whatsappSpaces,
     tenantId: row.tenantId,
     via: "api-key",
+    apiKeyId: row.id,
   };
 }

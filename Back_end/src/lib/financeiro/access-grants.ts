@@ -14,6 +14,8 @@
  * - Por espaço, e só num espaço que o usuário já tem: liberar o espaço
  *   continua sendo do cadastro do usuário.
  * - WRITE inclui ler; SENSITIVE só vale junto de READ ou WRITE.
+ * - DELETE (Feature-081) é só para agente de IA e exige READ. WRITE não a
+ *   inclui: quem lança não passa a excluir.
  * - Revogar é definitivo: a linha fica com `revokedAt` (histórico). Uma ativa
  *   por (tenant, usuário, espaço, capacidade) — índice parcial no banco.
  *
@@ -43,6 +45,7 @@ export const FINANCE_GRANT_CAPABILITIES: FinanceGrantCapability[] = [
   "WRITE",
   "SENSITIVE",
   "CONSOLIDATED",
+  "DELETE",
 ];
 
 export const FINANCE_GRANT_LABELS: Record<FinanceGrantCapability, string> = {
@@ -50,6 +53,7 @@ export const FINANCE_GRANT_LABELS: Record<FinanceGrantCapability, string> = {
   WRITE: "Lançar, pagar e cancelar",
   SENSITIVE: "Salários, pró-labore e distribuição de lucro",
   CONSOLIDATED: "Visão consolidada da empresa",
+  DELETE: "Excluir lançamento cancelado e sem pagamento",
 };
 
 /** Espaços onde faz sentido conceder: os que têm o módulo Financeiro. */
@@ -72,7 +76,27 @@ export function normalizeFinanceGrants(
       "Salários e distribuição de lucro exigem também ver os lançamentos do espaço.",
     );
   }
+  if (set.has("DELETE") && !set.has("READ")) {
+    throw new BadRequestError(
+      "Excluir lançamento cancelado exige também ver os lançamentos do espaço.",
+    );
+  }
   return FINANCE_GRANT_CAPABILITIES.filter((c) => set.has(c));
+}
+
+/**
+ * `DELETE` (Feature-081) existe só para a chave do agente. Pessoa exclui pelo
+ * papel (dono, Master ou administrador logado), como sempre: conceder a ela
+ * não teria efeito, então é recusado em vez de gravado à toa.
+ */
+export function assertDeleteGrantAllowed(
+  user: { kind: string },
+  desired: FinanceGrantCapability[],
+): void {
+  if (!desired.includes("DELETE") || user.kind === "AI") return;
+  throw new BadRequestError(
+    "Excluir lançamento por concessão é só para agentes de IA. Pessoas excluem sendo responsáveis pela conta ou administradoras.",
+  );
 }
 
 /**
@@ -130,6 +154,8 @@ export interface FinanceGrantSpaceDTO {
   capabilities: FinanceGrantCapability[];
   /** A tela oferece "Visão consolidada" nesta linha? Só no hub, só para IA. */
   consolidatedAllowed: boolean;
+  /** A tela oferece "Excluir cancelados"? Só para IA (Feature-081). */
+  deleteAllowed: boolean;
 }
 
 function userHasSpace(
@@ -160,6 +186,7 @@ export async function listFinanceGrants(
       rows.some((r) => r.space === space && r.capability === c),
     ),
     consolidatedAllowed: space === COMPANY_HUB_SPACE && user.kind === "AI",
+    deleteAllowed: user.kind === "AI",
   }));
 }
 
@@ -184,6 +211,7 @@ export async function setFinanceGrants(
     before = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const { user } = await loadTenantMember(scope, userId, tx);
       assertConsolidatedGrantAllowed(user, space, desired);
+      assertDeleteGrantAllowed(user, desired);
       if (desired.length && !userHasSpace(user, space)) {
         throw new BadRequestError(
           `${user.name} não tem o espaço ${getSpace(space).name} no cadastro. Libere o espaço antes de conceder acesso ao Financeiro dele.`,

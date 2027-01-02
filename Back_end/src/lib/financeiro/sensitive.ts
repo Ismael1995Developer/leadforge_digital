@@ -93,7 +93,7 @@ export interface SensitiveCheckInput {
 }
 
 /** Minúsculas + sem acento, para comparar texto digitado à mão. */
-function normalizar(texto: string): string {
+export function normalizeText(texto: string): string {
   return texto
     .toLocaleLowerCase("pt-BR")
     .normalize("NFD")
@@ -122,10 +122,10 @@ export function isSensitiveInvoice(invoice: SensitiveCheckInput): boolean {
 
   // 3. Ninguém revisou (`null`): a rede de texto decide, errando para o lado
   //    seguro. É o estado de todo lançamento histórico até o backfill.
-  const alvo = normalizar(
+  const alvo = normalizeText(
     `${invoice.category ?? ""} ${invoice.description ?? ""}`,
   );
-  return SENSITIVE_TERMS.some((termo) => alvo.includes(normalizar(termo)));
+  return SENSITIVE_TERMS.some((termo) => alvo.includes(normalizeText(termo)));
 }
 
 /**

@@ -7,13 +7,14 @@
  * O repositório já filtrava tenant e espaço, e `getActiveSpaceId` já impedia
  * escolher espaço alheio pelo cookie — a falha era de PAPEL, não de escopo.
  *
- * Três capacidades, porque são três riscos diferentes:
+ * Quatro capacidades, porque são quatro riscos diferentes:
  *
  * | Capacidade  | O que protege                                   |
  * |-------------|-------------------------------------------------|
  * | `read`      | ver lançamentos e saldos do espaço              |
  * | `write`     | criar, pagar, adiar, cobrar, cancelar           |
  * | `sensitive` | salário, pró-labore e distribuição de lucro     |
+ * | `delete`    | excluir lançamento (lógico) — ver abaixo        |
  *
  * De onde vem cada uma (2026-10-08):
  * - PAPEL, para quem entra com login: dono e Master têm as três; administrador
@@ -47,7 +48,7 @@ import {
 } from "./access-grants";
 import type { FinanceScope } from "./types";
 
-export type FinanceCapability = "read" | "write" | "sensitive";
+export type FinanceCapability = "read" | "write" | "sensitive" | "delete";
 
 export interface FinanceAccess {
   user: AuthUser;
@@ -188,22 +189,30 @@ function permitido(access: FinanceAccess, cap: FinanceCapability): boolean {
   if (cap === "read") return le;
   if (cap === "write")
     return operaPeloPapel(access) || access.grants.has("WRITE");
+  // Pela chave, só a concessão DELETE daquele espaço (WRITE não basta). Com
+  // login nada mudou: entra quem escreve, e `assertCanDeleteInvoice` decide.
+  if (cap === "delete")
+    return access.user.via === "api-key"
+      ? le && access.grants.has("DELETE")
+      : permitido(access, "write");
   return access.sensitive && le;
 }
 
 /**
  * Excluir lançamento (exclusão lógica: some da lista e dos indicadores, fica
  * na auditoria). Decisão do proprietário (2026-10-08): só dono, Master ou
- * administrador, LOGADOS. Concessão de escrita não basta, e chave de agente
- * nunca exclui. Em 2026-10-09 a tela voltou a oferecer o botão a essas
- * pessoas. Chamar depois de `requireFinance("write")`.
+ * administrador, LOGADOS. Concessão de escrita não basta. Em 2026-10-09 a
+ * tela voltou a oferecer o botão a essas pessoas. Chamar depois de
+ * `requireFinance("delete")`.
+ *
+ * Feature-081 (2027-01-02): a chave de agente passa com a concessão DELETE no
+ * espaço, e só por um caminho mais estreito no repositório
+ * (`deleteCancelledInvoiceByKey`): cancelado e sem pagamento nenhum.
  */
 export function assertCanDeleteInvoice(access: FinanceAccess): void {
   if (canDeleteInvoice(access)) return;
   if (access.user.via === "api-key") {
-    throw new ForbiddenError(
-      "Chave de API não exclui lançamentos — cancele com motivo.",
-    );
+    throw new ForbiddenError(MENSAGEM_CHAVE_SEM_DELETE);
   }
   throw new ForbiddenError(
     "Só o responsável pela conta ou um administrador exclui lançamento duplicado. Use “Cancelar com motivo”.",
@@ -213,8 +222,13 @@ export function assertCanDeleteInvoice(access: FinanceAccess): void {
 /** Mesma regra de `assertCanDeleteInvoice`, sem lançar — só para a tela
  *  decidir se mostra o botão "Excluir". Quem protege é o assert na rota. */
 export function canDeleteInvoice(access: FinanceAccess): boolean {
-  return access.user.via !== "api-key" && operaPeloPapel(access);
+  return access.user.via === "api-key"
+    ? permitido(access, "delete")
+    : operaPeloPapel(access);
 }
+
+const MENSAGEM_CHAVE_SEM_DELETE =
+  "Esta chave não exclui lançamentos neste espaço — cancele com motivo, ou peça a permissão de exclusão ao responsável pela conta.";
 
 function mensagemDeRecusa(
   access: FinanceAccess,
@@ -226,6 +240,7 @@ function mensagemDeRecusa(
       return "Esta rota do Financeiro não aceita chave de API.";
     if (cap === "sensitive")
       return "Salários, pró-labore e distribuição de lucro exigem permissão concedida a este agente pelo responsável pela conta.";
+    if (cap === "delete") return MENSAGEM_CHAVE_SEM_DELETE;
     return "Esta chave não tem acesso ao Financeiro deste espaço — peça ao responsável pela conta.";
   }
   if (cap === "sensitive")
@@ -244,7 +259,11 @@ function mensagemDeRecusa(
  */
 export async function requireFinance(
   cap: FinanceCapability,
-  opts: { apiKey?: boolean } = {},
+  opts: {
+    apiKey?: boolean;
+    /** Lançamento alvo, para a trilha da recusa. */
+    invoiceId?: string;
+  } = {},
 ): Promise<FinanceAccess> {
   // `requireAuth` primeiro: sem sessão a resposta é "quem é você?" (401), não
   // "você não pode" (403). Chamado UMA vez: pela chave, cada chamada conta no
@@ -264,6 +283,7 @@ export async function requireFinance(
       type: "SETTINGS_CHANGED",
       module: "configuracoes",
       entity: "Financeiro",
+      entityId: opts.invoiceId?.slice(0, 64) ?? null,
       result: "DENIED",
       // Só o necessário para investigar: quem tentou o quê, e por onde.
       // Nunca valor, nunca dado bancário.
@@ -271,6 +291,10 @@ export async function requireFinance(
         { field: "capacidade", from: null, to: cap },
         { field: "papel", from: null, to: access.user.role ?? "?" },
         { field: "via", from: null, to: user.via ?? "session" },
+        // Id da chave (nunca a chave nem o hash): diz qual revogar.
+        ...(user.apiKeyId
+          ? [{ field: "chave", from: null, to: user.apiKeyId }]
+          : []),
       ],
     });
     throw new ForbiddenError(mensagemDeRecusa(access, cap, rotaAceitaChave));

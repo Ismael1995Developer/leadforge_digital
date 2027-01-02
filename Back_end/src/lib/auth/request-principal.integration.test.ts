@@ -109,7 +109,14 @@ describe("resolveApiKeyPrincipal — chave válida", () => {
       whatsappSpaces: [],
       tenantId: TA,
       via: "api-key",
+      // Id da linha, para a trilha. A chave e o hash nunca saem daqui.
+      apiKeyId: expect.any(String),
     });
+    const row = await prisma.userApiKey.findUniqueOrThrow({
+      where: { id: p!.apiKeyId },
+    });
+    expect(row.userId).toBe(user.id);
+    expect(JSON.stringify(p)).not.toContain(row.keyHash);
   });
 
   it("papel é SEMPRE colaborador — mesmo que o banco diga admin", async () => {

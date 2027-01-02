@@ -214,8 +214,8 @@ export const payInvoiceSchema = z
 export const setFinanceGrantsSchema = z.object({
   space: z.string().trim().min(1, "Informe o espaço"),
   capabilities: z
-    .array(z.enum(["READ", "WRITE", "SENSITIVE", "CONSOLIDATED"]))
-    .max(4, "Capacidades demais"),
+    .array(z.enum(["READ", "WRITE", "SENSITIVE", "CONSOLIDATED", "DELETE"]))
+    .max(5, "Capacidades demais"),
 });
 
 /**

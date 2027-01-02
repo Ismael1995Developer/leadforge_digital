@@ -84,7 +84,7 @@ exportar dados e excluir em definitivo.
 | Reautenticação: a operação pede a senha e, com 2FA ativo, o código                                    | Lacuna parcial (SEC-001; demais rotas a conferir quando tocadas)                                         |
 | Rate limit próprio por usuário                                                                        | Vigente no cofre (`vault-reveal`: 40 a cada 10 min; `vault-export`: 5 por hora); lacuna no 2FA (SEC-001) |
 | Registro na trilha (`recordActivity` / `lib/auditoria`) com quem, quando e o quê, nunca com o segredo | Vigente no cofre, nas chaves de API e no acesso ao Financeiro; lacuna no 2FA (SEC-001)                   |
-| Chave de API não atravessa `requireAdmin`, rotas da própria conta nem exclusão financeira             | Vigente (`docs/architecture.md`, "Autenticação e guards")                                                |
+| Chave de API não atravessa `requireAdmin` nem rotas da própria conta; exclusão só pela Feature-081    | Vigente (`docs/architecture.md`, "Autenticação e guards")                                                |
 
 ## 4. Senha
 

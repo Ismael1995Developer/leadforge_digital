@@ -33,6 +33,8 @@ export interface AuthUser {
   tenantId?: string;
   /** Como a requisição provou quem é: login no painel ou chave de agente. */
   via?: PrincipalVia;
+  /** Id da chave usada, para a trilha (ver `RequestPrincipal`). */
+  apiKeyId?: string;
 }
 
 /**

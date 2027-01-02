@@ -17,7 +17,7 @@ import { Landmark, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@frontend/components/ui/Button";
 
-type Capability = "READ" | "WRITE" | "SENSITIVE" | "CONSOLIDATED";
+type Capability = "READ" | "WRITE" | "SENSITIVE" | "CONSOLIDATED" | "DELETE";
 type Level = "NONE" | "READ" | "WRITE";
 
 interface SpaceGrant {
@@ -27,12 +27,15 @@ interface SpaceGrant {
   capabilities: Capability[];
   /** Só no espaço hub e só para agente de IA (Feature-005). */
   consolidatedAllowed: boolean;
+  /** Só para agente de IA (Feature-081). */
+  deleteAllowed: boolean;
 }
 
 interface RowState {
   level: Level;
   sensitive: boolean;
   consolidated: boolean;
+  canDelete: boolean;
 }
 
 const selectCls =
@@ -48,6 +51,7 @@ function toRow(g: SpaceGrant): RowState {
     level,
     sensitive: g.capabilities.includes("SENSITIVE"),
     consolidated: g.capabilities.includes("CONSOLIDATED"),
+    canDelete: g.capabilities.includes("DELETE"),
   };
 }
 
@@ -64,6 +68,7 @@ function toCapabilities(row: RowState, isAdmin: boolean): Capability[] {
   }
   // O PUT define o conjunto INTEIRO do espaço: omitir revogaria a visão.
   if (row.consolidated) caps.push("CONSOLIDATED");
+  if (row.canDelete && row.level !== "NONE") caps.push("DELETE");
   return caps;
 }
 
@@ -190,6 +195,7 @@ export function FinanceAccessPanel({
                       set({
                         level,
                         sensitive: level === "NONE" ? false : row.sensitive,
+                        canDelete: level === "NONE" ? false : row.canDelete,
                       });
                     }}
                   >
@@ -214,6 +220,18 @@ export function FinanceAccessPanel({
                   />
                   Salários, pró-labore e distribuição
                 </label>
+                {g.deleteAllowed && (
+                  <label className="flex items-center gap-1.5 text-[11px] text-navy-100/70">
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-emerald-500"
+                      disabled={!g.hasSpace || row.level === "NONE"}
+                      checked={row.canDelete}
+                      onChange={(e) => set({ canDelete: e.target.checked })}
+                    />
+                    Excluir cancelados sem pagamento (pela chave)
+                  </label>
+                )}
                 {g.consolidatedAllowed && (
                   <label className="flex items-center gap-1.5 text-[11px] text-navy-100/70">
                     <input

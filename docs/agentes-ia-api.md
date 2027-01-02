@@ -48,6 +48,7 @@ espaço**, em **Configurações → Usuários → (agente) → Acesso ao Finance
 | Ver | listar e ler lançamentos (`GET`) |
 | Ver e lançar | o anterior + criar, editar, registrar pagamento e cancelar com motivo |
 | Salários, pró-labore e distribuição | ver e operar esses lançamentos (exige "Ver" ou "Ver e lançar") |
+| Excluir cancelados sem pagamento | excluir (`DELETE`) lançamento já cancelado e sem pagamento; "Ver e lançar" **não** inclui isto |
 
 Sem concessão no espaço do header, a resposta é 403 — mesmo em espaço que o
 agente tem no cadastro. Concessão, revogação e cada escrita da chave vão
@@ -77,8 +78,13 @@ para a trilha de auditoria, em nome do agente.
 - **Cancelar** exige `cancelReason`. `canceled` é o campo documentado;
   `cancel: true` também é aceito. Cancelar preserva valor e datas de
   pagamento e registra quem e quando. Cancelado não reabre.
-- **A chave nunca exclui** lançamento (`DELETE` responde 403). Duplicidade se
-  resolve cancelando com motivo.
+- **Excluir** (`DELETE /api/painel/financeiro/$ID`) exige a concessão própria no
+  espaço; sem ela, 403. Serve para a duplicata: cancele com motivo e depois
+  exclua. Só passa lançamento **cancelado e sem nenhum pagamento**; pendente,
+  pago, parcial, de fechamento por horas ou da recorrência automática do
+  cliente é recusado (400 ou 409). A exclusão é lógica, e sucesso e recusa vão
+  para a auditoria. Para salário e pró-labore é preciso também a concessão
+  deles; sem ela, a resposta é 404.
 - Exemplo — registrar um Pix parcial do espaço Particular:
 
 ```bash
@@ -151,7 +157,8 @@ curl -X PATCH https://leadforgedigital.com.br/api/painel/tarefas/$TASK_ID \
 - Administrar: usuários, permissões, configurações, Master.
 - Mexer em 2FA ou no Telegram pessoal.
 - Ver ou gerar outras chaves, ou conceder acesso ao Financeiro.
-- Excluir lançamento financeiro.
+- Excluir lançamento financeiro sem a concessão própria, ou que não esteja
+  cancelado e sem pagamento.
 
 ## 7. Rotação e incidente
 

@@ -302,8 +302,10 @@ Acesso ao Financeiro). `requireFinance` (`Back_end/src/lib/financeiro/authz.ts`)
 concessão ao papel de quem entra com login; pela chave, vale SÓ a concessão e
 só nas rotas marcadas `{ apiKey: true }` — lançamentos (`GET`/`POST`/`PATCH`)
 e pagamento. Cobrança, recorrentes, adiar, fechamento por horas e
-distribuição seguem recusando chave. A chave nunca exclui lançamento
-(`assertCanDeleteInvoice`). Concessão, revogação e escritas vão para a trilha.
+distribuição seguem recusando chave. A chave só exclui lançamento (`DELETE`,
+Feature-081) com a concessão própria do espaço, só para agente de IA, e só o que
+está cancelado e sem pagamento (`assertCanDeleteInvoice`,
+`deleteCancelledInvoiceByKey`). Concessão, revogação e escritas vão para a trilha.
 
 Como o agente chama a API: `docs/agentes-ia-api.md`.
 
